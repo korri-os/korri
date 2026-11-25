@@ -702,12 +702,18 @@ source_gate_function() {
 
 source_gate_function remote_assert_pid_namespace_hides_compositor
 source_gate_function remote_assert_game_display_namespace
+source_gate_function remote_selected_xwayland_display
+run_selected_display_gate() (
+  # shellcheck disable=SC2329 # Called by the extracted production function.
+  fail() { printf '%s\n' "$1" >&2; exit 1; }
+  remote_selected_xwayland_display
+)
 
 modeled_namespace_test() {
   local pid="$1" include_pid_namespace="$2"
   shift 2
   case "$*" in
-    'test -S /tmp/.X11-unix/X0') [[ "${MODEL_X0_VISIBLE:-yes}" == yes ]] ;;
+    "test -S /tmp/.X11-unix/X${MODEL_DISPLAY_NUMBER:-7}") [[ "${MODEL_SELECTED_X_VISIBLE:-yes}" == yes ]] ;;
     "test -e /run/user/${MODEL_UID:-1000}/korri-wayland") [[ "${MODEL_WAYLAND_ALIAS_VISIBLE:-no}" == yes ]] ;;
     'test -e /run/korri-compositor/sway-ipc.sock') [[ "${MODEL_CONTROL_VISIBLE:-no}" == yes ]] ;;
     "test -e /proc/${MODEL_SWAY_PID:-222}")
@@ -733,7 +739,7 @@ run_modeled_game_namespace_gate() (
   COMPOSITOR_CONTROL_SOCKET=/run/korri-compositor/sway-ipc.sock
   # shellcheck disable=SC2034 # The extracted production function reads this global indirectly.
   COMPOSITOR_WAYLAND_ALIAS=korri-wayland
-  remote_assert_game_display_namespace 111 "/run/user/${MODEL_UID:-1000}"
+  remote_assert_game_display_namespace 111 "/run/user/${MODEL_UID:-1000}" ":${MODEL_DISPLAY_NUMBER:-7}"
   remote_assert_pid_namespace_hides_compositor game 111 "${MODEL_SWAY_PID:-222}"
 )
 
@@ -760,7 +766,8 @@ assert_modeled_namespace_fails() {
 }
 
 run_modeled_game_namespace_gate
-MODEL_X0_VISIBLE=no assert_modeled_namespace_fails \
+MODEL_DISPLAY_NUMBER=12 run_modeled_game_namespace_gate
+MODEL_SELECTED_X_VISIBLE=no assert_modeled_namespace_fails \
   'Xwayland display is not visible inside the live game unit' run_modeled_game_namespace_gate
 MODEL_EXTRA_X11_SOCKET=/tmp/.X11-unix/X1 assert_modeled_namespace_fails \
   'live game unit can access an unapproved X11 socket' run_modeled_game_namespace_gate
@@ -889,6 +896,20 @@ assert_fails_with 'immutable device gate refuses a ledger proof helper override'
   run_helper_selection /nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-korri-inputd/bin/korri-device-gate /tmp/forged-helper
 [[ "$(run_helper_selection "$GATE" "$KORRI_LEDGER_PROOF_HELPER")" == "$KORRI_LEDGER_PROOF_HELPER" ]]
 
+(
+selected_display_root="$TMP/selected-display"
+mkdir -p "$selected_display_root"
+# shellcheck disable=SC2034 # Read by the extracted production function.
+COMPOSITOR_CONTROL_DIRECTORY="$selected_display_root"
+printf 'DISPLAY=:17\n' > "$selected_display_root/xwayland.env"
+[[ "$(remote_selected_xwayland_display)" == :17 ]]
+for invalid in 'DISPLAY=localhost:0' 'DISPLAY=:1.0' 'DISPLAY=:1 LD_PRELOAD=x'; do
+  printf '%s\n' "$invalid" > "$selected_display_root/xwayland.env"
+  assert_fails_with 'publication is invalid' run_selected_display_gate
+done
+
+)
+
 common_for() {
   local ledger="$1"
   printf '%s\0' --candidate "$CANDIDATE" --rollback-generation "$ROLLBACK" \
@@ -979,7 +1000,9 @@ assert_fails_with 'maximum Intel pstate bound is not 60' run_high_refresh_perfor
 # shellcheck disable=SC2016 # Literal production source invariant.
 grep -F 'run_remote_attempt compositor-game-gate "$RUNTIME_USER"' "$GATE" >/dev/null
 grep -F -- '--property=PrivatePIDs=yes' "$HERE/../../korrid/src/host/systemd_unit.rs" >/dev/null
-grep -F -- '--property=BindReadOnlyPaths=/tmp/.X11-unix/X0' "$HERE/../../korrid/src/host/systemd_unit.rs" >/dev/null
+# The selected display feeds the production socket bind, never a fixed X0.
+# shellcheck disable=SC2016
+grep -F -- 'read_only_binds = format!("/tmp/.X11-unix/X{number}");' "$HERE/../../korrid/src/host/systemd_unit.rs" >/dev/null
 # shellcheck disable=SC2016 # Literal production source invariant.
 grep -F 'remote_assert_pid_namespace_hides_compositor Sunshine "$sunshine_pid" "$sway_pid"' "$GATE" >/dev/null
 # shellcheck disable=SC2016 # Literal production source invariant.

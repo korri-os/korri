@@ -92,6 +92,35 @@ let
       parentSocket = "/run/user/1001/wayland-1";
     };
   };
+  missingLandlock = evaluate {
+    services.korriLinuxHost.compositor = {
+      backend = "wayland";
+      parentSocket = "/tmp/parent-wayland";
+    };
+    boot.kernelPackages = pkgs.linuxPackages.extend (
+      _: previous: {
+        kernel = previous.kernel.overrideAttrs (old: {
+          passthru = old.passthru // {
+            configfile = pkgs.writeText "without-landlock" "# CONFIG_SECURITY_LANDLOCK is not set\nCONFIG_LSM=\"landlock,yama\"\n";
+          };
+        });
+      }
+    );
+  };
+  inactiveLandlock = evaluate {
+    services.korriLinuxHost.compositor = {
+      backend = "wayland";
+      parentSocket = "/tmp/parent-wayland";
+    };
+    boot.kernelParams = lib.mkForce [ "lsm=yama,bpf" ];
+  };
+  inheritedParentGroup = evaluate {
+    services.korriLinuxHost.compositor = {
+      backend = "wayland";
+      parentSocket = "/tmp/parent-wayland";
+    };
+    users.users.korri.extraGroups = [ "korri-parent-wayland" ];
+  };
   nestedCompositor = nested.config.systemd.services.korri-compositor;
   missingParent = evaluate { services.korriLinuxHost.compositor.backend = "wayland"; };
   invalidParent = evaluate {
@@ -184,6 +213,15 @@ let
   validationAction = cfg.services.korriLinuxInput.inputd.actions.workspace-next.command;
 in
 assert allAssertionsPass nested;
+assert !(valid.config.systemd.services.korrid.environment ? KORRI_NESTED_SANDBOX);
+assert
+  !(builtins.elem "korri-parent-wayland" valid.config.systemd.services.korri-compositor.serviceConfig.SupplementaryGroups);
+assert hasFailedAssertion "CONFIG_SECURITY_LANDLOCK" missingLandlock;
+assert hasFailedAssertion "CONFIG_SECURITY_LANDLOCK" inactiveLandlock;
+assert hasFailedAssertion "parent Wayland group" inheritedParentGroup;
+assert builtins.elem "korri-parent-wayland" nestedCompositor.serviceConfig.SupplementaryGroups;
+assert !(builtins.elem "korri-parent-wayland" nested.config.users.users.korri.extraGroups);
+assert nested.config.systemd.services.korrid.environment ? KORRI_NESTED_SANDBOX;
 assert nestedCompositor.environment.WLR_BACKENDS == "wayland";
 assert nestedCompositor.environment.WAYLAND_DISPLAY == "/run/user/1001/wayland-1";
 assert nestedCompositor.environment.KORRI_COMPOSITOR_OUTPUT_NAME == "WL-1";
@@ -437,7 +475,7 @@ pkgs.runCommand "korri-linux-host-module-check"
           map toString (
             (lib.take 2 nestedCompositor.serviceConfig.ExecStartPost)
             ++ [
-              (lib.last nestedCompositor.serviceConfig.ExecStartPre)
+              (builtins.elemAt nestedCompositor.serviceConfig.ExecStartPre 2)
               readiness.publishXwaylandDisplay
               (lib.removePrefix "+" (lib.last nestedCompositor.serviceConfig.ExecStopPost))
             ]

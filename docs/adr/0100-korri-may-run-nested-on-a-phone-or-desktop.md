@@ -51,3 +51,35 @@ yet available; loss of the parent requires a new nested connection. The host
 must renew the narrow socket grant when its compositor recreates the socket.
 The parent can see and control Korri's presented window. This is not isolation
 from the user's compositor, nor a second backend for dedicated Korri devices.
+
+### Nested-session security boundary
+
+A nested host must enable `CONFIG_SECURITY_LANDLOCK=y` and include `landlock`
+in the active LSM list (`lsm=` or the kernel's `CONFIG_LSM`). Nix checks the
+actual generated kernel configuration. Nested game, hook and non-root native-plugin
+commands run through `korri-nested-sandbox`, which refuses to exec below
+Landlock ABI 6. Its abstract-Unix scope denies connections to listeners outside
+the command's Landlock domain. A private mount view exposes only Korri's
+selected filesystem X socket. The wrapper spells the selected DISPLAY as
+`unix:/tmp/.X11-unix/XN` for the child. This is the native explicit-path syntax
+supported by Xlib/libxcb and x11rb. libxcb stops rather than falling back after
+an abstract-connect EPERM, so the transport must be selected explicitly. IP networking is unchanged, including netplay. DRM and headless hosts
+do not use this wrapper and acquire no new kernel requirement.
+
+The parent Wayland ACL belongs to `korri-parent-wayland`, a supplementary group
+of the compositor service only, never of the runtime account. Hosts grant this
+group directory traverse and socket read/write. Games and plugins must not
+request that group. This protects every accepted absolute parent socket path,
+not merely `/run/user`. Unprivileged native plugin commands and their generated account templates also
+receive a private PID view and a private X socket directory.
+
+Plugins approved for `User=root`, privileged `+` setup/cleanup, `CAP_CHOWN` or
+`CAP_SYS_ADMIN` are trusted device-authority plugins, not sandboxed code. That
+authority includes the parent compositor and its user. On nested devices the
+native authority approval warning says this explicitly. These plugins remain
+supported, including network plugins that use `CAP_NET_ADMIN`/`CAP_NET_RAW`.
+Dedicated DRM/headless approval wording and execution are unchanged.
+
+Follow-up: the viewer's privileged directory-creation step might be narrowed
+so the plugin no longer requires root setup. Plugin changes are not part of
+this implementation.

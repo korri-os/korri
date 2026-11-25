@@ -1060,14 +1060,24 @@ remote_namespace_test() {
   fi
 }
 
+remote_selected_xwayland_display() {
+  local assignment number
+  IFS= read -r assignment < "$COMPOSITOR_CONTROL_DIRECTORY/xwayland.env" \
+    || fail 'compositor Xwayland publication is unavailable'
+  [[ "$assignment" =~ ^DISPLAY=:([0-9]+)$ ]] \
+    || fail 'compositor Xwayland publication is invalid'
+  number="${BASH_REMATCH[1]}"
+  printf ':%s\n' "$number"
+}
+
 remote_namespace_first_extra_x11_socket() {
-  local pid="$1" find_helper
+  local pid="$1" display="$2" find_helper
   find_helper="$(readlink -f -- "$(command -v find)" 2>/dev/null)" \
     || fail 'Xwayland socket enumeration helper is unavailable'
   [[ "$find_helper" == /nix/store/*/bin/find && -x "$find_helper" ]] \
     || fail 'Xwayland socket enumeration helper is not immutable'
   remote_namespace_test "$pid" no "$find_helper" /tmp/.X11-unix \
-    -mindepth 1 -maxdepth 1 -type s ! -name X0 -print -quit
+    -mindepth 1 -maxdepth 1 -type s ! -name "X${display#:}" -print -quit
 }
 
 remote_namespace_first_wayland_socket() {
@@ -1092,10 +1102,10 @@ remote_assert_pid_namespace_hides_compositor() {
 }
 
 remote_assert_game_display_namespace() {
-  local pid="$1" runtime="$2" extra_x11_socket wayland_socket
-  remote_namespace_test "$pid" no test -S /tmp/.X11-unix/X0 \
+  local pid="$1" runtime="$2" display="$3" extra_x11_socket wayland_socket
+  remote_namespace_test "$pid" no test -S "/tmp/.X11-unix/X${display#:}" \
     || fail 'Xwayland display is not visible inside the live game unit'
-  extra_x11_socket="$(remote_namespace_first_extra_x11_socket "$pid")" \
+  extra_x11_socket="$(remote_namespace_first_extra_x11_socket "$pid" "$display")" \
     || fail 'Xwayland socket enumeration failed inside the live game unit'
   [[ -z "$extra_x11_socket" ]] || fail 'live game unit can access an unapproved X11 socket'
   if remote_namespace_test "$pid" no test -e "$runtime/$COMPOSITOR_WAYLAND_ALIAS"; then
@@ -1139,7 +1149,7 @@ remote_high_refresh_performance_gate() {
 }
 
 remote_compositor_gate() {
-  local runtime_user="$1" uid gid runtime stable target control_metadata directory_metadata
+  local runtime_user="$1" uid gid runtime stable target control_metadata directory_metadata display
   local compositor_environment sunshine_environment sunshine_inaccessible korrid_environment
   local execstart running declared declared_link declared_real running_target package_root swaymsg outputs render_device render_real render_driver token dev_sys dev_stat jq_helper
   local sunshine_pid sunshine_private_pids sway_pid compositor_config compositor_config_metadata configured_mode
@@ -1165,7 +1175,8 @@ remote_compositor_gate() {
   target="$(readlink -- "$stable")" || fail 'stable Wayland display alias target is unavailable'
   [[ "$target" =~ ^wayland-[0-9]+$ && -S "$runtime/$target" ]] \
     || fail 'stable Wayland display alias does not name a live numeric socket'
-  [[ -S /tmp/.X11-unix/X0 ]] || fail 'Xwayland display :0 is absent'
+  display="$(remote_selected_xwayland_display)"
+  [[ -S "/tmp/.X11-unix/X${display#:}" ]] || fail "Xwayland display $display is absent"
 
   compositor_environment="$(systemctl show korri-compositor.service -p Environment --value 2>/dev/null)" \
     || fail 'compositor environment is unavailable'
@@ -1301,7 +1312,7 @@ remote_compositor_gate() {
 }
 
 remote_compositor_game_gate() {
-  local runtime_user="$1" uid game_units unit pid process_uid inaccessible runtime private_pids sway_pid game_environment bind_paths
+  local runtime_user="$1" uid game_units unit pid process_uid inaccessible runtime private_pids sway_pid game_environment bind_paths display
   uid="$(id -u "$runtime_user")" || fail 'runtime user is unavailable for game compositor validation'
   runtime="/run/user/$uid"
   game_units="$(systemctl list-units --type=service --state=activating,active,reloading,deactivating \
@@ -1320,25 +1331,26 @@ remote_compositor_game_gate() {
     || fail 'live game unit inaccessible paths are unavailable'
   [[ " $inaccessible " == *" $COMPOSITOR_CONTROL_DIRECTORY "* ]] \
     || fail 'live game unit lacks the compositor control denial path'
-  [[ " $inaccessible " == *" $runtime "* ]] \
+  [[ " $inaccessible " == *" /run/user "* ]] \
     || fail 'live game unit lacks the runtime-directory denial path'
+  display="$(remote_selected_xwayland_display)"
   game_environment="$(systemctl show "$unit" -p Environment --value 2>/dev/null)" \
     || fail 'live game unit environment is unavailable'
-  [[ " $game_environment " == *' DISPLAY=:0 '* && " $game_environment " == *' XDG_SESSION_TYPE=x11 '* ]] \
+  [[ " $game_environment " == *" DISPLAY=$display "* && " $game_environment " == *' XDG_SESSION_TYPE=x11 '* ]] \
     || fail 'live game unit lacks the exact Xwayland environment'
   [[ " $game_environment " != *' WAYLAND_DISPLAY='* && " $game_environment " != *' SWAYSOCK='* \
     && " $game_environment " != *' XDG_RUNTIME_DIR='* ]] \
     || fail 'live game unit received native compositor access environment'
   bind_paths="$(systemctl show "$unit" -p BindReadOnlyPaths --value 2>/dev/null)" \
     || fail 'live game unit Xwayland bind state is unavailable'
-  [[ " $bind_paths " == *" /tmp/.X11-unix/X0:/tmp/.X11-unix/X0:rbind "* ]] \
-    || fail 'live game unit lacks the exact read-only Xwayland X0 socket bind'
+  [[ " $bind_paths " == *" /tmp/.X11-unix/X${display#:}:/tmp/.X11-unix/X${display#:}:rbind "* ]] \
+    || fail 'live game unit lacks the selected read-only Xwayland socket bind'
   [[ " $bind_paths " != *" /tmp/.X11-unix:/tmp/.X11-unix:"* ]] \
     || fail 'live game unit binds the complete X11 socket directory'
   private_pids="$(systemctl show "$unit" -p PrivatePIDs --value 2>/dev/null)" \
     || fail 'live game unit PID namespace state is unavailable'
   [[ "$private_pids" == yes ]] || fail 'live game unit does not have a private PID namespace'
-  remote_assert_game_display_namespace "$pid" "$runtime"
+  remote_assert_game_display_namespace "$pid" "$runtime" "$display"
   sway_pid="$(systemctl show korri-compositor.service -p MainPID --value 2>/dev/null)" \
     || fail 'compositor PID is unavailable for game namespace validation'
   [[ "$sway_pid" =~ ^[1-9][0-9]*$ ]] || fail 'compositor PID is invalid for game namespace validation'

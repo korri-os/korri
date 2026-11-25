@@ -10,6 +10,19 @@
 let
   cfg = config.services.korriLinuxHost;
   nested = cfg.compositor.backend == "wayland";
+  nestedSandbox = "${config.services.korriBundle.launcherPackage}/bin/korri-nested-sandbox";
+  # Check the generated kernel config, not a packaging hint. Manual phone
+  # configs and nixpkgs kernels must meet exactly the same boundary.
+  kernelConfig = lib.splitString "\n" (
+    builtins.readFile config.boot.kernelPackages.kernel.configfile
+  );
+  defaultLsm = lib.removeSuffix "\"" (
+    lib.removePrefix "CONFIG_LSM=\"" (lib.findFirst (lib.hasPrefix "CONFIG_LSM=") "" kernelConfig)
+  );
+  activeLsm = lib.foldl' (
+    value: parameter:
+    if lib.hasPrefix "lsm=" parameter then lib.removePrefix "lsm=" parameter else value
+  ) defaultLsm config.boot.kernelParams;
   noLocalInput =
     !config.services.korriLinuxInput.provider.enable && !config.services.korriLinuxInput.inputd.enable;
   sway = import ./sway-activity.nix { inherit pkgs; };
@@ -391,6 +404,27 @@ in
     assertions = [
       {
         assertion =
+          !nested
+          || (
+            builtins.elem "CONFIG_SECURITY_LANDLOCK=y" kernelConfig
+            && builtins.elem "landlock" (lib.splitString "," activeLsm)
+          );
+        message = "Nested Wayland requires CONFIG_SECURITY_LANDLOCK=y and landlock in the active lsm= list (or CONFIG_LSM default).";
+      }
+      {
+        assertion =
+          !nested
+          || (
+            (config.users.groups.korri-parent-wayland.members or [ ]) == [ ]
+            && lib.all (
+              user:
+              user.group != "korri-parent-wayland" && !(builtins.elem "korri-parent-wayland" user.extraGroups)
+            ) (builtins.attrValues config.users.users)
+          );
+        message = "The parent Wayland group must belong only to the compositor service, never the runtime account.";
+      }
+      {
+        assertion =
           let
             user = config.users.users.${cfg.runtimeUser} or { };
             group = config.users.groups.${cfg.runtimeGroup} or { };
@@ -532,6 +566,26 @@ in
     # none (contracts/settings), so a device carries every glibc locale.
     i18n.supportedLocales = [ "all" ];
 
+    users.groups.korri-parent-wayland = lib.mkIf nested { };
+    systemd.services.korrid.environment.KORRI_NESTED_SANDBOX = lib.mkIf nested nestedSandbox;
+    systemd.services.korri-plugin-host =
+      lib.mkIf (nested && (config.services.korri.pluginHost.enable or false))
+        {
+          after = [ "korri-compositor.service" ];
+          requires = [ "korri-compositor.service" ];
+          environment = {
+            KORRI_NESTED_SANDBOX = nestedSandbox;
+            KORRI_NESTED_X11_ENV = xwaylandEnvironment;
+          };
+        };
+    systemd.services.korri-plugin-admin =
+      lib.mkIf (nested && (config.services.korri.pluginHost.enable or false))
+        {
+          environment = {
+            KORRI_NESTED_SANDBOX = nestedSandbox;
+            KORRI_NESTED_X11_ENV = xwaylandEnvironment;
+          };
+        };
     users.users.${cfg.runtimeUser} = {
       uid = lib.mkDefault cfg.runtimeUid;
       group = lib.mkDefault cfg.runtimeGroup;
@@ -691,14 +745,18 @@ in
           "video"
           "render"
         ]
-        ++ lib.optional (cfg.compositor.backend == "drm") "seat";
+        ++ lib.optional (cfg.compositor.backend == "drm") "seat"
+        ++ lib.optional nested "korri-parent-wayland";
         RuntimeDirectory = "korri-compositor";
         RuntimeDirectoryMode = "0750";
         ExecStartPre = [
           "+${cleanupCompositorSockets}"
           waitForRenderDevice
         ]
-        ++ lib.optional nested waitForParentWayland;
+        ++ lib.optionals nested [
+          waitForParentWayland
+          "+${pkgs.util-linux}/bin/setpriv --reuid=${toString cfg.runtimeUid} --regid=${toString cfg.runtimeGid} --init-groups ${nestedSandbox} --check-parent-isolation ${cfg.compositor.parentSocket}"
+        ];
         ExecStart = resolveDrmDevice;
         ExecStartPost = [
           publishWaylandSocket

@@ -702,6 +702,7 @@ pub struct SystemdLaunchUnitBackend {
     compositor_wayland_socket: Option<PathBuf>,
     /// Native ALSA conf.d for Pulse-enabled games (KORRID_GAME_ALSA_CONFIG).
     game_alsa_config: Option<PathBuf>,
+    nested_sandbox: Option<PathBuf>,
     diagnostics_root: PathBuf,
     helper_timeout: Duration,
     /// setfacl, for a lifecycle viewer's runtime directory (KORRID_SETFACL).
@@ -1333,6 +1334,7 @@ impl SystemdLaunchUnitBackend {
             certificate_control_directory,
             compositor_wayland_socket: None,
             game_alsa_config: None,
+            nested_sandbox: None,
             diagnostics_root: PathBuf::from("/run/korrid/launches"),
             helper_timeout,
             acl_editor: None,
@@ -1398,6 +1400,7 @@ impl SystemdLaunchUnitBackend {
             certificate_control_directory,
             compositor_wayland_socket: None,
             game_alsa_config: None,
+            nested_sandbox: None,
             diagnostics_root: PathBuf::from("/run/korrid/launches"),
             helper_timeout: DEFAULT_HELPER_TIMEOUT,
             acl_editor: None,
@@ -1407,6 +1410,25 @@ impl SystemdLaunchUnitBackend {
         )
         .with_acl_editor(std::env::var_os("KORRID_SETFACL").map(PathBuf::from))
         .with_game_alsa_config(std::env::var_os("KORRID_GAME_ALSA_CONFIG").map(PathBuf::from))
+        .with_nested_sandbox(std::env::var_os("KORRI_NESTED_SANDBOX").map(PathBuf::from))
+    }
+
+    pub(super) fn with_nested_sandbox(mut self, wrapper: Option<PathBuf>) -> Self {
+        self.nested_sandbox = wrapper;
+        self
+    }
+
+    fn nested_exec_prefix(&self) -> Result<Vec<String>, LaunchUnitError> {
+        match &self.nested_sandbox {
+            None => Ok(vec![]),
+            Some(path) if valid_protected_path(path) && path.starts_with("/nix/store") => {
+                Ok(vec![path.to_string_lossy().into_owned()])
+            }
+            Some(_) => Err(LaunchUnitError::new(
+                LaunchUnitErrorKind::InvalidConfiguration,
+                "nested sandbox must be an immutable absolute executable",
+            )),
+        }
     }
 
     pub(super) fn with_game_alsa_config(mut self, config: Option<PathBuf>) -> Self {
@@ -1698,6 +1720,7 @@ impl SystemdLaunchUnitBackend {
         )?);
         arguments.extend(Self::process_environment(environment, sandbox.modifiers));
         arguments.push("--".into());
+        arguments.extend(self.nested_exec_prefix()?);
         arguments.extend(configured_command.iter().cloned());
         Ok(arguments)
     }
@@ -2090,7 +2113,9 @@ impl SystemdLaunchUnitBackend {
                 unset.into_iter().collect::<Vec<_>>().join(" ")
             ));
         }
-        arguments.extend(["--".into(), "/bin/sh".into(), "-c".into(), run.into()]);
+        arguments.push("--".into());
+        arguments.extend(self.nested_exec_prefix()?);
+        arguments.extend(["/bin/sh".into(), "-c".into(), run.into()]);
         Ok(arguments)
     }
 
@@ -3393,6 +3418,52 @@ mod tests {
     /// No fallback read: a sandbox record must say whether its game unit
     /// reaches a Steam engine host.
     #[test]
+    fn nested_exec_fences_games_and_hooks_without_changing_ip_networking() {
+        let wrapper = PathBuf::from(
+            "/nix/store/00000000000000000000000000000000-inputd/bin/korri-nested-sandbox",
+        );
+        let backend = SystemdLaunchUnitBackend::with_timeout(
+            "/nix/store/systemd/bin/systemd-run".into(),
+            "/nix/store/systemd/bin/systemctl".into(),
+            1001,
+            1001,
+            Duration::from_secs(10),
+        )
+        .unwrap()
+        .with_nested_sandbox(Some(wrapper.clone()));
+        let command = vec!["/bin/true".into()];
+        let env = BTreeMap::from([("DISPLAY".into(), ":7".into())]);
+        let args = backend
+            .launch_arguments("0123456789abcdef0123456789abcdef", &command, &env)
+            .unwrap();
+        let separator = args.iter().position(|s| s == "--").unwrap();
+        assert_eq!(
+            &args[separator + 1..],
+            &[wrapper.to_string_lossy().into_owned(), "/bin/true".into()]
+        );
+        let hook = backend
+            .hook_arguments(
+                "0123456789abcdef0123456789abcdef",
+                0,
+                &command,
+                "true",
+                Duration::from_secs(5),
+                &env,
+            )
+            .unwrap();
+        let separator = hook.iter().position(|s| s == "--").unwrap();
+        assert_eq!(hook[separator + 1], wrapper.to_string_lossy());
+        assert_eq!(hook[separator + 2], "/bin/sh");
+        for args in [args, hook] {
+            assert!(!args
+                .iter()
+                .any(|s| s.contains("PrivateNetwork") || s.contains("NetworkNamespacePath")));
+            assert!(!args.iter().any(|s| s.contains("korri-parent-wayland")));
+            assert!(args.iter().any(|s| s.contains("/tmp/.X11-unix/X7")));
+        }
+    }
+
+    #[test]
     fn a_sandbox_without_steam_engine_is_refused() {
         let old = serde_json::json!({
             "netplayConfigSource": null,
@@ -3881,10 +3952,13 @@ mod tests {
             .launch_arguments(
                 LAUNCH_ID,
                 &["/games/viewer".into()],
-                &BTreeMap::from([(
-                    "PULSE_SERVER".into(),
-                    "unix:/run/korri-game-audio/native".into(),
-                )]),
+                &BTreeMap::from([
+                    ("DISPLAY".into(), ":7".into()),
+                    (
+                        "PULSE_SERVER".into(),
+                        "unix:/run/korri-game-audio/native".into(),
+                    ),
+                ]),
             )
             .unwrap();
         let binds = launch
@@ -3893,7 +3967,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             binds,
-            "/tmp/.X11-unix/X0 /run/user/2001/pulse:/run/korri-game-audio /nix/store/abc-korri-game-alsa:/etc/alsa/conf.d"
+            "/tmp/.X11-unix/X7 /run/user/2001/pulse:/run/korri-game-audio /nix/store/abc-korri-game-alsa:/etc/alsa/conf.d"
         );
         let paths = launch
             .iter()
