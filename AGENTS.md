@@ -173,7 +173,7 @@ repositories, and no Korri client ships an outside repository address.
   browser and no separate web service runs on a Linux device; do not bring one
   back. ADR 0096 records one amendment: korrid itself serves a web screen to a
   browser on another machine, on a second listener, and the loopback listener
-  and its guard do not change. The
+  and its guard do not change. ADR 0100 permits nested Sway on devices that are also someone’s phone or desktop. The
   shell runs as its own unprivileged system user (`korri-shell`, in
   `korri-shell.service`), never as root, and never opens `/dev/input`.
 - Surfaces are hardware-blind: they receive semantic buttons (`up`, `confirm`,

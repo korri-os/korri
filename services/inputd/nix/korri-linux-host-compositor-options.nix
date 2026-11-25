@@ -13,8 +13,21 @@
     type = lib.types.enum [
       "headless"
       "drm"
+      "wayland"
     ];
     default = "headless";
+  };
+  parentSocket = lib.mkOption {
+    type = lib.types.nullOr lib.types.str;
+    default = null;
+    description = ''
+      Absolute parent Wayland socket (WAYLAND_DISPLAY) for the wayland backend,
+      as proved by the Denial nested spike on 2026-11-25. The host must grant
+      runtimeUser traverse access to the parent runtime directory and read/write
+      access to this socket, including after the parent recreates it. Korri
+      does not change another user's files. The parent owns the output size;
+      configured display modes are not applied in this backend.
+    '';
   };
   drmDevice = lib.mkOption {
     type = lib.types.nullOr lib.types.str;

@@ -86,6 +86,20 @@ let
       }
     ];
   };
+  nested = evaluate {
+    services.korriLinuxHost.compositor = {
+      backend = "wayland";
+      parentSocket = "/run/user/1001/wayland-1";
+    };
+  };
+  nestedCompositor = nested.config.systemd.services.korri-compositor;
+  missingParent = evaluate { services.korriLinuxHost.compositor.backend = "wayland"; };
+  invalidParent = evaluate {
+    services.korriLinuxHost.compositor = {
+      backend = "wayland";
+      parentSocket = "/run/user/1001/../wayland-1";
+    };
+  };
   physical = evaluate {
     services.korriLinuxHost.compositor = {
       backend = "drm";
@@ -164,6 +178,23 @@ let
   physicalCompositor = physical.config.systemd.services.korri-compositor;
   validationAction = cfg.services.korriLinuxInput.inputd.actions.workspace-next.command;
 in
+assert allAssertionsPass nested;
+assert nestedCompositor.environment.WLR_BACKENDS == "wayland";
+assert nestedCompositor.environment.WAYLAND_DISPLAY == "/run/user/1001/wayland-1";
+assert nestedCompositor.environment.KORRI_COMPOSITOR_OUTPUT_NAME == "WL-1";
+assert !(nestedCompositor.environment ? KORRI_COMPOSITOR_OUTPUT_WIDTH);
+assert !(nestedCompositor.environment ? KORRI_COMPOSITOR_OUTPUT_HEIGHT);
+assert lib.hasInfix ''workspace "korri:game:active" output WL-1'' (swayText nested);
+assert !(lib.hasInfix "HEADLESS-1" (swayText nested));
+assert !(lib.hasInfix " mode " (swayText nested));
+assert !nested.config.services.seatd.enable;
+assert nestedCompositor.serviceConfig.Restart == "always";
+assert nestedCompositor.startLimitIntervalSec == 0;
+assert lib.any (
+  script: lib.hasInfix "korri-wait-for-parent-wayland" (toString script)
+) nestedCompositor.serviceConfig.ExecStartPre;
+assert hasFailedAssertion "Wayland compositor requires" missingParent;
+assert hasFailedAssertion "Wayland compositor requires" invalidParent;
 assert allAssertionsPass valid;
 assert allAssertionsPass touchMapped;
 assert
@@ -358,6 +389,8 @@ pkgs.runCommand "korri-linux-host-module-check"
     nativeBuildInputs = [
       pkgs.systemd
       pkgs.python3
+      pkgs.shellcheck
+      pkgs.jq
     ];
     passthru.seatVmTest = import ./input-seat-core-vm-test.nix {
       inherit
@@ -371,6 +404,34 @@ pkgs.runCommand "korri-linux-host-module-check"
     };
   }
   ''
+      shellcheck ${
+        lib.concatStringsSep " " (
+          map toString (
+            nestedCompositor.serviceConfig.ExecStartPost
+            ++ [
+              (lib.last nestedCompositor.serviceConfig.ExecStartPre)
+            ]
+          )
+        )
+      }
+      python3 - ${builtins.elemAt nestedCompositor.serviceConfig.ExecStartPost 1} <<'PY'
+    import json, re, subprocess, sys
+    # Exercise the shipped readiness predicate with the spike's real size.
+    script = open(sys.argv[1]).read()
+    predicate, = re.findall(r"'(\.\[\] \| select\([^\n]+)'", script)
+    def ready(nested, name="WL-1", active=True, width=486, height=1037):
+        output = [{"name": name, "active": active, "current_mode": {"width": width, "height": height}}]
+        return subprocess.run(["jq", "-e", "--arg", "name", "WL-1", "--argjson", "nested", json.dumps(nested),
+                               "--argjson", "width", "1216", "--argjson", "height", "2688", predicate],
+                              input=json.dumps(output), text=True, capture_output=True).returncode == 0
+    assert ready(True)
+    assert not ready(False)
+    assert ready(False, width=1216, height=2688)
+    assert not ready(True, active=False)
+    assert not ready(True, name="HEADLESS-1")
+    # The relaxed geometry must not remove either socket fence.
+    assert '-S' in script and '/korri-wayland' in script and '/tmp/.X11-unix/X0' in script
+    PY
       udevadm verify --resolve-names=never --no-style ${seatRules}/lib/udev/rules.d/99-z-korri-input-seat.rules
       python3 - ${seatRules}/lib/udev/rules.d/99-z-korri-input-seat.rules <<'PY'
     import re, sys

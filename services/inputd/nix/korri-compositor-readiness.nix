@@ -30,8 +30,15 @@ let
   waitForCompositor = pkgs.writeShellScript "korri-wait-for-compositor" ''
     set -eu
     output_name="''${KORRI_COMPOSITOR_OUTPUT_NAME:?}"
-    output_width="''${KORRI_COMPOSITOR_OUTPUT_WIDTH:?}"
-    output_height="''${KORRI_COMPOSITOR_OUTPUT_HEIGHT:?}"
+    nested=false
+    if [ "''${WLR_BACKENDS:-}" = wayland ]; then
+      nested=true
+      output_width=0
+      output_height=0
+    else
+      output_width="''${KORRI_COMPOSITOR_OUTPUT_WIDTH:?}"
+      output_height="''${KORRI_COMPOSITOR_OUTPUT_HEIGHT:?}"
+    fi
     attempt=0
     while [ "$attempt" -lt 60 ]; do
       ${compositorStillRunning}
@@ -40,9 +47,10 @@ let
         outputs="$(${pkgs.sway}/bin/swaymsg -s ${lib.escapeShellArg compositorControlSocket} -t get_outputs -r 2>/dev/null || true)"
         if printf '%s\n' "$outputs" | ${pkgs.jq}/bin/jq -e \
           --arg name "$output_name" \
+          --argjson nested "$nested" \
           --argjson width "$output_width" \
           --argjson height "$output_height" \
-          '.[] | select(.name == $name and .active == true and .current_mode.width == $width and .current_mode.height == $height)' \
+          '.[] | select(.name == $name and .active == true and ($nested or (.current_mode.width == $width and .current_mode.height == $height)))' \
           >/dev/null; then
           exit 0
         fi
@@ -50,7 +58,7 @@ let
       attempt=$((attempt + 1))
       ${pkgs.coreutils}/bin/sleep 0.25
     done
-    echo "Sway output $output_name did not become active at ''${output_width}x$output_height" >&2
+    echo "Sway output $output_name did not become ready (nested=$nested, expected size ''${output_width}x$output_height)" >&2
     exit 1
   '';
 in

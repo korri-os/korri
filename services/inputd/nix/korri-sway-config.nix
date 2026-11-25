@@ -39,7 +39,7 @@ let
     ''}
     ${lib.removeSuffix "\n" (
       lib.concatMapStringsSep "\n" (display: ''
-        output ${display.name} mode ${display.mode}
+        ${lib.optionalString (cfg.compositor.backend != "wayland") "output ${display.name} mode ${display.mode}"}
         output ${display.name} bg #000000 solid_color${
           lib.optionalString (
             builtins.length cfg.compositor.displays > 1

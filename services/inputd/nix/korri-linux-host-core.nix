@@ -9,6 +9,7 @@
 }:
 let
   cfg = config.services.korriLinuxHost;
+  nested = cfg.compositor.backend == "wayland";
   noLocalInput =
     !config.services.korriLinuxInput.provider.enable && !config.services.korriLinuxInput.inputd.enable;
   sway = import ./sway-activity.nix { inherit pkgs; };
@@ -184,6 +185,19 @@ let
       ${pkgs.coreutils}/bin/sleep 0.1
     done
     echo "render node $device did not become usable" >&2
+    exit 1
+  '';
+  # The parent session and its host-owned ACL may appear well after boot.
+  # A bounded attempt plus unlimited slow retries also covers socket replacement.
+  waitForParentWayland = pkgs.writeShellScript "korri-wait-for-parent-wayland" ''
+    set -eu
+    for _ in $(${pkgs.coreutils}/bin/seq 1 300); do
+      if [ -S "$WAYLAND_DISPLAY" ] && [ -r "$WAYLAND_DISPLAY" ] && [ -w "$WAYLAND_DISPLAY" ]; then
+        exit 0
+      fi
+      ${pkgs.coreutils}/bin/sleep 0.1
+    done
+    echo "parent Wayland socket $WAYLAND_DISPLAY did not become usable" >&2
     exit 1
   '';
   publishWaylandSocket = pkgs.writeShellScript "korri-publish-wayland-socket" ''
@@ -423,6 +437,11 @@ in
       }
       {
         assertion =
+          !nested || (cfg.compositor.parentSocket != null && validAbsolutePath cfg.compositor.parentSocket);
+        message = "services.korriLinuxHost Wayland compositor requires a normalized absolute parentSocket without whitespace.";
+      }
+      {
+        assertion =
           cfg.compositor.backend == "drm"
           || (!cfg.compositor.localInput.enable && cfg.compositor.allowedInputIdentifiers == [ ]);
         message = "services.korriLinuxHost compositor input requires the DRM backend.";
@@ -566,7 +585,7 @@ in
     systemd.services.korri-compositor = {
       description = "Korri Sway compositor";
       wantedBy = [ "multi-user.target" ];
-      startLimitIntervalSec = 120;
+      startLimitIntervalSec = if nested then 0 else 120;
       startLimitBurst = 60;
       wants = [ "korrid.service" ];
       requires = [
@@ -598,12 +617,18 @@ in
         KORRI_WAYLAND_DISPLAY = waylandDisplay;
         KORRI_SWAY_CONFIG = swayConfig;
         KORRI_COMPOSITOR_OUTPUT_NAME = cfg.compositor.mainDisplay;
-        KORRI_COMPOSITOR_OUTPUT_WIDTH = compositorWidth;
-        KORRI_COMPOSITOR_OUTPUT_HEIGHT = compositorHeight;
         WLR_RENDERER = cfg.compositor.renderer;
         WLR_RENDER_DRM_DEVICE = cfg.compositor.renderDevice;
         KORRI_RENDER_DEVICE = cfg.compositor.renderDevice;
         WLR_NO_HARDWARE_CURSORS = "1";
+      }
+      // lib.optionalAttrs (!nested) {
+        KORRI_COMPOSITOR_OUTPUT_WIDTH = compositorWidth;
+        KORRI_COMPOSITOR_OUTPUT_HEIGHT = compositorHeight;
+      }
+      // lib.optionalAttrs nested {
+        WLR_BACKENDS = "wayland";
+        WAYLAND_DISPLAY = cfg.compositor.parentSocket;
       }
       // lib.optionalAttrs (cfg.compositor.backend == "headless") {
         WLR_BACKENDS = "headless";
@@ -632,7 +657,8 @@ in
         ExecStartPre = [
           "+${cleanupCompositorSockets}"
           waitForRenderDevice
-        ];
+        ]
+        ++ lib.optional nested waitForParentWayland;
         ExecStart = resolveDrmDevice;
         ExecStartPost = [
           publishWaylandSocket
@@ -642,7 +668,7 @@ in
           waitForCompositor
         ];
         ExecStopPost = "+${cleanupCompositorSockets}";
-        Restart = "on-failure";
+        Restart = if nested then "always" else "on-failure";
         RestartSec = 2;
         UMask = "0007";
         NoNewPrivileges = true;
