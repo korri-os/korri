@@ -32,6 +32,15 @@ pub struct HostConfigError {
 }
 
 impl HostConfig {
+    /// PID 1 supplies Sway's published DISPLAY. It is a runtime fact, not a
+    /// device-config preference, and applies to games and netplay alike.
+    pub(super) fn with_compositor_display(mut self, display: Option<String>) -> Self {
+        if let Some(display) = display {
+            self.environment.insert("DISPLAY".into(), display);
+        }
+        self
+    }
+
     pub fn read(path: &Path) -> Result<Self, HostConfigError> {
         let contents = fs::read_to_string(path).map_err(|error| HostConfigError {
             path: path.display().to_string(),
@@ -59,6 +68,20 @@ impl HostConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compositor_display_replaces_the_configured_launch_display() {
+        let config = HostConfig {
+            label: "nested".into(),
+            games: Vec::new(),
+            environment: BTreeMap::from([("DISPLAY".into(), ":0".into())]),
+        }
+        .with_compositor_display(Some(":7".into()));
+        assert_eq!(
+            config.environment.get("DISPLAY").map(String::as_str),
+            Some(":7")
+        );
+    }
 
     #[test]
     fn reads_an_empty_catalog_and_environment() {

@@ -176,6 +176,11 @@ let
     eventGid = 1000;
   };
   physicalCompositor = physical.config.systemd.services.korri-compositor;
+  readiness = import ./korri-compositor-readiness.nix {
+    inherit lib pkgs;
+    runtimeDir = "/run/user/1000";
+    runtimeUid = 1000;
+  };
   validationAction = cfg.services.korriLinuxInput.inputd.actions.workspace-next.command;
 in
 assert allAssertionsPass nested;
@@ -190,6 +195,11 @@ assert !(lib.hasInfix " mode " (swayText nested));
 assert !nested.config.services.seatd.enable;
 assert nestedCompositor.serviceConfig.Restart == "always";
 assert nestedCompositor.startLimitIntervalSec == 0;
+assert lib.hasSuffix "/bin/sleep 10" (lib.head nestedCompositor.serviceConfig.ExecStopPost);
+assert
+  nested.config.systemd.services.korrid.serviceConfig.EnvironmentFile == [
+    "/run/korri-compositor/xwayland.env"
+  ];
 assert lib.any (
   script: lib.hasInfix "korri-wait-for-parent-wayland" (toString script)
 ) nestedCompositor.serviceConfig.ExecStartPre;
@@ -410,6 +420,8 @@ pkgs.runCommand "korri-linux-host-module-check"
             nestedCompositor.serviceConfig.ExecStartPost
             ++ [
               (lib.last nestedCompositor.serviceConfig.ExecStartPre)
+              readiness.publishXwaylandDisplay
+              (lib.removePrefix "+" (lib.last nestedCompositor.serviceConfig.ExecStopPost))
             ]
           )
         )
@@ -430,7 +442,9 @@ pkgs.runCommand "korri-linux-host-module-check"
     assert not ready(True, active=False)
     assert not ready(True, name="HEADLESS-1")
     # The relaxed geometry must not remove either socket fence.
-    assert '-S' in script and '/korri-wayland' in script and '/tmp/.X11-unix/X0' in script
+    assert '-S' in script and '/korri-wayland' in script and 'xwayland.env' in script
+    assert '[ -S "$xwayland_socket" ]' in script
+    assert '/tmp/.X11-unix/X0' not in script
     PY
       udevadm verify --resolve-names=never --no-style ${seatRules}/lib/udev/rules.d/99-z-korri-input-seat.rules
       python3 - ${seatRules}/lib/udev/rules.d/99-z-korri-input-seat.rules <<'PY'

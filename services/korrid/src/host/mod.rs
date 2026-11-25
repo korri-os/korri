@@ -397,7 +397,8 @@ impl HostRuntime {
         units: Arc<dyn LaunchUnitBackend>,
     ) -> Self {
         let native_activity = native.clone();
-        let config = HostConfig::read(path);
+        let config = HostConfig::read(path)
+            .map(|config| config.with_compositor_display(std::env::var("DISPLAY").ok()));
         let socket = std::env::var_os("KORRID_INPUT_SEAT_CONTROL_SOCKET")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("/run/korri-input-seat/control.sock"));

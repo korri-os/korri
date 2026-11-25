@@ -1690,7 +1690,12 @@ impl SystemdLaunchUnitBackend {
             // bounds only game termination, not after-hooks or save capture.
             "--property=TimeoutStopSec=30s".into(),
         ];
-        arguments.extend(self.sandbox_properties(launch_id, sandbox, AudioSocket::Required)?);
+        arguments.extend(self.sandbox_properties(
+            launch_id,
+            sandbox,
+            AudioSocket::Required,
+            environment,
+        )?);
         arguments.extend(Self::process_environment(environment, sandbox.modifiers));
         arguments.push("--".into());
         arguments.extend(configured_command.iter().cloned());
@@ -1704,18 +1709,31 @@ impl SystemdLaunchUnitBackend {
         launch_id: &str,
         sandbox: &LaunchSandbox,
         audio_socket: AudioSocket,
+        environment: &BTreeMap<String, String>,
     ) -> Result<Vec<String>, LaunchUnitError> {
         let modifiers = sandbox.modifiers;
         // An unwrapped game draws through the compositor's Xwayland display.
         // A modifier such as nested Gamescope runs its own Xwayland and must
         // create a fresh socket in the unit's private /tmp/.X11-unix. A
-        // read-only bind of X0 there turns that directory read-only and
+        // read-only X socket bind there turns that directory read-only and
         // Gamescope finds no free display (it then crashes at start).
-        let mut read_only_binds = if modifiers {
-            String::new()
-        } else {
-            String::from("/tmp/.X11-unix/X0")
-        };
+        let mut read_only_binds = String::new();
+        if !modifiers {
+            if let Some(display) = environment.get("DISPLAY") {
+                let number = display
+                    .strip_prefix(':')
+                    .filter(|number| {
+                        !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
+                    })
+                    .ok_or_else(|| {
+                        LaunchUnitError::new(
+                            LaunchUnitErrorKind::InvalidConfiguration,
+                            "compositor DISPLAY must be a local :N display",
+                        )
+                    })?;
+                read_only_binds = format!("/tmp/.X11-unix/X{number}");
+            }
+        }
         // Physical sound devices bypass the launch's audio gate. Every game
         // and hook unit is denied them, whatever groups the runtime user has.
         let mut hidden_audio = String::from(" -/dev/snd");
@@ -2036,7 +2054,12 @@ impl SystemdLaunchUnitBackend {
         ];
         // Before-hooks run before the launch's audio unit exists and
         // after-hooks after it stopped: no socket then, and no audio.
-        arguments.extend(self.sandbox_properties(launch_id, sandbox, AudioSocket::IfPresent)?);
+        arguments.extend(self.sandbox_properties(
+            launch_id,
+            sandbox,
+            AudioSocket::IfPresent,
+            environment,
+        )?);
         // The game's prepared plan sets these values inside plugin-launch,
         // after the transport defaults. The shell hook has no such wrapper.
         arguments.extend(
@@ -3711,6 +3734,7 @@ mod tests {
                         left_to_sandbox: vec![],
                     },
                     AudioSocket::Required,
+                    &BTreeMap::new(),
                 )
                 .unwrap();
             let hidden = properties
@@ -3800,7 +3824,7 @@ mod tests {
                     .find(|arg| arg.starts_with("--property=BindReadOnlyPaths="))
                     .unwrap();
                 *bind = format!(
-                    "--property=BindReadOnlyPaths=/tmp/.X11-unix/X0 /run/korri-game-audio-{LAUNCH_ID}/native:/run/korri-game-audio/native{}",
+                    "--property=BindReadOnlyPaths=/run/korri-game-audio-{LAUNCH_ID}/native:/run/korri-game-audio/native{}",
                     alsa.as_ref()
                         .map(|path| format!(" {}:/etc/alsa/conf.d", path.display()))
                         .unwrap_or_default()
@@ -3999,6 +4023,38 @@ mod tests {
     }
 
     #[test]
+    fn game_and_hook_bind_the_selected_x_display_not_the_parents_display() {
+        let backend = backend(2001);
+        let command = ["/games/retroarch".into()];
+        let environment = BTreeMap::from([("DISPLAY".into(), ":7".into())]);
+        let game = backend
+            .launch_arguments(LAUNCH_ID, &command, &environment)
+            .unwrap();
+        let hook = backend
+            .hook_arguments_in_sandbox(
+                LAUNCH_ID,
+                0,
+                &command,
+                "true",
+                Duration::from_secs(1),
+                &environment,
+                &LaunchSandbox::new(&command, &environment),
+            )
+            .unwrap();
+        for args in [game, hook] {
+            assert!(args.contains(&"--setenv=DISPLAY=:7".into()));
+            assert!(args.contains(&"--property=BindReadOnlyPaths=/tmp/.X11-unix/X7".into()));
+            assert!(!args.iter().any(|arg| arg.contains("/tmp/.X11-unix/X0")));
+        }
+        for display in [":", ":7/../../other", "localhost:7", ":7 socket"] {
+            let environment = BTreeMap::from([("DISPLAY".into(), display.into())]);
+            assert!(backend
+                .launch_arguments(LAUNCH_ID, &command, &environment)
+                .is_err());
+        }
+    }
+
+    #[test]
     fn absent_or_other_pulse_servers_do_not_add_a_bind() {
         let backend = backend(2001);
         let command = ["/games/retroarch".into()];
@@ -4011,7 +4067,7 @@ mod tests {
                 .filter(|arg| arg.starts_with("--property=BindReadOnlyPaths="))
                 .map(String::as_str)
                 .collect::<Vec<_>>(),
-            ["--property=BindReadOnlyPaths=/tmp/.X11-unix/X0"]
+            ["--property=BindReadOnlyPaths="]
         );
         for value in [
             "",

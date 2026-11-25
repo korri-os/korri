@@ -43,6 +43,7 @@ let
   compositorRefreshRate = builtins.elemAt compositorMode 2;
   compositorReadiness = import ./korri-compositor-readiness.nix {
     inherit lib pkgs runtimeDir;
+    inherit (cfg) runtimeUid;
   };
   inherit (compositorReadiness)
     compositorControlDirectory
@@ -51,9 +52,8 @@ let
     validAbsolutePath
     waitForCompositor
     waylandDisplay
-    xwaylandDisplay
-    xwaylandLock
-    xwaylandSocket
+    xwaylandEnvironment
+    readXwaylandDisplay
     ;
   validationMotion = pkgs.stdenv.mkDerivation {
     pname = "korri-validation-motion";
@@ -80,7 +80,6 @@ let
     label = "${cfg.label}"
 
     [environment]
-    DISPLAY = "${xwaylandDisplay}"
     XDG_SESSION_TYPE = "x11"
     # A game unit is transient, so NixOS's own LOCALE_ARCHIVE never reaches
     # it, and glibc then refuses every locale but C (#646).
@@ -171,6 +170,7 @@ let
         export WLR_DRM_DEVICES
         ;;
     esac
+    unset DISPLAY
     exec ${sway}/bin/sway --unsupported-gpu --config "$KORRI_SWAY_CONFIG"
   '';
   # The executable is product identity; the render node is a hardware fact
@@ -253,31 +253,42 @@ let
       fi
       ${pkgs.coreutils}/bin/rm -f -- "$socket" "$socket.lock"
     done
-    for socket in \
-      ${lib.escapeShellArg compositorControlSocket} \
-      ${lib.escapeShellArg xwaylandSocket}; do
-      if [ -e "$socket" ]; then
-        if ${pkgs.psmisc}/bin/fuser -s "$socket"; then
-          echo "compositor socket is still owned: $socket" >&2
-          exit 1
-        fi
-        ${pkgs.coreutils}/bin/rm -f -- "$socket"
-      fi
-    done
-    if [ -e ${lib.escapeShellArg xwaylandLock} ]; then
-      lock_pid="$(${pkgs.coreutils}/bin/tr -d '[:space:]' < ${lib.escapeShellArg xwaylandLock})"
-      case "$lock_pid" in
-        ""|*[!0-9]*)
-          echo "Xwayland lock has an invalid PID" >&2
-          exit 1
-          ;;
-      esac
-      if [ -e "/proc/$lock_pid" ]; then
-        echo "Xwayland display ${xwaylandDisplay} is still owned by PID $lock_pid" >&2
+    socket=${lib.escapeShellArg compositorControlSocket}
+    if [ -e "$socket" ]; then
+      if ${pkgs.psmisc}/bin/fuser -s "$socket"; then
+        echo "compositor socket is still owned: $socket" >&2
         exit 1
       fi
-      ${pkgs.coreutils}/bin/rm -f -- ${lib.escapeShellArg xwaylandLock}
+      ${pkgs.coreutils}/bin/rm -f -- "$socket"
     fi
+    # Never scan or clean a parent's X display. Only the display published
+    # by this Sway belongs to this service, including after a failed start.
+    if [ -r ${lib.escapeShellArg xwaylandEnvironment} ]; then
+      ${readXwaylandDisplay}
+      if [ -e "$xwayland_socket" ]; then
+        if [ "$(${pkgs.coreutils}/bin/stat -c %u -- "$xwayland_socket")" != ${lib.escapeShellArg (toString cfg.runtimeUid)} ] \
+          || ${pkgs.psmisc}/bin/fuser -s "$xwayland_socket"; then
+          echo "published Xwayland socket is still owned or foreign: $xwayland_socket" >&2
+          exit 1
+        fi
+        ${pkgs.coreutils}/bin/rm -f -- "$xwayland_socket"
+      fi
+      if [ -e "$xwayland_lock" ]; then
+        if [ "$(${pkgs.coreutils}/bin/stat -c %u -- "$xwayland_lock")" != ${lib.escapeShellArg (toString cfg.runtimeUid)} ]; then
+          echo "published Xwayland lock is foreign: $xwayland_lock" >&2
+          exit 1
+        fi
+        lock_pid="$(${pkgs.coreutils}/bin/tr -d '[:space:]' < "$xwayland_lock")"
+        case "$lock_pid" in ""|*[!0-9]*) echo "Xwayland lock has an invalid PID" >&2; exit 1 ;; esac
+        if [ -e "/proc/$lock_pid" ]; then
+          echo "published Xwayland is still owned by PID $lock_pid" >&2
+          exit 1
+        fi
+        ${pkgs.coreutils}/bin/rm -f -- "$xwayland_lock"
+      fi
+      ${pkgs.coreutils}/bin/rm -f -- ${lib.escapeShellArg xwaylandEnvironment}
+    fi
+    ${pkgs.coreutils}/bin/rm -f -- ${lib.escapeShellArg xwaylandEnvironment}.next.*
   '';
   # korrid's grant on the compositor's one published Wayland socket inode,
   # as korri-shell-wayland-access grants the shell's. It runs as the
@@ -564,6 +575,7 @@ in
         }
       ) cfg.compositor.displays
     );
+    systemd.services.korrid.serviceConfig.EnvironmentFile = [ xwaylandEnvironment ];
     systemd.services.korrid.environment.KORRID_COMPOSITOR_WAYLAND_SOCKET =
       "${runtimeDir}/${waylandDisplay}";
     # ADR 0110: korrid captures a still of the paused frame with grim on the
@@ -667,9 +679,13 @@ in
           "-${grantKorridWaylandAccess}"
           waitForCompositor
         ];
-        ExecStopPost = "+${cleanupCompositorSockets}";
+        # Dependency activation can shortcut RestartSec while a required
+        # parent fails. Delay the stop transaction itself to bound that loop.
+        ExecStopPost = lib.optional nested "${pkgs.coreutils}/bin/sleep 10" ++ [
+          "+${cleanupCompositorSockets}"
+        ];
         Restart = if nested then "always" else "on-failure";
-        RestartSec = 2;
+        RestartSec = if nested then 10 else 2;
         UMask = "0007";
         NoNewPrivileges = true;
         CapabilityBoundingSet = [ ];
