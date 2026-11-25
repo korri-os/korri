@@ -682,7 +682,9 @@ in
         WLR_DRM_DEVICES = cfg.compositor.drmDevice;
       };
       serviceConfig = {
-        Type = "simple";
+        # Post-start probes run as this user and signal MAINPID. Wait for
+        # exec/credential setup, not merely PID allocation, before probing.
+        Type = if nested then "exec" else "simple";
         User = cfg.runtimeUser;
         Group = cfg.runtimeGroup;
         SupplementaryGroups = [

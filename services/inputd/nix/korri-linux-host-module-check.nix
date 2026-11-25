@@ -210,6 +210,7 @@ assert lib.all
     "korrid-cli"
     "korrid-control"
   ];
+assert nestedCompositor.serviceConfig.Type == "exec";
 assert nestedCompositor.serviceConfig.RestartSec == 30;
 assert !(builtins.elem "korrid.service" nestedCompositor.wants);
 assert lib.hasSuffix "systemctl --no-block start korrid.service" (
