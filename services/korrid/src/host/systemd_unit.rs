@@ -2546,6 +2546,7 @@ impl SystemdLaunchUnitBackend {
             },
             launches_root: self.diagnostics_root.clone(),
             // The host sees none of korrid's private state or controls.
+            nested_sandbox: self.nested_sandbox.clone(),
             hidden: [
                 &self.private_state_root,
                 &self.control_directory,
@@ -3431,6 +3432,10 @@ mod tests {
         )
         .unwrap()
         .with_nested_sandbox(Some(wrapper.clone()));
+        assert_eq!(
+            backend.steam_engine_units().nested_sandbox.as_deref(),
+            Some(wrapper.as_path())
+        );
         let command = vec!["/bin/true".into()];
         let env = BTreeMap::from([("DISPLAY".into(), ":7".into())]);
         let args = backend

@@ -447,6 +447,7 @@ pub fn unit_arguments(
     identity: &Identity,
     launches_root: &Path,
     hidden: &[PathBuf],
+    nested_sandbox: Option<&Path>,
 ) -> Result<Vec<String>, String> {
     let channel = mode.channel(launches_root);
     for path in [
@@ -457,6 +458,8 @@ pub fn unit_arguments(
     ]
     .into_iter()
     .chain(plan.proton.iter())
+    .map(PathBuf::as_path)
+    .chain(nested_sandbox)
     {
         let text = path.to_str().ok_or("Steam engine path is not UTF-8")?;
         if !path.is_absolute() || text.contains(['%', ' ', '\n', ':']) {
@@ -515,7 +518,17 @@ pub fn unit_arguments(
     for (name, value) in environment(plan) {
         arguments.push(format!("--setenv={name}={value}"));
     }
+    if let Some(wrapper) = nested_sandbox {
+        if !wrapper.starts_with("/nix/store") {
+            return Err("nested sandbox must be an immutable executable".into());
+        }
+        arguments.push("--property=PrivatePIDs=yes".into());
+        arguments.push("--property=InaccessiblePaths=/run/user".into());
+    }
     arguments.push("--".into());
+    if let Some(wrapper) = nested_sandbox {
+        arguments.push(wrapper.display().to_string());
+    }
     arguments.extend(command(plan, mode));
     Ok(arguments)
 }
@@ -535,6 +548,7 @@ pub struct SystemdHostUnits {
     pub identity: Identity,
     pub launches_root: PathBuf,
     pub hidden: Vec<PathBuf>,
+    pub nested_sandbox: Option<PathBuf>,
 }
 
 impl HostUnits for SystemdHostUnits {
@@ -545,6 +559,7 @@ impl HostUnits for SystemdHostUnits {
             &self.identity,
             &self.launches_root,
             &self.hidden,
+            self.nested_sandbox.as_deref(),
         )
         .map_err(io::Error::other)?;
         let output = Process::new(&self.systemd_run)
@@ -762,6 +777,33 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn nested_session_and_job_hosts_enter_the_same_boundary_before_plugin_code() {
+        let wrapper = Path::new("/nix/store/static-sandbox/bin/korri-nested-sandbox");
+        for mode in [
+            Mode::Job { id: "a".repeat(32) },
+            Mode::Session {
+                launch_id: "b".repeat(32),
+            },
+        ] {
+            let args = unit_arguments(
+                &plan(),
+                &mode,
+                &identity(),
+                Path::new("/run/korrid/launches"),
+                &[],
+                Some(wrapper),
+            )
+            .unwrap();
+            let start = args.iter().position(|s| s == "--").unwrap() + 1;
+            assert_eq!(args[start], wrapper.display().to_string());
+            assert_eq!(args[start + 1], plan().host_program.display().to_string());
+            assert!(args.contains(&"--property=PrivatePIDs=yes".into()));
+            assert!(args.contains(&"--property=InaccessiblePaths=/run/user".into()));
+            assert!(!args.iter().any(|s| s.contains("PrivateNetwork")));
+        }
+    }
+
+    #[test]
     fn a_session_host_unit_runs_as_the_game_user_outside_the_game_unit_with_sigkill() {
         let id = "0123456789abcdef0123456789abcdef";
         let mode = Mode::Session {
@@ -773,6 +815,7 @@ pub(crate) mod tests {
             &identity(),
             Path::new("/run/korrid/launches"),
             &["/var/lib/korrid".into(), "/run/korrid".into()],
+            None,
         )
         .unwrap();
         for expected in [
@@ -824,6 +867,7 @@ pub(crate) mod tests {
                 &identity(),
                 Path::new("/run/korrid/launches"),
                 &[],
+                None,
             )
             .unwrap()
         };
@@ -859,7 +903,8 @@ pub(crate) mod tests {
             &mode,
             &identity(),
             Path::new("/run/korrid/launches"),
-            &[]
+            &[],
+            None,
         )
         .is_err());
         assert!(valid_id("fedcba9876543210fedcba9876543210"));

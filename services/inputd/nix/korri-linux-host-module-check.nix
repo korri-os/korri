@@ -123,6 +123,22 @@ let
   };
   nestedCompositor = nested.config.systemd.services.korri-compositor;
   missingParent = evaluate { services.korriLinuxHost.compositor.backend = "wayland"; };
+  unsafeParentPaths =
+    map
+      (
+        parentSocket:
+        evaluate {
+          services.korriLinuxHost.compositor = {
+            backend = "wayland";
+            inherit parentSocket;
+          };
+        }
+      )
+      [
+        "/tmp/parent%t"
+        "/tmp/parent\\socket"
+        "/tmp/'quoted'"
+      ];
   invalidParent = evaluate {
     services.korriLinuxHost.compositor = {
       backend = "wayland";
@@ -261,6 +277,7 @@ assert lib.any (
 ) nestedCompositor.serviceConfig.ExecStartPre;
 assert hasFailedAssertion "Wayland compositor requires" missingParent;
 assert hasFailedAssertion "Wayland compositor requires" invalidParent;
+assert lib.all (hasFailedAssertion "Wayland compositor requires") unsafeParentPaths;
 assert allAssertionsPass valid;
 assert allAssertionsPass touchMapped;
 assert

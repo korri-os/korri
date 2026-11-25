@@ -14,8 +14,11 @@ export CARGO_TARGET_DIR="$ROOT/.cache/inputd-target"
 cd "$ROOT/services/inputd"
 cargo fmt --check
 cargo fmt --manifest-path core/Cargo.toml --check
+cargo fmt --manifest-path nested-sandbox/Cargo.toml --check
 cargo clippy --all-targets -- -D warnings
 cargo clippy --manifest-path core/Cargo.toml --all-targets -- -D warnings
+cargo clippy --manifest-path nested-sandbox/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path nested-sandbox/Cargo.toml --all-targets
 cargo test --all-targets
 cargo build --bin korri-ledger-proof
 cargo test --manifest-path core/Cargo.toml --all-targets

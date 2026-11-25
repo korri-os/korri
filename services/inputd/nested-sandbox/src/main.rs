@@ -76,6 +76,13 @@ fn filesystem_display(display: &str) -> Option<String> {
 }
 
 fn main() {
+    // This executable is static (the Nix build checks PT_INTERP/DT_NEEDED).
+    // Capture the payload environment as data, then keep the helper itself
+    // clear. Only the payload receives loader variables, after restriction.
+    let environment: Vec<_> = std::env::vars_os().collect();
+    for (key, _) in &environment {
+        std::env::remove_var(key);
+    }
     let mut args = std::env::args_os().skip(1);
     let Some(program) = args.next() else {
         eprintln!("usage: korri-nested-sandbox PROGRAM [ARG ...]");
@@ -104,13 +111,18 @@ fn main() {
         std::process::exit(1);
     }
     let mut command = Command::new(program);
-    command.args(args);
+    command
+        .args(args)
+        .env_clear()
+        .envs(environment.iter().cloned());
     // libxcb stops on Landlock's EPERM from its abstract-first attempt.
     // Its standard explicit-path display syntax selects the bound filesystem
     // socket directly; Xlib and x11rb both support this transport spelling.
-    if let Some(display) = std::env::var("DISPLAY")
-        .ok()
-        .and_then(|value| filesystem_display(&value))
+    if let Some(display) = environment
+        .iter()
+        .find(|(key, _)| key == "DISPLAY")
+        .and_then(|(_, value)| value.to_str())
+        .and_then(filesystem_display)
     {
         command.env("DISPLAY", display);
     }

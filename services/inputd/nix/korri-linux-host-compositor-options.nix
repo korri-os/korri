@@ -26,7 +26,9 @@
       the compositor-only korri-parent-wayland group traverse access to the parent runtime directory and read/write
       access to this socket, including after the parent recreates it. Korri
       does not change another user's files. The parent owns the output size;
-      configured display modes are not applied in this backend.
+      configured display modes are not applied in this backend. Paths use only
+      ASCII letters, digits, slash, dot, colon, plus, underscore and hyphen;
+      systemd specifiers and escapes are not accepted.
     '';
   };
   drmDevice = lib.mkOption {

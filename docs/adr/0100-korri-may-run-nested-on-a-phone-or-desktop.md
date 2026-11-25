@@ -83,3 +83,18 @@ Dedicated DRM/headless approval wording and execution are unchanged.
 Follow-up: the viewer's privileged directory-creation step might be narrowed
 so the plugin no longer requires root setup. Plugin changes are not part of
 this implementation.
+
+The first executable at this boundary is a separately built static-musl Rust
+binary. Its build rejects an ELF interpreter or shared-library dependency.
+Loader variables from native units, hooks and plans are captured as payload
+data; the helper clears its environment and applies that data only to the
+payload after Landlock succeeds. An LD_PRELOAD regression uses a real injected
+constructor, including a disabled-ABI run that must never load the constructor.
+Session-mode and job-mode Steam engine hosts enter this same boundary.
+
+Admission and activation resolve the reserved parent group's current GID through
+NSS and reject both its name and numeric form. Privileged Exec* warnings and the
+trusted-plugin exception use the parser's privilege data, including quoted
+ExecCondition=+ commands. The parent socket path accepts only the documented
+safe ASCII path characters; systemd percent specifiers and escapes are rejected
+so preflight and Sway cannot name different sockets.

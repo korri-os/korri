@@ -10,7 +10,7 @@
 let
   cfg = config.services.korriLinuxHost;
   nested = cfg.compositor.backend == "wayland";
-  nestedSandbox = "${config.services.korriBundle.launcherPackage}/bin/korri-nested-sandbox";
+  nestedSandbox = "${pkgs.callPackage ../nested-sandbox/package.nix { }}/bin/korri-nested-sandbox";
   # Check the generated kernel config, not a packaging hint. Manual phone
   # configs and nixpkgs kernels must meet exactly the same boundary.
   kernelConfig = lib.splitString "\n" (
@@ -482,8 +482,13 @@ in
       }
       {
         assertion =
-          !nested || (cfg.compositor.parentSocket != null && validAbsolutePath cfg.compositor.parentSocket);
-        message = "services.korriLinuxHost Wayland compositor requires a normalized absolute parentSocket without whitespace.";
+          !nested
+          || (
+            cfg.compositor.parentSocket != null
+            && validAbsolutePath cfg.compositor.parentSocket
+            && builtins.match "^/[-A-Za-z0-9_./:+]+$" cfg.compositor.parentSocket != null
+          );
+        message = "services.korriLinuxHost Wayland compositor requires a normalized absolute parentSocket using only ASCII letters, digits, slash, dot, colon, plus, underscore and hyphen (no systemd specifiers or escapes).";
       }
       {
         assertion =
