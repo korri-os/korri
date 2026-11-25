@@ -195,6 +195,21 @@ assert !(lib.hasInfix " mode " (swayText nested));
 assert !nested.config.services.seatd.enable;
 assert nestedCompositor.serviceConfig.Restart == "always";
 assert nestedCompositor.startLimitIntervalSec == 0;
+assert lib.all
+  (
+    name:
+    let
+      socket = nested.config.systemd.sockets.${name};
+    in
+    socket.wantedBy == [ ]
+    && socket.unitConfig.DefaultDependencies == false
+    && builtins.elem "korri-compositor.service" socket.bindsTo
+    && builtins.elem "korri-compositor.service" socket.after
+  )
+  [
+    "korrid-cli"
+    "korrid-control"
+  ];
 assert nestedCompositor.serviceConfig.RestartSec == 30;
 assert !(builtins.elem "korrid.service" nestedCompositor.wants);
 assert lib.hasSuffix "systemctl --no-block start korrid.service" (

@@ -598,6 +598,26 @@ in
       BindReadOnlyPaths = [ "-${runtimeDir}/${waylandDisplay}" ];
     };
 
+    # Inputd/person reconnects must not socket-activate korrid and pull a
+    # failing nested compositor past RestartSec. Open these listeners only
+    # after Sway is ready; korrid requires them and restores them on recovery.
+    # Late sockets cannot retain the default Before=sockets.target ordering:
+    # Sway itself waits for a user manager, after basic.target.
+    systemd.sockets = lib.mkIf nested (
+      lib.genAttrs [ "korrid-cli" "korrid-control" ] (_: {
+        wantedBy = lib.mkForce [ ];
+        unitConfig.DefaultDependencies = false;
+        requires = [ "sysinit.target" ];
+        bindsTo = [ "korri-compositor.service" ];
+        after = [
+          "sysinit.target"
+          "korri-compositor.service"
+        ];
+        before = [ "shutdown.target" ];
+        conflicts = [ "shutdown.target" ];
+      })
+    );
+
     systemd.services.korri-compositor = {
       description = "Korri Sway compositor";
       wantedBy = [ "multi-user.target" ];
