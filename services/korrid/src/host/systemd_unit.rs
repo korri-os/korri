@@ -1826,7 +1826,7 @@ impl SystemdLaunchUnitBackend {
             // installed. systemd refuses to start the unit for a missing
             // path unless it has the "-" prefix.
             format!(
-                "--property=InaccessiblePaths={} /run/korrid {} {} {} {}{} {} -{} /run/user/{} -/run/korri-input-seat /dev/uinput /dev/inputplumber/sources{}{}",
+                "--property=InaccessiblePaths={} /run/korrid {} {} {} {}{} {} -{} /run/user -/run/korri-input-seat /dev/uinput /dev/inputplumber/sources{}{}",
                 self.private_state_root.display(),
                 self.control_socket.display(),
                 self.control_directory.display(),
@@ -1835,7 +1835,6 @@ impl SystemdLaunchUnitBackend {
                 self.stream_private_state_root.as_ref().filter(|path| hidden(path.as_path())).map(|path| format!(" -{}", path.display())).unwrap_or_default(),
                 self.compositor_control_directory.display(),
                 self.certificate_control_directory.display(),
-                self.runtime_uid,
                 hidden_audio,
                 if self.stream_viewer || !hidden(Path::new(VIEWER_KEYS)) { String::new() } else { format!(" -{VIEWER_KEYS}") }
             ),
@@ -3747,6 +3746,9 @@ mod tests {
             assert!(hidden
                 .split_whitespace()
                 .any(|path| path == parent.to_str().unwrap()));
+            // A phone grants this UID access to its parent's socket. Neither
+            // an ordinary game nor a modifier gets that other user's runtime.
+            assert!(hidden.split_whitespace().any(|path| path == "/run/user"));
         }
         let helper = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/cli-sandbox.py");
         let result = std::process::Command::new(helper)
