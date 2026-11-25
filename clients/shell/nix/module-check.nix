@@ -52,6 +52,11 @@ let
         startSurface = "velvet";
       };
     }).config;
+  nested =
+    (evaluate {
+      services.korri.shell.enable = true;
+      systemd.services.korri-compositor.environment.WLR_BACKENDS = "wayland";
+    }).config.systemd.services.korri-shell;
   invalidNode =
     node:
     (evaluate {
@@ -67,6 +72,10 @@ let
   installed = korri.packages.${pkgs.stdenv.hostPlatform.system}.korri-shell-surfaces;
   argv = lib.splitString " " service.serviceConfig.ExecStart;
 in
+assert !(builtins.elem "korri-compositor.service" nested.wantedBy);
+assert builtins.elem "korrid.service" nested.wantedBy;
+assert builtins.elem "korri-compositor.service" nested.requires;
+assert builtins.elem "korri-compositor.service" nested.partOf;
 assert builtins.all
   (
     node:

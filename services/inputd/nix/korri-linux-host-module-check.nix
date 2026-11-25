@@ -195,11 +195,13 @@ assert !(lib.hasInfix " mode " (swayText nested));
 assert !nested.config.services.seatd.enable;
 assert nestedCompositor.serviceConfig.Restart == "always";
 assert nestedCompositor.startLimitIntervalSec == 0;
-assert lib.hasSuffix "/bin/sleep 10" (lib.head nestedCompositor.serviceConfig.ExecStopPost);
-assert
-  nested.config.systemd.services.korrid.serviceConfig.EnvironmentFile == [
-    "/run/korri-compositor/xwayland.env"
-  ];
+assert nestedCompositor.serviceConfig.RestartSec == 30;
+assert !(builtins.elem "korrid.service" nestedCompositor.wants);
+assert lib.hasSuffix "systemctl --no-block start korrid.service" (
+  lib.last nestedCompositor.serviceConfig.ExecStartPost
+);
+assert builtins.elem "KORRI_COMPOSITOR_DISPLAY:/run/korri-compositor/xwayland.env"
+  nested.config.systemd.services.korrid.serviceConfig.LoadCredential;
 assert lib.any (
   script: lib.hasInfix "korri-wait-for-parent-wayland" (toString script)
 ) nestedCompositor.serviceConfig.ExecStartPre;
@@ -417,7 +419,7 @@ pkgs.runCommand "korri-linux-host-module-check"
       shellcheck ${
         lib.concatStringsSep " " (
           map toString (
-            nestedCompositor.serviceConfig.ExecStartPost
+            (lib.take 2 nestedCompositor.serviceConfig.ExecStartPost)
             ++ [
               (lib.last nestedCompositor.serviceConfig.ExecStartPre)
               readiness.publishXwaylandDisplay

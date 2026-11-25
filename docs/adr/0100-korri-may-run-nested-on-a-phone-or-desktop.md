@@ -22,7 +22,8 @@ another user's runtime directory or socket. The parent determines the nested
 output's size; readiness still requires Korri's own Wayland socket, Xwayland
 and an active nested output, but not an exact headless mode. Sway chooses a
 free X display. Korri publishes that display for korrid and game launches; it
-never takes over the parent's X display.
+never takes over the parent's X display. korrid receives only that value as
+credential data, not arbitrary compositor-written environment variables.
 
 The 2026-11-25 runtime spike in `asama-vm` on Myoko proved this route inside
 Denial: `WLR_BACKENDS=wayland`, `WAYLAND_DISPLAY=/run/user/1000/wayland-1`,

@@ -15,6 +15,7 @@ let
   cfg = config.services.korri.shell;
   compositor = config.systemd.services.korri-compositor;
   display = compositor.environment.KORRI_WAYLAND_DISPLAY;
+  nested = (compositor.environment.WLR_BACKENDS or "") == "wayland";
   # Use the compositor's selected GPU, including its stable by-path alias.
   renderDevice = compositor.environment.KORRI_RENDER_DEVICE;
   system = pkgs.stdenv.hostPlatform.system;
@@ -137,7 +138,13 @@ in
     systemd.services.korri-shell = {
       description = "Korri native shell";
       # A recovered parent must pull the shell back in after a failed boot job.
-      wantedBy = [ "multi-user.target" ] ++ parents;
+      # A nested compositor recovers korrid only after it becomes ready;
+      # korrid then pulls in this shell. A reverse compositor Wants edge
+      # would force immediate retries when the parent session is unavailable.
+      wantedBy = [
+        "multi-user.target"
+      ]
+      ++ (if nested then lib.remove "korri-compositor.service" parents else parents);
       requires = parents;
       # Not after korrid: korrid orders after network.target, and the screen
       # never waits for the network. The shell waits for korrid's socket.

@@ -59,7 +59,7 @@ pub(super) fn production_effects(
         provision,
         local_seats,
         settings,
-        x_display: std::env::var("DISPLAY").ok(),
+        x_display: crate::host::compositor_display(),
         resolve_files: Arc::new(installed_files),
         units: Arc::new(SystemdLaunchUnitBackend::default().for_stream_viewer()),
         compositor: std::env::var_os("KORRID_COMPOSITOR_CONTROL_SOCKET")
@@ -77,7 +77,7 @@ pub(super) struct ProductionLinuxStreamViewer {
     provision: CertificateProvision,
     local_seats: LocalSeats,
     settings: ViewerSettings,
-    x_display: Option<String>,
+    x_display: Result<Option<String>, String>,
     resolve_files: ResolveFiles,
     units: Arc<dyn LaunchUnitBackend>,
     compositor: Option<SwayCompositorControl>,
@@ -710,6 +710,7 @@ impl ProductionLinuxStreamViewer {
                     "DISPLAY".into(),
                     this.x_display
                         .clone()
+                        .map_err(error)?
                         .ok_or_else(|| error("compositor DISPLAY is unavailable"))?,
                 ),
                 ("HOME".into(), "/home/korri".into()),

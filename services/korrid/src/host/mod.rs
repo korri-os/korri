@@ -12,6 +12,7 @@ pub(crate) use compositor_focus::CompositorControl;
 #[cfg(test)]
 mod client_shape_tests;
 mod config;
+pub(crate) use config::compositor_display;
 pub(crate) mod control;
 #[cfg(feature = "fixture")]
 mod fixture_units;
@@ -397,8 +398,7 @@ impl HostRuntime {
         units: Arc<dyn LaunchUnitBackend>,
     ) -> Self {
         let native_activity = native.clone();
-        let config = HostConfig::read(path)
-            .map(|config| config.with_compositor_display(std::env::var("DISPLAY").ok()));
+        let config = HostConfig::read(path);
         let socket = std::env::var_os("KORRID_INPUT_SEAT_CONTROL_SOCKET")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("/run/korri-input-seat/control.sock"));

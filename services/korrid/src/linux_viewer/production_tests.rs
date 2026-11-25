@@ -365,7 +365,7 @@ esac
     let _sway_peer =
         crate::host::sway_test_peer::SwayTestPeer::start(compositor, root.path().join("sway.sock"));
     let viewer = ProductionLinuxStreamViewer {
-        x_display: Some(":7".into()),
+        x_display: Ok(Some(":7".into())),
         settings: Arc::new(|plugin, display| {
             assert_eq!(plugin, ViewerPlugin::Korri);
             Ok(vec![
@@ -758,7 +758,7 @@ esac
         crate::host::sway_test_peer::SwayTestPeer::start(compositor, root.path().join("sway.sock"));
     let certificate = "-----BEGIN CERTIFICATE-----\nY2VydA==\n-----END CERTIFICATE-----\n";
     let viewer = ProductionLinuxStreamViewer {
-        x_display: Some(":7".into()),
+        x_display: Ok(Some(":7".into())),
         settings: Arc::new(|plugin, _| {
             // The viewer's own runner, never Moonlight's stored settings.
             assert_eq!(plugin.runner(), "@korri:viewer/viewer");
@@ -839,7 +839,7 @@ fn korri_viewer_cleanup_waits_for_its_unit_to_end_and_resets_a_failed_one() {
     use std::sync::atomic::Ordering::SeqCst;
     let units = Arc::new(ViewerUnits::default());
     let viewer = ProductionLinuxStreamViewer {
-        x_display: None,
+        x_display: Ok(None),
         settings: Arc::new(|_, _| Ok(vec![])),
         provision: Arc::new(|_, _| Box::pin(async { Err(LinuxViewerError::new("unused")) })),
         local_seats: Arc::new(|| Box::pin(async { Ok(vec![]) })),
@@ -920,7 +920,7 @@ esac
             .unwrap()
             .for_stream_viewer();
         let viewer = ProductionLinuxStreamViewer {
-            x_display: None,
+            x_display: Ok(None),
             settings: Arc::new(|_, _| Ok(vec![])),
             provision: Arc::new(|_, _| Box::pin(async { Err(LinuxViewerError::new("unused")) })),
             local_seats: Arc::new(|| Box::pin(async { Ok(vec![]) })),

@@ -575,7 +575,11 @@ in
         }
       ) cfg.compositor.displays
     );
-    systemd.services.korrid.serviceConfig.EnvironmentFile = [ xwaylandEnvironment ];
+    # Treat the compositor's publication as data, never an EnvironmentFile:
+    # the runtime user must not inject arbitrary variables into korrid.
+    systemd.services.korrid.serviceConfig.LoadCredential = [
+      "KORRI_COMPOSITOR_DISPLAY:${xwaylandEnvironment}"
+    ];
     systemd.services.korrid.environment.KORRID_COMPOSITOR_WAYLAND_SOCKET =
       "${runtimeDir}/${waylandDisplay}";
     # ADR 0110: korrid captures a still of the paused frame with grim on the
@@ -599,7 +603,9 @@ in
       wantedBy = [ "multi-user.target" ];
       startLimitIntervalSec = if nested then 0 else 120;
       startLimitBurst = 60;
-      wants = [ "korrid.service" ];
+      # Nested failures must not pull dependent start jobs back into this
+      # unit and shortcut RestartSec. Recover consumers only after readiness.
+      wants = lib.optional (!nested) "korrid.service";
       requires = [
         "user-runtime-dir@${toString cfg.runtimeUid}.service"
         "user@${toString cfg.runtimeUid}.service"
@@ -678,14 +684,11 @@ in
           # on it before korrid starts. It never fails the compositor.
           "-${grantKorridWaylandAccess}"
           waitForCompositor
-        ];
-        # Dependency activation can shortcut RestartSec while a required
-        # parent fails. Delay the stop transaction itself to bound that loop.
-        ExecStopPost = lib.optional nested "${pkgs.coreutils}/bin/sleep 10" ++ [
-          "+${cleanupCompositorSockets}"
-        ];
+        ]
+        ++ lib.optional nested "+${pkgs.systemd}/bin/systemctl --no-block start korrid.service";
+        ExecStopPost = [ "+${cleanupCompositorSockets}" ];
         Restart = if nested then "always" else "on-failure";
-        RestartSec = if nested then 10 else 2;
+        RestartSec = if nested then 30 else 2;
         UMask = "0007";
         NoNewPrivileges = true;
         CapabilityBoundingSet = [ ];
