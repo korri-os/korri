@@ -17,7 +17,7 @@ import { join } from "node:path"
 import type { SurfaceModel } from "../../../../../contracts/generated/surface"
 import { backRoute } from "../logic"
 import { LANGUAGES, WORDS } from "../src/words/language"
-import { dayOf } from "../src/view"
+import { dayOf } from "../src/day"
 import { scenarioNames, SIZES, Walk } from "./walk"
 
 const treaty = readFileSync(join(import.meta.dir, "../../../../../contracts/generated/surface.ts"), "utf8")
@@ -102,7 +102,7 @@ describe("every code has its words, in every language", () => {
     expect(WORDS.attempt("RemoveDownload")).toBe("Couldn't remove the download")
     expect(WORDS.failure({ code: "GameRunningForDownload" })).toBe("This game is running. Close it first.")
     expect(WORDS.failure({ code: "NotEnoughSpace", bytes: 4_700_000_000 })).toBe("Not enough space. Free up 4.7 GB.")
-    expect(WORDS.inUse(Date.UTC(2026, 9, 19, 9), undefined)).toBe(`It's been open there since ${dayOf(Date.UTC(2026, 9, 19, 9))}. If you play here too, Korri asks which save to keep.`)
+    expect(WORDS.inUse(Date.UTC(2026, 9, 19, 9))).toBe(`It's been open there since ${dayOf(Date.UTC(2026, 9, 19, 9))}. If you play here too, Korri asks which save to keep.`)
   })
 })
 
@@ -163,6 +163,9 @@ describe("the sky dialog", () => {
     expect(backRoute(status as any)).toEqual({ _tag: "Decline", actionId: "saves:h1:cancel" })
     const inUse = under({ ...status, inUse: [{ device: "zao", since: Date.UTC(2026, 9, 19, 9) }, { device: "mini", since: Date.UTC(2026, 9, 20, 9) }] })
     expect(dialogOf(inUse).headline).toBe("In use on zao and mini")
+    // A device Korri has no label for.
+    const unlabelled = under({ ...status, inUse: [{ since: Date.UTC(2026, 9, 19, 9) }] })
+    expect(dialogOf(unlabelled).headline).toBe("In use on another device")
   })
   test("a failure while Korri is busy: Zone's sentence in the busy strip", () => {
     const walk = under({ _tag: "Busy", kicker: "Starting Spelunky", failure: { code: "KorriNotAnswering" }, gameId: "spelunky" })

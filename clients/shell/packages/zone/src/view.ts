@@ -26,24 +26,10 @@ import { withLook, zoneShown, type ZoneShown, type ZoneSurfaceState } from "./st
 import { focusView, targetRows } from "./focus"
 import type { ZoneScreen } from "./plan/screen"
 import { dialogRoom } from "./plan/dialog-words"
+import { dayOf } from "./day"
 import { WORDS } from "./words/language"
 
 const TAB_WORDS: Readonly<Record<ZoneTab, string>> = { games: "Games", options: "Options", savedata: "Save data" }
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-
-/** A day from epoch ms, in UTC, without Date (Hinnant's civil_from_days): 19 Oct 2026. */
-export function dayOf(at: number): string {
-  const z = Math.floor(at / 86_400_000) + 719_468
-  const era = Math.floor(z / 146_097)
-  const doe = z - era * 146_097
-  const yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36_524) - Math.floor(doe / 146_096)) / 365)
-  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100))
-  const mp = Math.floor((5 * doy + 2) / 153)
-  const d = doy - Math.floor((153 * mp + 2) / 5) + 1
-  const m = mp < 10 ? mp + 3 : mp - 9
-  const y = yoe + era * 400 + (m <= 2 ? 1 : 0)
-  return `${d} ${MONTHS[m - 1] ?? ""} ${y}`
-}
 
 export const hoursAndMinutes = ({ hours, minutes }: { readonly hours: number; readonly minutes: number }): string =>
   hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`
@@ -265,9 +251,9 @@ function statusView(state: ZoneSurfaceState, korri: SurfaceModel) {
       break
     case "SaveCheck": {
       // Where the save is open, else that it may not load; since when and each warning once.
-      const inUse = status.inUse ?? []
+      const inUse = status.inUse
       const since = inUse.reduce((first, entry) => Math.min(first, entry.since), Number.POSITIVE_INFINITY)
-      const words = [...(inUse.length === 0 ? [] : [WORDS.inUse(since, korri.publishedAt)]), ...(status.warnings ?? []).map(WORDS.warning)]
+      const words = [...(inUse.length === 0 ? [] : [WORDS.inUse(since)]), ...status.warnings.map(WORDS.warning)]
       dialog = dialogView(inUse.length === 0 ? WORDS.mayNotLoad : WORDS.inUseOn(inUse.map(entry => entry.device)), true, [[...new Set(words)].join(" ")], gameTitleOf(korri, status.gameId),
         status.actions.map((action, index) => btn(action.label, { focused: index === focus, disabled: !action.enabled, danger: action.destructive === true })))
       break

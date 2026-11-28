@@ -4,12 +4,12 @@
  * sentence for every failure, the Ended words and the save check's words.
  *
  * Values come from Korri already display-safe: a device's label, a publisher, a
- * size in bytes, counts. A label Korri leaves empty reads as "that device" (or
- * the sentence's own words for it), never as a gap.
+ * size in bytes, counts. A label Korri leaves out, or sends empty, reads as
+ * "that device" (or the sentence's own words for it), never as a gap.
  */
 import type { SurfaceAttempt, SurfaceFailure, SurfaceSaveWarning, SurfaceSessionEnd } from "../../../../../../contracts/generated/surface"
 import { formatZoneBytes } from "../plan/bytes"
-import { dayOf } from "../view"
+import { dayOf } from "../day"
 import type { Words } from "./language"
 
 /** What a value no `case` took gets: tsc proves it unreachable, run time may not. */
@@ -17,14 +17,10 @@ const unreached = (_value: never, fallback: string): string => fallback
 
 const UNEXPECTED = "Something went wrong. Try again."
 
-/** A label Korri gave, or nothing when it gave none. */
-function named(label: unknown): string | undefined {
-  return typeof label === "string" && label.trim() !== "" ? label.trim() : undefined
-}
-
-/** A count Korri gave: a whole number, never negative. */
-function counted(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0
+/** A label Korri gave, or nothing when it gave none or an empty one. */
+function named(label: string | undefined): string | undefined {
+  const trimmed = label?.trim() ?? ""
+  return trimmed === "" ? undefined : trimmed
 }
 
 const count = (value: number): string => value.toLocaleString("en-US")
@@ -65,7 +61,6 @@ function libraryIncomplete(withoutRunner: number, withoutFiles: number): string 
 }
 
 function failure(failure: SurfaceFailure): string {
-  if (typeof failure !== "object" || failure === null) return UNEXPECTED
   switch (failure.code) {
     // Launch and route.
     case "GameNotInLibrary": return "This game isn't in the library anymore."
@@ -119,7 +114,7 @@ function failure(failure: SurfaceFailure): string {
     case "DownloadStorageUnavailable": return "There's nowhere to save the download right now."
     case "NotEnoughSpace": {
       const needed = failure.bytes
-      return typeof needed === "number" && Number.isFinite(needed) && needed > 0 ? `Not enough space. Free up ${formatZoneBytes(needed)}.` : "Not enough space. Free some up."
+      return needed === undefined || needed <= 0 ? "Not enough space. Free some up." : `Not enough space. Free up ${formatZoneBytes(needed)}.`
     }
     case "UnpackFailed": return "The download couldn't be unpacked."
     case "DownloadCancelled": return "The download was cancelled."
@@ -138,7 +133,7 @@ function failure(failure: SurfaceFailure): string {
     case "PluginCheckFailed": return "Korri couldn't check it. Try again."
     case "PublisherNotTrusted": {
       const publisher = named(failure.publisher)
-      return publisher === undefined ? "Trust its publisher first, in settings under Plugins." : `Trust ${publisher} first, in settings under Plugins.`
+      return publisher === undefined ? "Trust its publishers first, in settings under Plugins." : `Trust ${publisher} first, in settings under Plugins.`
     }
     case "InstallSourceUnreachable": return "No device that has it is in reach."
     case "InstallFailed": return "The install didn't finish. Try again."
@@ -154,7 +149,7 @@ function failure(failure: SurfaceFailure): string {
     case "StreamControlChanged": return "That control changed. Reopen the menu and try again."
     case "StreamControlRefused": return "The stream didn't accept that."
     // The library.
-    case "LibraryIncomplete": return libraryIncomplete(counted(failure.gamesWithoutRunner), counted(failure.gamesWithoutFiles))
+    case "LibraryIncomplete": return libraryIncomplete(failure.gamesWithoutRunner, failure.gamesWithoutFiles)
     case "LibrarySettingsUnreadable": return "This device's library settings can't be read."
     case "GamesUnreadable": {
       const device = named(failure.device)
@@ -178,7 +173,6 @@ function failure(failure: SurfaceFailure): string {
 }
 
 function end(end: SurfaceSessionEnd): string {
-  if (typeof end !== "object" || end === null) return UNEXPECTED
   switch (end.code) {
     case "DeviceLost": return `Lost ${named(end.device) ?? "the other device"}.`
     case "EndedOn": return `The game ended on ${named(end.device) ?? "the other device"}.`
@@ -187,7 +181,6 @@ function end(end: SurfaceSessionEnd): string {
 }
 
 function warning(warning: SurfaceSaveWarning): string {
-  if (typeof warning !== "object" || warning === null) return "It may not load here."
   switch (warning.code) {
     case "OtherRelease": return `It's from another version, played on ${named(warning.device) ?? "another device"}.`
     case "OtherRunner": return "It was made by a different app."
@@ -202,16 +195,17 @@ function list(names: readonly string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`
 }
 
-function inUseOn(devices: readonly string[]): string {
-  const names = devices.map(named).filter((name): name is string => name !== undefined)
-  return `In use on ${names.length === 0 ? "another device" : list([...new Set(names)])}`
+/** "In use on zao", "In use on zao and another device", "In use on another device", "In use on 2 other devices". */
+function inUseOn(devices: readonly (string | undefined)[]): string {
+  const names = [...new Set(devices.map(named).filter((name): name is string => name !== undefined))]
+  const unnamed = devices.filter(device => named(device) === undefined).length
+  const others = unnamed === 0 ? [] : unnamed === 1 ? ["another device"] : [`${count(unnamed)} other devices`]
+  return `In use on ${list([...names, ...others])}`
 }
 
-function inUse(since: number, _publishedAt: number | undefined): string {
-  const keep = "If you play here too, Korri asks which save to keep."
-  if (typeof since !== "number" || !Number.isFinite(since)) return keep
+function inUse(since: number): string {
   // Zone says the day, as a save split's answers do ("19 Oct 2026", in UTC).
-  return `It's been open there since ${dayOf(since)}. ${keep}`
+  return `It's been open there since ${dayOf(since)}. If you play here too, Korri asks which save to keep.`
 }
 
 export const en: Words = {
