@@ -15,7 +15,8 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import type { KorriModel, SurfaceStatus } from "../src/model"
 import { init, overlay, update, view } from "../src/native/program"
-import { picoSaveTime, picoScreenViewFromModel } from "../src/pico-screen-view"
+import { picoSaveTime } from "../src/pico-save-time"
+import { picoScreenViewFromModel } from "../src/pico-screen-view"
 import { picoBackOnStatus } from "../src/state/update"
 import { LANGUAGES, WORDS } from "../src/words/language"
 import { fixtureModel } from "./fixtures/fixture-host"
@@ -107,7 +108,7 @@ describe("every code has its words, in every language", () => {
     expect(WORDS.failure({ code: "NotEnoughSpace", bytes: 4_700_000_000 })).toBe("Not enough space. Free up 4.7 GB.")
     expect(WORDS.failure({ code: "LibraryIncomplete", gamesWithoutRunner: 1, gamesWithoutFiles: 2 })).toBe("1 game needs an app that isn't installed. 2 games are missing their files.")
     const at = Date.UTC(2026, 9, 21, 9, 18)
-    expect(WORDS.inUse(at, undefined)).toBe(`It's been open there since ${picoSaveTime(at)}. If you play here too, Korri asks which save to keep.`)
+    expect(WORDS.inUse(at)).toBe(`It's been open there since ${picoSaveTime(at)}. If you play here too, Korri asks which save to keep.`)
   })
 })
 
@@ -166,6 +167,9 @@ describe("the cards", () => {
     expect(picoBackOnStatus(status as any)).toEqual({ _tag: "Run", actionId: "saves:h1:cancel" })
     const warned = picoScreenViewFromModel(withStatus({ ...status, inUse: [], warnings: [{ code: "OtherRunner" }] }) as any)
     expect(warned).toMatchObject({ _tag: "Confirm", kicker: "Save may not load", detail: "It was made by a different app." })
+    // A device Korri has no label for.
+    const unlabelled = picoScreenViewFromModel(withStatus({ ...status, inUse: [{ since: status.inUse[0]!.since }], warnings: [] }) as any)
+    expect(unlabelled).toMatchObject({ _tag: "Confirm", kicker: "In use on another device" })
   })
   test("a failure while Korri is busy is the stage's line, before Korri's detail", () => {
     expect(picoScreenViewFromModel(withStatus({ _tag: "Busy", kicker: "STARTING", detail: "Cancel each launch you do not want.", failure: { code: "KorriNotAnswering" } }) as any))

@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import type { SurfaceModel } from "../src/model"
 import { fixtureModel } from "./fixtures/fixture-host"
-import { picoSaveTime, picoScreenViewFromModel } from "../src/pico-screen-view"
+import { picoSaveTime } from "../src/pico-save-time"
+import { picoScreenViewFromModel } from "../src/pico-screen-view"
 import { initialNavigation } from "../src/state/navigation"
 import { update } from "../src/state/update"
 

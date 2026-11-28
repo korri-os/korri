@@ -1,5 +1,6 @@
 import type { SurfaceAction, SurfaceModel, SurfaceStatus, SurfaceSteps } from "./model"
 import { type PicoHomeView, picoHomeViewFromCatalog } from "./pico-home-view"
+import { picoSaveTime } from "./pico-save-time"
 import { WORDS } from "./words/language"
 
 /**
@@ -114,9 +115,9 @@ export function picoScreenViewFromModel(model: SurfaceModel): PicoScreenView {
     case "SaveCheck": {
       // Where the save is open, else that it may not load; since when and each warning once.
       const cart = cartFor(model, status.gameId)
-      const inUse = status.inUse ?? []
+      const inUse = status.inUse
       const since = inUse.reduce((first, entry) => Math.min(first, entry.since), Number.POSITIVE_INFINITY)
-      const words = [...(inUse.length === 0 ? [] : [WORDS.inUse(since, model.publishedAt)]), ...(status.warnings ?? []).map(WORDS.warning)]
+      const words = [...(inUse.length === 0 ? [] : [WORDS.inUse(since)]), ...status.warnings.map(WORDS.warning)]
       const detail = [...new Set(words)].join(" ")
       return {
         _tag: "Confirm",
@@ -174,17 +175,6 @@ export function picoScreenViewFromModel(model: SurfaceModel): PicoScreenView {
     case "Browsing":
       return picoHomeViewFromCatalog(model.catalog)
   }
-}
-
-const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
-const two = (n: number) => String(n).padStart(2, "0")
-
-/** "OCT 21 09:18": when a side's session ended, by that device's clock.
- * Display only; Pico never compares it. */
-export function picoSaveTime(at: number): string {
-  const date = new Date(at)
-  if (Number.isNaN(date.getTime())) return "--"
-  return `${MONTHS[date.getMonth()] ?? ""} ${date.getDate()} ${two(date.getHours())}:${two(date.getMinutes())}`
 }
 
 /**

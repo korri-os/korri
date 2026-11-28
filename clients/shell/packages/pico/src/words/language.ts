@@ -23,12 +23,12 @@ export interface Words {
   readonly ended: string
   /** Why the session ended. */
   readonly end: (end: SurfaceSessionEnd) => string
-  /** The save check's heading while the save is open on other devices, named in Korri's order. */
-  readonly inUseOn: (devices: readonly string[]) => string
+  /** The save check's heading while the save is open on other devices, in Korri's order; a device with no label is "another device". */
+  readonly inUseOn: (devices: readonly (string | undefined)[]) => string
   /** The save check's heading when it only warns. */
   readonly mayNotLoad: string
-  /** How long the save has been open there, and what happens if the person plays here too. */
-  readonly inUse: (since: number, publishedAt: number | undefined) => string
+  /** Since when the save has been open there, and what happens if the person plays here too. */
+  readonly inUse: (since: number) => string
   /** One warning about the save, as a sentence. */
   readonly warning: (warning: SurfaceSaveWarning) => string
 }
