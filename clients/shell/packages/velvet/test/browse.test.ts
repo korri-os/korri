@@ -466,11 +466,12 @@ describe("the launch curtain (the prototype's)", () => {
     expect(view.curtain.kickerSize).toBeGreaterThan(view.screen.kicker)
   })
   // Owner, 2026-11-27: "if we have the logo, we're showing it. If we don't, there's a fallback."
-  test("every curtain about a game wears its mark, and Korri's kicker is the heading under it", () => {
+  test("every curtain about a game wears its mark, and the attempt's heading stands under it", () => {
     const base = model("problem")
+    const failure = { code: "RunnerChoiceNeeded" }
     const about = (pick: (games: any[]) => any) => {
       const game = pick(base.catalog.games)
-      const status = { _tag: "Problem", kicker: "Can't start yet", reason: "Korri needs this screen's size.", canRetry: false, gameId: game.id, gameTitle: game.title }
+      const status = { _tag: "Problem", attempt: "Start", failure, canRetry: false, gameId: game.id, gameTitle: game.title }
       return { view: new Play({ ...base, status }).view as any, game }
     }
     const logo = about(games => games.find(game => game.id === "ember-road"))
@@ -478,17 +479,17 @@ describe("the launch curtain (the prototype's)", () => {
     expect(logo.view.curtain.logoShown).toBe(true)
     expect(logo.view.curtain.name).toBe("")
     expect(logo.view.curtainKicker).toEqual([])
-    expect(logo.view.curtain.heading).toBe("Can't start yet")
+    expect(logo.view.curtain.heading).toBe("Couldn't start")
     const plain = about(games => games.find(game => !(game.media ?? []).some((media: any) => media.kind === "logo")))
     expect(plain.view.curtain.logoShown).toBe(false)
     expect(plain.view.curtainKicker.join(" ")).toBe(plain.game.title.toUpperCase())
-    expect(plain.view.curtain.heading).toBe("Can't start yet")
-    // A game the library does not hold keeps its name in words and Korri's kicker in caps.
-    const unknown = new Play({ ...base, status: { _tag: "Problem", kicker: "Can't start yet", reason: "…", canRetry: false, gameId: "no-such-game", gameTitle: "Elsewhere" } }).view as any
+    expect(plain.view.curtain.heading).toBe("Couldn't start")
+    // A game the library does not hold keeps its name in words and the heading in caps.
+    const unknown = new Play({ ...base, status: { _tag: "Problem", attempt: "Start", failure, canRetry: false, gameId: "no-such-game", gameTitle: "Elsewhere" } }).view as any
     expect(unknown.curtain.logoShown).toBe(false)
     expect(unknown.curtain.name).toBe("Elsewhere")
     expect(unknown.curtain.heading).toBe("")
-    expect(unknown.curtainKicker).toEqual(["CAN'T START YET"])
+    expect(unknown.curtainKicker).toEqual(["COULDN'T START"])
   })
   test("anything else Korri is busy with dims the screen and keeps its kicker", () => {
     const run = new Play(model("busy-plain"))
@@ -619,7 +620,7 @@ describe("a window the shell has not sized yet (ibuki, 2026-11-14)", () => {
     // the window before it was sized, and the problem's title looped until the heap limit.
     const model = {
       ...scenario("home").models[0],
-      status: { _tag: "Problem", kicker: "Couldn't start Mario Kart Wii: Retro Rewind", reason: "ViewerStartFailed: upstream returned ViewerStartFailed: viewer stop was not confirmed", canRetry: false, gameId: "ember-road", gameTitle: "Mario Kart Wii: Retro Rewind" },
+      status: { _tag: "Problem", attempt: "Stream", failure: { code: "ViewerFailed" }, canRetry: false, gameId: "ember-road", gameTitle: "Mario Kart Wii: Retro Rewind" },
     }
     for (const [width, height] of [[0, 0], [1, 1]] as const) {
       const run = new Play(model, width, height)

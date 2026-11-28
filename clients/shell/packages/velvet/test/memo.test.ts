@@ -10,7 +10,7 @@
  *
  * Held here:
  *
- *  - The gate: every binding at the top of a module in src/ (and logic.ts)
+ *  - The gate: every binding at the top of a module in src/ and its folders (and logic.ts)
  *    that can change is named in an `onForget` of its file. So nothing is
  *    kept that `forget()` does not empty, and nothing is kept in a way this
  *    file does not see.
@@ -67,7 +67,7 @@ function sameWhateverCameBefore<A>(inputs: readonly A[], ask: (input: A) => unkn
 }
 
 describe("the gate: everything kept can be forgotten", () => {
-  const files = ["logic.ts", ...readdirSync(join(PACKAGE, "src")).filter(name => name.endsWith(".ts")).map(name => `src/${name}`)]
+  const files = ["logic.ts", ...(readdirSync(join(PACKAGE, "src"), { recursive: true }) as string[]).filter(name => name.endsWith(".ts")).sort().map(name => `src/${name}`)]
 
   test("every binding at a module's top that can change is named in an onForget of its file", () => {
     const loose: string[] = []

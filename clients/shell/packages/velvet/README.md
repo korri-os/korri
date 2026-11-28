@@ -26,6 +26,7 @@ table and its capability map are in `docs/design/surfaces/velvet/DIRECTION.md`.
 | `src/systems.ts`, `src/drawings-slots.ts` | The machines Velvet has a drawing for; the palette's places. Shared by the logic and the build. |
 | `src/memo.ts` | The one rule for everything kept between calls: a kept answer is found by all it depends on, exactly, and forgetting it changes only time. Every module says there how to forget what it keeps. |
 | `src/fit.ts`, `src/measure.ts`, `src/words.ts` | Fitting caps titles and fact lines from the fonts' advance tables; words about time and size. |
+| `src/words/` | Velvet's words for what Korri reports by code: a heading for every attempt, a sentence for every failure, session end and save warning (`en.ts`), keyed by language in `language.ts`. |
 | `fonts/` | Big Shoulders ExtraBold (display, caps) at opsz 72, and at opsz 28 as Big Shoulders Text for display type under 48 px (looser spacing; the fit measures with it); Archivo semi-condensed 400 and 700; their OFL texts; `fonts/source/` the scripts that cut them. |
 | `test/` | The gates and tests (`bun test packages/velvet/test` in `clients/shell`). |
 | `preview/` | `scenarios.ts` → `scenarios/*.json` (172 models with the presses to each screen), `fixtures/korri.json` (Korri's slices), `art/` (self-drawn test pictures and `build.py`), `previews.ts`, `shots.sh` (the real shell under Xvfb), `probe.sh` (the shell's probe over every scenario). |
@@ -87,8 +88,8 @@ shell, `VELVET_FRAMES` (below) through the test harness.
 | No-art cards | `home-no-art`, `row-no-art`, `lobby-no-art`, `set-no-art`, `detail-no-art` | `VelvetPoster`, `VelvetTile.NoArt` |
 | Empty library, loading, error | `empty`, `empty-no-store`, `loading`, `error` | `pages/VelvetHouse`, `VelvetEmpty` |
 | The house menu | `menu`, `menu-invite` | `VelvetSheet.Menu` |
-| Status: Busy, steps, progress | `busy-plain`, `busy-steps`, `busy-progress`, `running`, `ended`, `paused-stream` | `VelvetCurtain`, `VelvetSteps`, `VelvetBar` |
-| Problem, Confirm, ChooseSave | `problem`, `problem-long`, `confirm`, `confirm-steam-cloud` (a Steam engine launch that waits on another device's save, ADR 0083), `choose-save` | `VelvetCurtain` |
+| Status: Busy, steps, progress | `busy-plain`, `busy-steps`, `busy-progress`, `busy-failure`, `running`, `ended`, `ended-lost`, `paused-stream` | `VelvetCurtain`, `VelvetSteps`, `VelvetBar` |
+| Problem, Confirm, SaveCheck, ChooseSave | `problem`, `problem-launch-option`, `problem-no-space`, `problem-library`, `confirm`, `confirm-steam-cloud` (a Steam engine launch that waits on another device's save, ADR 0083), `save-check`, `save-check-in-use`, `choose-save` | `VelvetCurtain` |
 | Settings and every interaction | `settings`, `settings-choice`, `settings-text`, `settings-text-symbols`, `settings-secret`, `settings-destructive`, `settings-saving`, `settings-problem`, `settings-foot` | `pages/VelvetList.Settings`, `VelvetRow`, `VelvetKeyboard` |
 | Wi-Fi and hidden networks | `wifi`, `wifi-password`, `wifi-hidden`, `wifi-failed`, `wifi-none` | `VelvetList.Wifi`, `VelvetSignal` |
 | First boot | `first-boot`, `first-boot-wifi`, `first-boot-names`, `first-boot-starter`, `first-boot-ready` | `VelvetProgramme.FirstBoot` |
@@ -232,6 +233,17 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   under its bar at rest (a game, netplay or a stream here, or the devices that
   hold it busy), and for a pause when it goes on; a paused one shows no time
   left, since Korri's average only grows while it waits. `test/installs.test.ts`.
+- Failures (workflow surface-error-catalogs): Korri sends what was tried
+  (`Problem.attempt`) and why (`failure`, `Ended.end`, `SaveCheck.warnings`,
+  `Busy.failure`) as codes with display-safe values, and Velvet writes every
+  word (`src/words/en.ts`, the owner's approved English). A curtain about a
+  game keeps its layout: the game's mark, the heading, one sentence, the
+  buttons. A curtain is keyed by the attempt and the code, never by words. A
+  code Velvet does not know yet says "Something went wrong. Try again."; no
+  code, id or message of Korri's reaches the stage. `SaveCheck` replaces the
+  save check's Confirm: "In use on zao" or "Save may not load", since when
+  and each warning, Korri's Launch anyway and Cancel, focus and Back on
+  Cancel. `test/words.test.ts`.
 - `FocusGame` whenever the game in focus changes; the detail's More and
   `options` list `model.focusedGame.actions`.
 - Focus (contract 8.4): every target carries `focused`, `focusRegion` and a
@@ -490,7 +502,7 @@ home-stale empty error loading first-boot first-boot-starter wifi wifi-none
 wifi-failed store store-results store-offer store-downloading identity
 saves runner launch-settings launch-changes
 launch-unreachable overlay
-overlay-groups busy-steps problem-long confirm choose-save invites
+overlay-groups busy-steps problem-library confirm choose-save invites
 settings-problem ended`.
 
 `velvet_package.rs` draws every preview state at five sizes, plays every

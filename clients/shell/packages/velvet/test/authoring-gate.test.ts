@@ -28,7 +28,7 @@
  */
 import { describe, expect, test } from "bun:test"
 import { readdirSync, readFileSync } from "node:fs"
-import { join } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { isPreview, PACKAGE, read, slintFiles, stripComments } from "./slint-source"
 
 const TOKENS = "ui/tokens.slint"
@@ -39,7 +39,8 @@ const others = files.filter(file => file !== TOKENS)
 const hits = (pattern: RegExp, list: readonly string[], source = (file: string) => stripComments(read(file))) =>
   list.flatMap(file => [...source(file).matchAll(pattern)].map(match => `${file}: ${match[0]}`))
 
-const logic = ["logic.ts", ...readdirSync(join(PACKAGE, "src")).filter(name => name.endsWith(".ts")).map(name => `src/${name}`)]
+// src/ and its folders (src/words/): every file of the logic.
+const logic = ["logic.ts", ...(readdirSync(join(PACKAGE, "src"), { recursive: true }) as string[]).filter(name => name.endsWith(".ts")).sort().map(name => `src/${name}`)]
 const code = (file: string) => stripComments(readFileSync(join(PACKAGE, file), "utf8"))
 
 describe("authoring: views", () => {
@@ -129,8 +130,12 @@ describe("authoring: logic", () => {
     for (const file of logic) {
       for (const match of code(file).matchAll(/^\s*(import|export)\s+(type\s+)?[^"';]*?from\s+"([^"]+)"/gm)) {
         const target = match[3]!
-        if (target.startsWith("./")) continue
-        if (target.endsWith("contracts/generated/surface") && match[2] !== undefined) continue
+        if (target.endsWith("contracts/generated/surface")) {
+          if (match[2] === undefined) wrong.push(`${file}: ${match[0].trim()}`)
+          continue
+        }
+        // The package's own files, from any folder of it.
+        if (target.startsWith(".") && resolve(PACKAGE, dirname(file), target).startsWith(`${PACKAGE}/`)) continue
         wrong.push(`${file}: ${match[0].trim()}`)
       }
       for (const match of code(file).matchAll(/^\s*import\s+"([^"]+)"/gm)) wrong.push(`${file}: ${match[0].trim()}`)

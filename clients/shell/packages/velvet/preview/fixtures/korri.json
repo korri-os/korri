@@ -1381,16 +1381,23 @@
   },
   "problem": {
    "_tag": "Problem",
-   "kicker": "Could not start",
-   "reason": "zao did not answer in time. Check that it is awake and on the same network.",
+   "attempt": "Start",
+   "failure": {
+    "code": "DeviceUnreachable",
+    "device": "zao"
+   },
    "canRetry": true,
    "gameId": "spelunky",
    "gameTitle": "Spelunky"
   },
-  "problemLong": {
+  "problemLibrary": {
    "_tag": "Problem",
-   "kicker": "Catalog problem",
-   "reason": "local games: LocalRouteUnavailable: game average-day-in-america-by-bug has no installed Linux runner · local games: LocalRouteUnavailable: game eggshell-66c0dfbd9ceda85a76e3e25b has no installed Linux runner · local games: LocalRouteUnavailable: game eggshell-68c27d6be7c30cea4ebd4641 has no installed Linux runner · local games: LocalRouteUnavailable: game eggshell-6a2ee4c46c21aa46014604d2 has no installed Linux runner · local games: LocalRouteUnavailable: game eggshell-rust-spike has no installed Linux runner · local games: LocalRouteUnavailable: game mega-man-rock-n-roll has no installed Linux runner",
+   "attempt": "LoadLibrary",
+   "failure": {
+    "code": "LibraryIncomplete",
+    "gamesWithoutRunner": 6,
+    "gamesWithoutFiles": 1
+   },
    "canRetry": true
   },
   "confirm": {
@@ -1409,6 +1416,30 @@
      "enabled": true
     }
    ]
+  },
+  "saveCheck": {
+   "_tag": "SaveCheck",
+   "gameId": "hollow-knight",
+   "inUse": [],
+   "warnings": [
+    {
+     "code": "OtherRelease",
+     "device": "zao"
+    }
+   ],
+   "actions": [
+    {
+     "id": "saves:h1:launch-anyway",
+     "label": "Launch anyway",
+     "enabled": true
+    },
+    {
+     "id": "saves:h1:cancel",
+     "label": "Cancel",
+     "enabled": true
+    }
+   ],
+   "declineActionId": "saves:h1:cancel"
   },
   "steamCloudPending": {
    "_tag": "Confirm",

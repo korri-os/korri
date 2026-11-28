@@ -169,7 +169,22 @@ const chooseSave = {
 }
 
 const paused = { _tag: "Paused", kicker: "zao paused the game", detail: "Glass Garden is waiting on zao. It comes back when zao resumes.", actions: [{ id: "stream-play:leave", label: "Leave", enabled: true }], declineActionId: "stream-play:leave", gameId: "glass-garden" }
-const ended = { _tag: "Ended", kicker: "The session ended", reason: "zao closed Glass Garden.", gameId: "glass-garden", gameTitle: "Glass Garden" }
+// Korri reports a failure as what was tried and why, by code, with display-safe values;
+// Velvet writes the words (src/words/).
+const ended = { _tag: "Ended", end: { code: "EndedOn", device: "zao" }, gameId: "glass-garden", gameTitle: "Glass Garden" }
+const endedLost = { _tag: "Ended", end: { code: "DeviceLost", device: "zao" }, gameId: "glass-garden", gameTitle: "Glass Garden" }
+const problemAbout = (gameId: string, attempt: string, failure: object, canRetry: boolean) => {
+  const title = fixtures.find(fixture => fixture.id === gameId)?.title
+  return { _tag: "Problem", attempt, failure, canRetry, gameId, ...(title === undefined ? {} : { gameTitle: title }) }
+}
+/** A launch option that needs setting up (Gamescope's output size, say): nothing to retry until it is. */
+const launchOption = problemAbout("tide-pool", "Start", { code: "LaunchOptionNeedsSetup" }, false)
+/** A download that ran out of room, for the game with the longest unbroken title. */
+const noSpace = problemAbout("antidisestablishmentarianism", "Download", { code: "NotEnoughSpace", bytes: 1_240_000_000 }, true)
+/** The save check before a launch: Korri's Launch anyway and Cancel (the decline). */
+const saveCheck = (inUse: object[], warnings: object[]) => ({ ...korri.status.saveCheck, gameId: "tide-pool", inUse, warnings })
+/** A launch that waits while Korri does not answer: the failure under way, and Korri's Cancel. */
+const busyFailure = { ...korri.status.steps, kicker: "Starting Tide Pool", steps: undefined, failure: { code: "KorriNotAnswering" }, gameId: "tide-pool" }
 const busySteps = { ...korri.status.steps, kicker: "Starting Tide Pool", gameId: "tide-pool" }
 const busyProgress = { ...korri.status.progress, gameId: "tide-pool" }
 const failedSetting = { _tag: "Problem", settingId: "device-name", message: "That name is already used by another device." }
@@ -313,14 +328,21 @@ const scenarios: Scenario[] = [
   { name: "busy-steps", models: [withStatus(busySteps)], steps: [] },
   { name: "busy-progress", models: [withStatus(busyProgress)], steps: [] },
   { name: "busy-plain", models: [withStatus({ _tag: "Busy", kicker: "Checking saves" })], steps: [] },
+  { name: "busy-failure", models: [withStatus(busyFailure)], steps: [] },
   { name: "problem", models: [withStatus({ ...korri.status.problem, gameId: "tide-pool", gameTitle: "Tide Pool" })], steps: [] },
-  { name: "problem-long", models: [withStatus(korri.status.problemLong)], steps: ["down", "down"] },
+  { name: "problem-launch-option", models: [withStatus(launchOption)], steps: [] },
+  { name: "problem-no-space", models: [withStatus(noSpace)], steps: [] },
+  // A library with games Korri cannot play: no game to name, so the heading stands in the display face.
+  { name: "problem-library", models: [withStatus(korri.status.problemLibrary)], steps: [] },
   { name: "confirm", models: [withStatus(korri.status.confirm)], steps: [] },
+  { name: "save-check", models: [withStatus(saveCheck([], [{ code: "OtherRelease", device: "zao" }]))], steps: [] },
+  { name: "save-check-in-use", models: [withStatus(saveCheck([{ device: "zao", since: NOW - 2 * HOUR - 10 * MINUTE }, { device: "Living room", since: NOW - 1 * DAY }], [{ code: "OtherRunner" }, { code: "RecordsNotArrived" }]))], steps: [] },
   // ADR 0083: a Steam engine launch that waits on another device's save.
   { name: "confirm-steam-cloud", models: [withStatus({ ...korri.status.steamCloudPending, gameId: "tide-pool" })], steps: [] },
   { name: "choose-save", models: [withStatus(chooseSave)], steps: [] },
   { name: "paused-stream", models: [withStatus(paused)], steps: [] },
   { name: "ended", models: [withStatus(ended)], steps: [] },
+  { name: "ended-lost", models: [withStatus(endedLost)], steps: [] },
   { name: "running", models: [withStatus({ _tag: "Running", kicker: "Playing now", gameId: "tide-pool" })], steps: [] },
   // Korri's own pages.
   { name: "saves", models: [{ ...ready, saveHistory }], steps: [] },

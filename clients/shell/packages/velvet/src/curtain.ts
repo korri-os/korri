@@ -6,16 +6,24 @@
  *
  *   Busy        Korri's kicker and detail, a launch's steps (one segment a
  *               step, the current step's label under them), measured progress, and
- *               Korri's own actions. Back runs Korri's declineActionId; with
- *               none it is swallowed.
- *   Problem     Korri's kicker and reason against the game it names; Dismiss
+ *               Korri's own actions. A failure while the work waits is Velvet's
+ *               sentence for it, before the detail. Back runs Korri's
+ *               declineActionId; with none it is swallowed.
+ *   Problem     what was tried as the heading and why in one sentence, both in
+ *               Velvet's words (src/words/), against the game it names; Dismiss
  *               holds focus, Retry beside it when Korri can. Back dismisses.
  *   Confirm     exactly Korri's actions; focus starts on its decline.
+ *   SaveCheck   the save is open elsewhere or may not load, in Velvet's words;
+ *               Korri's actions (Launch anyway, Cancel), focus and Back on the
+ *               decline.
  *   ChooseSave  one button per side (device, when, how long), then Korri's
  *               actions. Velvet never picks a side.
  *   Paused      Korri's actions while another device paused the stream.
- *   Ended       Korri's reason; Dismiss.
+ *   Ended       "Session ended" and why, in Velvet's words; Dismiss.
  *   Running     Korri's kicker over the game's name; nothing to press.
+ *
+ * A curtain is keyed by what Korri reports (attempt and failure code), never by
+ * words, so new words for the same failure keep the focus where it is.
  *
  * Velvet never infers what an action means from its label or id; the one
  * action it singles out is the one Korri marks (`declineActionId`).
@@ -31,6 +39,7 @@ import type { Plan } from "./plan"
 import { question } from "./settings"
 import { NONE, send, seq, type Act, type Game, type State } from "./types"
 import { bytes, duration, saved } from "./words"
+import { WORDS } from "./words/language"
 
 export interface CurtainButton {
   readonly label: string
@@ -120,12 +129,14 @@ function statusCurtain(state: State, model: Model): CurtainSpec | undefined {
       const remote = where === undefined || where === "" || where === "This device" || where === "Other devices" ? [] : [`On ${where}`]
       const stepped = status.steps !== undefined && status.steps.labels.length > 0
       const restates = game !== undefined && startingWords(game.title).includes(status.kicker.trim())
-      const detail = status.detail === undefined || stepped ? [] : [status.detail]
+      // Why the work waits, when Korri reports a failure under way: Velvet's sentence, first.
+      const failed = status.failure === undefined ? [] : [WORDS.failure(status.failure)]
+      const detail = [...failed, ...(status.detail === undefined || stepped ? [] : [status.detail])]
       const now = stepped ? Math.max(0, Math.min(status.steps!.current, status.steps!.labels.length - 1)) : 0
       return {
         key: `busy:${status.kicker}:${status.gameId ?? ""}`, kind: "busy",
         ...(game === undefined
-          ? { kicker: status.kicker, words: status.detail === undefined || stepped ? [] : [status.detail] }
+          ? { kicker: status.kicker, words: detail }
           : { kicker: game.title, game, words: [...remote, ...(restates ? [] : [status.kicker]), ...detail] }),
         ...(!stepped ? {} : { steps: status.steps!, stepLine: status.detail ?? status.steps!.labels[now] ?? "" }),
         // Steps say where the work is; with neither steps nor a measure the bar only says it is under way.
@@ -142,6 +153,18 @@ function statusCurtain(state: State, model: Model): CurtainSpec | undefined {
         key: `confirm:${status.kicker}`, kind: "ask", kicker: status.kicker, ...named(), words: status.detail === undefined ? [] : [status.detail], progress: NO_PROGRESS,
         buttons: actionButtons(status.actions), first: firstOf(status.actions, decline), back: decline === undefined ? "swallow" : run(decline),
       }
+    case "SaveCheck": {
+      // The heading says where the save is open, else that it may not load; the words say
+      // since when and each warning once.
+      const inUse = status.inUse ?? []
+      const since = inUse.reduce((first, entry) => Math.min(first, entry.since), Number.POSITIVE_INFINITY)
+      const words = [...(inUse.length === 0 ? [] : [WORDS.inUse(since, model.publishedAt)]), ...(status.warnings ?? []).map(WORDS.warning)]
+      return {
+        key: `savecheck:${status.gameId}`, kind: "ask", kicker: inUse.length === 0 ? WORDS.mayNotLoad : WORDS.inUseOn(inUse.map(entry => entry.device)), ...named(),
+        words: [...new Set(words)], progress: NO_PROGRESS,
+        buttons: actionButtons(status.actions), first: firstOf(status.actions, decline), back: decline === undefined ? "swallow" : run(decline),
+      }
+    }
     case "ChooseSave": {
       const sides: CurtainButton[] = status.sides.map(side => ({ label: side.device, note: `${saved(side.endedAt, model.publishedAt)}, ${duration(side.durationSeconds)} session`, act: run(side.actionId) }))
       return {
@@ -160,15 +183,15 @@ function statusCurtain(state: State, model: Model): CurtainSpec | undefined {
     case "Ended": {
       const dismiss = send({ _tag: "Dismiss" })
       return {
-        key: `ended:${status.reason}`, kind: "problem", kicker: status.kicker, ...named(status.gameTitle),
-        words: [status.reason], progress: NO_PROGRESS, buttons: [{ label: "Dismiss", act: dismiss }], first: 0, back: dismiss,
+        key: `ended:${status.end?.code ?? ""}`, kind: "problem", kicker: WORDS.ended, ...named(status.gameTitle),
+        words: [WORDS.end(status.end)], progress: NO_PROGRESS, buttons: [{ label: "Dismiss", act: dismiss }], first: 0, back: dismiss,
       }
     }
     case "Problem": {
       const dismiss = send({ _tag: "Dismiss" })
       return {
-        key: `problem:${status.kicker}:${status.reason}`, kind: "problem", kicker: status.kicker, ...named(status.gameTitle),
-        words: [status.reason], progress: NO_PROGRESS,
+        key: `problem:${status.attempt}:${status.failure?.code ?? ""}`, kind: "problem", kicker: WORDS.attempt(status.attempt), ...named(status.gameTitle),
+        words: [WORDS.failure(status.failure)], progress: NO_PROGRESS,
         buttons: [{ label: "Dismiss", act: dismiss }, ...(status.canRetry ? [{ label: "Try again", act: send({ _tag: "Retry" }) }] : [])], first: 0, back: dismiss,
       }
     }
