@@ -351,11 +351,10 @@ impl CertificateTransaction {
                 .map_err(|_| PeerRpcError::Unauthorized);
         };
         let Some(_device) = self.authorization.certificate_locks().try_lock(&device) else {
-            let busy = crate::RpcFailure {
-                code: "StreamCertificateControlBusy".into(),
-                message: "This device's certificate work is busy".into(),
-                cause: None,
-            };
+            let busy = crate::RpcFailure::new(
+                "StreamCertificateControlBusy",
+                "This device's certificate work is busy",
+            );
             return Ok(match request {
                 RpcRequest::MoonlightCertificateProvision(_) => {
                     RpcResponse::MoonlightCertificateProvision(
@@ -439,12 +438,10 @@ impl CertificateTransaction {
                     MoonlightCertificateRevokeOutcome::Err(failure),
                 ) => {
                     return Ok(RpcResponse::MoonlightCertificateProvision(
-                        MoonlightCertificateProvisionOutcome::Err(crate::RpcFailure {
-                            code: failure.code,
-                            message: "This device's earlier certificate could not be retired first"
-                                .into(),
-                            cause: None,
-                        }),
+                        MoonlightCertificateProvisionOutcome::Err(crate::RpcFailure::new(
+                            failure.code,
+                            "This device's earlier certificate could not be retired first",
+                        )),
                     ));
                 }
                 _ => return Err(PeerRpcError::Trust),
@@ -1752,11 +1749,7 @@ mod tests {
             _host_uuid: &str,
             _client_certificate: &str,
         ) -> Result<crate::MoonlightCertificateProvisioned, crate::RpcFailure> {
-            Err(crate::RpcFailure {
-                code: self.0.into(),
-                message: "failed".into(),
-                cause: None,
-            })
+            Err(crate::RpcFailure::new(self.0, "failed"))
         }
 
         fn revoke(
@@ -1937,11 +1930,7 @@ mod tests {
         }
 
         fn failure(code: &str) -> crate::RpcFailure {
-            crate::RpcFailure {
-                code: code.into(),
-                message: "failed".into(),
-                cause: None,
-            }
+            crate::RpcFailure::new(code, "failed")
         }
     }
 

@@ -133,21 +133,13 @@ pub(crate) async fn ask_holder(
                     .await
                 {
                     Ok(response @ RpcResponse::$variant(_)) => response,
-                    Ok(_) => RpcResponse::$variant($refused(RpcFailure {
-                        code: "UpstreamWire".into(),
-                        message: format!("{holder} answered a different request"),
-                        cause: None,
-                    })),
+                    Ok(_) => RpcResponse::$variant($refused(RpcFailure::new("UpstreamWire", format!("{holder} answered a different request")))),
                     // The holder refused this device, not the request: only a
                     // device of its owner may read or change its settings.
                     Err(upstreams::UpstreamError::Http(403)) => {
-                        RpcResponse::$variant($refused(RpcFailure {
-                            code: "PermissionDenied".into(),
-                            message: format!(
+                        RpcResponse::$variant($refused(RpcFailure::new("PermissionDenied", format!(
                                 "This device cannot change the settings of {holder}. Only a device of its owner can."
-                            ),
-                            cause: None,
-                        }))
+                            ))))
                     }
                     Err(error) => RpcResponse::$variant($refused(upstream_failure(error))),
                 },
@@ -322,11 +314,10 @@ pub(crate) async fn dispatch(
                     )
                     .await
                     .map_err(upstream_failure),
-                Ok(_) => Err(RpcFailure {
-                    code: "ActiveSessionConflict".into(),
-                    message: "This device already holds a live session.".into(),
-                    cause: None,
-                }),
+                Ok(_) => Err(RpcFailure::new(
+                    "ActiveSessionConflict",
+                    "This device already holds a live session.",
+                )),
                 Err(error) => Err(error),
             };
             Some(RpcResponse::SessionPrepare(
@@ -356,11 +347,10 @@ pub(crate) async fn dispatch(
                     )
                     .await
                     .map_err(upstream_failure),
-                Ok(_) => Err(RpcFailure {
-                    code: "ActiveSessionConflict".into(),
-                    message: "This device already holds a live session.".into(),
-                    cause: None,
-                }),
+                Ok(_) => Err(RpcFailure::new(
+                    "ActiveSessionConflict",
+                    "This device already holds a live session.",
+                )),
                 Err(error) => Err(error),
             };
             Some(RpcResponse::SelectedGameLaunch(

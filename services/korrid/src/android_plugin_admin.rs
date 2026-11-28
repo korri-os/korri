@@ -68,11 +68,7 @@ pub struct AndroidPluginAdmin {
 
 fn refused(category: PluginRefusalCategory, message: impl Into<String>) -> RpcFailure {
     let failure = PluginRefusal::new(category, message).into_failure();
-    RpcFailure {
-        code: failure.code,
-        message: failure.message,
-        cause: None,
-    }
+    RpcFailure::new(failure.code, failure.message)
 }
 fn other(message: impl Into<String>) -> RpcFailure {
     refused(PluginRefusalCategory::Other, message)

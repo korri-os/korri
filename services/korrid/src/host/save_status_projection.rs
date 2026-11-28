@@ -16,11 +16,7 @@ pub(super) struct SaveStatusProjection {
 }
 
 fn unavailable(message: impl ToString) -> RpcFailure {
-    RpcFailure {
-        code: "SavesUnavailable".into(),
-        message: message.to_string(),
-        cause: None,
-    }
+    RpcFailure::new("SavesUnavailable", message.to_string())
 }
 
 impl SaveStatusProjection {

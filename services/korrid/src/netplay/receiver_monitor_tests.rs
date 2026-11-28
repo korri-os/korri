@@ -140,11 +140,10 @@ impl Fixture {
                     let response = if matches!(request, RpcRequest::SessionStatus(_))
                         && failed.load(Ordering::SeqCst)
                     {
-                        RpcResponse::SessionStatus(SessionStatusOutcome::Err(RpcFailure {
-                            code: "HostLaunchFailed".into(),
-                            message: "game unit failed: [redacted]".into(),
-                            cause: None,
-                        }))
+                        RpcResponse::SessionStatus(SessionStatusOutcome::Err(RpcFailure::new(
+                            "HostLaunchFailed",
+                            "game unit failed: [redacted]",
+                        )))
                     } else if matches!(request, RpcRequest::SessionNetplay(_)) {
                         RpcResponse::SessionNetplay(SessionNetplayOutcome::Ok(reply))
                     } else {

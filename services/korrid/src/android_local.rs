@@ -67,11 +67,7 @@ pub struct AndroidLocalSessions {
 }
 
 fn failure(code: &str, message: impl Into<String>) -> RpcFailure {
-    RpcFailure {
-        code: code.into(),
-        message: message.into(),
-        cause: None,
-    }
+    RpcFailure::new(code, message)
 }
 
 impl AndroidLocalSessions {

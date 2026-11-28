@@ -293,11 +293,7 @@ with socketserver.UnixStreamServer(socket_path, Handler) as server:
     }
 
     fn signer_failure() -> RpcFailure {
-        RpcFailure {
-            code: "SignerDenied".into(),
-            message: "The signer refused the request.".into(),
-            cause: None,
-        }
+        RpcFailure::new("SignerDenied", "The signer refused the request.")
     }
 
     #[test]

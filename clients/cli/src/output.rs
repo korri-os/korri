@@ -115,11 +115,7 @@ pub fn failure(response: &RpcResponse) -> Option<RpcFailure> {
                 ..
             } = &snapshot.wifi
             {
-                return Some(RpcFailure {
-                    code: "WifiConnectFailed".into(),
-                    message: message.clone(),
-                    cause: None,
-                });
+                return Some(RpcFailure::new("WifiConnectFailed", message.clone()));
             }
         }
         _ => {}

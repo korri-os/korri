@@ -53,11 +53,7 @@ const LIST_HOST_ENDED: &str = "Steam stopped before it sent your games. Try agai
 const LIST_TIMEOUT: &str = "Steam took too long to send your games. Try again.";
 
 fn failure(code: &str, message: &str) -> RpcFailure {
-    RpcFailure {
-        code: code.into(),
-        message: message.into(),
-        cause: None,
-    }
+    RpcFailure::new(code, message)
 }
 
 /// True when this job host has nobody signed in. Says so in the journal

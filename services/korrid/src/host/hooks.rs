@@ -167,11 +167,7 @@ pub(super) fn before(
                     message: reason,
                 });
             } else {
-                return Err(RpcFailure {
-                    code: "HookFailed".into(),
-                    message: reason,
-                    cause: None,
-                });
+                return Err(RpcFailure::new("HookFailed", reason));
             }
         }
     }

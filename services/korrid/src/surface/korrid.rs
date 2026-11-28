@@ -92,26 +92,16 @@ pub enum Mapping {
 
 fn failure(mapping: Mapping, refusal: Refusal) -> RpcFailure {
     match (mapping, refusal) {
-        (Mapping::Route, Refusal::Denied) => RpcFailure {
-            code: "PermissionDenied".into(),
-            message: "This device does not have permission for this action. Runtime reads remain available.".into(),
-            cause: None,
-        },
-        (Mapping::SettingWrite, Refusal::Denied) => RpcFailure {
-            code: "PermissionDenied".into(),
-            message: "This device cannot change this setting.".into(),
-            cause: None,
-        },
-        (_, Refusal::Denied) => RpcFailure {
-            code: "BrainUnreachable".into(),
-            message: "korrid returned HTTP 403".into(),
-            cause: None,
-        },
-        (_, Refusal::Unreachable(message)) => RpcFailure {
-            code: "BrainUnreachable".into(),
-            message,
-            cause: None,
-        },
+        (Mapping::Route, Refusal::Denied) => RpcFailure::new(
+            "PermissionDenied",
+            "This device does not have permission for this action. Runtime reads remain available.",
+        ),
+        (Mapping::SettingWrite, Refusal::Denied) => RpcFailure::new(
+            "PermissionDenied",
+            "This device cannot change this setting.",
+        ),
+        (_, Refusal::Denied) => RpcFailure::new("BrainUnreachable", "korrid returned HTTP 403"),
+        (_, Refusal::Unreachable(message)) => RpcFailure::new("BrainUnreachable", message),
     }
 }
 
@@ -142,11 +132,10 @@ macro_rules! ask {
             .await
         {
             Ok($crate::RpcResponse::$variant(outcome)) => outcome,
-            Ok(_) => Outcome::Err($crate::RpcFailure {
-                code: "BrainUnreachable".into(),
-                message: "korrid answered a different request".into(),
-                cause: None,
-            }),
+            Ok(_) => Outcome::Err($crate::RpcFailure::new(
+                "BrainUnreachable",
+                "korrid answered a different request",
+            )),
             Err(failure) => Outcome::Err(failure),
         }
     }};
@@ -327,11 +316,10 @@ impl Korrid {
         match timeout {
             None => read.await,
             Some(limit) => tokio::time::timeout(limit, read).await.unwrap_or_else(|_| {
-                SessionStatusOutcome::Err(RpcFailure {
-                    code: "StatusTimeout".into(),
-                    message: "session status timed out".into(),
-                    cause: None,
-                })
+                SessionStatusOutcome::Err(RpcFailure::new(
+                    "StatusTimeout",
+                    "session status timed out",
+                ))
             }),
         }
     }

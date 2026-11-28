@@ -834,11 +834,10 @@ mod failure_tests {
     /// not work right now; elsewhere that code stays unexpected.
     #[test]
     fn an_unreadable_library_on_the_gate_is_downloads_unavailable() {
-        let failure = RpcFailure {
-            code: "HostLibraryInvalid".into(),
-            message: "installed game library is unavailable".into(),
-            cause: None,
-        };
+        let failure = RpcFailure::new(
+            "HostLibraryInvalid",
+            "installed game library is unavailable",
+        );
         assert_eq!(gate_failure(&failure), SurfaceFailure::DownloadsUnavailable);
         assert_eq!(
             super::super::failure::surface_failure(&failure, None),

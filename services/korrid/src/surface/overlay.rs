@@ -227,11 +227,7 @@ fn is_stale_session_code(code: &str) -> bool {
 fn action_failure(failure: &crate::SessionControlFailure, refused: bool) -> SurfaceFailure {
     super::failure::journal(
         SurfaceAttempt::GameplayAction,
-        &crate::RpcFailure {
-            code: format!("{:?}", failure.reason),
-            message: failure.message.clone(),
-            cause: None,
-        },
+        &crate::RpcFailure::new(format!("{:?}", failure.reason), failure.message.clone()),
     );
     match failure.reason {
         SessionControlFailureReason::NotSessionStarter => SurfaceFailure::NotYourSession,

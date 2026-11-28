@@ -6,23 +6,20 @@ use crate::saves::{
 };
 
 fn failure(error: SaveError) -> RpcFailure {
-    RpcFailure {
-        code: match error {
+    RpcFailure::new(
+        match error {
             SaveError::Split => "SavesSplit",
             SaveError::InUse => "ActiveSessionConflict",
             SaveError::Missing => "SaveContentUnavailable",
             _ => "SavesUnavailable",
-        }
-        .into(),
-        message: match error {
+        },
+        match error {
             SaveError::Split => "Saves split between two devices. Choose one before launch.",
             SaveError::InUse => "End this session before changing its saves.",
             SaveError::Missing => "This snapshot's content is not available on this device.",
             _ => "Save history could not be read or updated.",
-        }
-        .into(),
-        cause: None,
-    }
+        },
+    )
 }
 // Diagnostic detail stays local. RPC callers keep the existing failure contract.
 #[derive(Debug)]
@@ -479,12 +476,11 @@ impl HostRuntime {
                 .map_err(host_worker_failure)?
                 .map_err(failure)?;
             if !complete {
-                let peer = self.save_service.get().ok_or_else(|| RpcFailure {
-                    code: "SavePayloadUnavailable".into(),
-                    message:
-                        "Connect a device that has this save snapshot, then try restore again."
-                            .into(),
-                    cause: None,
+                let peer = self.save_service.get().ok_or_else(|| {
+                    RpcFailure::new(
+                        "SavePayloadUnavailable",
+                        "Connect a device that has this save snapshot, then try restore again.",
+                    )
                 })?;
                 peer.fetch_snapshot_payload(
                     &request.game_id,
@@ -585,11 +581,10 @@ impl HostRuntime {
         preparation: &SaveCheckPreparation,
     ) -> Result<SaveCheck, RpcFailure> {
         if self.launch_person()? != person {
-            return Err(RpcFailure {
-                code: "SaveIdentityChanged".into(),
-                message: "The device owner changed. Check saves again.".into(),
-                cause: None,
-            });
+            return Err(RpcFailure::new(
+                "SaveIdentityChanged",
+                "The device owner changed. Check saves again.",
+            ));
         }
         let store = self.save_store();
         let status =
@@ -702,10 +697,11 @@ impl HostRuntime {
         timeline.preparation = preparation.0.as_ref().ok().map(|_| preparation.1);
         let (person, in_use) = remembered
             .0
-            .map_err(|_| RpcFailure {
-                code: "SavesUnavailable".into(),
-                message: "Saved warnings could not be read in time. Try again.".into(),
-                cause: None,
+            .map_err(|_| {
+                RpcFailure::new(
+                    "SavesUnavailable",
+                    "Saved warnings could not be read in time. Try again.",
+                )
             })?
             .map_err(host_worker_failure)??;
         // Local route facts only add warnings and the Steam or unsynced mark.
@@ -1020,11 +1016,9 @@ impl HostRuntime {
     pub async fn shutdown_sessions(&self) -> Result<(), RpcFailure> {
         let host = self.clone();
         tokio::task::spawn_blocking(move || {
-            host.control()?.shutdown().map_err(|message| RpcFailure {
-                code: "SaveShutdownFailed".into(),
-                message,
-                cause: None,
-            })
+            host.control()?
+                .shutdown()
+                .map_err(|message| RpcFailure::new("SaveShutdownFailed", message))
         })
         .await
         .map_err(host_worker_failure)??;

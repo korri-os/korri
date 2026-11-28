@@ -46,12 +46,10 @@ pub(crate) fn brain_refusal(
     }
     Some(refused_response(
         request,
-        RpcFailure {
-            code: "NotSessionStarter".into(),
-            message: "Peer session controls must address the holding device, not be forwarded."
-                .into(),
-            cause: None,
-        },
+        RpcFailure::new(
+            "NotSessionStarter",
+            "Peer session controls must address the holding device, not be forwarded.",
+        ),
     ))
 }
 

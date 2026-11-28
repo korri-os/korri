@@ -904,11 +904,7 @@ fn invalid_certificate() -> RpcFailure {
 }
 
 fn failure(code: &str, message: &str) -> RpcFailure {
-    RpcFailure {
-        code: code.into(),
-        message: message.into(),
-        cause: None,
-    }
+    RpcFailure::new(code, message)
 }
 
 #[cfg(test)]

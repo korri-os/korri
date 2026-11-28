@@ -164,11 +164,8 @@ pub(crate) async fn update(
             .and_then(|json| DeviceIdentity::verify_event(&json).ok())
             .map(|event| now.max(event.created_at.saturating_add(1)))
             .unwrap_or(now);
-        let unsigned = template(&request.value, now).map_err(|message| RpcFailure {
-            code: "SettingsInvalid".into(),
-            message,
-            cause: None,
-        })?;
+        let unsigned = template(&request.value, now)
+            .map_err(|message| RpcFailure::new("SettingsInvalid", message))?;
         let approved = signer
             .request(PersonSignerRequest {
                 unsigned_event_template: unsigned.clone(),
@@ -194,11 +191,7 @@ pub(crate) async fn update(
         }
         identity
             .store_person_name(&signed_event_json)
-            .map_err(|_| RpcFailure {
-                code: "SettingsStorage".into(),
-                message: "Could not store the person name.".into(),
-                cause: None,
-            })?;
+            .map_err(|_| RpcFailure::new("SettingsStorage", "Could not store the person name."))?;
         state.person_names.records.lock().await.remove(person);
         if let Some(relays) = relays(&identity, state.person_names.transport.clone()) {
             // Like owner statements, the local signed record remains authoritative
@@ -238,11 +231,10 @@ pub(crate) async fn publish_local(state: &AppState) {
 }
 
 fn unavailable() -> RpcFailure {
-    RpcFailure {
-        code: "PersonSignerUnavailable".into(),
-        message: "This device cannot sign for the owner.".into(),
-        cause: None,
-    }
+    RpcFailure::new(
+        "PersonSignerUnavailable",
+        "This device cannot sign for the owner.",
+    )
 }
 
 pub(crate) fn spawn_publish(state: AppState) {

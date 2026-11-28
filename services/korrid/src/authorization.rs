@@ -136,11 +136,10 @@ pub(crate) fn require_session_starter(
     if starter == Some(device) {
         Ok(())
     } else {
-        Err(crate::RpcFailure {
-            code: "NotSessionStarter".into(),
-            message: "Only the device that started this session can control it.".into(),
-            cause: None,
-        })
+        Err(crate::RpcFailure::new(
+            "NotSessionStarter",
+            "Only the device that started this session can control it.",
+        ))
     }
 }
 

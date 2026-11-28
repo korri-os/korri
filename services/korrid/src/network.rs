@@ -238,11 +238,9 @@ impl NetworkService {
                 }
                 NetworkStatusOutcome::Ok(snapshot)
             }
-            Err(error) => NetworkStatusOutcome::Err(RpcFailure {
-                code: "NetworkUnavailable".into(),
-                message: error.message.into(),
-                cause: None,
-            }),
+            Err(error) => {
+                NetworkStatusOutcome::Err(RpcFailure::new("NetworkUnavailable", error.message))
+            }
         }
     }
     pub async fn scan(&self) -> NetworkStatusOutcome {
@@ -254,11 +252,9 @@ impl NetworkService {
         self.state.lock().await.0 = false;
         match result {
             Ok(()) => self.status().await,
-            Err(error) => NetworkStatusOutcome::Err(RpcFailure {
-                code: "WifiScanFailed".into(),
-                message: error.message.into(),
-                cause: None,
-            }),
+            Err(error) => {
+                NetworkStatusOutcome::Err(RpcFailure::new("WifiScanFailed", error.message))
+            }
         }
     }
     pub async fn connect(
@@ -273,29 +269,26 @@ impl NetworkService {
         let snapshot = match self.manager.read().await {
             Ok(snapshot) => snapshot,
             Err(error) => {
-                return NetworkStatusOutcome::Err(RpcFailure {
-                    code: "NetworkUnavailable".into(),
-                    message: error.message.into(),
-                    cause: None,
-                })
+                return NetworkStatusOutcome::Err(RpcFailure::new(
+                    "NetworkUnavailable",
+                    error.message,
+                ))
             }
         };
         let Wifi::Available { networks, .. } = &snapshot.wifi else {
-            return NetworkStatusOutcome::Err(RpcFailure {
-                code: "NoWifiAdapter".into(),
-                message: "This device has no Wi-Fi adapter.".into(),
-                cause: None,
-            });
+            return NetworkStatusOutcome::Err(RpcFailure::new(
+                "NoWifiAdapter",
+                "This device has no Wi-Fi adapter.",
+            ));
         };
         let ssid = if hidden {
             target.to_owned()
         } else {
             let Some(network) = networks.iter().find(|network| network.id == target) else {
-                return NetworkStatusOutcome::Err(RpcFailure {
-                    code: "WifiNetworkGone".into(),
-                    message: "That network is no longer available. Scan again.".into(),
-                    cause: None,
-                });
+                return NetworkStatusOutcome::Err(RpcFailure::new(
+                    "WifiNetworkGone",
+                    "That network is no longer available. Scan again.",
+                ));
             };
             network.ssid.clone()
         };

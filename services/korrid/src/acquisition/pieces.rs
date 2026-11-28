@@ -120,11 +120,7 @@ pub(crate) fn may_install(context: &AuthorizationContext) -> bool {
 }
 
 fn failure(code: &str, message: &str) -> RpcFailure {
-    RpcFailure {
-        code: code.into(),
-        message: message.into(),
-        cause: None,
-    }
+    RpcFailure::new(code, message)
 }
 fn not_held() -> RpcFailure {
     failure(

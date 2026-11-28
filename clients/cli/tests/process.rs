@@ -144,11 +144,10 @@ async fn respond(state: RpcState, device: Option<String>, request: RpcRequest) -
             }],
         })),
         RpcRequest::AttentionList(_) if state.attention_failure => {
-            RpcResponse::AttentionList(AttentionOutcome::Err(RpcFailure {
-                code: "AttentionUnavailable".into(),
-                message: "Attention could not be read.".into(),
-                cause: None,
-            }))
+            RpcResponse::AttentionList(AttentionOutcome::Err(RpcFailure::new(
+                "AttentionUnavailable",
+                "Attention could not be read.",
+            )))
         }
         RpcRequest::AttentionList(_) => {
             RpcResponse::AttentionList(AttentionOutcome::Ok(AttentionList { items: vec![] }))

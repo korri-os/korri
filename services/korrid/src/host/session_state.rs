@@ -4533,11 +4533,7 @@ impl HostSessionControl {
 }
 
 fn failure(code: &str, message: impl Into<String>) -> RpcFailure {
-    RpcFailure {
-        code: code.into(),
-        message: message.into(),
-        cause: None,
-    }
+    RpcFailure::new(code, message)
 }
 
 /// A unit that ended as it started. Its own status may say why.

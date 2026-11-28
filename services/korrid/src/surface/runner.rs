@@ -527,11 +527,10 @@ impl RunnerChooser {
                 tokio::time::sleep(Duration::from_millis(500)).await;
             }
             if self.current(operation) {
-                self.problem(&RpcFailure {
-                    code: "EndTimeout".into(),
-                    message: "The session has not ended. Reload before trying again.".into(),
-                    cause: None,
-                });
+                self.problem(&RpcFailure::new(
+                    "EndTimeout",
+                    "The session has not ended. Reload before trying again.",
+                ));
             }
             return;
         }

@@ -21,11 +21,10 @@ pub(crate) async fn register(
             || request.device_label.len() > 256
             || request.device_label.chars().any(char::is_control)
         {
-            return Err(RpcFailure {
-                code: "InvalidRequest".into(),
-                message: "Stream play requires this device's label.".into(),
-                cause: None,
-            });
+            return Err(RpcFailure::new(
+                "InvalidRequest",
+                "Stream play requires this device's label.",
+            ));
         }
         let active = state
             .netplay_holder
@@ -53,10 +52,11 @@ pub(crate) fn caller_label(state: &AppState) -> Result<String, RpcFailure> {
         }
         ServerMode::Brain(brain) => brain.config_snapshot.reload(),
     };
-    let unavailable = || RpcFailure {
-        code: "DeviceLabelUnavailable".into(),
-        message: "This device needs a name before stream play.".into(),
-        cause: None,
+    let unavailable = || {
+        RpcFailure::new(
+            "DeviceLabelUnavailable",
+            "This device needs a name before stream play.",
+        )
     };
     if snapshot.authorization != crate::config::snapshot::SnapshotAuthorization::Authorized {
         return Err(unavailable());

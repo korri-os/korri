@@ -144,10 +144,11 @@ impl HostLauncher {
         game_id: &str,
         person_public_key: Option<&str>,
     ) -> Result<SessionPrepared, RpcFailure> {
-        let game = self.games.get(game_id).ok_or_else(|| RpcFailure {
-            code: "HostGameNotFound".into(),
-            message: format!("host game {game_id:?} is not configured"),
-            cause: None,
+        let game = self.games.get(game_id).ok_or_else(|| {
+            RpcFailure::new(
+                "HostGameNotFound",
+                format!("host game {game_id:?} is not configured"),
+            )
         })?;
         self.prepare_command(game_id, person_public_key, Ok(&game.command))
     }
@@ -215,10 +216,11 @@ impl HostLauncher {
         self.games
             .get(game_id)
             .map(|game| game.command.as_slice())
-            .ok_or_else(|| RpcFailure {
-                code: "HostGameNotFound".into(),
-                message: format!("host game {game_id:?} is not configured"),
-                cause: None,
+            .ok_or_else(|| {
+                RpcFailure::new(
+                    "HostGameNotFound",
+                    format!("host game {game_id:?} is not configured"),
+                )
             })
     }
 

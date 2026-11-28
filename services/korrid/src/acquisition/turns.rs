@@ -228,11 +228,7 @@ impl ProviderError {
                 "The provider repeated the plugin's key in its answer. Korri did not use that answer.",
             ),
         };
-        crate::RpcFailure {
-            code: code.into(),
-            message: message.into(),
-            cause: None,
-        }
+        crate::RpcFailure::new(code, message)
     }
 }
 

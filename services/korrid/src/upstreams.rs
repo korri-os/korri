@@ -2554,11 +2554,7 @@ mod tests {
             SessionTransitionResult,
         };
         if let Some(code) = state.terminal_error.lock().unwrap().clone() {
-            let failure = RpcFailure {
-                code,
-                message: "streamed launch ended".into(),
-                cause: None,
-            };
+            let failure = RpcFailure::new(code, "streamed launch ended");
             match &request {
                 crate::RpcRequest::SessionStatus(_) => {
                     return Json(RpcResponse::SessionStatus(SessionStatusOutcome::Err(
@@ -2577,17 +2573,9 @@ mod tests {
             crate::RpcRequest::SessionStreamPlay(request) => {
                 let phase = state.active_phase.lock().unwrap().clone();
                 let outcome = match phase {
-                    None => crate::stream_play::SessionStreamPlayOutcome::Err(RpcFailure {
-                        code: "NoActiveSession".into(),
-                        message: "No active session".into(),
-                        cause: None,
-                    }),
+                    None => crate::stream_play::SessionStreamPlayOutcome::Err(RpcFailure::new("NoActiveSession", "No active session")),
                     Some(_) if request.launch_id != state.launch_id => {
-                        crate::stream_play::SessionStreamPlayOutcome::Err(RpcFailure {
-                            code: "LaunchMismatch".into(),
-                            message: "Wrong launch".into(),
-                            cause: None,
-                        })
+                        crate::stream_play::SessionStreamPlayOutcome::Err(RpcFailure::new("LaunchMismatch", "Wrong launch"))
                     }
                     Some(phase) => crate::stream_play::SessionStreamPlayOutcome::Ok(
                         serde_json::from_value(serde_json::json!({
@@ -2632,11 +2620,7 @@ mod tests {
                             crate::live_display::SessionViewerDisplayOutcome::Ok(response)
                         }
                         None => crate::live_display::SessionViewerDisplayOutcome::Err(
-                            crate::RpcFailure {
-                                code: "UnexpectedDisplayRequest".into(),
-                                message: "no scripted reply".into(),
-                                cause: None,
-                            },
+                            crate::RpcFailure::new("UnexpectedDisplayRequest", "no scripted reply"),
                         ),
                     },
                 )
@@ -2647,11 +2631,7 @@ mod tests {
                     match state.resize_replies.lock().unwrap().pop_front() {
                         Some(outcome) => outcome,
                         None => crate::live_display::SessionViewerResizeOutcome::Err(
-                            crate::RpcFailure {
-                                code: "UnexpectedResizeRequest".into(),
-                                message: "no scripted reply".into(),
-                                cause: None,
-                            },
+                            crate::RpcFailure::new("UnexpectedResizeRequest", "no scripted reply"),
                         ),
                     },
                 )
@@ -2702,17 +2682,15 @@ mod tests {
             }
             crate::RpcRequest::SessionLeave(request) => {
                 if request.expected_launch_id.as_deref() != Some(state.launch_id.as_str()) {
-                    RpcResponse::SessionLeave(SessionTransitionOutcome::Err(RpcFailure {
-                        code: "StaleLaunchIdentity".into(),
-                        message: "stale".into(),
-                        cause: None,
-                    }))
+                    RpcResponse::SessionLeave(SessionTransitionOutcome::Err(RpcFailure::new(
+                        "StaleLaunchIdentity",
+                        "stale",
+                    )))
                 } else if take_failure(&state.freeze_failures) {
-                    RpcResponse::SessionLeave(SessionTransitionOutcome::Err(RpcFailure {
-                        code: "FreezeFailed".into(),
-                        message: "freeze failed".into(),
-                        cause: None,
-                    }))
+                    RpcResponse::SessionLeave(SessionTransitionOutcome::Err(RpcFailure::new(
+                        "FreezeFailed",
+                        "freeze failed",
+                    )))
                 } else {
                     *state.active_phase.lock().unwrap() = Some("frozen".into());
                     RpcResponse::SessionLeave(SessionTransitionOutcome::Ok(
@@ -2726,17 +2704,15 @@ mod tests {
             }
             crate::RpcRequest::SessionResume(request) => {
                 if request.expected_launch_id.as_deref() != Some(state.launch_id.as_str()) {
-                    RpcResponse::SessionResume(SessionTransitionOutcome::Err(RpcFailure {
-                        code: "StaleLaunchIdentity".into(),
-                        message: "stale".into(),
-                        cause: None,
-                    }))
+                    RpcResponse::SessionResume(SessionTransitionOutcome::Err(RpcFailure::new(
+                        "StaleLaunchIdentity",
+                        "stale",
+                    )))
                 } else if take_failure(&state.thaw_failures) {
-                    RpcResponse::SessionResume(SessionTransitionOutcome::Err(RpcFailure {
-                        code: "ThawFailed".into(),
-                        message: "thaw failed".into(),
-                        cause: None,
-                    }))
+                    RpcResponse::SessionResume(SessionTransitionOutcome::Err(RpcFailure::new(
+                        "ThawFailed",
+                        "thaw failed",
+                    )))
                 } else {
                     *state.active_phase.lock().unwrap() = Some("running".into());
                     RpcResponse::SessionResume(SessionTransitionOutcome::Ok(
@@ -2750,11 +2726,10 @@ mod tests {
             }
             crate::RpcRequest::SessionEnd(request) => {
                 if request.expected_launch_id.as_deref() != Some(state.launch_id.as_str()) {
-                    RpcResponse::SessionEnd(SessionEndOutcome::Err(RpcFailure {
-                        code: "StaleLaunchIdentity".into(),
-                        message: "stale".into(),
-                        cause: None,
-                    }))
+                    RpcResponse::SessionEnd(SessionEndOutcome::Err(RpcFailure::new(
+                        "StaleLaunchIdentity",
+                        "stale",
+                    )))
                 } else if state.stop_pending {
                     RpcResponse::SessionEnd(SessionEndOutcome::Ok(SessionEndResult {
                         phase: SessionEndPhase::Pending,
@@ -3023,11 +2998,7 @@ mod tests {
         // The first request fails at the holder: nothing proves whether the
         // encoder changed. The second confirms the previous size.
         holder.resize_replies.lock().unwrap().extend([
-            SessionViewerResizeOutcome::Err(crate::RpcFailure {
-                code: "PeerUnavailable".into(),
-                message: "lost".into(),
-                cause: None,
-            }),
+            SessionViewerResizeOutcome::Err(crate::RpcFailure::new("PeerUnavailable", "lost")),
             SessionViewerResizeOutcome::Ok(ViewerResize::Applied),
         ]);
         registry.synchronize_shape(&selected).await.unwrap();

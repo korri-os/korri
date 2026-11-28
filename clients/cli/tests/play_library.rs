@@ -150,11 +150,10 @@ fn play_library_session_end_uses_observed_id_and_keeps_pending_outcome() {
 fn play_library_end_resolves_failed_or_blocked_host_through_existing_end() {
     for code in ["HostLaunchFailed", "HostRecoveryBlocked"] {
         let server = Server::start(vec![
-            RpcResponse::SessionStatus(SessionStatusOutcome::Err(RpcFailure {
-                code: code.into(),
-                message: "host launch aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa requires korri end".into(),
-                cause: None,
-            })),
+            RpcResponse::SessionStatus(SessionStatusOutcome::Err(RpcFailure::new(
+                code,
+                "host launch aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa requires korri end",
+            ))),
             RpcResponse::SessionEnd(SessionEndOutcome::Ok(SessionEndResult {
                 phase: SessionEndPhase::Ended,
             })),
@@ -179,22 +178,20 @@ fn play_library_end_resolves_failed_or_blocked_host_through_existing_end() {
 #[test]
 fn play_library_end_recovery_requires_consent_and_preserves_refusal_reason() {
     let failed = || {
-        RpcResponse::SessionStatus(SessionStatusOutcome::Err(RpcFailure {
-            code: "HostRecoveryBlocked".into(),
-            message: "host launch aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa requires korri end".into(),
-            cause: None,
-        }))
+        RpcResponse::SessionStatus(SessionStatusOutcome::Err(RpcFailure::new(
+            "HostRecoveryBlocked",
+            "host launch aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa requires korri end",
+        )))
     };
     let server = Server::start(vec![failed()]);
     assert_eq!(server.run(&["end"]).status.code(), Some(2));
     assert_eq!(server.calls.lock().unwrap().len(), 1);
     let server = Server::start(vec![
         failed(),
-        RpcResponse::SessionEnd(SessionEndOutcome::Err(RpcFailure {
-            code: "HostRecoveryBlocked".into(),
-            message: "exact unit may still be live; absence cannot be proven".into(),
-            cause: None,
-        })),
+        RpcResponse::SessionEnd(SessionEndOutcome::Err(RpcFailure::new(
+            "HostRecoveryBlocked",
+            "exact unit may still be live; absence cannot be proven",
+        ))),
     ]);
     let output = server.run(&["end", "--yes"]);
     assert_eq!(output.status.code(), Some(1));
@@ -202,11 +199,10 @@ fn play_library_end_recovery_requires_consent_and_preserves_refusal_reason() {
 }
 #[test]
 fn play_library_observation_failure_never_controls_session() {
-    let server = Server::start(vec![active(Some(RpcFailure {
-        code: "ObservationFailed".into(),
-        message: "Unknown native state".into(),
-        cause: None,
-    }))]);
+    let server = Server::start(vec![active(Some(RpcFailure::new(
+        "ObservationFailed",
+        "Unknown native state",
+    )))]);
     let output = server.run(&["leave", "--json"]);
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(server.calls.lock().unwrap().len(), 1);
@@ -380,11 +376,7 @@ fn snapshot_response(s: launch_settings::LaunchSnapshot) -> RpcResponse {
 #[test]
 fn play_library_settings_cas_conflict_is_final_and_never_retried() {
     let failure = RpcResponse::LaunchSettingsSet(launch_settings::LaunchSettingsWriteOutcome::Err(
-        RpcFailure {
-            code: "SettingsConflict".into(),
-            message: "Changed since snapshot".into(),
-            cause: None,
-        },
+        RpcFailure::new("SettingsConflict", "Changed since snapshot"),
     ));
     let server = Server::start(vec![snapshot_response(test_snapshot()), failure.clone()]);
     let output = server.run(&["launch-settings", "set", "cpu.max=80", "--json"]);
@@ -432,11 +424,10 @@ fn play_library_settings_collision_and_config_only_are_refused() {
 fn play_library_stale_launch_is_not_retargeted() {
     let server = Server::start(vec![
         active(None),
-        RpcResponse::SessionLeave(SessionTransitionOutcome::Err(RpcFailure {
-            code: "StaleSession".into(),
-            message: "A different launch is live".into(),
-            cause: None,
-        })),
+        RpcResponse::SessionLeave(SessionTransitionOutcome::Err(RpcFailure::new(
+            "StaleSession",
+            "A different launch is live",
+        ))),
     ]);
     let output = server.run(&["leave", "--json"]);
     assert_eq!(output.status.code(), Some(1));
@@ -566,11 +557,7 @@ fn play_keep_saves_shared_values_only_after_success_and_chains_revisions() {
                 warnings: vec![],
             })
         } else {
-            SelectedGameLaunchOutcome::Err(RpcFailure {
-                code: "Refused".into(),
-                message: "Not started".into(),
-                cause: None,
-            })
+            SelectedGameLaunchOutcome::Err(RpcFailure::new("Refused", "Not started"))
         };
         let mut responses = vec![
             games(),
@@ -645,11 +632,7 @@ fn play_keep_saves_shared_values_only_after_success_and_chains_revisions() {
 #[test]
 fn play_library_failed_jobs_artifacts_and_partial_games_keep_ok_json_but_exit_one() {
     use acquisition::*;
-    let error = RpcFailure {
-        code: "DownloadFailed".into(),
-        message: "Download failed".into(),
-        cause: None,
-    };
+    let error = RpcFailure::new("DownloadFailed", "Download failed");
     let responses = vec![
         (
             vec!["downloads", "status", "--job", "job"],
@@ -969,16 +952,14 @@ fn play_library_save_checks_never_hide_partial_failure_or_block_on_in_use() {
             },
             warnings: vec![],
         }));
-    let failed = RpcResponse::SelectedGameLaunch(SelectedGameLaunchOutcome::Err(RpcFailure {
-        code: "LaunchFailed".into(),
-        message: "Launch refused".into(),
-        cause: None,
-    }));
-    let failed_check = RpcResponse::SavesCheck(SaveCheckOutcome::Err(RpcFailure {
-        code: "SaveCheckUnavailable".into(),
-        message: "Peer did not answer".into(),
-        cause: None,
-    }));
+    let failed = RpcResponse::SelectedGameLaunch(SelectedGameLaunchOutcome::Err(RpcFailure::new(
+        "LaunchFailed",
+        "Launch refused",
+    )));
+    let failed_check = RpcResponse::SavesCheck(SaveCheckOutcome::Err(RpcFailure::new(
+        "SaveCheckUnavailable",
+        "Peer did not answer",
+    )));
     let warning_check = RpcResponse::SavesCheck(SaveCheckOutcome::Ok(SaveCheck {
         status: SaveMark::NotChecked,
         in_use: vec![SaveInUseWarning {
@@ -1109,11 +1090,10 @@ fn play_library_terminal_picker_requires_an_exact_game_id() {
             failures: None,
             unrouted: None,
         })),
-        RpcResponse::GameRoutes(game_routes::GameRoutesOutcome::Err(RpcFailure {
-            code: "RouteUnavailable".into(),
-            message: "No launch route".into(),
-            cause: None,
-        })),
+        RpcResponse::GameRoutes(game_routes::GameRoutesOutcome::Err(RpcFailure::new(
+            "RouteUnavailable",
+            "No launch route",
+        ))),
     ]);
     let output = Command::new("python3")
         .arg(concat!(
@@ -1175,11 +1155,10 @@ fn play_library_terminal_picker_numbers_filters_and_cancel_never_guess() {
         ))];
         if selected.is_some() {
             responses.push(RpcResponse::GameRoutes(
-                game_routes::GameRoutesOutcome::Err(RpcFailure {
-                    code: "RouteUnavailable".into(),
-                    message: "No launch route".into(),
-                    cause: None,
-                }),
+                game_routes::GameRoutesOutcome::Err(RpcFailure::new(
+                    "RouteUnavailable",
+                    "No launch route",
+                )),
             ));
         }
         let server = Server::start(responses);
@@ -1487,11 +1466,10 @@ fn play_library_profile_rename_uses_exact_id_trimmed_title_and_observed_revision
         });
         snapshot.selected_profile = Some("none".into());
         let response = RpcResponse::LaunchProfileSave(if conflict {
-            LaunchSettingsWriteOutcome::Err(RpcFailure {
-                code: "SettingsConflict".into(),
-                message: "Changed since snapshot".into(),
-                cause: None,
-            })
+            LaunchSettingsWriteOutcome::Err(RpcFailure::new(
+                "SettingsConflict",
+                "Changed since snapshot",
+            ))
         } else {
             LaunchSettingsWriteOutcome::Ok(snapshot.revisions.clone())
         });
@@ -1822,11 +1800,10 @@ fn play_library_another_games_failure_does_not_block_this_launch() {
     let RpcResponse::LocalGamesList(LocalGamesListOutcome::Ok(mut listed)) = games() else {
         unreachable!()
     };
-    let own = RpcFailure {
-        code: "LocalRouteUnavailable".into(),
-        message: "game other-game has no installed Linux runner".into(),
-        cause: None,
-    };
+    let own = RpcFailure::new(
+        "LocalRouteUnavailable",
+        "game other-game has no installed Linux runner",
+    );
     listed.failures = Some(vec![own.clone()]);
     listed.unrouted = Some(vec!["other-game".into()]);
     let listed = RpcResponse::LocalGamesList(LocalGamesListOutcome::Ok(listed));
@@ -1886,16 +1863,14 @@ fn play_library_another_games_failure_does_not_block_get_or_the_listing() {
         unreachable!()
     };
     listed.failures = Some(vec![
-        RpcFailure {
-            code: "LocalRouteUnavailable".into(),
-            message: "game app1658150 has no installed Linux runner".into(),
-            cause: None,
-        },
-        RpcFailure {
-            code: "LocalRouteUnavailable".into(),
-            message: "game vvvvvv-2 has no installed Linux runner".into(),
-            cause: None,
-        },
+        RpcFailure::new(
+            "LocalRouteUnavailable",
+            "game app1658150 has no installed Linux runner",
+        ),
+        RpcFailure::new(
+            "LocalRouteUnavailable",
+            "game vvvvvv-2 has no installed Linux runner",
+        ),
     ]);
     // Review C13: korrid names the unrouted games by their route
     // diagnostic's playable id; the CLI reads no message text.
@@ -1944,11 +1919,10 @@ fn play_library_another_games_failure_does_not_block_get_or_the_listing() {
     let RpcResponse::LocalGamesList(LocalGamesListOutcome::Ok(mut broken)) = listed else {
         unreachable!()
     };
-    broken.failures.as_mut().unwrap().push(RpcFailure {
-        code: "LocalConfigReloadFailed".into(),
-        message: "library.yaml is unreadable".into(),
-        cause: None,
-    });
+    broken.failures.as_mut().unwrap().push(RpcFailure::new(
+        "LocalConfigReloadFailed",
+        "library.yaml is unreadable",
+    ));
     let server = Server::start(vec![RpcResponse::LocalGamesList(
         LocalGamesListOutcome::Ok(broken),
     )]);
@@ -1968,16 +1942,14 @@ fn play_library_another_games_failure_does_not_block_launch_settings() {
         unreachable!()
     };
     listed.failures = Some(vec![
-        RpcFailure {
-            code: "LocalRouteUnavailable".into(),
-            message: "game flinthook has no installed Linux runner".into(),
-            cause: None,
-        },
-        RpcFailure {
-            code: "LocalRouteUnavailable".into(),
-            message: "game sonic-mania has no installed Linux runner".into(),
-            cause: None,
-        },
+        RpcFailure::new(
+            "LocalRouteUnavailable",
+            "game flinthook has no installed Linux runner",
+        ),
+        RpcFailure::new(
+            "LocalRouteUnavailable",
+            "game sonic-mania has no installed Linux runner",
+        ),
     ]);
     listed.unrouted = Some(vec!["flinthook".into(), "sonic-mania".into()]);
     let listed = RpcResponse::LocalGamesList(LocalGamesListOutcome::Ok(listed));

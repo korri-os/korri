@@ -144,11 +144,10 @@ pub enum SurfaceWatchSubscription {
 }
 
 pub fn surface_unavailable() -> RpcFailure {
-    RpcFailure {
-        code: "SurfaceUnavailable".into(),
-        message: "Surfaces are not served on this device.".into(),
-        cause: None,
-    }
+    RpcFailure::new(
+        "SurfaceUnavailable",
+        "Surfaces are not served on this device.",
+    )
 }
 
 /// `surface_id` is the package folder id (`pico`, `zone`).
@@ -161,11 +160,10 @@ pub fn check_surface_id(surface_id: &str) -> Result<(), RpcFailure> {
     if valid {
         Ok(())
     } else {
-        Err(RpcFailure {
-            code: "InvalidSurfaceId".into(),
-            message: "A surface id is its package folder name.".into(),
-            cause: None,
-        })
+        Err(RpcFailure::new(
+            "InvalidSurfaceId",
+            "A surface id is its package folder name.",
+        ))
     }
 }
 
@@ -461,11 +459,9 @@ impl SurfaceHub {
     ) -> Result<(), RpcFailure> {
         check_surface_id(surface_id)?;
         if let Some(panes) = &panes {
-            panes.check().map_err(|message| RpcFailure {
-                code: "InvalidPanes".into(),
-                message,
-                cause: None,
-            })?;
+            panes
+                .check()
+                .map_err(|message| RpcFailure::new("InvalidPanes", message))?;
         }
         self.preferences.declare(surface_id, preferences)?;
         self.root().show_package(panes);

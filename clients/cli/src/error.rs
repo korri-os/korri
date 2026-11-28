@@ -10,11 +10,7 @@ pub struct CliError {
 impl CliError {
     pub fn failure(code: &str, message: impl Into<String>, next: impl Into<String>) -> Self {
         Self {
-            failure: RpcFailure {
-                code: code.into(),
-                message: message.into(),
-                cause: None,
-            },
+            failure: RpcFailure::new(code, message),
             next: next.into(),
             exit: 1,
         }

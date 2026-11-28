@@ -596,11 +596,10 @@ async fn the_list_runs_first_waits_next_and_failed_last_and_each_can_go() {
     access.set_job(
         "j1",
         DeviceInstallState::Failed {
-            reason: RpcFailure {
-                code: "InstallSourceUnavailable".into(),
-                message: "The devices that hold this release stopped answering.".into(),
-                cause: None,
-            },
+            reason: RpcFailure::new(
+                "InstallSourceUnavailable",
+                "The devices that hold this release stopped answering.",
+            ),
         },
     );
     *access.line.lock().unwrap() = vec![

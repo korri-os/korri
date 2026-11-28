@@ -632,11 +632,12 @@ mod tests {
                     RpcRequest::PluginSetEnabled(request) => {
                         assert_eq!(request.id, ID);
                         if no.load(Ordering::SeqCst) {
-                            RpcResponse::PluginSetEnabled(PluginChangeOutcome::Err(RpcFailure {
-                                code: super::super::plugins::NEEDS_REVIEW_CODE.into(),
-                                message: "changed since approval".into(),
-                                cause: None,
-                            }))
+                            RpcResponse::PluginSetEnabled(PluginChangeOutcome::Err(
+                                RpcFailure::new(
+                                    super::super::plugins::NEEDS_REVIEW_CODE,
+                                    "changed since approval",
+                                ),
+                            ))
                         } else {
                             on.store(request.enabled, Ordering::SeqCst);
                             // The service comes up a little after the enable.

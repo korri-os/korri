@@ -130,19 +130,16 @@ async fn android_launch(
     let person = authorization
         .person_public_key(brain.local_owner_public_key())
         .map(str::to_owned)
-        .ok_or_else(|| RpcFailure {
-            code: "OwnerRequired".into(),
-            message: "Bind this device to its owner before playing".into(),
-            cause: None,
+        .ok_or_else(|| {
+            RpcFailure::new(
+                "OwnerRequired",
+                "Bind this device to its owner before playing",
+            )
         })?;
     let registry = brain
         .registry_source
         .registry()
-        .map_err(|error| RpcFailure {
-            code: "PluginPolicyInvalid".into(),
-            message: error.to_string(),
-            cause: None,
-        })?;
+        .map_err(|error| RpcFailure::new("PluginPolicyInvalid", error.to_string()))?;
     let root = brain.local_storage_root.clone();
     tokio::task::spawn_blocking(move || {
         let (snapshot, _) = config::settings::runner_choice_snapshot(&root)
@@ -168,11 +165,7 @@ async fn android_launch(
         })
     })
     .await
-    .map_err(|_| RpcFailure {
-        code: "HostControlFailed".into(),
-        message: "Android launch worker failed".into(),
-        cause: None,
-    })?
+    .map_err(|_| RpcFailure::new("HostControlFailed", "Android launch worker failed"))?
 }
 
 fn android_session_status(session: android_local::LocalSession) -> SessionStatus {
@@ -251,11 +244,10 @@ fn android_thaw(
 }
 
 fn installed_routes_unsupported() -> RpcFailure {
-    RpcFailure {
-        code: "OperationUnsupported".into(),
-        message: "installed Linux routes are unavailable on this device".into(),
-        cause: None,
-    }
+    RpcFailure::new(
+        "OperationUnsupported",
+        "installed Linux routes are unavailable on this device",
+    )
 }
 
 pub const VERSION: &str = "korrid-v0";
@@ -1389,6 +1381,15 @@ pub struct RpcFailure {
 }
 
 impl RpcFailure {
+    /// A failure its code says all about; `with_cause` adds the situation.
+    pub fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            code: code.into(),
+            message: message.into(),
+            cause: None,
+        }
+    }
+
     pub fn with_cause(mut self, cause: FailureCause) -> Self {
         self.cause = Some(cause);
         self
@@ -2267,10 +2268,11 @@ impl AppState {
             ServerMode::Host(host) => Ok((host.route_root()?, host.route_registry()?)),
             ServerMode::Brain(brain) => Ok((
                 &brain.local_storage_root,
-                brain.registry_source.registry().map_err(|_| RpcFailure {
-                    code: "AcquisitionUnavailable".into(),
-                    message: "Downloads are unavailable on this device.".into(),
-                    cause: None,
+                brain.registry_source.registry().map_err(|_| {
+                    RpcFailure::new(
+                        "AcquisitionUnavailable",
+                        "Downloads are unavailable on this device.",
+                    )
                 })?,
             )),
         }
@@ -2294,10 +2296,11 @@ impl AppState {
 
     /// Game acquisition writes the library through discovery.
     fn game_context(&self) -> Result<acquisition::GameContext, RpcFailure> {
-        let unavailable = || RpcFailure {
-            code: "AcquisitionUnavailable".into(),
-            message: "Downloads are unavailable on this device.".into(),
-            cause: None,
+        let unavailable = || {
+            RpcFailure::new(
+                "AcquisitionUnavailable",
+                "Downloads are unavailable on this device.",
+            )
         };
         let library = self.local_library().ok_or_else(unavailable)?;
         let (root, registry) = self.acquisition_context().map_err(|_| unavailable())?;
@@ -2504,11 +2507,10 @@ fn correlate_overlay_status_for(
 }
 
 fn snapshot_diagnostic_failure(diagnostic: &config::snapshot::SnapshotDiagnostic) -> RpcFailure {
-    RpcFailure {
-        code: snapshot_diagnostic_code(diagnostic.code).into(),
-        message: diagnostic.message.clone(),
-        cause: None,
-    }
+    RpcFailure::new(
+        snapshot_diagnostic_code(diagnostic.code),
+        diagnostic.message.clone(),
+    )
 }
 
 fn snapshot_diagnostic_code(code: config::snapshot::SnapshotDiagnosticCode) -> &'static str {
@@ -2597,18 +2599,13 @@ fn session_status_outcome(
             })
         }
         Ok(upstream::UpstreamSessionStatus::SessiondNotConfigured {}) => {
-            SessionStatusOutcome::Err(RpcFailure {
-                code: "SessiondNotConfigured".into(),
-                message: "host session daemon is not configured".into(),
-                cause: None,
-            })
+            SessionStatusOutcome::Err(RpcFailure::new(
+                "SessiondNotConfigured",
+                "host session daemon is not configured",
+            ))
         }
         Ok(upstream::UpstreamSessionStatus::HostUnavailable {}) => {
-            SessionStatusOutcome::Err(RpcFailure {
-                code: "HostUnavailable".into(),
-                message: "host is unavailable".into(),
-                cause: None,
-            })
+            SessionStatusOutcome::Err(RpcFailure::new("HostUnavailable", "host is unavailable"))
         }
         Err(error) => SessionStatusOutcome::Err(upstream_failure(error)),
     }
@@ -2635,25 +2632,19 @@ fn session_stop_outcome(
             })
         }
         Ok(upstream::UpstreamSessionStop::ConfirmationRequired { action }) => {
-            SessionEndOutcome::Err(RpcFailure {
-                code: "ConfirmationRequired".into(),
-                message: action.unwrap_or_else(|| "session stop requires confirmation".into()),
-                cause: None,
-            })
+            SessionEndOutcome::Err(RpcFailure::new(
+                "ConfirmationRequired",
+                action.unwrap_or_else(|| "session stop requires confirmation".into()),
+            ))
         }
         Ok(upstream::UpstreamSessionStop::SessiondNotConfigured {}) => {
-            SessionEndOutcome::Err(RpcFailure {
-                code: "SessiondNotConfigured".into(),
-                message: "host session daemon is not configured".into(),
-                cause: None,
-            })
+            SessionEndOutcome::Err(RpcFailure::new(
+                "SessiondNotConfigured",
+                "host session daemon is not configured",
+            ))
         }
         Ok(upstream::UpstreamSessionStop::HostUnavailable {}) => {
-            SessionEndOutcome::Err(RpcFailure {
-                code: "HostUnavailable".into(),
-                message: "host is unavailable".into(),
-                cause: None,
-            })
+            SessionEndOutcome::Err(RpcFailure::new("HostUnavailable", "host is unavailable"))
         }
         Err(error) => SessionEndOutcome::Err(upstream_failure(error)),
     }
@@ -2765,21 +2756,9 @@ fn host_session_status_outcome(
             message: format!("host launch {launch_id} failed: {message}"),
             cause: Some(cause.unwrap_or(FailureCause::GameClosedAtStart)),
         }),
-        Ok(HostSessionStatus::Completed { launch_id }) => SessionStatusOutcome::Err(RpcFailure {
-            code: "SessionCompleted".into(),
-            message: format!("host launch {launch_id} completed"),
-            cause: None,
-        }),
-        Ok(HostSessionStatus::NoActive) => SessionStatusOutcome::Err(RpcFailure {
-            code: "NoActiveSession".into(),
-            message: "no host launch is active".into(),
-            cause: None,
-        }),
-        Ok(HostSessionStatus::RecoveryBlocked) => SessionStatusOutcome::Err(RpcFailure {
-            code: "HostRecoveryBlocked".into(),
-            message: "host recovery is blocked; run korri end to resolve an ended exact unit; live or unverified units stay protected".into(),
-            cause: None,
-        }),
+        Ok(HostSessionStatus::Completed { launch_id }) => SessionStatusOutcome::Err(RpcFailure::new("SessionCompleted", format!("host launch {launch_id} completed"))),
+        Ok(HostSessionStatus::NoActive) => SessionStatusOutcome::Err(RpcFailure::new("NoActiveSession", "no host launch is active")),
+        Ok(HostSessionStatus::RecoveryBlocked) => SessionStatusOutcome::Err(RpcFailure::new("HostRecoveryBlocked", "host recovery is blocked; run korri end to resolve an ended exact unit; live or unverified units stay protected")),
         Err(failure) => SessionStatusOutcome::Err(failure),
     }
 }
@@ -2795,21 +2774,9 @@ fn host_session_stop_outcome(
         Ok(HostSessionStop::AlreadyStopping { .. }) => SessionEndOutcome::Ok(SessionEndResult {
             phase: SessionEndPhase::Pending,
         }),
-        Ok(HostSessionStop::NoActive) => SessionEndOutcome::Err(RpcFailure {
-            code: "NoActiveSession".into(),
-            message: "no host launch is active".into(),
-            cause: None,
-        }),
-        Ok(HostSessionStop::StaleIdentity { .. }) => SessionEndOutcome::Err(RpcFailure {
-            code: "StaleLaunchIdentity".into(),
-            message: "expectedLaunchId does not identify the active host launch".into(),
-            cause: None,
-        }),
-        Ok(HostSessionStop::RecoveryBlocked) => SessionEndOutcome::Err(RpcFailure {
-            code: "HostRecoveryBlocked".into(),
-            message: "host recovery is blocked; run korri end to resolve an ended exact unit; live or unverified units stay protected".into(),
-            cause: None,
-        }),
+        Ok(HostSessionStop::NoActive) => SessionEndOutcome::Err(RpcFailure::new("NoActiveSession", "no host launch is active")),
+        Ok(HostSessionStop::StaleIdentity { .. }) => SessionEndOutcome::Err(RpcFailure::new("StaleLaunchIdentity", "expectedLaunchId does not identify the active host launch")),
+        Ok(HostSessionStop::RecoveryBlocked) => SessionEndOutcome::Err(RpcFailure::new("HostRecoveryBlocked", "host recovery is blocked; run korri end to resolve an ended exact unit; live or unverified units stay protected")),
         Err(failure) => SessionEndOutcome::Err(failure),
     }
 }
@@ -2834,44 +2801,20 @@ fn host_session_freeze_outcome(
                 changed: false,
             })
         }
-        Ok(HostSessionFreezeChange::NoActive) => SessionTransitionOutcome::Err(RpcFailure {
-            code: "NoActiveSession".into(),
-            message: "no host launch is active".into(),
-            cause: None,
-        }),
+        Ok(HostSessionFreezeChange::NoActive) => SessionTransitionOutcome::Err(RpcFailure::new("NoActiveSession", "no host launch is active")),
         Ok(HostSessionFreezeChange::StaleIdentity { .. }) => {
-            SessionTransitionOutcome::Err(RpcFailure {
-                code: "StaleLaunchIdentity".into(),
-                message: "expectedLaunchId does not identify the active host launch".into(),
-                cause: None,
-            })
+            SessionTransitionOutcome::Err(RpcFailure::new("StaleLaunchIdentity", "expectedLaunchId does not identify the active host launch"))
         }
-        Ok(HostSessionFreezeChange::Stopping { .. }) => SessionTransitionOutcome::Err(RpcFailure {
-            code: "SessionStopping".into(),
-            message: "the host launch is stopping".into(),
-            cause: None,
-        }),
+        Ok(HostSessionFreezeChange::Stopping { .. }) => SessionTransitionOutcome::Err(RpcFailure::new("SessionStopping", "the host launch is stopping")),
         // The game is running but could not come forward. A separate code lets
         // the shell show the exact focus failure and offer Return again.
         Ok(HostSessionFreezeChange::FocusFailed { message, .. }) => {
-            SessionTransitionOutcome::Err(RpcFailure {
-                code: "HostFocusFailed".into(),
-                message,
-                cause: None,
-            })
+            SessionTransitionOutcome::Err(RpcFailure::new("HostFocusFailed", message))
         }
         Ok(HostSessionFreezeChange::HelperFailed { message, .. }) => {
-            SessionTransitionOutcome::Err(RpcFailure {
-                code: "HostFreezerFailed".into(),
-                message,
-                cause: None,
-            })
+            SessionTransitionOutcome::Err(RpcFailure::new("HostFreezerFailed", message))
         }
-        Ok(HostSessionFreezeChange::RecoveryBlocked) => SessionTransitionOutcome::Err(RpcFailure {
-            code: "HostRecoveryBlocked".into(),
-            message: "host recovery is blocked; run korri end to resolve an ended exact unit; live or unverified units stay protected".into(),
-            cause: None,
-        }),
+        Ok(HostSessionFreezeChange::RecoveryBlocked) => SessionTransitionOutcome::Err(RpcFailure::new("HostRecoveryBlocked", "host recovery is blocked; run korri end to resolve an ended exact unit; live or unverified units stay protected")),
         Err(failure) => SessionTransitionOutcome::Err(failure),
     }
 }
@@ -2898,13 +2841,12 @@ fn exact_host_launch_id(
     expected_launch_id: Option<&str>,
     verb: &str,
 ) -> Result<String, RpcFailure> {
-    expected_launch_id
-        .map(str::to_owned)
-        .ok_or_else(|| RpcFailure {
-            code: "ExpectedLaunchIdRequired".into(),
-            message: format!("expectedLaunchId is required for exact host {verb}"),
-            cause: None,
-        })
+    expected_launch_id.map(str::to_owned).ok_or_else(|| {
+        RpcFailure::new(
+            "ExpectedLaunchIdRequired",
+            format!("expectedLaunchId is required for exact host {verb}"),
+        )
+    })
 }
 
 /// The device's own library and the owner key its changes answer to.
@@ -2914,11 +2856,10 @@ struct LocalLibrary<'a> {
 }
 
 fn library_unavailable(what: &str) -> RpcFailure {
-    RpcFailure {
-        code: "OperationUnsupported".into(),
-        message: format!("{what} needs this device's game library"),
-        cause: None,
-    }
+    RpcFailure::new(
+        "OperationUnsupported",
+        format!("{what} needs this device's game library"),
+    )
 }
 
 /// Whether a brain caller acts for the brain's own owner. Local surfaces act
@@ -2958,11 +2899,7 @@ fn brain_local_games(
     let registry = brain
         .registry_source
         .registry()
-        .map_err(|error| RpcFailure {
-            code: "PluginPolicyInvalid".into(),
-            message: error.to_string(),
-            cause: None,
-        })?;
+        .map_err(|error| RpcFailure::new("PluginPolicyInvalid", error.to_string()))?;
     let catalog = launcher::local_games_with_cover_assets(
         &brain.local_storage_root,
         Some(&brain.private_state_root),
@@ -2988,16 +2925,16 @@ fn brain_local_catalog(
 ) -> Result<CatalogSnapshot, RpcFailure> {
     let identity =
         identity::DeviceIdentity::load_or_create(&brain.private_state_root).map_err(|_| {
-            RpcFailure {
-                code: "IdentityUnavailable".into(),
-                message: "This device's identity is unavailable".into(),
-                cause: None,
-            }
+            RpcFailure::new(
+                "IdentityUnavailable",
+                "This device's identity is unavailable",
+            )
         })?;
-    let key = identity.device_public_key().ok_or_else(|| RpcFailure {
-        code: "IdentityUnavailable".into(),
-        message: "This device's identity is unavailable".into(),
-        cause: None,
+    let key = identity.device_public_key().ok_or_else(|| {
+        RpcFailure::new(
+            "IdentityUnavailable",
+            "This device's identity is unavailable",
+        )
     })?;
     let config_state = brain.config_snapshot.reload();
     let label = federation::coordinator::device_label(&config_state.snapshot, Some(key.into()))
@@ -3088,11 +3025,10 @@ fn peer_list(state: &AppState) -> PeerListOutcome {
     })();
     match result {
         Ok(peers) => PeerListOutcome::Ok(peers),
-        Err(_) => PeerListOutcome::Err(RpcFailure {
-            code: "PeerListUnavailable".into(),
-            message: "peer directory unavailable".into(),
-            cause: None,
-        }),
+        Err(_) => PeerListOutcome::Err(RpcFailure::new(
+            "PeerListUnavailable",
+            "peer directory unavailable",
+        )),
     }
 }
 
@@ -3143,11 +3079,10 @@ fn local_launch_caller<'a>(
             return Ok(access.reservation_caller());
         }
     }
-    Err(RpcFailure {
-        code: "OperationUnsupported".into(),
-        message: "launch reservations require the local shell capability".into(),
-        cause: None,
-    })
+    Err(RpcFailure::new(
+        "OperationUnsupported",
+        "launch reservations require the local shell capability",
+    ))
 }
 
 /// Remove download refuses while the game runs on this device. A session
@@ -3178,11 +3113,10 @@ async fn acquisition_remove(
             | HostSessionStatus::NoActive => false,
         };
         if in_use {
-            return Err(RpcFailure {
-                code: "ActiveSessionConflict".into(),
-                message: "This game is running. Stop it before removing its download.".into(),
-                cause: None,
-            });
+            return Err(RpcFailure::new(
+                "ActiveSessionConflict",
+                "This game is running. Stop it before removing its download.",
+            ));
         }
     }
     // ADR 0083: Remove download of a game on the Steam engine runner is the
@@ -3497,10 +3431,8 @@ async fn dispatch(
             RpcResponse::AcquisitionAcquireStatus(job_outcome(
                 steam_engine::store()
                     .status(&request.job_id)
-                    .ok_or_else(|| RpcFailure {
-                        code: "UnknownJob".into(),
-                        message: "This download is no longer known.".into(),
-                        cause: None,
+                    .ok_or_else(|| {
+                        RpcFailure::new("UnknownJob", "This download is no longer known.")
                     }),
             ))
         }
@@ -3510,10 +3442,8 @@ async fn dispatch(
             RpcResponse::AcquisitionAcquireCancel(job_outcome(
                 steam_engine::store()
                     .cancel(&request.job_id)
-                    .ok_or_else(|| RpcFailure {
-                        code: "UnknownJob".into(),
-                        message: "This download is no longer known.".into(),
-                        cause: None,
+                    .ok_or_else(|| {
+                        RpcFailure::new("UnknownJob", "This download is no longer known.")
                     }),
             ))
         }
@@ -3646,11 +3576,10 @@ async fn dispatch(
                     .and_then(|result| result)
                     .map(game_routes::GameRoutesOutcome::Ok)
                     .unwrap_or_else(game_routes::GameRoutesOutcome::Err),
-                    Err(error) => game_routes::GameRoutesOutcome::Err(RpcFailure {
-                        code: "PluginPolicyInvalid".into(),
-                        message: error.to_string(),
-                        cause: None,
-                    }),
+                    Err(error) => game_routes::GameRoutesOutcome::Err(RpcFailure::new(
+                        "PluginPolicyInvalid",
+                        error.to_string(),
+                    )),
                 }
             }
             ServerMode::Brain(_) => {
@@ -3883,11 +3812,10 @@ async fn dispatch(
                         })
                         .unwrap_or_else(MoonlightCertificateAttestOutcome::Err),
                     (_, RpcSurface::LocalControl) => {
-                        MoonlightCertificateAttestOutcome::Err(RpcFailure {
-                            code: "OperationUnsupported".into(),
-                            message: "certificate attestation is unavailable on the local control listener".into(),
-                            cause: None,
-                        })
+                        MoonlightCertificateAttestOutcome::Err(RpcFailure::new(
+                            "OperationUnsupported",
+                            "certificate attestation is unavailable on the local control listener",
+                        ))
                     }
                 },
             };
@@ -3920,13 +3848,10 @@ async fn dispatch(
                         .map(MoonlightCertificateProvisionOutcome::Ok)
                         .unwrap_or_else(MoonlightCertificateProvisionOutcome::Err),
                     (_, RpcSurface::LocalControl) => {
-                        MoonlightCertificateProvisionOutcome::Err(RpcFailure {
-                            code: "OperationUnsupported".into(),
-                            message:
-                                "certificate provision is unavailable on the local control listener"
-                                    .into(),
-                            cause: None,
-                        })
+                        MoonlightCertificateProvisionOutcome::Err(RpcFailure::new(
+                            "OperationUnsupported",
+                            "certificate provision is unavailable on the local control listener",
+                        ))
                     }
                 },
             };
@@ -3963,13 +3888,10 @@ async fn dispatch(
                         })
                         .unwrap_or_else(MoonlightCertificateRevokeOutcome::Err),
                     (_, RpcSurface::LocalControl) => {
-                        MoonlightCertificateRevokeOutcome::Err(RpcFailure {
-                            code: "OperationUnsupported".into(),
-                            message:
-                                "certificate revoke is unavailable on the local control listener"
-                                    .into(),
-                            cause: None,
-                        })
+                        MoonlightCertificateRevokeOutcome::Err(RpcFailure::new(
+                            "OperationUnsupported",
+                            "certificate revoke is unavailable on the local control listener",
+                        ))
                     }
                 },
             };
@@ -4094,13 +4016,10 @@ async fn dispatch(
             {
                 host.viewer_display_report(peer, request.clone()).await
             } else {
-                Err(RpcFailure {
-                    code: "OperationUnsupported".into(),
-                    message:
-                        "Viewer display reports require an authenticated peer and a native holder."
-                            .into(),
-                    cause: None,
-                })
+                Err(RpcFailure::new(
+                    "OperationUnsupported",
+                    "Viewer display reports require an authenticated peer and a native holder.",
+                ))
             };
             RpcResponse::SessionViewerDisplay(match outcome {
                 Ok(value) => live_display::SessionViewerDisplayOutcome::Ok(value),
@@ -4137,13 +4056,10 @@ async fn dispatch(
             {
                 host.viewer_resize(peer, request).await
             } else {
-                Err(RpcFailure {
-                    code: "OperationUnsupported".into(),
-                    message:
-                        "Viewer resize requests require an authenticated peer and a native holder."
-                            .into(),
-                    cause: None,
-                })
+                Err(RpcFailure::new(
+                    "OperationUnsupported",
+                    "Viewer resize requests require an authenticated peer and a native holder.",
+                ))
             };
             RpcResponse::SessionViewerResize(match outcome {
                 Ok(value) => live_display::SessionViewerResizeOutcome::Ok(value),
@@ -4181,12 +4097,10 @@ async fn dispatch(
                     .unwrap_or_else(game_routes::SelectedGameLaunchOutcome::Err),
                 (ServerMode::Brain(_), RpcSurface::LocalControl)
                 | (ServerMode::Host(_), RpcSurface::LocalControl) => {
-                    game_routes::SelectedGameLaunchOutcome::Err(RpcFailure {
-                        code: "OperationUnsupported".into(),
-                        message: "session prepare is unavailable on the local control listener"
-                            .into(),
-                        cause: None,
-                    })
+                    game_routes::SelectedGameLaunchOutcome::Err(RpcFailure::new(
+                        "OperationUnsupported",
+                        "session prepare is unavailable on the local control listener",
+                    ))
                 }
             };
             RpcResponse::SessionPrepare(outcome)
@@ -4208,21 +4122,19 @@ async fn dispatch(
             RpcResponse::InvitesDismiss(invites::device::dismiss(state, &request))
         }
         RpcRequest::SessionEvents(_) => {
-            RpcResponse::SessionStatus(SessionStatusOutcome::Err(RpcFailure {
-                code: "OperationUnsupported".into(),
-                message: "session events require the peer session-events stream".into(),
-                cause: None,
-            }))
+            RpcResponse::SessionStatus(SessionStatusOutcome::Err(RpcFailure::new(
+                "OperationUnsupported",
+                "session events require the peer session-events stream",
+            )))
         }
         RpcRequest::SessionStatus(_)
             if matches!(state.mode, ServerMode::Brain(_))
                 && matches!(authorization, authorization::AuthorizationContext::Peer(_)) =>
         {
-            RpcResponse::SessionStatus(SessionStatusOutcome::Err(RpcFailure {
-                code: "NoActiveSession".into(),
-                message: "This device holds no local game session.".into(),
-                cause: None,
-            }))
+            RpcResponse::SessionStatus(SessionStatusOutcome::Err(RpcFailure::new(
+                "NoActiveSession",
+                "This device holds no local game session.",
+            )))
         }
         RpcRequest::SessionStatus(_)
             if matches!(state.mode, ServerMode::Brain(_))
@@ -4315,11 +4227,10 @@ async fn dispatch(
                     })
                     .await
                     .unwrap_or_else(|error| {
-                        SessionStatusOutcome::Err(RpcFailure {
-                            code: "HostControlFailed".into(),
-                            message: format!("status presentation worker failed: {error}"),
-                            cause: None,
-                        })
+                        SessionStatusOutcome::Err(RpcFailure::new(
+                            "HostControlFailed",
+                            format!("status presentation worker failed: {error}"),
+                        ))
                     });
                     return Ok(RpcResponse::SessionStatus(outcome));
                 }
@@ -4388,10 +4299,11 @@ async fn dispatch(
                     let outcome = request
                         .expected_launch_id
                         .as_deref()
-                        .ok_or_else(|| RpcFailure {
-                            code: "ExpectedLaunchIdRequired".into(),
-                            message: "expectedLaunchId is required for exact host stop".into(),
-                            cause: None,
+                        .ok_or_else(|| {
+                            RpcFailure::new(
+                                "ExpectedLaunchIdRequired",
+                                "expectedLaunchId is required for exact host stop",
+                            )
                         })
                         .map(|expected| expected.to_owned());
                     let outcome = match outcome {
@@ -4618,11 +4530,10 @@ async fn dispatch(
                     .map(SourceStatusOutcome::Ok)
                     .unwrap_or_else(SourceStatusOutcome::Err),
                 (ServerMode::Brain(_), RpcSurface::LocalControl) => {
-                    SourceStatusOutcome::Err(RpcFailure {
-                        code: "SourceStatusUnsupported".into(),
-                        message: "source status is unavailable on this listener".into(),
-                        cause: None,
-                    })
+                    SourceStatusOutcome::Err(RpcFailure::new(
+                        "SourceStatusUnsupported",
+                        "source status is unavailable on this listener",
+                    ))
                 }
             };
             RpcResponse::SourceStatus(outcome)
@@ -4648,11 +4559,9 @@ async fn dispatch(
             };
             RpcResponse::DisplayIdle(match result {
                 Ok(()) => DisplayIdleOutcome::Ok,
-                Err(message) => DisplayIdleOutcome::Err(RpcFailure {
-                    code: "PlacementFailed".into(),
-                    message,
-                    cause: None,
-                }),
+                Err(message) => {
+                    DisplayIdleOutcome::Err(RpcFailure::new("PlacementFailed", message))
+                }
             })
         }
         RpcRequest::DisplayWake(_) => {
@@ -4665,11 +4574,7 @@ async fn dispatch(
                 Ok(()) => DisplayWakeOutcome::Ok,
                 Err(message) => {
                     eprintln!("korrid: PlacementFailed {{ reason: {message} }}");
-                    DisplayWakeOutcome::Err(RpcFailure {
-                        code: "PlacementFailed".into(),
-                        message,
-                        cause: None,
-                    })
+                    DisplayWakeOutcome::Err(RpcFailure::new("PlacementFailed", message))
                 }
             })
         }
@@ -4684,11 +4589,7 @@ async fn dispatch(
                 Ok(windows) => SurfaceDisplaysOutcome::Ok(windows),
                 Err(message) => {
                     eprintln!("korrid: PlacementFailed {{ reason: {message} }}");
-                    SurfaceDisplaysOutcome::Err(RpcFailure {
-                        code: "PlacementFailed".into(),
-                        message,
-                        cause: None,
-                    })
+                    SurfaceDisplaysOutcome::Err(RpcFailure::new("PlacementFailed", message))
                 }
             })
         }
@@ -4810,13 +4711,10 @@ async fn dispatch(
                 // Do not let its general settings writer bypass the idle gate.
                 if request.setting_id == config::settings::PLAYER_COUNT_SETTING_ID {
                     return Ok(RpcResponse::SettingsUpdate(SettingsUpdateOutcome::Err(
-                        RpcFailure {
-                            code: "HostRecoveryBlocked".into(),
-                            message:
-                                "local session authority is unavailable for player count changes"
-                                    .into(),
-                            cause: None,
-                        },
+                        RpcFailure::new(
+                            "HostRecoveryBlocked",
+                            "local session authority is unavailable for player count changes",
+                        ),
                     )));
                 }
                 let change = config::settings::parse_change(&request.setting_id, request.value);
@@ -4892,11 +4790,10 @@ async fn dispatch(
                                 can_switch_identity: false,
                             })
                         }
-                        _ => IdentityStatusOutcome::Err(RpcFailure {
-                            code: "IdentityUnavailable".into(),
-                            message: "Device identity is unavailable. Try again.".into(),
-                            cause: None,
-                        }),
+                        _ => IdentityStatusOutcome::Err(RpcFailure::new(
+                            "IdentityUnavailable",
+                            "Device identity is unavailable. Try again.",
+                        )),
                     },
                     None => IdentityStatusOutcome::Err(identity_unavailable()),
                 },
@@ -4910,11 +4807,9 @@ async fn dispatch(
             let outcome = match &state.owner_binding {
                 Some(coordinator) => match coordinator.request(state.private_state_root()) {
                     Ok(()) => owner_binding_snapshot(state),
-                    Err(message) => OwnerBindingOutcome::Err(RpcFailure {
-                        code: "OwnerBindingFailed".into(),
-                        message,
-                        cause: None,
-                    }),
+                    Err(message) => {
+                        OwnerBindingOutcome::Err(RpcFailure::new("OwnerBindingFailed", message))
+                    }
                 },
                 None => OwnerBindingOutcome::Err(identity_unavailable()),
             };
@@ -5323,13 +5218,8 @@ fn set_plugin_credential(
     token: Option<&str>,
 ) -> SensitiveSettingOutcome {
     use plugin_secrets::PluginSecretError;
-    let failure = |code: &str, message: &str| {
-        SensitiveSettingOutcome::Err(RpcFailure {
-            code: code.into(),
-            message: message.into(),
-            cause: None,
-        })
-    };
+    let failure =
+        |code: &str, message: &str| SensitiveSettingOutcome::Err(RpcFailure::new(code, message));
     let secrets = plugin_secrets::PluginSecrets::new(state.private_state_root());
     let result = match token {
         Some(token) => {
@@ -5383,12 +5273,10 @@ fn set_plugin_credential(
 }
 
 fn local_settings_required() -> RpcFailure {
-    RpcFailure {
-        code: "OperationUnsupported".into(),
-        message: "This setting requires local authority. Use SSH or local access on that device."
-            .into(),
-        cause: None,
-    }
+    RpcFailure::new(
+        "OperationUnsupported",
+        "This setting requires local authority. Use SSH or local access on that device.",
+    )
 }
 
 /// The secret status of each plugin that declares a secret, by plugin id.
@@ -5518,11 +5406,10 @@ fn require_discovery_owner(is_owner: bool) -> Result<(), RpcFailure> {
     if is_owner {
         Ok(())
     } else {
-        Err(RpcFailure {
-            code: "NotOwner".into(),
-            message: "only the device owner can change library folders".into(),
-            cause: None,
-        })
+        Err(RpcFailure::new(
+            "NotOwner",
+            "only the device owner can change library folders",
+        ))
     }
 }
 
@@ -5561,33 +5448,27 @@ fn discovery_request_failure(error: discovery::coordinator::DiscoveryRequestErro
     use discovery::{coordinator::DiscoveryRequestError as E, sources::PairingError as P};
     match error {
         E::Receipt(error) => folder_selection_failure(error),
-        E::Pairing(error) | E::Discovery(discovery::DiscoveryError::Pairing(error)) => RpcFailure {
-            code: match error {
-                P::SourceOverlap(_) => "LibraryFolderOverlap",
-                P::PluginData => "PluginData",
-                P::UnknownSystem(_) => "UnknownSystem",
-                P::UnknownSource(_) => "UnknownLibraryFolder",
-                P::InvalidPath(_) => "FolderSelectionInvalid",
-            }
-            .into(),
-            message: "library folder could not be changed".into(),
-            cause: None,
-        },
-        E::UnknownItem => RpcFailure {
-            code: "UnknownItem".into(),
-            message: "attention item is no longer available".into(),
-            cause: None,
-        },
-        E::NotACandidate => RpcFailure {
-            code: "NotACandidate".into(),
-            message: "choose one of this clash's candidate systems".into(),
-            cause: None,
-        },
-        _ => RpcFailure {
-            code: "DiscoveryStorageUnavailable".into(),
-            message: "discovery state is unavailable; inspect local files privately".into(),
-            cause: None,
-        },
+        E::Pairing(error) | E::Discovery(discovery::DiscoveryError::Pairing(error)) => {
+            RpcFailure::new(
+                match error {
+                    P::SourceOverlap(_) => "LibraryFolderOverlap",
+                    P::PluginData => "PluginData",
+                    P::UnknownSystem(_) => "UnknownSystem",
+                    P::UnknownSource(_) => "UnknownLibraryFolder",
+                    P::InvalidPath(_) => "FolderSelectionInvalid",
+                },
+                "library folder could not be changed",
+            )
+        }
+        E::UnknownItem => RpcFailure::new("UnknownItem", "attention item is no longer available"),
+        E::NotACandidate => RpcFailure::new(
+            "NotACandidate",
+            "choose one of this clash's candidate systems",
+        ),
+        _ => RpcFailure::new(
+            "DiscoveryStorageUnavailable",
+            "discovery state is unavailable; inspect local files privately",
+        ),
     }
 }
 
@@ -5597,11 +5478,7 @@ fn folder_selection_failure(error: discovery::FolderSelectionGrantError) -> RpcF
         discovery::FolderSelectionGrantError::Unknown => "FolderSelectionReceiptUnknown",
         discovery::FolderSelectionGrantError::Expired => "FolderSelectionReceiptExpired",
     };
-    RpcFailure {
-        code: code.into(),
-        message: error.to_string(),
-        cause: None,
-    }
+    RpcFailure::new(code, error.to_string())
 }
 
 fn owner_binding_snapshot(state: &AppState) -> OwnerBindingOutcome {
@@ -5620,28 +5497,21 @@ fn owner_binding_snapshot(state: &AppState) -> OwnerBindingOutcome {
     })();
     match result {
         Ok(snapshot) => OwnerBindingOutcome::Ok(snapshot),
-        Err(message) => OwnerBindingOutcome::Err(RpcFailure {
-            code: "OwnerBindingFailed".into(),
-            message: message.to_string(),
-            cause: None,
-        }),
+        Err(message) => {
+            OwnerBindingOutcome::Err(RpcFailure::new("OwnerBindingFailed", message.to_string()))
+        }
     }
 }
 
 fn identity_failure(message: String) -> RpcFailure {
-    RpcFailure {
-        code: "IdentitySwitchFailed".into(),
-        message,
-        cause: None,
-    }
+    RpcFailure::new("IdentitySwitchFailed", message)
 }
 
 fn identity_unavailable() -> RpcFailure {
-    RpcFailure {
-        code: "OperationUnsupported".into(),
-        message: "identity management is unavailable on this device".into(),
-        cause: None,
-    }
+    RpcFailure::new(
+        "OperationUnsupported",
+        "identity management is unavailable on this device",
+    )
 }
 
 /// Whether this device is joining another device. Setup must not end then
@@ -5654,11 +5524,10 @@ fn joining(state: &AppState) -> bool {
 }
 
 fn join_in_progress() -> onboarding::OnboardingStatusOutcome {
-    onboarding::OnboardingStatusOutcome::Err(RpcFailure {
-        code: "JoinInProgress".into(),
-        message: "This device is joining another device. Finish setup when the join ends.".into(),
-        cause: None,
-    })
+    onboarding::OnboardingStatusOutcome::Err(RpcFailure::new(
+        "JoinInProgress",
+        "This device is joining another device. Finish setup when the join ends.",
+    ))
 }
 
 fn join_outcome(result: Result<join::JoinStatus, RpcFailure>) -> join::JoinOutcome {
@@ -5697,11 +5566,7 @@ fn settings_failure(error: config::settings::SettingsError) -> RpcFailure {
         config::settings::SettingsError::Storage(_) => "SettingsStorageUnavailable",
         config::settings::SettingsError::Candidate(_) => "SettingsCandidateInvalid",
     };
-    RpcFailure {
-        code: code.into(),
-        message: error.to_string(),
-        cause: None,
-    }
+    RpcFailure::new(code, error.to_string())
 }
 
 fn surface_accepted(result: Result<(), RpcFailure>) -> surface::SurfaceAcceptedOutcome {
@@ -5974,11 +5839,10 @@ impl surface::installs::InstallsAccess for InstallFacts {
                     tokio::time::timeout(std::time::Duration::from_secs(60), holder.manifest(&key))
                         .await
                         .unwrap_or_else(|_| {
-                            Err(RpcFailure {
-                                code: "InstallSourceUnavailable".into(),
-                                message: "The device did not answer.".into(),
-                                cause: None,
-                            })
+                            Err(RpcFailure::new(
+                                "InstallSourceUnavailable",
+                                "The device did not answer.",
+                            ))
                         })
                 }
             }))
@@ -6034,10 +5898,11 @@ impl surface::installs::InstallsAccess for InstallFacts {
         place: acquisition::Place,
     ) -> Result<String, RpcFailure> {
         let context = self.state.game_context()?;
-        let holders = self.holders(holders).ok_or_else(|| RpcFailure {
-            code: "InstallSourceUnavailable".into(),
-            message: "No device that holds this release is reachable.".into(),
-            cause: None,
+        let holders = self.holders(holders).ok_or_else(|| {
+            RpcFailure::new(
+                "InstallSourceUnavailable",
+                "No device that holds this release is reachable.",
+            )
         })?;
         self.state.acquisition.pieces().start(
             &self.state.acquisition,
@@ -6112,16 +5977,14 @@ impl SteamEngineFacts {
         .facts()
         {
             SteamFacts::Ready { plan, runner } => Ok((plan, runner)),
-            SteamFacts::Unavailable(reason) => Err(RpcFailure {
-                code: steam_engine::availability::Unavailable::CODE.into(),
-                message: reason.reason().into(),
-                cause: None,
-            }),
-            SteamFacts::Absent => Err(RpcFailure {
-                code: "UnknownProvider".into(),
-                message: "Steam is not installed on this device.".into(),
-                cause: None,
-            }),
+            SteamFacts::Unavailable(reason) => Err(RpcFailure::new(
+                steam_engine::availability::Unavailable::CODE,
+                reason.reason(),
+            )),
+            SteamFacts::Absent => Err(RpcFailure::new(
+                "UnknownProvider",
+                "Steam is not installed on this device.",
+            )),
         }
     }
 }
@@ -8322,11 +8185,7 @@ mod tests {
         *exited_intent.lock().unwrap() = Some("a".into());
         let exited = correlate_overlay_status(
             &exited_intent,
-            SessionStatusOutcome::Err(RpcFailure {
-                code: "SessionCompleted".into(),
-                message: "a exited".into(),
-                cause: None,
-            }),
+            SessionStatusOutcome::Err(RpcFailure::new("SessionCompleted", "a exited")),
         );
         assert!(matches!(exited, SessionStatusOutcome::Err(_)));
         assert_eq!(*exited_intent.lock().unwrap(), None);
@@ -8366,11 +8225,10 @@ mod tests {
             host_session_stop_outcome(Ok(host::control::HostSessionStop::AlreadyStopping {
                 launch_id: "a".into(),
             }));
-        let host_unavailable = host_session_stop_outcome(Err(RpcFailure {
-            code: "HostUnavailable".into(),
-            message: "host is unavailable".into(),
-            cause: None,
-        }));
+        let host_unavailable = host_session_stop_outcome(Err(RpcFailure::new(
+            "HostUnavailable",
+            "host is unavailable",
+        )));
         let brain_pending = session_stop_outcome(Ok(upstream::UpstreamSessionStop::StopPending {
             launch_id: Some("a".into()),
         }));
@@ -8494,18 +8352,13 @@ mod tests {
     #[test]
     fn failed_exact_focus_keeps_overlay_intent_but_successful_return_clears_it() {
         assert!(!thaw_invalidates_overlay_intent(
-            &SessionTransitionOutcome::Err(RpcFailure {
-                code: "HostFocusFailed".into(),
-                message: "no unique exact-launch window could be focused".into(),
-                cause: None,
-            },)
+            &SessionTransitionOutcome::Err(RpcFailure::new(
+                "HostFocusFailed",
+                "no unique exact-launch window could be focused"
+            ),)
         ));
         assert!(!thaw_invalidates_overlay_intent(
-            &SessionTransitionOutcome::Err(RpcFailure {
-                code: "HostFreezerFailed".into(),
-                message: "thaw refused".into(),
-                cause: None,
-            },)
+            &SessionTransitionOutcome::Err(RpcFailure::new("HostFreezerFailed", "thaw refused"),)
         ));
         assert!(thaw_invalidates_overlay_intent(&session_freeze_outcome(
             Err(upstreams::UpstreamError::SelectedRemoteSessionReplaced,)
@@ -9778,11 +9631,7 @@ command = ["sh", "-c", "sleep 1"]
         // answer read, or an answer that korrid cannot read) is an error,
         // never a refusal: the encoder may still change, so the viewer must
         // confirm its size.
-        let failure = |code: &str| RpcFailure {
-            code: code.into(),
-            message: "failed".into(),
-            cause: None,
-        };
+        let failure = |code: &str| RpcFailure::new(code, "failed");
         for (answer, expected) in [
             (Ok(ViewerResize::Refused), Ok(ViewerResize::Refused)),
             (Ok(ViewerResize::Unavailable), Ok(ViewerResize::Unavailable)),
@@ -10760,11 +10609,10 @@ command = ["game-two"]
                 .unwrap()
                 .push(format!("provision:{host_uuid}"));
             if host_uuid != self.expected_host_uuid {
-                return Err(RpcFailure {
-                    code: "HostMismatch".into(),
-                    message: "Sunshine host UUID does not match".into(),
-                    cause: None,
-                });
+                return Err(RpcFailure::new(
+                    "HostMismatch",
+                    "Sunshine host UUID does not match",
+                ));
             }
             Ok(MoonlightCertificateProvisioned {
                 server_certificate:
@@ -10807,11 +10655,10 @@ command = ["game-two"]
         }
 
         fn attest(&self, _host_uuid: &str) -> Result<bool, RpcFailure> {
-            Err(RpcFailure {
-                code: "StreamCertificateControlFailed".into(),
-                message: "Stream certificate control request failed".into(),
-                cause: None,
-            })
+            Err(RpcFailure::new(
+                "StreamCertificateControlFailed",
+                "Stream certificate control request failed",
+            ))
         }
 
         fn provision(
@@ -10864,11 +10711,10 @@ command = ["game-two"]
                 .lock()
                 .unwrap()
                 .push(format!("provision:{host_uuid}"));
-            Err(RpcFailure {
-                code: "HostMismatch".into(),
-                message: "peer-controlled host mismatch text".into(),
-                cause: None,
-            })
+            Err(RpcFailure::new(
+                "HostMismatch",
+                "peer-controlled host mismatch text",
+            ))
         }
 
         fn revoke(&self, host_uuid: &str, _client_certificate: &str) -> Result<bool, RpcFailure> {
@@ -10876,11 +10722,10 @@ command = ["game-two"]
                 .lock()
                 .unwrap()
                 .push(format!("revoke:{host_uuid}"));
-            Err(RpcFailure {
-                code: "HostMismatch".into(),
-                message: "peer-controlled host mismatch text".into(),
-                cause: None,
-            })
+            Err(RpcFailure::new(
+                "HostMismatch",
+                "peer-controlled host mismatch text",
+            ))
         }
 
         fn resize(

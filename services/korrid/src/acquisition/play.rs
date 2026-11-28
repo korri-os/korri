@@ -311,11 +311,10 @@ async fn spend(next: &Mutex<Option<Instant>>, bytes: u64) {
 
 /// The answer of a source that serves no piece for now.
 pub(crate) fn busy() -> RpcFailure {
-    RpcFailure {
-        code: "InstallSourceBusy".into(),
-        message: "The device that holds this release serves no pieces now.".into(),
-        cause: None,
-    }
+    RpcFailure::new(
+        "InstallSourceBusy",
+        "The device that holds this release serves no pieces now.",
+    )
 }
 
 /// The play signals of this device: its game session, its netplay, the

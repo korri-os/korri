@@ -210,25 +210,19 @@ fn prepare_launch(
 }
 
 pub(crate) fn settings_failure(error: settings::SettingsError) -> RpcFailure {
-    RpcFailure {
-        code: match &error {
+    RpcFailure::new(
+        match &error {
             settings::SettingsError::Conflict => "SettingsConflict",
             settings::SettingsError::Invalid(_) => "SettingsInvalid",
             settings::SettingsError::Storage(_) => "SettingsStorageUnavailable",
             settings::SettingsError::Candidate(_) => "LocalConfigReloadFailed",
-        }
-        .into(),
-        message: error.to_string(),
-        cause: None,
-    }
+        },
+        error.to_string(),
+    )
 }
 
 pub(crate) fn unavailable(message: String) -> RpcFailure {
-    RpcFailure {
-        code: "LocalRouteUnavailable".into(),
-        message,
-        cause: None,
-    }
+    RpcFailure::new("LocalRouteUnavailable", message)
 }
 
 /// A route that resolved but cannot launch keeps the code

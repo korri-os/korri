@@ -50,11 +50,7 @@ async fn select_folder(
     .map_err(|failure| (StatusCode::FORBIDDEN, Json(failure)))?;
     library.discovery.grants().issue_approved_path(path)
         .map(|grant| Json(grant.token))
-        .map_err(|_| (StatusCode::BAD_REQUEST, Json(RpcFailure {
-            code: "FolderUnavailable".into(),
-            message: "The selected library folder is not an available directory. Check its path and access permissions.".into(),
-            cause: None,
-        })))
+        .map_err(|_| (StatusCode::BAD_REQUEST, Json(RpcFailure::new("FolderUnavailable", "The selected library folder is not an available directory. Check its path and access permissions."))))
 }
 
 async fn rpc(
@@ -98,11 +94,7 @@ async fn forward_to_owner(
         .map_err(|_| unavailable())?
         .into_iter()
         .find(|peer| peer.device_public_key == request.device_public_key)
-        .ok_or_else(|| RpcFailure {
-            code: "OwnerDeviceRequired".into(),
-            message: "The device has no verified membership for this owner. Use SSH or local access on that device.".into(),
-            cause: None,
-        })?;
+        .ok_or_else(|| RpcFailure::new("OwnerDeviceRequired", "The device has no verified membership for this owner. Use SSH or local access on that device."))?;
     let client = crate::upstream_native::NativeClient::new_secure_candidates(
         Vec::new(),
         peer.device_public_key,
@@ -122,23 +114,19 @@ async fn forward_to_owner(
                 message,
                 cause,
             },
-            crate::upstreams::UpstreamError::Http(403) => RpcFailure {
-                code: "PeerAuthorizationDenied".into(),
-                message:
-                    "The device refused this operation. Use SSH or local access on that device."
-                        .into(),
-                cause: None,
-            },
+            crate::upstreams::UpstreamError::Http(403) => RpcFailure::new(
+                "PeerAuthorizationDenied",
+                "The device refused this operation. Use SSH or local access on that device.",
+            ),
             _ => unavailable(),
         })
 }
 
 fn unavailable() -> RpcFailure {
-    RpcFailure {
-        code: "DeviceUnavailable".into(),
-        message: "The selected device could not complete the operation. Check its connection and try again.".into(),
-        cause: None,
-    }
+    RpcFailure::new(
+        "DeviceUnavailable",
+        "The selected device could not complete the operation. Check its connection and try again.",
+    )
 }
 
 /// Keep an operation's existing Err outcome. This is wire-envelope plumbing,

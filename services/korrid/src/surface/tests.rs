@@ -2750,12 +2750,10 @@ mod overlay {
                 );
                 if path == "watch" {
                     // The stream watch keeps the real code, not a HostLaunchFailed carrier.
-                    hub.session_failed(crate::RpcFailure {
-                        code: "PeerConnectionGone".into(),
-                        message: "upstream returned PeerConnectionGone: Peer connection is gone."
-                            .into(),
-                        cause: None,
-                    });
+                    hub.session_failed(crate::RpcFailure::new(
+                        "PeerConnectionGone",
+                        "upstream returned PeerConnectionGone: Peer connection is gone.",
+                    ));
                 } else {
                     overlay.resume_game().await;
                 }
@@ -2852,11 +2850,10 @@ mod overlay {
         overlay.refresh().await;
         assert_eq!(
             *exits.lock().unwrap(),
-            vec![OverlayExit::SessionFailed(crate::RpcFailure {
-                code: "HostLaunchFailed".into(),
-                message: "game unit failed: [redacted]".into(),
-                cause: None,
-            })]
+            vec![OverlayExit::SessionFailed(crate::RpcFailure::new(
+                "HostLaunchFailed",
+                "game unit failed: [redacted]"
+            ))]
         );
         assert!(!matches!(
             overlay.model().status,
@@ -2887,11 +2884,10 @@ mod overlay {
             assert_eq!(
                 *exits.lock().unwrap(),
                 vec![if code == "HostLaunchFailed" {
-                    OverlayExit::SessionFailed(crate::RpcFailure {
-                        code: code.into(),
-                        message: "streamed launch ended".into(),
-                        cause: None,
-                    })
+                    OverlayExit::SessionFailed(crate::RpcFailure::new(
+                        code,
+                        "streamed launch ended",
+                    ))
                 } else {
                     OverlayExit::SessionEnded
                 }],
@@ -4218,13 +4214,8 @@ mod save_sync {
 
     #[test]
     fn a_save_failure_is_one_typed_situation() {
-        let failure = |code: &str| {
-            save_failure(&crate::RpcFailure {
-                code: code.into(),
-                message: format!("{code}: raw"),
-                cause: None,
-            })
-        };
+        let failure =
+            |code: &str| save_failure(&crate::RpcFailure::new(code, format!("{code}: raw")));
         for (code, expected) in [
             ("SavesSplit", SurfaceFailure::SavesSplit),
             ("SaveContentUnavailable", SurfaceFailure::SaveFilesMissing),
@@ -4260,19 +4251,14 @@ mod save_sync {
             "GameNotFound",
             "SomethingNew",
         ] {
-            let reason = save_failure_reason(&crate::RpcFailure {
-                code: code.into(),
-                message: format!("{code}: raw"),
-                cause: None,
-            });
+            let reason = save_failure_reason(&crate::RpcFailure::new(code, format!("{code}: raw")));
             assert!(!reason.contains(code) && !reason.contains("raw"), "{code}");
         }
         assert_eq!(
-            save_failure_reason(&crate::RpcFailure {
-                code: "ActiveSessionConflict".into(),
-                message: String::new(),
-                cause: None,
-            }),
+            save_failure_reason(&crate::RpcFailure::new(
+                "ActiveSessionConflict",
+                String::new()
+            )),
             "A game is running. Stop it, then try again."
         );
     }
@@ -4472,11 +4458,7 @@ mod save_sync {
         let (abandoned, abandon) = counter();
         sync.refuse_start(
             game(),
-            &crate::RpcFailure {
-                code: "DeviceNeedsOwner".into(),
-                message: "raw".into(),
-                cause: None,
-            },
+            &crate::RpcFailure::new("DeviceNeedsOwner", "raw"),
             abandon,
         );
         assert_eq!(

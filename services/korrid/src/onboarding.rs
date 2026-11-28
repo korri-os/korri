@@ -116,11 +116,10 @@ fn changed() {
 }
 
 fn failure() -> RpcFailure {
-    RpcFailure {
-        code: "OnboardingStorageUnavailable".into(),
-        message: "Could not read or save setup progress. Try again.".into(),
-        cause: None,
-    }
+    RpcFailure::new(
+        "OnboardingStorageUnavailable",
+        "Could not read or save setup progress. Try again.",
+    )
 }
 pub fn status(root: &Path) -> OnboardingStatusOutcome {
     match fs::symlink_metadata(root.join(ONBOARDING_FINISHED_FILE_NAME)) {
@@ -188,11 +187,7 @@ pub fn setup_finished(root: &Path) -> bool {
 }
 
 fn fail(code: &str, message: &str) -> RpcFailure {
-    RpcFailure {
-        code: code.into(),
-        message: message.into(),
-        cause: None,
-    }
+    RpcFailure::new(code, message)
 }
 
 fn identity_state(root: &Path) -> Result<IdentityState, RpcFailure> {

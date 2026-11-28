@@ -78,14 +78,13 @@ pub(super) struct GameAcquisition {
 }
 
 fn failure(code: &str, message: &str) -> RpcFailure {
-    RpcFailure {
-        code: code.into(),
-        message: crate::launcher::redaction::status_text(
+    RpcFailure::new(
+        code,
+        crate::launcher::redaction::status_text(
             message,
             crate::launcher::redaction::MAX_REASON_CHARS,
         ),
-        cause: None,
-    }
+    )
 }
 fn caller() -> RpcFailure {
     failure("AcquisitionCaller", "The download request is not valid.")

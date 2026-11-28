@@ -51,27 +51,21 @@ pub struct PreferenceStore {
 }
 
 fn storage_failure() -> RpcFailure {
-    RpcFailure {
-        code: "PreferencesStorageUnavailable".into(),
-        message: "Could not read or save this surface's preferences. Try again.".into(),
-        cause: None,
-    }
+    RpcFailure::new(
+        "PreferencesStorageUnavailable",
+        "Could not read or save this surface's preferences. Try again.",
+    )
 }
 
 fn undeclared_surface() -> RpcFailure {
-    RpcFailure {
-        code: "SurfaceNotDeclared".into(),
-        message: "This surface has not declared its preferences.".into(),
-        cause: None,
-    }
+    RpcFailure::new(
+        "SurfaceNotDeclared",
+        "This surface has not declared its preferences.",
+    )
 }
 
 fn refused(refusal: korri_surface_treaty::PreferenceRefusal) -> RpcFailure {
-    RpcFailure {
-        code: "PreferenceRefused".into(),
-        message: refusal.to_string(),
-        cause: None,
-    }
+    RpcFailure::new("PreferenceRefused", refusal.to_string())
 }
 
 impl PreferenceStore {

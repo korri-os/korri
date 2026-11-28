@@ -760,11 +760,7 @@ mod owned_local_startup {
     fn a_failure_the_start_goes_on_past_is_the_busy_failure_not_its_detail() {
         let refused = reserved().cancel_startup().startup_problem(
             SurfaceAttempt::Cancel,
-            &crate::RpcFailure {
-                code: "BrainUnreachable".into(),
-                message: "korrid answered a different request".into(),
-                cause: None,
-            },
+            &crate::RpcFailure::new("BrainUnreachable", "korrid answered a different request"),
         );
         let korri_surface_treaty::SurfaceStatus::Busy {
             detail, failure, ..
@@ -1347,12 +1343,10 @@ mod terminal_streamed_review {
             .is_some_and(|session| session.launch_id == "exact")));
         assert!(content(&failed).unavailable_session_status.is_some());
         let session = now_playing(&failed).session().unwrap().clone();
-        let resumed = LaunchablesState::begin_return(content(&failed).clone(), &session)
-            .with_resume_outcome(Some(&crate::RpcFailure {
-                code: "HostLaunchFailed".into(),
-                message: "unit failed".into(),
-                cause: None,
-            }));
+        let resumed =
+            LaunchablesState::begin_return(content(&failed).clone(), &session).with_resume_outcome(
+                Some(&crate::RpcFailure::new("HostLaunchFailed", "unit failed")),
+            );
         assert!(resumed.entries().iter().any(Entry::is_now_playing));
         assert!(content(&resumed).unavailable_session_status.is_some());
     }
@@ -1368,11 +1362,10 @@ mod terminal_streamed_review {
         for ended in [
             fenced.with_session_status(&failed()),
             recovering.with_session_status(&failed()),
-            resuming.with_resume_outcome(Some(&crate::RpcFailure {
-                code: "HostLaunchFailed".into(),
-                message: "unit failed".into(),
-                cause: None,
-            })),
+            resuming.with_resume_outcome(Some(&crate::RpcFailure::new(
+                "HostLaunchFailed",
+                "unit failed",
+            ))),
         ] {
             assert!(ended.is_ready());
             assert!(ended

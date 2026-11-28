@@ -947,19 +947,17 @@ fn failure_title(title: &str) -> String {
     }
 }
 fn unknown_artifact() -> RpcFailure {
-    RpcFailure {
-        code: "AcquisitionUnknownArtifact".into(),
-        message: "The requested download is not available.".into(),
-        cause: None,
-    }
+    RpcFailure::new(
+        "AcquisitionUnknownArtifact",
+        "The requested download is not available.",
+    )
 }
 
 fn busy_failure() -> RpcFailure {
-    RpcFailure {
-        code: "AcquisitionBusy".into(),
-        message: "This game is still downloading. Cancel the download first.".into(),
-        cause: None,
-    }
+    RpcFailure::new(
+        "AcquisitionBusy",
+        "This game is still downloading. Cancel the download first.",
+    )
 }
 
 /// A route's artifacts: the release's first, then the runner's, once each.
@@ -998,9 +996,9 @@ pub(crate) fn require_ready(
         .filter(|artifact| !placement::is_ready(&placement::ready_path(root, artifact)))
         .collect();
     if !missing.is_empty() {
-        return Err(RpcFailure {
-            code: "ArtifactsNotReady".into(),
-            message: crate::launcher::redaction::status_text(
+        return Err(RpcFailure::new(
+            "ArtifactsNotReady",
+            crate::launcher::redaction::status_text(
                 &format!(
                     "{} are not downloaded yet.",
                     missing
@@ -1011,8 +1009,7 @@ pub(crate) fn require_ready(
                 ),
                 crate::launcher::redaction::MAX_REASON_CHARS,
             ),
-            cause: None,
-        });
+        ));
     }
     Ok(())
 }

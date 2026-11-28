@@ -1107,11 +1107,7 @@ impl SharedPlayController {
             return;
         };
         if let Some(InviteNetplay::Unavailable { reason }) = &again.netplay {
-            let failure = crate::RpcFailure {
-                code: reason.clone(),
-                message: reason.clone(),
-                cause: None,
-            };
+            let failure = crate::RpcFailure::new(reason.clone(), reason.clone());
             self.dispatch(SharedPlayEvent::Failed(netplay_problem(
                 &failure,
                 &again.device_label,

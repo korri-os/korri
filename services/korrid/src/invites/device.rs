@@ -124,11 +124,7 @@ pub(crate) async fn list(state: &AppState) -> InvitesListOutcome {
 }
 
 fn absent() -> RpcFailure {
-    RpcFailure {
-        code: "InviteUnavailable".into(),
-        message: "This invite is no longer available.".into(),
-        cause: None,
-    }
+    RpcFailure::new("InviteUnavailable", "This invite is no longer available.")
 }
 
 pub(crate) async fn stream_play(
@@ -137,11 +133,10 @@ pub(crate) async fn stream_play(
 ) -> SessionStreamPlayOutcome {
     let result = async {
         if !idle(state).await {
-            return Err(RpcFailure {
-                code: "ActiveSessionConflict".into(),
-                message: "This device already has a live session.".into(),
-                cause: None,
-            });
+            return Err(RpcFailure::new(
+                "ActiveSessionConflict",
+                "This device already has a live session.",
+            ));
         }
         let invite = state
             .invites
@@ -154,11 +149,7 @@ pub(crate) async fn stream_play(
         let label =
             tokio::task::spawn_blocking(move || stream_play::registration::caller_label(&caller))
                 .await
-                .map_err(|error| RpcFailure {
-                    code: "DeviceLabelUnavailable".into(),
-                    message: error.to_string(),
-                    cause: None,
-                })??;
+                .map_err(|error| RpcFailure::new("DeviceLabelUnavailable", error.to_string()))??;
         let active = state
             .remote
             .as_ref()

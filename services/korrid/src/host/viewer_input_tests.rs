@@ -178,11 +178,7 @@ fn local_input_wrapper_reports_the_inner_viewer_display_without_input_authority(
     let inner = Arc::new(TestLinuxStreamViewer::default());
     let viewer = LocalInputViewer {
         viewer: inner.clone(),
-        control: Err(crate::RpcFailure {
-            code: "Unavailable".into(),
-            message: "no input".into(),
-            cause: None,
-        }),
+        control: Err(crate::RpcFailure::new("Unavailable", "no input")),
         coordinator: None,
         operation: tokio::sync::Mutex::new(()),
     };

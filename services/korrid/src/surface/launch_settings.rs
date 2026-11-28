@@ -716,11 +716,10 @@ impl LaunchSettings {
                     serde_json::from_value(target.place.clone()),
                     serde_json::from_value(target.path.clone()),
                 ) else {
-                    return LaunchSettingsWriteOutcome::Err(RpcFailure {
-                        code: "SettingsInvalid".into(),
-                        message: INVALID.into(),
-                        cause: None,
-                    });
+                    return LaunchSettingsWriteOutcome::Err(RpcFailure::new(
+                        "SettingsInvalid",
+                        INVALID,
+                    ));
                 };
                 let layer = target.place.get("layer").cloned().unwrap_or(Value::Null);
                 ask!(

@@ -155,11 +155,7 @@ fn assert_json(output: &Output, response: &RpcResponse, exit: i32) {
     );
 }
 fn failure() -> RpcFailure {
-    RpcFailure {
-        code: "SettingsConflict".into(),
-        message: "Settings changed; reload.".into(),
-        cause: None,
-    }
+    RpcFailure::new("SettingsConflict", "Settings changed; reload.")
 }
 
 #[test]
@@ -311,12 +307,7 @@ fn assert_early_rejection(server: &RpcServer, args: &[&str], input: &str, messag
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(output.stdout.is_empty());
-    let mut expected = serde_json::to_vec(&RpcFailure {
-        code: "Usage".into(),
-        message: message.into(),
-        cause: None,
-    })
-    .unwrap();
+    let mut expected = serde_json::to_vec(&RpcFailure::new("Usage", message)).unwrap();
     expected.push(b'\n');
     assert_eq!(output.stderr, expected, "{args:?}");
     assert!(!String::from_utf8_lossy(&output.stderr).contains("not-consented"));
@@ -352,11 +343,7 @@ fn settings_saves_keep_exact_producer_ids_and_confirm_both_writes() {
             game_id: "exact-game-id".into(),
             snapshot_id: "exact-snapshot-id".into(),
         };
-        let result = SaveHistoryOutcome::Err(RpcFailure {
-            code: "SaveInUse".into(),
-            message: "Game is in use.".into(),
-            cause: None,
-        });
+        let result = SaveHistoryOutcome::Err(RpcFailure::new("SaveInUse", "Game is in use."));
         let (request, response, action) = if restore {
             (
                 RpcRequest::SavesRestore(pick),
@@ -597,11 +584,10 @@ fn settings_plugin_yes_never_fabricates_review_and_stale_digest_never_installs()
 
 #[test]
 fn settings_plugin_install_passes_exact_reviewed_digest_and_keeps_host_refusals() {
-    let response = RpcResponse::PluginInstall(PluginChangeOutcome::Err(RpcFailure {
-        code: "PluginHostRefused".into(),
-        message: "Publisher signature refused.".into(),
-        cause: None,
-    }));
+    let response = RpcResponse::PluginInstall(PluginChangeOutcome::Err(RpcFailure::new(
+        "PluginHostRefused",
+        "Publisher signature refused.",
+    )));
     let server = RpcServer::start(vec![
         exchange(
             inspect_request(),
@@ -765,11 +751,10 @@ fn settings_identity_switch_preserves_coordinator_disposition_preconditions() {
         trust_loss_confirmed: false,
     };
     let input = serde_json::to_string(&request).unwrap();
-    let response = RpcResponse::IdentityWordsSwitch(IdentitySwitchOutcome::Err(RpcFailure {
-        code: "IdentitySwitchFailed".into(),
-        message: "Confirm trust loss first.".into(),
-        cause: None,
-    }));
+    let response = RpcResponse::IdentityWordsSwitch(IdentitySwitchOutcome::Err(RpcFailure::new(
+        "IdentitySwitchFailed",
+        "Confirm trust loss first.",
+    )));
     let server = RpcServer::start(vec![exchange(
         RpcRequest::IdentityWordsSwitch(request),
         response.clone(),
@@ -982,11 +967,10 @@ fn settings_repository_and_enable_actions_keep_existing_typed_requests_and_respo
                 id: "exact-plugin".into(),
                 enabled: true,
             }),
-            RpcResponse::PluginSetEnabled(PluginChangeOutcome::Err(RpcFailure {
-                code: CODE_NEEDS_REVIEW.into(),
-                message: "Approval changed; review again.".into(),
-                cause: None,
-            })),
+            RpcResponse::PluginSetEnabled(PluginChangeOutcome::Err(RpcFailure::new(
+                CODE_NEEDS_REVIEW,
+                "Approval changed; review again.",
+            ))),
         ),
         (
             vec!["plugins", "off", "exact-plugin", "--json"],
@@ -1564,11 +1548,10 @@ fn settings_identity_name_noneditable_snapshot_never_attempts_a_write() {
 fn settings_identity_name_preserves_conflict_and_signer_failures_without_retry() {
     for failure in [
         failure(),
-        RpcFailure {
-            code: "PersonSignerUnavailable".into(),
-            message: "This device cannot sign for the owner.".into(),
-            cause: None,
-        },
+        RpcFailure::new(
+            "PersonSignerUnavailable",
+            "This device cannot sign for the owner.",
+        ),
     ] {
         let response = RpcResponse::SettingsUpdate(SettingsUpdateOutcome::Err(failure));
         let server = RpcServer::start(vec![

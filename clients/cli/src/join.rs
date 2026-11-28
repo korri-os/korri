@@ -296,12 +296,9 @@ mod tests {
 
     #[test]
     fn a_failed_join_ends_with_its_message() {
-        let response =
-            RpcResponse::JoinEnter(JoinOutcome::Ok(JoinStatus::Failed(korrid::RpcFailure {
-                code: "JoinCodeMismatch".into(),
-                message: "The code did not match.".into(),
-                cause: None,
-            })));
+        let response = RpcResponse::JoinEnter(JoinOutcome::Ok(JoinStatus::Failed(
+            korrid::RpcFailure::new("JoinCodeMismatch", "The code did not match."),
+        )));
         assert_eq!(
             output::failure(&response).map(|failure| failure.code),
             Some("JoinCodeMismatch".into())
