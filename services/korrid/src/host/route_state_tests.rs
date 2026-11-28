@@ -204,6 +204,10 @@ async fn valid_system_preferences_on_multiple_releases_require_an_explicit_choic
         let ordinary = rpc(&app, "app.session.prepare", json!({"gameId": GAME})).await;
         assert_eq!(ordinary["_tag"], "Err", "{ordinary}");
         assert_eq!(ordinary["payload"]["code"], "LocalRouteUnavailable");
+        assert_eq!(
+            ordinary["payload"]["cause"],
+            json!({"_tag": "RunnerChoiceNeeded"})
+        );
         assert!(ordinary["payload"]["message"]
             .as_str()
             .unwrap()
@@ -764,6 +768,11 @@ async fn a_game_without_a_runner_blocks_only_itself() {
     );
     let refused = rpc(&app, "app.session.prepare", json!({"gameId": "no-runner"})).await;
     assert_eq!(refused["_tag"], "Err", "{refused}");
+    assert_eq!(
+        refused["payload"]["cause"],
+        json!({"_tag": "RunnerNotInstalled"}),
+        "{refused}"
+    );
     let started = rpc(&app, "app.session.prepare", json!({"gameId": GAME})).await;
     assert_eq!(started["_tag"], "Ok", "{started}");
     let status = rpc(&app, "app.session.status", json!({})).await;

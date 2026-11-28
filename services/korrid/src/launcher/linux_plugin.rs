@@ -80,19 +80,26 @@ fn inspect_route(
     viewer_display: Option<PluginDisplay>,
     person: Option<&str>,
 ) -> Result<RouteInspection, LaunchError> {
-    let error = |message| LaunchError::RouteUnavailable(message);
+    use crate::FailureCause::{
+        LaunchOptionNeedsSetup, LaunchSettingsInvalid, RunnerNotInstalled, RunnerRefused,
+        StorageUnavailable,
+    };
+    let error = |message| LaunchError::RouteUnavailable(message, None);
+    let because = |cause: crate::FailureCause| {
+        move |message: String| LaunchError::RouteUnavailable(message, Some(cause.clone()))
+    };
     // The route must still name a native runner this registry admits.
     registry
         .native_runner(&route.runner_id)
-        .map_err(|cause| error(cause.to_string()))?;
+        .map_err(|e| because(RunnerNotInstalled)(e.to_string()))?;
     let package = registry
         .installed_package(&route.runner_id)
-        .map_err(|cause| error(cause.to_string()))?;
+        .map_err(|e| because(RunnerNotInstalled)(e.to_string()))?;
     // A missing required plugin refuses here, before the runner is asked
     // anything and before anything runs.
     let files = registry
         .launch_files(&route.runner_id)
-        .map_err(|cause| error(cause.to_string()))?;
+        .map_err(|e| because(RunnerNotInstalled)(e.to_string()))?;
     let native = route
         .linux_runner
         .as_ref()
@@ -113,7 +120,7 @@ fn inspect_route(
                         } else if storage.is_storage_access() {
                             LaunchError::StorageAccess(storage.to_string())
                         } else {
-                            error(storage.to_string())
+                            because(StorageUnavailable)(storage.to_string())
                         }
                     })?;
                 (Some(content.path.display().to_string()), None)
@@ -153,7 +160,7 @@ fn inspect_route(
         };
     let mut resolved =
         crate::launch_settings::resolve_launch(snapshot, route, launch.as_ref(), None)
-            .map_err(|e| error(e.to_string()))?;
+            .map_err(|e| because(LaunchSettingsInvalid)(e.to_string()))?;
     let folded = &mut resolved.runner;
     let build = package.package.display().to_string();
     // Ask before starting anything. Only error paths are removed; the authored
@@ -191,7 +198,7 @@ fn inspect_route(
         &route.runner_id,
         &build,
     )
-    .map_err(error)?
+    .map_err(because(LaunchSettingsInvalid))?
     .warnings;
     warnings.extend(resolved.notices.iter().filter_map(|notice| match notice {
         crate::launch_settings::LaunchNotice::SettingSkipped { path, message, .. } => {
@@ -213,7 +220,8 @@ fn inspect_route(
         }
         _ => None,
     }));
-    let displays = crate::host::display_placement::configured_displays().map_err(error)?;
+    let displays = crate::host::display_placement::configured_displays()
+        .map_err(because(LaunchSettingsInvalid))?;
     let mut placement = if displays.is_empty() {
         None
     } else {
@@ -223,13 +231,12 @@ fn inspect_route(
                     .systems()
                     .values()
                     .find(|system| system.id == route.system_id),
-                registry
-                    .runners()
-                    .get(&route.runner_id)
-                    .ok_or_else(|| error("runner declaration missing".into()))?,
+                registry.runners().get(&route.runner_id).ok_or_else(|| {
+                    because(RunnerNotInstalled)("runner declaration missing".into())
+                })?,
                 &displays,
             )
-            .map_err(error)?,
+            .map_err(because(LaunchSettingsInvalid))?,
         )
     };
     let shaped = if let Some(placement) = placement.as_mut() {
@@ -303,16 +310,16 @@ fn inspect_route(
             }
             registry
                 .enabled_modifier(id)
-                .map_err(|cause| error(cause.to_string()))?;
+                .map_err(|e| because(LaunchOptionNeedsSetup)(e.to_string()))?;
             let modifier_package = registry
                 .installed_package(id)
-                .map_err(|cause| error(cause.to_string()))?;
+                .map_err(|e| because(LaunchOptionNeedsSetup)(e.to_string()))?;
             let modifier_source = crate::script::source::SourceSnapshot::package_plugin(
                 &modifier_package.package,
                 &modifier_package.entry,
                 &modifier_package.sources,
             )
-            .map_err(error)?;
+            .map_err(because(LaunchOptionNeedsSetup))?;
             warnings.extend(
                 super::typed_settings::validate(
                     &modifier_source,
@@ -320,7 +327,7 @@ fn inspect_route(
                     id,
                     &modifier_package.package.display().to_string(),
                 )
-                .map_err(error)?
+                .map_err(because(LaunchOptionNeedsSetup))?
                 .warnings,
             );
             modifiers.push(ResolvedLaunchModifier {
@@ -342,14 +349,14 @@ fn inspect_route(
         !value.settings.is_empty() || !value.plugin.is_empty() || !value.modifiers.is_empty()
     }) {
         let mut persistent = crate::launch_settings::resolve_launch(snapshot, route, None, None)
-            .map_err(|e| error(e.to_string()))?;
+            .map_err(|e| because(LaunchSettingsInvalid)(e.to_string()))?;
         super::typed_settings::validate_runner(
             &source,
             &mut persistent.runner.settings,
             &route.runner_id,
             &build,
         )
-        .map_err(error)?;
+        .map_err(because(LaunchSettingsInvalid))?;
         composition.persistent = Some(PersistentPreparation {
             settings: persistent.runner.settings,
             modifiers: resolve_modifiers(&mut persistent.modifiers, &mut Vec::new())?,
@@ -434,7 +441,7 @@ fn inspect_route(
         .map_err(error)?
         .refusal()
     {
-        return Err(error(refusal));
+        return Err(because(RunnerRefused)(refusal));
     }
     Ok(RouteInspection::Owned(LinuxLaunchSpec {
         warnings,

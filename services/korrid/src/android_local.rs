@@ -70,6 +70,7 @@ fn failure(code: &str, message: impl Into<String>) -> RpcFailure {
     RpcFailure {
         code: code.into(),
         message: message.into(),
+        cause: None,
     }
 }
 
@@ -262,10 +263,13 @@ pub fn prepare(
         .runners()
         .get(&route.runner_id)
         .filter(|runner| runner.is_android())
-        .ok_or_else(|| unavailable(format!("{} is not an Android runner", route.runner_id)))?;
-    let package = registry
-        .installed_package(&route.runner_id)
-        .map_err(|e| unavailable(e.to_string()))?;
+        .ok_or_else(|| {
+            unavailable(format!("{} is not an Android runner", route.runner_id))
+                .with_cause(crate::FailureCause::RunnerNotInstalled)
+        })?;
+    let package = registry.installed_package(&route.runner_id).map_err(|e| {
+        unavailable(e.to_string()).with_cause(crate::FailureCause::RunnerNotInstalled)
+    })?;
     let content_path = route
         .file_target
         .as_ref()

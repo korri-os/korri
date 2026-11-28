@@ -126,13 +126,15 @@ pub fn list(
         // ADR 0054: an Android route has no Linux preflight and no program.
         let warnings = if route.linux_runner.is_some() {
             linux_plugin::preflight_route(root, &snapshot, registry, &route, person)
-                .map_err(|error| unavailable(error.to_string()))?
+                .map_err(launch_failure)?
         } else {
             Vec::new()
         };
         let package = registry
             .installed_package(&route.runner_id)
-            .map_err(|error| unavailable(error.to_string()))?;
+            .map_err(|error| {
+                unavailable(error.to_string()).with_cause(crate::FailureCause::RunnerNotInstalled)
+            })?;
         routes.push(GameRoute {
             runner_id: route.runner_id,
             family_id: route.family_id,
@@ -204,7 +206,7 @@ fn prepare_launch(
     linux_plugin::launch_route(
         root, &snapshot, registry, &route, launch, display, None, person,
     )
-    .map_err(|error| unavailable(error.to_string()))
+    .map_err(launch_failure)
 }
 
 pub(crate) fn settings_failure(error: settings::SettingsError) -> RpcFailure {
@@ -217,6 +219,7 @@ pub(crate) fn settings_failure(error: settings::SettingsError) -> RpcFailure {
         }
         .into(),
         message: error.to_string(),
+        cause: None,
     }
 }
 
@@ -224,5 +227,63 @@ pub(crate) fn unavailable(message: String) -> RpcFailure {
     RpcFailure {
         code: "LocalRouteUnavailable".into(),
         message,
+        cause: None,
+    }
+}
+
+/// A route that resolved but cannot launch keeps the code
+/// `LocalRouteUnavailable`; its cause says which situation it is, so a
+/// missing file is not reported as a missing runner.
+pub(crate) fn launch_failure(error: crate::launcher::LaunchError) -> RpcFailure {
+    use crate::launcher::LaunchError;
+    use crate::FailureCause::{GameFilesMissing, StorageUnavailable};
+    let cause = match &error {
+        LaunchError::RomMissing(_) => Some(GameFilesMissing),
+        LaunchError::StorageAccess(_) => Some(StorageUnavailable),
+        LaunchError::RouteUnavailable(_, cause) => cause.clone(),
+        _ => None,
+    };
+    RpcFailure {
+        cause,
+        ..unavailable(error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod launch_failure_tests {
+    use super::*;
+    use crate::{launcher::LaunchError, FailureCause};
+
+    /// A route that resolved keeps `LocalRouteUnavailable`, the code the CLI
+    /// prints; its cause keeps the situation the launch met.
+    #[test]
+    fn a_launch_failure_keeps_its_cause() {
+        for (error, cause) in [
+            (
+                LaunchError::RomMissing("the downloaded game is no longer in the cache".into()),
+                Some(FailureCause::GameFilesMissing),
+            ),
+            (
+                LaunchError::StorageAccess("storage sd is unavailable".into()),
+                Some(FailureCause::StorageUnavailable),
+            ),
+            (
+                LaunchError::RouteUnavailable(
+                    "modifier @korri:gamescope is not enabled".into(),
+                    Some(FailureCause::LaunchOptionNeedsSetup),
+                ),
+                Some(FailureCause::LaunchOptionNeedsSetup),
+            ),
+            (
+                LaunchError::RouteUnavailable("native route has no program".into(), None),
+                None,
+            ),
+        ] {
+            let message = error.to_string();
+            let failure = launch_failure(error);
+            assert_eq!(failure.code, "LocalRouteUnavailable");
+            assert_eq!(failure.message, message);
+            assert_eq!(failure.cause, cause);
+        }
     }
 }

@@ -207,10 +207,53 @@ pub struct SaveInUseWarning {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SaveCheck {
-    /// Plain pre-launch warnings, never raw identifiers or diagnostics.
-    pub warnings: Vec<String>,
+    /// Why a save may not load, as typed facts. Each caller words them.
+    pub warnings: Vec<SaveWarning>,
     pub status: SaveMark,
     pub in_use: Vec<SaveInUseWarning>,
+}
+
+/// Why a save may not load, found by the pre-launch check. `device` is the
+/// device's name, absent where korrid has none for it.
+#[typeshare]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "_tag", content = "payload")]
+pub enum SaveWarning {
+    /// The latest save is from another release of `title`.
+    OtherRelease {
+        title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        device: Option<String>,
+    },
+    /// The latest savestates were made by a different runner.
+    OtherRunner,
+    /// `device` reported saves whose records have not arrived.
+    RecordsNotArrived {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        device: Option<String>,
+    },
+}
+
+/// The CLI's words for a warning.
+impl std::fmt::Display for SaveWarning {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let named = |device: &Option<String>| device.clone().unwrap_or("another device".into());
+        match self {
+            Self::OtherRelease { title, device } => write!(
+                formatter,
+                "These saves came from a different release of {title}, played on {}.",
+                named(device)
+            ),
+            Self::OtherRunner => {
+                formatter.write_str("These savestates came from a different runner and may not load.")
+            }
+            Self::RecordsNotArrived { device } => write!(
+                formatter,
+                "Saves were reported by {}, but their records have not arrived. You can launch anyway.",
+                named(device)
+            ),
+        }
+    }
 }
 
 #[typeshare]

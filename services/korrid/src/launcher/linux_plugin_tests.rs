@@ -86,7 +86,7 @@ impl DiscoveredGame {
     fn assert_unavailable(&self) {
         assert!(matches!(
             self.launch(),
-            Err(LaunchError::RouteUnavailable(_))
+            Err(LaunchError::RouteUnavailable(..))
         ));
         assert!(!self.root.path().join("users").exists());
     }
@@ -314,6 +314,7 @@ fn one_launch_native_effects_are_compared_with_the_real_persistent_cascade() {
     assert!(
         crate::launcher::plugin_launch::prepare_command(&spec.command)
             .unwrap_err()
+            .message
             .contains("whole-file replacements")
     );
     // Even an entirely empty effective effect list must be checked against the
@@ -329,6 +330,7 @@ fn one_launch_native_effects_are_compared_with_the_real_persistent_cascade() {
     assert!(
         crate::launcher::plugin_launch::prepare_command(&spec.command)
             .unwrap_err()
+            .message
             .contains("retain their file targets")
     );
 }
@@ -1014,4 +1016,32 @@ esac
             .unwrap()
             .starts_with("output HDMI-A-1 mode --custom 2176x1808@60Hz\n"));
     }
+}
+
+/// A launch option (a modifier) the person turned on but no plugin here
+/// provides is one to set up, not a missing runner.
+#[test]
+fn an_enabled_modifier_that_is_not_installed_needs_setting_up() {
+    let mut game = DiscoveredGame::new();
+    let device_path = game.root.path().join("device.yaml");
+    let mut device: serde_json::Value =
+        serde_yaml::from_str(&fs::read_to_string(&device_path).unwrap()).unwrap();
+    device["host"] = serde_json::json!({"modifiers": {"@test:absent/absent": {"enabled": true}}});
+    fs::write(&device_path, serde_yaml::to_string(&device).unwrap()).unwrap();
+    game.snapshot = (*ConfigSnapshotCoordinator::new(game.root.path())
+        .reload()
+        .snapshot)
+        .clone();
+    let outcome = game.launch();
+    assert!(
+        matches!(
+            &outcome,
+            Err(LaunchError::RouteUnavailable(
+                _,
+                Some(crate::FailureCause::LaunchOptionNeedsSetup)
+            ))
+        ),
+        "{outcome:?}"
+    );
+    assert!(!game.root.path().join("users").exists());
 }

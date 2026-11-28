@@ -191,6 +191,7 @@ impl NativeClient {
         UpstreamError::Tagged {
             code: failure.code,
             message: failure.message,
+            cause: failure.cause,
         }
     }
 
@@ -208,6 +209,7 @@ impl NativeClient {
             }
             UpstreamError::Wire(_) => UpstreamError::MoonlightCertificatePeerProtocol,
             UpstreamError::Failure(_)
+            | UpstreamError::UnknownPeer(_)
             | UpstreamError::MoonlightCertificatePeerUnavailable
             | UpstreamError::MoonlightCertificatePeerProtocol
             | UpstreamError::MoonlightCertificateRejected
@@ -514,6 +516,7 @@ impl NativeClient {
             return Err(UpstreamError::Tagged {
                 code: "PeerConnectionGone".into(),
                 message: "Peer connection is gone. Leave or end this session.".into(),
+                cause: None,
             });
         }
         let result = self
@@ -832,6 +835,7 @@ impl NativeClient {
                     UpstreamError::Tagged {
                         code: "PeerConnectionGone".into(),
                         message: "Peer connection is gone. Leave or end this session.".into(),
+                        cause: None,
                     }
                 } else {
                     UpstreamError::Unreachable("peer connection unavailable".into())
@@ -1338,7 +1342,7 @@ command = ["neverball"]
         assert!(!again.changed);
         assert!(matches!(
             client.session_thaw(&prepared.session.launch_id).await,
-            Err(UpstreamError::Tagged { code, message })
+            Err(UpstreamError::Tagged { code, message, .. })
                 if code == "HostFocusFailed"
                     && message == "compositor focus authority is not configured"
         ));

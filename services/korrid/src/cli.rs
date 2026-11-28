@@ -53,6 +53,7 @@ async fn select_folder(
         .map_err(|_| (StatusCode::BAD_REQUEST, Json(RpcFailure {
             code: "FolderUnavailable".into(),
             message: "The selected library folder is not an available directory. Check its path and access permissions.".into(),
+            cause: None,
         })))
 }
 
@@ -100,6 +101,7 @@ async fn forward_to_owner(
         .ok_or_else(|| RpcFailure {
             code: "OwnerDeviceRequired".into(),
             message: "The device has no verified membership for this owner. Use SSH or local access on that device.".into(),
+            cause: None,
         })?;
     let client = crate::upstream_native::NativeClient::new_secure_candidates(
         Vec::new(),
@@ -111,14 +113,21 @@ async fn forward_to_owner(
         .call(request.request.clone())
         .await
         .map_err(|error| match error {
-            crate::upstreams::UpstreamError::Tagged { code, message } => {
-                RpcFailure { code, message }
-            }
+            crate::upstreams::UpstreamError::Tagged {
+                code,
+                message,
+                cause,
+            } => RpcFailure {
+                code,
+                message,
+                cause,
+            },
             crate::upstreams::UpstreamError::Http(403) => RpcFailure {
                 code: "PeerAuthorizationDenied".into(),
                 message:
                     "The device refused this operation. Use SSH or local access on that device."
                         .into(),
+                cause: None,
             },
             _ => unavailable(),
         })
@@ -128,6 +137,7 @@ fn unavailable() -> RpcFailure {
     RpcFailure {
         code: "DeviceUnavailable".into(),
         message: "The selected device could not complete the operation. Check its connection and try again.".into(),
+        cause: None,
     }
 }
 

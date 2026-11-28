@@ -10,7 +10,13 @@ use super::{
     space::Floor,
     AcquisitionCoordinator, Failure, Place,
 };
-use crate::{netplay::failure, RpcFailure};
+use crate::{netplay::failure, FailureCause, RpcFailure};
+
+/// A netplay copy that does not fit: `bytes` is what it needs.
+pub(crate) fn not_enough_space(bytes: u64) -> RpcFailure {
+    failure("NotEnoughSpace", &format!("The copy needs {bytes} bytes."))
+        .with_cause(FailureCause::NotEnoughSpace { bytes: Some(bytes) })
+}
 use std::{path::Path, sync::Arc};
 
 /// Room for an install of `bytes` on this device.
@@ -27,11 +33,11 @@ pub(crate) fn room(root: &Path, bytes: u64) -> bool {
 }
 
 /// The netplay answer for an install that did not end in the library. The
-/// codes and the space message are netplay's wire (`surface/shared_play.rs`
-/// reads the bytes from "The copy needs N bytes.").
+/// codes are netplay's wire; a lack of space carries the bytes the copy
+/// needs as its cause.
 fn netplay_failure(reason: &RpcFailure, bytes: u64) -> RpcFailure {
-    if reason.message == Failure::NoSpace.rpc().message {
-        failure("NotEnoughSpace", &format!("The copy needs {bytes} bytes."))
+    if matches!(reason.cause, Some(FailureCause::NotEnoughSpace { .. })) {
+        not_enough_space(bytes)
     } else {
         failure(
             "CopyFailed",

@@ -19,6 +19,7 @@ fn unavailable(message: impl ToString) -> RpcFailure {
     RpcFailure {
         code: "SavesUnavailable".into(),
         message: message.to_string(),
+        cause: None,
     }
 }
 

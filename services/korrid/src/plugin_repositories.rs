@@ -66,6 +66,7 @@ impl PluginAdminSocket {
         let unavailable = |message: &str| RpcFailure {
             code: CODE_UNAVAILABLE.into(),
             message: message.into(),
+            cause: None,
         };
         let bytes = serde_json::to_vec(request)
             .map_err(|_| unavailable("the plugin host request could not be encoded"))?;
@@ -95,9 +96,11 @@ impl PluginAdminSocket {
         let response = serde_json::from_slice::<PluginAdminResponse>(&response)
             .map_err(|_| unavailable("the plugin host answer is invalid"))?;
         match response {
-            PluginAdminResponse::Refused(PluginAdminFailure { code, message }) => {
-                Err(RpcFailure { code, message })
-            }
+            PluginAdminResponse::Refused(PluginAdminFailure { code, message }) => Err(RpcFailure {
+                code,
+                message,
+                cause: None,
+            }),
             other => Ok(other),
         }
     }
@@ -108,6 +111,7 @@ pub fn not_configured() -> RpcFailure {
     RpcFailure {
         code: CODE_UNAVAILABLE.into(),
         message: "plugins are not managed on this device".into(),
+        cause: None,
     }
 }
 
@@ -116,6 +120,7 @@ pub fn wrong_response() -> RpcFailure {
     RpcFailure {
         code: CODE_REFUSED.into(),
         message: "the plugin host returned the wrong response".into(),
+        cause: None,
     }
 }
 
@@ -185,6 +190,7 @@ fn upload_refusal(error: PluginRefusal) -> RpcFailure {
     RpcFailure {
         code: error.category.code().into(),
         message: error.message,
+        cause: None,
     }
 }
 
@@ -192,6 +198,7 @@ fn upload_failure(message: &str) -> RpcFailure {
     RpcFailure {
         code: CODE_REFUSED.into(),
         message: message.into(),
+        cause: None,
     }
 }
 

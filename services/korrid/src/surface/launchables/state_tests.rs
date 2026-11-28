@@ -1096,6 +1096,7 @@ fn terminal_resume_returns_to_library_with_only_failure_noticed() {
         let ended = resuming.with_resume_outcome(Some(&crate::RpcFailure {
             code: code.into(),
             message: "streamed launch ended".into(),
+            cause: None,
         }));
         assert_eq!(tag(&ended), "Ready");
         assert!(
@@ -1260,6 +1261,7 @@ mod terminal_streamed_review {
             .with_resume_outcome(Some(&crate::RpcFailure {
                 code: "HostLaunchFailed".into(),
                 message: "unit failed".into(),
+                cause: None,
             }));
         assert!(resumed.entries().iter().any(Entry::is_now_playing));
         assert!(content(&resumed).unavailable_session_status.is_some());
@@ -1279,6 +1281,7 @@ mod terminal_streamed_review {
             resuming.with_resume_outcome(Some(&crate::RpcFailure {
                 code: "HostLaunchFailed".into(),
                 message: "unit failed".into(),
+                cause: None,
             })),
         ] {
             assert!(ended.is_ready());

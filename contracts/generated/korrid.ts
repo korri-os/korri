@@ -1128,9 +1128,63 @@ export interface LocalGame {
 	playStats?: PlayStats;
 }
 
+/**
+ * Which of a code's situations a failure is. Only producers that know more
+ * than their code set one: `LocalRouteUnavailable`'s causes, the two ways
+ * `HostLaunchFailed` happens, the stream and the peer behind
+ * `ActiveSessionConflict`, an unknown peer behind `UpstreamFailure`, each
+ * download failure behind `AcquisitionFailed`, and the bytes a netplay copy
+ * needs behind `NotEnoughSpace`.
+ */
+export type FailureCause =
+	| { _tag: "GameNotInLibrary", payload?: undefined }
+	| { _tag: "RunnerNotInstalled", payload?: undefined }
+	| { _tag: "RunnerChoiceNeeded", payload?: undefined }
+	| { _tag: "RunnerUnavailable", payload?: undefined }
+	| { _tag: "GameFilesMissing", payload?: undefined }
+	| { _tag: "StorageUnavailable", payload?: undefined }
+	| { _tag: "LaunchSettingsInvalid", payload?: undefined }
+	| { _tag: "LaunchOptionNeedsSetup", payload?: undefined }
+	| { _tag: "RunnerRefused", payload?: undefined }
+	/** The game unit ended as it started. */
+	| { _tag: "GameClosedAtStart", payload?: undefined }
+	/** The game unit never started. */
+	| { _tag: "GameDidNotStart", payload?: undefined }
+	/**
+	 * The Steam shim refused the launch: the launch sync found a Steam
+	 * Cloud conflict, and korrid wrote the split (ADR 0083).
+	 */
+	| { _tag: "SteamCloudConflict", payload?: undefined }
+	/** This device already watches a stream. */
+	| { _tag: "AlreadyWatchingStream", payload?: undefined }
+	/** The peer that holds the game refused: it already plays one. */
+	| { _tag: "BusyElsewhere", payload?: undefined }
+	/** No configured peer has the label the call names. */
+	| { _tag: "DeviceNotFound", payload?: undefined }
+	| { _tag: "DownloadInterrupted", payload?: undefined }
+	| { _tag: "DownloadStalled", payload?: undefined }
+	| { _tag: "DownloadCorrupt", payload?: undefined }
+	| { _tag: "DownloadStorageUnavailable", payload?: undefined }
+	| { _tag: "NotEnoughSpace", payload: {
+	bytes?: number;
+}}
+	| { _tag: "UnpackFailed", payload?: undefined }
+	| { _tag: "DownloadCancelled", payload?: undefined }
+	| { _tag: "DownloadAddressRefused", payload?: undefined }
+	| { _tag: "DownloadTooLarge", payload?: undefined }
+	| { _tag: "DownloadNotAFile", payload?: undefined }
+	| { _tag: "DownloadEmpty", payload?: undefined }
+	| { _tag: "DownloadWrongSystem", payload?: undefined };
+
 export interface RpcFailure {
 	code: string;
 	message: string;
+	/**
+	 * The situation behind `code` where the code names several, or a value
+	 * the situation carries. The CLI prints `code` and `message`; a surface
+	 * words the cause and never sees the message.
+	 */
+	cause?: FailureCause;
 }
 
 export interface LocalGames {
@@ -1943,14 +1997,31 @@ export interface RunnerConfig {
 	config?: LaunchConfigOverrides;
 }
 
+/**
+ * Why a save may not load, found by the pre-launch check. `device` is the
+ * device's name, absent where korrid has none for it.
+ */
+export type SaveWarning =
+	/** The latest save is from another release of `title`. */
+	| { _tag: "OtherRelease", payload: {
+	title: string;
+	device?: string;
+}}
+	/** The latest savestates were made by a different runner. */
+	| { _tag: "OtherRunner", payload?: undefined }
+	/** `device` reported saves whose records have not arrived. */
+	| { _tag: "RecordsNotArrived", payload: {
+	device?: string;
+}};
+
 export interface SaveInUseWarning {
 	device: string;
 	since: number;
 }
 
 export interface SaveCheck {
-	/** Plain pre-launch warnings, never raw identifiers or diagnostics. */
-	warnings: string[];
+	/** Why a save may not load, as typed facts. Each caller words them. */
+	warnings: SaveWarning[];
 	status: SaveMark;
 	inUse: SaveInUseWarning[];
 }

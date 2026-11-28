@@ -21,6 +21,7 @@ fn failure(error: SaveError) -> RpcFailure {
             _ => "Save history could not be read or updated.",
         }
         .into(),
+        cause: None,
     }
 }
 // Diagnostic detail stays local. RPC callers keep the existing failure contract.
@@ -275,9 +276,9 @@ impl HostRuntime {
             None,
             &self.launch_person()?,
         )
-        .map_err(|error| crate::game_routes::unavailable(error.to_string()))?;
+        .map_err(crate::game_routes::launch_failure)?;
         let command = crate::launcher::plugin_launch::prepare_command(&launch.command)
-            .map_err(|reason| declaration_diagnostic(&launch.command, reason))?;
+            .map_err(|reason| declaration_diagnostic(&launch.command, reason.into()))?;
         crate::launcher::plugin_launch::declared_saves(&command)
             .map_err(|reason| declaration_diagnostic(&command, reason))
     }
@@ -483,6 +484,7 @@ impl HostRuntime {
                     message:
                         "Connect a device that has this save snapshot, then try restore again."
                             .into(),
+                    cause: None,
                 })?;
                 peer.fetch_snapshot_payload(
                     &request.game_id,
@@ -536,16 +538,17 @@ impl HostRuntime {
         .await
         .map_err(host_worker_failure)?
     }
-    fn save_device_label(&self, device: &str, peers: &[crate::federation::PeerSnapshot]) -> String {
-        if self.device_public_key.as_deref() == Some(device) {
-            return self
-                .config
-                .as_ref()
-                .map(|config| config.label.clone())
-                .unwrap_or_else(|_| "this device".into());
-        }
+    /// This device's name for its own saves. korrid names no other device
+    /// here yet.
+    fn save_device_label(
+        &self,
+        device: &str,
+        peers: &[crate::federation::PeerSnapshot],
+    ) -> Option<String> {
         let _ = peers;
-        "another device".into()
+        (self.device_public_key.as_deref() == Some(device))
+            .then(|| self.config.as_ref().ok().map(|config| config.label.clone()))
+            .flatten()
     }
 
     fn save_check_preparation(&self, request: &SaveCheckRequest) -> SaveCheckPreparation {
@@ -585,6 +588,7 @@ impl HostRuntime {
             return Err(RpcFailure {
                 code: "SaveIdentityChanged".into(),
                 message: "The device owner changed. Check saves again.".into(),
+                cause: None,
             });
         }
         let store = self.save_store();
@@ -614,20 +618,17 @@ impl HostRuntime {
                 if latest.record.release_id.is_some()
                     && latest.record.release_id != prepared.release_id
                 {
-                    let title = &preparation.title;
-                    let device = self.save_device_label(&latest.record.device, peers);
-                    warnings.push(format!(
-                        "These saves came from a different release of {title}, played on {device}."
-                    ));
+                    warnings.push(SaveWarning::OtherRelease {
+                        title: preparation.title.clone(),
+                        device: self.save_device_label(&latest.record.device, peers),
+                    });
                 }
                 if latest.record.runner_id != input.runner_id
                     && latest.record.locations.iter().any(|location| {
                         location.kind == SaveKind::Savestate && !location.files.is_empty()
                     })
                 {
-                    warnings.push(
-                        "These savestates came from a different runner and may not load.".into(),
-                    );
+                    warnings.push(SaveWarning::OtherRunner);
                 }
             }
         }
@@ -704,6 +705,7 @@ impl HostRuntime {
             .map_err(|_| RpcFailure {
                 code: "SavesUnavailable".into(),
                 message: "Saved warnings could not be read in time. Try again.".into(),
+                cause: None,
             })?
             .map_err(host_worker_failure)??;
         // Local route facts only add warnings and the Steam or unsynced mark.
@@ -760,8 +762,9 @@ impl HostRuntime {
                 }
             }
             for device in missing_records {
-                let label = self.save_device_label(&device, &peers);
-                warnings.push(format!("Saves were reported by {label}, but their records have not arrived. You can launch anyway."));
+                warnings.push(SaveWarning::RecordsNotArrived {
+                    device: self.save_device_label(&device, &peers),
+                });
             }
         }
         let host = self.clone();
@@ -1020,6 +1023,7 @@ impl HostRuntime {
             host.control()?.shutdown().map_err(|message| RpcFailure {
                 code: "SaveShutdownFailed".into(),
                 message,
+                cause: None,
             })
         })
         .await
@@ -1856,10 +1860,21 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(result.status, SaveMark::Synced);
-        assert!(result.warnings.iter().any(|warning|warning == "These saves came from a different release of Wario Land 4, played on another device."), "{:?}", result.warnings);
+        let other_release = SaveWarning::OtherRelease {
+            title: "Wario Land 4".into(),
+            device: None,
+        };
         assert!(
-            result.warnings.iter().any(|warning| warning
-                == "These savestates came from a different runner and may not load."),
+            result.warnings.contains(&other_release),
+            "{:?}",
+            result.warnings
+        );
+        assert_eq!(
+            other_release.to_string(),
+            "These saves came from a different release of Wario Land 4, played on another device."
+        );
+        assert!(
+            result.warnings.contains(&SaveWarning::OtherRunner),
             "{:?}",
             result.warnings
         );
@@ -1905,10 +1920,18 @@ mod tests {
             )
             .await
             .unwrap();
-        assert!(result.warnings.iter().any(|warning|warning=="These saves came from a different release of Wario Land 4, played on another device."),"{:?}",result.warnings);
-        assert!(result.warnings.iter().all(|warning| !warning
-            .contains(peer.host.save_device().unwrap())
-            && !warning.contains("another-release")));
+        assert!(
+            result.warnings.contains(&SaveWarning::OtherRelease {
+                title: "Wario Land 4".into(),
+                device: None,
+            }),
+            "{:?}",
+            result.warnings
+        );
+        assert!(result.warnings.iter().all(|warning| {
+            let words = warning.to_string();
+            !words.contains(peer.host.save_device().unwrap()) && !words.contains("another-release")
+        }));
     }
 
     #[tokio::test]

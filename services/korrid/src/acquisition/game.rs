@@ -84,6 +84,7 @@ fn failure(code: &str, message: &str) -> RpcFailure {
             message,
             crate::launcher::redaction::MAX_REASON_CHARS,
         ),
+        cause: None,
     }
 }
 fn caller() -> RpcFailure {

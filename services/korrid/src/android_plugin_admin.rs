@@ -71,6 +71,7 @@ fn refused(category: PluginRefusalCategory, message: impl Into<String>) -> RpcFa
     RpcFailure {
         code: failure.code,
         message: failure.message,
+        cause: None,
     }
 }
 fn other(message: impl Into<String>) -> RpcFailure {

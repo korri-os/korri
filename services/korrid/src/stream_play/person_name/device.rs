@@ -167,6 +167,7 @@ pub(crate) async fn update(
         let unsigned = template(&request.value, now).map_err(|message| RpcFailure {
             code: "SettingsInvalid".into(),
             message,
+            cause: None,
         })?;
         let approved = signer
             .request(PersonSignerRequest {
@@ -196,6 +197,7 @@ pub(crate) async fn update(
             .map_err(|_| RpcFailure {
                 code: "SettingsStorage".into(),
                 message: "Could not store the person name.".into(),
+                cause: None,
             })?;
         state.person_names.records.lock().await.remove(person);
         if let Some(relays) = relays(&identity, state.person_names.transport.clone()) {
@@ -239,6 +241,7 @@ fn unavailable() -> RpcFailure {
     RpcFailure {
         code: "PersonSignerUnavailable".into(),
         message: "This device cannot sign for the owner.".into(),
+        cause: None,
     }
 }
 

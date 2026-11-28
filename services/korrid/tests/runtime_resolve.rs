@@ -104,7 +104,9 @@ fn a_runner_that_names_a_missing_runtime_refuses_the_launch() {
             r#"() => ({ready: false, missing: ["Proton 10 is not installed", "the wine prefix is absent"]})"#,
         ),
     );
-    let Err(LaunchError::RouteUnavailable(message)) = outcome else {
+    let Err(LaunchError::RouteUnavailable(message, Some(korrid::FailureCause::RunnerRefused))) =
+        outcome
+    else {
         panic!("a missing runtime must refuse the launch, got {outcome:?}");
     };
     assert_eq!(
@@ -139,7 +141,9 @@ fn the_runner_answers_about_the_target_it_was_asked_about() {
             r#"input => ({ready: false, missing: [input.runnerId, input.contentPath, input.program]})"#,
         ),
     );
-    let Err(LaunchError::RouteUnavailable(message)) = outcome else {
+    let Err(LaunchError::RouteUnavailable(message, Some(korrid::FailureCause::RunnerRefused))) =
+        outcome
+    else {
         panic!("expected a refusal, got {outcome:?}");
     };
     let parts: Vec<&str> = message.split("; ").collect();
@@ -158,7 +162,9 @@ fn the_runner_answers_about_the_target_it_was_asked_about() {
 fn an_unexplained_refusal_never_reads_as_permission() {
     let root = tempfile::tempdir().unwrap();
     let outcome = launch(root.path(), Some(r#"() => ({ready: false})"#));
-    let Err(LaunchError::RouteUnavailable(message)) = outcome else {
+    let Err(LaunchError::RouteUnavailable(message, Some(korrid::FailureCause::RunnerRefused))) =
+        outcome
+    else {
         panic!("an unexplained refusal must still refuse, got {outcome:?}");
     };
     assert_eq!(message, "the runner cannot start this target");
@@ -174,7 +180,8 @@ fn a_failing_runner_is_an_error_and_never_a_silent_ready() {
         root.path(),
         Some(r#"() => { throw new Error("no runtime table for this device") }"#),
     );
-    let Err(LaunchError::RouteUnavailable(message)) = outcome else {
+    // A runner that cannot answer has not refused: no cause is claimed.
+    let Err(LaunchError::RouteUnavailable(message, None)) = outcome else {
         panic!("a throwing runner must not read as ready, got {outcome:?}");
     };
     assert!(message.contains("runtime.resolve"), "{message}");

@@ -13,6 +13,7 @@ impl CliError {
             failure: RpcFailure {
                 code: code.into(),
                 message: message.into(),
+                cause: None,
             },
             next: next.into(),
             exit: 1,

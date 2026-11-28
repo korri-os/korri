@@ -46,9 +46,16 @@ pub enum UpstreamError {
     #[error("upstream wire error: {0}")]
     Wire(String),
     #[error("upstream returned {code}: {message}")]
-    Tagged { code: String, message: String },
+    Tagged {
+        code: String,
+        message: String,
+        cause: Option<crate::FailureCause>,
+    },
     #[error("upstream call failed: {0}")]
     Failure(String),
+    /// No configured peer, or more than one, has the label a call names.
+    #[error("upstream call failed: {0}")]
+    UnknownPeer(String),
     #[error("certificate peer is unavailable")]
     MoonlightCertificatePeerUnavailable,
     #[error("certificate peer returned an invalid response")]
@@ -88,7 +95,7 @@ impl UpstreamError {
             Self::Http(_) => "UpstreamHttp",
             Self::Wire(_) => "UpstreamWire",
             Self::Tagged { code, .. } => code,
-            Self::Failure(_) => "UpstreamFailure",
+            Self::Failure(_) | Self::UnknownPeer(_) => "UpstreamFailure",
             Self::MoonlightCertificatePeerUnavailable => "MoonlightCertificatePeerUnavailable",
             Self::MoonlightCertificatePeerProtocol => "MoonlightCertificatePeerProtocol",
             Self::MoonlightCertificateRejected => "MoonlightCertificateRejected",
@@ -104,6 +111,15 @@ impl UpstreamError {
             Self::FreezerUnsupportedOnLegacyRoute => "FreezerUnsupportedOnLegacyRoute",
             Self::SourcePeerNotFound => "SourcePeerNotFound",
             Self::MoonlightHostCandidatesUnavailable => "MoonlightHostCandidatesUnavailable",
+        }
+    }
+
+    /// The situation behind `code`, where korrid knows more than the code.
+    pub fn cause(&self) -> Option<crate::FailureCause> {
+        match self {
+            Self::Tagged { cause, .. } => cause.clone(),
+            Self::UnknownPeer(_) => Some(crate::FailureCause::DeviceNotFound),
+            _ => None,
         }
     }
 }
@@ -1092,19 +1108,19 @@ impl UpstreamRegistry {
             Some(label) => {
                 let mut matches = self.hosts.iter().filter(|host| host.label == label);
                 let host = matches.next().ok_or_else(|| {
-                    UpstreamError::Failure(format!("upstream host {label:?} is not configured"))
+                    UpstreamError::UnknownPeer(format!("upstream host {label:?} is not configured"))
                 })?;
                 // Authenticated display labels are not unique device identities.
                 // The existing label selector must not guess between peers.
                 if matches.next().is_some() {
-                    return Err(UpstreamError::Failure(
+                    return Err(UpstreamError::UnknownPeer(
                         "upstream host label is ambiguous".into(),
                     ));
                 }
                 Ok(host)
             }
             None if self.hosts.len() == 1 => Ok(&self.hosts[0]),
-            None if self.hosts.is_empty() => Err(UpstreamError::Failure(
+            None if self.hosts.is_empty() => Err(UpstreamError::UnknownPeer(
                 "no upstream hosts configured".into(),
             )),
             None => Err(UpstreamError::Failure(
@@ -1831,6 +1847,7 @@ impl UpstreamRegistry {
                     return Err(UpstreamError::Tagged {
                         code: "NotSessionStarter".into(),
                         message: "A stream player cannot thaw the holding device's session.".into(),
+                        cause: None,
                     })
                 }
             }
@@ -1898,15 +1915,22 @@ impl UpstreamRegistry {
                     }
                 }
             }
-            Err(UpstreamError::Tagged { code, message })
-                if matches!(
-                    code.as_str(),
-                    "SessionCompleted" | "NoActiveSession" | "HostLaunchFailed"
-                ) =>
+            Err(UpstreamError::Tagged {
+                code,
+                message,
+                cause,
+            }) if matches!(
+                code.as_str(),
+                "SessionCompleted" | "NoActiveSession" | "HostLaunchFailed"
+            ) =>
             {
                 self.retire_ended_selection(&selected).await?;
                 if code == "HostLaunchFailed" {
-                    Err(UpstreamError::Tagged { code, message })
+                    Err(UpstreamError::Tagged {
+                        code,
+                        message,
+                        cause,
+                    })
                 } else {
                     Err(UpstreamError::NoActiveSession)
                 }
@@ -2292,6 +2316,7 @@ fn viewer_error(code: &'static str, message: impl Into<String>) -> UpstreamError
     UpstreamError::Tagged {
         code: code.into(),
         message: message.into(),
+        cause: None,
     }
 }
 
@@ -2532,6 +2557,7 @@ mod tests {
             let failure = RpcFailure {
                 code,
                 message: "streamed launch ended".into(),
+                cause: None,
             };
             match &request {
                 crate::RpcRequest::SessionStatus(_) => {
@@ -2554,11 +2580,13 @@ mod tests {
                     None => crate::stream_play::SessionStreamPlayOutcome::Err(RpcFailure {
                         code: "NoActiveSession".into(),
                         message: "No active session".into(),
+                        cause: None,
                     }),
                     Some(_) if request.launch_id != state.launch_id => {
                         crate::stream_play::SessionStreamPlayOutcome::Err(RpcFailure {
                             code: "LaunchMismatch".into(),
                             message: "Wrong launch".into(),
+                            cause: None,
                         })
                     }
                     Some(phase) => crate::stream_play::SessionStreamPlayOutcome::Ok(
@@ -2607,6 +2635,7 @@ mod tests {
                             crate::RpcFailure {
                                 code: "UnexpectedDisplayRequest".into(),
                                 message: "no scripted reply".into(),
+                                cause: None,
                             },
                         ),
                     },
@@ -2621,6 +2650,7 @@ mod tests {
                             crate::RpcFailure {
                                 code: "UnexpectedResizeRequest".into(),
                                 message: "no scripted reply".into(),
+                                cause: None,
                             },
                         ),
                     },
@@ -2675,11 +2705,13 @@ mod tests {
                     RpcResponse::SessionLeave(SessionTransitionOutcome::Err(RpcFailure {
                         code: "StaleLaunchIdentity".into(),
                         message: "stale".into(),
+                        cause: None,
                     }))
                 } else if take_failure(&state.freeze_failures) {
                     RpcResponse::SessionLeave(SessionTransitionOutcome::Err(RpcFailure {
                         code: "FreezeFailed".into(),
                         message: "freeze failed".into(),
+                        cause: None,
                     }))
                 } else {
                     *state.active_phase.lock().unwrap() = Some("frozen".into());
@@ -2697,11 +2729,13 @@ mod tests {
                     RpcResponse::SessionResume(SessionTransitionOutcome::Err(RpcFailure {
                         code: "StaleLaunchIdentity".into(),
                         message: "stale".into(),
+                        cause: None,
                     }))
                 } else if take_failure(&state.thaw_failures) {
                     RpcResponse::SessionResume(SessionTransitionOutcome::Err(RpcFailure {
                         code: "ThawFailed".into(),
                         message: "thaw failed".into(),
+                        cause: None,
                     }))
                 } else {
                     *state.active_phase.lock().unwrap() = Some("running".into());
@@ -2719,6 +2753,7 @@ mod tests {
                     RpcResponse::SessionEnd(SessionEndOutcome::Err(RpcFailure {
                         code: "StaleLaunchIdentity".into(),
                         message: "stale".into(),
+                        cause: None,
                     }))
                 } else if state.stop_pending {
                     RpcResponse::SessionEnd(SessionEndOutcome::Ok(SessionEndResult {
@@ -2991,6 +3026,7 @@ mod tests {
             SessionViewerResizeOutcome::Err(crate::RpcFailure {
                 code: "PeerUnavailable".into(),
                 message: "lost".into(),
+                cause: None,
             }),
             SessionViewerResizeOutcome::Ok(ViewerResize::Applied),
         ]);
@@ -4207,7 +4243,7 @@ command = ["native-game"]
             let outcome = registry.session_status().await;
             if code == "HostLaunchFailed" {
                 assert!(
-                    matches!(outcome, Err(UpstreamError::Tagged { code, message })
+                    matches!(outcome, Err(UpstreamError::Tagged { code, message, .. })
                     if code == "HostLaunchFailed" && message == "streamed launch ended")
                 );
             } else {
@@ -4243,7 +4279,7 @@ command = ["native-game"]
             let outcome = registry.session_thaw(Some(&holder.launch_id)).await;
             if code == "HostLaunchFailed" {
                 assert!(
-                    matches!(outcome, Err(UpstreamError::Tagged { code, message })
+                    matches!(outcome, Err(UpstreamError::Tagged { code, message, .. })
                     if code == "HostLaunchFailed" && message == "streamed launch ended")
                 );
             } else {
@@ -4296,9 +4332,11 @@ command = ["native-game"]
             watch.abort();
             let notices = notices.lock().unwrap().clone();
             if code == "HostLaunchFailed" {
+                assert_eq!(notices.len(), 1);
+                assert_eq!(notices[0].code, "HostLaunchFailed");
                 assert_eq!(
-                    notices,
-                    ["upstream returned HostLaunchFailed: streamed launch ended"]
+                    notices[0].message,
+                    "upstream returned HostLaunchFailed: streamed launch ended"
                 );
             } else {
                 assert!(notices.is_empty(), "{code}");
@@ -4460,7 +4498,7 @@ command = ["native-game"]
 
         assert!(matches!(
             registry.prepare_stream("game", None).await,
-            Err(UpstreamError::Tagged { code, message })
+            Err(UpstreamError::Tagged { code, message, .. })
                 if code == "ViewerStartFailed" && message == "viewer failed"
         ));
         assert!(state.active_phase.lock().unwrap().is_none());
@@ -4478,7 +4516,7 @@ command = ["native-game"]
 
         assert!(matches!(
             registry.prepare_stream("game", None).await,
-            Err(UpstreamError::Tagged { code, message })
+            Err(UpstreamError::Tagged { code, message, .. })
                 if code == "ViewerStartCompensationUncertain"
                     && message.contains("holder stop is pending")
         ));
@@ -4755,7 +4793,7 @@ command = ["native-game"]
 
         assert!(matches!(
             registry.session_freeze(Some(&prepared.session.launch_id)).await,
-            Err(UpstreamError::Tagged { code, message })
+            Err(UpstreamError::Tagged { code, message, .. })
                 if code == "ViewerControlFailed"
                     && message.contains("holder change was compensated")
         ));
@@ -4784,7 +4822,7 @@ command = ["native-game"]
 
         assert!(matches!(
             registry.session_thaw(Some(&prepared.session.launch_id)).await,
-            Err(UpstreamError::Tagged { code, message })
+            Err(UpstreamError::Tagged { code, message, .. })
                 if code == "ViewerControlFailed"
                     && message.contains("holder change was compensated")
         ));
@@ -4810,7 +4848,7 @@ command = ["native-game"]
 
         assert!(matches!(
             registry.session_freeze(Some(&prepared.session.launch_id)).await,
-            Err(UpstreamError::Tagged { code, message })
+            Err(UpstreamError::Tagged { code, message, .. })
                 if code == "ViewerControlCompensationUncertain"
                     && message.contains("holder compensation failed")
         ));
@@ -4840,7 +4878,7 @@ command = ["native-game"]
 
         assert!(matches!(
             registry.session_thaw(Some(&prepared.session.launch_id)).await,
-            Err(UpstreamError::Tagged { code, message })
+            Err(UpstreamError::Tagged { code, message, .. })
                 if code == "ViewerControlCompensationUncertain"
                     && message.contains("holder compensation failed")
         ));
@@ -5108,7 +5146,7 @@ command = ["native-game"]
 
         assert!(matches!(
             registry.session_status().await,
-            Err(UpstreamError::Tagged { code, message })
+            Err(UpstreamError::Tagged { code, message, .. })
                 if code == "ViewerUnavailable"
                     && message == "viewer status unavailable"
         ));
@@ -5207,7 +5245,7 @@ command = ["native-game"]
         let recovered = selected_viewer_registry(recovered, &prepared.session.launch_id).await;
         assert!(matches!(
             recovered.session_thaw(Some(&prepared.session.launch_id)).await,
-            Err(UpstreamError::Tagged { code, message })
+            Err(UpstreamError::Tagged { code, message, .. })
                 if code == "HostFocusFailed"
                     && message == "compositor focus authority is not configured"
         ));

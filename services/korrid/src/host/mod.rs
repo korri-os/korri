@@ -164,9 +164,10 @@ impl DynamicHostRuntime {
                         failures.extend(warnings.into_iter().map(|warning| RpcFailure {
                             code: "LaunchSettingUnsupported".into(),
                             message: warning.message,
+                            cause: None,
                         }))
                     }
-                    Err(error) => failures.push(crate::game_routes::unavailable(error.to_string())),
+                    Err(error) => failures.push(crate::game_routes::launch_failure(error)),
                 }
             }
             games.push(DynamicHostGame {
@@ -539,6 +540,7 @@ impl HostRuntime {
                 .map_err(|error| RpcFailure {
                     code: "PlayLogUnavailable".into(),
                     message: error.to_string(),
+                    cause: None,
                 })
         };
         let mut games = Vec::with_capacity(config.games.len());
@@ -589,6 +591,7 @@ impl HostRuntime {
         self.owner_public_key().ok_or_else(|| RpcFailure {
             code: "DeviceNeedsOwner".into(),
             message: "This device needs an owner before starting a game.".into(),
+            cause: None,
         })
     }
 
@@ -668,12 +671,14 @@ impl HostRuntime {
                 return Err(RpcFailure {
                     code: "SourceDeviceMismatch".into(),
                     message: "this host answers source status only for its own device key".into(),
+                    cause: None,
                 })
             }
             None => {
                 return Err(RpcFailure {
                     code: "HostIdentityUnavailable".into(),
                     message: "host device identity is unavailable".into(),
+                    cause: None,
                 })
             }
         }
@@ -825,6 +830,7 @@ impl HostRuntime {
             Err(RpcFailure {
                 code: "HostGameNotFound".into(),
                 message: format!("host game {game_id:?} is not configured"),
+                cause: None,
             })
         }
     }
@@ -954,7 +960,7 @@ impl HostRuntime {
                 viewer_display,
                 &owner,
             )
-            .map_err(|error| crate::game_routes::unavailable(error.to_string()))?;
+            .map_err(crate::game_routes::launch_failure)?;
             self.netplay_launch_input(&mut launch.command, None)?;
             Ok::<_, RpcFailure>(launch)
         })?;
@@ -1002,6 +1008,7 @@ impl HostRuntime {
             .map_err(|reason| RpcFailure {
                 code: "HookFailed".into(),
                 message: format!("HookFailed {{ phase: before, step: 0, reason: {reason} }}"),
+                cause: None,
             })?;
             Some(hooks::LaunchHooks {
                 resolved: resolved.hooks,
@@ -1201,6 +1208,7 @@ impl HostRuntime {
             return Err(RpcFailure {
                 code: "OperationUnsupported".into(),
                 message: "host settings writes support only host.preferences.playerCount".into(),
+                cause: None,
             });
         }
         let change = crate::config::settings::parse_change(&request.setting_id, request.value)
@@ -1228,6 +1236,7 @@ impl HostRuntime {
                     return Err(RpcFailure {
                         code: "InputSeatUnavailable".into(),
                         message,
+                        cause: None,
                     });
                 }
                 let written = settings::update_with_registry_source(
@@ -1253,6 +1262,7 @@ impl HostRuntime {
                                 message:
                                     "settings changed during pool application; launches are fenced"
                                         .into(),
+                                cause: None,
                             });
                         }
                         crate::settings_snapshot(readable, &runtime.private_state_root)
@@ -1459,6 +1469,7 @@ impl HostRuntime {
                         return Err(crate::RpcFailure {
                             code: "HostRecoveryBlocked".into(),
                             message: "cancelled launch requires host recovery".into(),
+                            cause: None,
                         })
                     }
                     _ => return Err(launch_reservation::cancelled()),
@@ -1777,6 +1788,7 @@ impl HostRuntime {
             .ok_or_else(|| RpcFailure {
                 code: "HostSessionBusy".into(),
                 message: "native session observation is busy; live state is unknown".into(),
+                cause: None,
             })?;
             #[cfg(test)]
             runtime.session_rpc_probe("app.session.status");
@@ -2179,6 +2191,7 @@ impl HostRuntime {
             .map_err(|_| RpcFailure {
                 code: "StreamCertificateControlBusy".into(),
                 message: "Stream certificate control is busy".into(),
+                cause: None,
             })
     }
 
@@ -2276,6 +2289,7 @@ fn certificate_worker_failure(_error: tokio::task::JoinError) -> RpcFailure {
     RpcFailure {
         code: "StreamCertificateControlFailed".into(),
         message: "Stream certificate control worker failed".into(),
+        cause: None,
     }
 }
 
@@ -2296,6 +2310,7 @@ fn host_worker_failure(error: tokio::task::JoinError) -> RpcFailure {
     RpcFailure {
         code: "HostControlFailed".into(),
         message: format!("host control worker failed: {error}"),
+        cause: None,
     }
 }
 
@@ -2303,6 +2318,7 @@ fn config_failure(error: &HostConfigError) -> RpcFailure {
     RpcFailure {
         code: "HostConfigInvalid".into(),
         message: error.to_string(),
+        cause: None,
     }
 }
 
@@ -2310,6 +2326,7 @@ fn dynamic_failure(message: impl Into<String>) -> RpcFailure {
     RpcFailure {
         code: "HostLibraryInvalid".into(),
         message: message.into(),
+        cause: None,
     }
 }
 

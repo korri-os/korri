@@ -181,6 +181,7 @@ fn local_input_wrapper_reports_the_inner_viewer_display_without_input_authority(
         control: Err(crate::RpcFailure {
             code: "Unavailable".into(),
             message: "no input".into(),
+            cause: None,
         }),
         coordinator: None,
         operation: tokio::sync::Mutex::new(()),

@@ -76,6 +76,7 @@ impl PeerSaveError {
                 Self::Deadline => "The save transfer timed out. Check that the other device is reachable and retry.",
                 _ => "Saves could not be checked with this device.",
             }.into(),
+            cause: None,
         }
     }
 }

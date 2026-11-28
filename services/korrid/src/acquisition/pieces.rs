@@ -123,6 +123,7 @@ fn failure(code: &str, message: &str) -> RpcFailure {
     RpcFailure {
         code: code.into(),
         message: message.into(),
+        cause: None,
     }
 }
 fn not_held() -> RpcFailure {

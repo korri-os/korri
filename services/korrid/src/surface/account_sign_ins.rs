@@ -635,6 +635,7 @@ mod tests {
                             RpcResponse::PluginSetEnabled(PluginChangeOutcome::Err(RpcFailure {
                                 code: super::super::plugins::NEEDS_REVIEW_CODE.into(),
                                 message: "changed since approval".into(),
+                                cause: None,
                             }))
                         } else {
                             on.store(request.enabled, Ordering::SeqCst);

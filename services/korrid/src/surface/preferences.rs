@@ -54,6 +54,7 @@ fn storage_failure() -> RpcFailure {
     RpcFailure {
         code: "PreferencesStorageUnavailable".into(),
         message: "Could not read or save this surface's preferences. Try again.".into(),
+        cause: None,
     }
 }
 
@@ -61,6 +62,7 @@ fn undeclared_surface() -> RpcFailure {
     RpcFailure {
         code: "SurfaceNotDeclared".into(),
         message: "This surface has not declared its preferences.".into(),
+        cause: None,
     }
 }
 
@@ -68,6 +70,7 @@ fn refused(refusal: korri_surface_treaty::PreferenceRefusal) -> RpcFailure {
     RpcFailure {
         code: "PreferenceRefused".into(),
         message: refusal.to_string(),
+        cause: None,
     }
 }
 

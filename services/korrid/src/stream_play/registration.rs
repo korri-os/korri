@@ -24,6 +24,7 @@ pub(crate) async fn register(
             return Err(RpcFailure {
                 code: "InvalidRequest".into(),
                 message: "Stream play requires this device's label.".into(),
+                cause: None,
             });
         }
         let active = state
@@ -55,6 +56,7 @@ pub(crate) fn caller_label(state: &AppState) -> Result<String, RpcFailure> {
     let unavailable = || RpcFailure {
         code: "DeviceLabelUnavailable".into(),
         message: "This device needs a name before stream play.".into(),
+        cause: None,
     };
     if snapshot.authorization != crate::config::snapshot::SnapshotAuthorization::Authorized {
         return Err(unavailable());

@@ -357,9 +357,8 @@ async fn start_inner(
             Some(game) => game,
             None => {
                 if !acquisition::netplay::room(&context.root, prepared.release_bytes) {
-                    return Err(failure(
-                        "NotEnoughSpace",
-                        &format!("The copy needs {} bytes.", prepared.release_bytes),
+                    return Err(acquisition::netplay::not_enough_space(
+                        prepared.release_bytes,
                     ));
                 }
                 state.netplay_receiver.phase(&attempt, NetplayPhase::Copying {
@@ -552,9 +551,9 @@ async fn monitor(
                 state.netplay_receiver.left(&copy.attempt_id);
                 return;
             }
-            Ok(host::control::HostSessionStatus::Failed { launch_id, message })
-                if launch_id == copy.launch_id =>
-            {
+            Ok(host::control::HostSessionStatus::Failed {
+                launch_id, message, ..
+            }) if launch_id == copy.launch_id => {
                 eprintln!("korrid: netplay receiving copy {launch_id} failed; leaving: {message}");
                 state.netplay_receiver.left(&copy.attempt_id);
                 return;

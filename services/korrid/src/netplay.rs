@@ -161,6 +161,7 @@ pub(crate) fn failure(code: &str, message: &str) -> crate::RpcFailure {
     crate::RpcFailure {
         code: code.into(),
         message: message.into(),
+        cause: None,
     }
 }
 

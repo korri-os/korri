@@ -22,6 +22,7 @@ pub(crate) async fn prepare_peer_viewer(
                 .map_err(|error| UpstreamError::Tagged {
                     code: "StreamForwardUnavailable".into(),
                     message: error.to_string(),
+                    cause: None,
                 })?
         }
         None => None,

@@ -68,6 +68,8 @@ pub enum LaunchUnitErrorKind {
 pub struct LaunchUnitError {
     pub kind: LaunchUnitErrorKind,
     pub message: String,
+    /// What the unit's own status says happened, when korrid knows it.
+    pub cause: Option<crate::FailureCause>,
 }
 
 impl LaunchUnitError {
@@ -75,6 +77,7 @@ impl LaunchUnitError {
         Self {
             kind,
             message: message.into(),
+            cause: None,
         }
     }
 }
@@ -2361,17 +2364,24 @@ impl SystemdLaunchUnitBackend {
                     }
                     _ => format!("game unit failed: ExecMainCode={code}, ExecMainStatus={status}"),
                 };
-                let message = match values
+                let status = values
                     .get("StatusText")
-                    .filter(|text| text.starts_with("plugin-launch: "))
-                {
+                    .filter(|text| text.starts_with("plugin-launch: "));
+                // The shim's refusal for a Steam Cloud conflict (ADR 0083).
+                let cause = status
+                    .filter(|text| {
+                        text.strip_prefix("plugin-launch: ")
+                            == Some(crate::steam_engine::CONFLICT_REFUSAL)
+                    })
+                    .map(|_| crate::FailureCause::SteamCloudConflict);
+                let message = match status {
                     Some(reason) => format!("{message}: {reason}"),
                     None => message,
                 };
-                Err(LaunchUnitError::new(
-                    LaunchUnitErrorKind::UnitFailed,
-                    message,
-                ))
+                Err(LaunchUnitError {
+                    cause,
+                    ..LaunchUnitError::new(LaunchUnitErrorKind::UnitFailed, message)
+                })
             }
             Some("inactive" | "dead") => Ok(LaunchUnitState::Completed),
             Some(other) => Err(LaunchUnitError::new(
@@ -4187,6 +4197,13 @@ mod startup_diagnostic_tests {
             .message
             .contains("plugin-launch: specific compose refusal"));
         assert!(!error.message.contains("startup refused"));
+        assert_eq!(error.cause, None);
+        // ADR 0083: the shim's Steam Cloud refusal is typed where korrid reads
+        // the unit's status, so no caller reads it from the message.
+        fs::write(&reply, format!("LoadState=loaded\nActiveState=failed\nExecMainCode=1\nExecMainStatus=1\nStatusText=plugin-launch: {}\nEnvironment=KORRI_LAUNCH_DIAGNOSTICS_DIRECTORY=/run/korri-game-{id}/diagnostics\n", crate::steam_engine::CONFLICT_REFUSAL)).unwrap();
+        let error = backend.state(id).unwrap_err();
+        assert_eq!(error.kind, LaunchUnitErrorKind::UnitFailed);
+        assert_eq!(error.cause, Some(crate::FailureCause::SteamCloudConflict));
         fs::write(&reply, "LoadState=loaded\nActiveState=inactive\n").unwrap();
         assert_eq!(backend.state(id).unwrap(), LaunchUnitState::Completed);
         assert!(!directory.exists());
@@ -4737,6 +4754,7 @@ KORRID_TEST_PLUGIN_EXIT_WRITER=1 KORRID_TEST_PLUGIN_EXIT_STATUS="$status" KORRID
             HostSessionStatus::Failed {
                 launch_id: launched.session.launch_id,
                 message: "The game exited before its first frame.".into(),
+                cause: None,
             }
         );
         let args = fs::read_to_string(observed).unwrap();

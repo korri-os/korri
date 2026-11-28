@@ -211,7 +211,10 @@ fn a_missing_or_disabled_required_plugin_refuses_the_launch() {
     // The host projects only enabled plugins, so a disabled one is absent
     // exactly like one that was never installed.
     let outcome = fixture.launch(vec![runner, fixture.fex.clone(), fixture.unrelated.clone()]);
-    let Err(LaunchError::RouteUnavailable(message)) = outcome else {
+    // A missing required plugin is a runner that is not installed whole.
+    let Err(LaunchError::RouteUnavailable(message, Some(korrid::FailureCause::RunnerNotInstalled))) =
+        outcome
+    else {
         panic!("a missing required plugin must refuse the launch, got {outcome:?}");
     };
     assert_eq!(

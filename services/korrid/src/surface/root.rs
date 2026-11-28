@@ -1046,8 +1046,8 @@ impl Root {
         (self.notify)();
     }
 
-    pub(crate) fn session_failed(&self, message: String) {
-        self.launchables.session_failed(message);
+    pub(crate) fn session_failed(&self, failure: crate::RpcFailure) {
+        self.launchables.session_failed(failure);
         self.show_catalog(None);
     }
 
@@ -1063,7 +1063,11 @@ impl Root {
                 let Some(root) = weak.upgrade() else { return };
                 match exit {
                     OverlayExit::SessionEnded | OverlayExit::Resumed => root.show_catalog(None),
-                    OverlayExit::SessionFailed(message) => root.session_failed(message),
+                    OverlayExit::SessionFailed(message) => root.session_failed(crate::RpcFailure {
+                        code: "HostLaunchFailed".into(),
+                        message,
+                        cause: None,
+                    }),
                     OverlayExit::OpenKorri => root.show_catalog(Some(launch_id.clone())),
                 }
             }),
@@ -1100,7 +1104,7 @@ impl Root {
         let found = match found {
             Ok(found) => found,
             Err(failure) => {
-                self.session_failed(failure.message);
+                self.session_failed(failure);
                 return;
             }
         };

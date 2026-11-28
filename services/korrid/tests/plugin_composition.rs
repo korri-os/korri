@@ -496,7 +496,10 @@ fn compose_refusals_missing_sources_files_and_invalid_plans_stop_before_all_effe
     ] {
         let root = tempfile::tempdir().unwrap();
         let (command, input, _) = setup(root.path(), record);
-        let reason = korrid::launcher::plugin_launch::prepare_command(&command).unwrap_err();
+        let refusal = korrid::launcher::plugin_launch::prepare_command(&command).unwrap_err();
+        // A launch option refused, so the person can set it up or turn it off.
+        assert!(refusal.modifier_refused, "{refusal}");
+        let reason = refusal.message;
         assert!(reason.contains(expected), "{reason}");
         assert!(reason.contains("@test:wrapper/main"), "{reason}");
         assert!(!reason.contains("never-publish"), "{reason}");
@@ -506,14 +509,18 @@ fn compose_refusals_missing_sources_files_and_invalid_plans_stop_before_all_effe
         let root = tempfile::tempdir().unwrap();
         let (command, input, _) = setup(root.path(), "{enabled: true}");
         fs::remove_file(root.path().join("wrapper").join(remove)).unwrap();
-        let reason = korrid::launcher::plugin_launch::prepare_command(&command).unwrap_err();
+        let reason = korrid::launcher::plugin_launch::prepare_command(&command)
+            .unwrap_err()
+            .message;
         assert!(reason.contains("@test:wrapper/main"));
         assert!(!Path::new(&input.account_root).exists());
     }
     let root = tempfile::tempdir().unwrap();
     let (command, input, _) = setup(root.path(), "{enabled: true}");
     fs::write(root.path().join("wrapper/manifest.json"), r#"{"entry":"plugin.ts","sources":["compose.ts","plugin.ts"],"files":{"program":"/no/such/modifier-file"}}"#).unwrap();
-    let reason = korrid::launcher::plugin_launch::prepare_command(&command).unwrap_err();
+    let reason = korrid::launcher::plugin_launch::prepare_command(&command)
+        .unwrap_err()
+        .message;
     assert!(reason.contains("modifier file program is missing"));
     assert!(!Path::new(&input.account_root).exists());
 }
@@ -671,7 +678,9 @@ fn compose_causes_survive_empty_and_nonempty_native_append() {
         let record = serde_json::json!({"enabled":true,"settings":{"sharpness":21},"config":{"append":append}}).to_string();
         let root = tempfile::tempdir().unwrap();
         let (command, _, _) = setup(root.path(), &record);
-        let reason = korrid::launcher::plugin_launch::prepare_command(&command).unwrap_err();
+        let reason = korrid::launcher::plugin_launch::prepare_command(&command)
+            .unwrap_err()
+            .message;
         assert!(
             reason.contains("setting sharpness must be an integer 0..20 (setting-range)"),
             "{reason}"
@@ -683,7 +692,9 @@ fn compose_causes_survive_empty_and_nonempty_native_append() {
         root.path(),
         "{enabled: true, settings: {requireDisplay: true}, config: {append: '--native-option'}}",
     );
-    let reason = korrid::launcher::plugin_launch::prepare_command(&command).unwrap_err();
+    let reason = korrid::launcher::plugin_launch::prepare_command(&command)
+        .unwrap_err()
+        .message;
     assert!(
         reason.contains("missing logical display (display-unavailable)"),
         "{reason}"
@@ -697,7 +708,9 @@ fn malformed_append_refuses_with_a_fixed_message_without_echoing_words() {
         serde_json::json!({"enabled":true,"config":{"append":"--native 'private unfinished"}})
             .to_string();
     let (command, _, _) = setup(root.path(), &record);
-    let reason = korrid::launcher::plugin_launch::prepare_command(&command).unwrap_err();
+    let reason = korrid::launcher::plugin_launch::prepare_command(&command)
+        .unwrap_err()
+        .message;
     assert!(
         reason.contains("config.append could not be split into words"),
         "{reason}"

@@ -147,6 +147,7 @@ async fn respond(state: RpcState, device: Option<String>, request: RpcRequest) -
             RpcResponse::AttentionList(AttentionOutcome::Err(RpcFailure {
                 code: "AttentionUnavailable".into(),
                 message: "Attention could not be read.".into(),
+                cause: None,
             }))
         }
         RpcRequest::AttentionList(_) => {

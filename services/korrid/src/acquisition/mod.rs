@@ -950,6 +950,7 @@ fn unknown_artifact() -> RpcFailure {
     RpcFailure {
         code: "AcquisitionUnknownArtifact".into(),
         message: "The requested download is not available.".into(),
+        cause: None,
     }
 }
 
@@ -957,6 +958,7 @@ fn busy_failure() -> RpcFailure {
     RpcFailure {
         code: "AcquisitionBusy".into(),
         message: "This game is still downloading. Cancel the download first.".into(),
+        cause: None,
     }
 }
 
@@ -1009,6 +1011,7 @@ pub(crate) fn require_ready(
                 ),
                 crate::launcher::redaction::MAX_REASON_CHARS,
             ),
+            cause: None,
         });
     }
     Ok(())
@@ -1110,9 +1113,10 @@ pub(crate) fn game_artifacts_for_removal(
     let (snapshot, _) = crate::config::settings::runner_choice_snapshot(root)
         .map_err(crate::game_routes::settings_failure)?;
     if !snapshot.library.contains_key(game_id) {
-        return Err(crate::game_routes::unavailable(format!(
-            "game {game_id} is unavailable"
-        )));
+        return Err(
+            crate::game_routes::unavailable(format!("game {game_id} is unavailable"))
+                .with_cause(crate::FailureCause::GameNotInLibrary),
+        );
     }
     let release = release_artifacts(&snapshot, registry, game_id);
     let mut ids: IndexSet<String> =

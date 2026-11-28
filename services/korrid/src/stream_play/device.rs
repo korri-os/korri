@@ -81,7 +81,7 @@ pub(crate) fn registry(
 /// Polls the selected streamed session so its end stops this device's viewer.
 pub(crate) fn spawn_watch(
     peers: upstreams::UpstreamRegistry,
-    on_failure: impl Fn(String) + Send + 'static,
+    on_failure: impl Fn(RpcFailure) + Send + 'static,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut ticks = tokio::time::interval(std::time::Duration::from_secs(1));
@@ -106,7 +106,7 @@ pub(crate) fn spawn_watch(
                     "PeerConnectionGone" | "ViewerStopped" | "HostLaunchFailed"
                 ) {
                     failed_launch = launch;
-                    on_failure(error.to_string());
+                    on_failure(upstream_failure(error));
                 }
             }
         }
@@ -136,6 +136,7 @@ pub(crate) async fn ask_holder(
                     Ok(_) => RpcResponse::$variant($refused(RpcFailure {
                         code: "UpstreamWire".into(),
                         message: format!("{holder} answered a different request"),
+                        cause: None,
                     })),
                     // The holder refused this device, not the request: only a
                     // device of its owner may read or change its settings.
@@ -145,6 +146,7 @@ pub(crate) async fn ask_holder(
                             message: format!(
                                 "This device cannot change the settings of {holder}. Only a device of its owner can."
                             ),
+                            cause: None,
                         }))
                     }
                     Err(error) => RpcResponse::$variant($refused(upstream_failure(error))),
@@ -220,6 +222,7 @@ pub(crate) async fn dispatch(
             let failure = RpcFailure {
                 code: "ActiveSessionConflict".into(),
                 message: "This device already has a selected session.".into(),
+                cause: Some(crate::FailureCause::AlreadyWatchingStream),
             };
             let outcome = game_routes::SelectedGameLaunchOutcome::Err(failure);
             return Some(match request {
@@ -296,6 +299,7 @@ pub(crate) async fn dispatch(
                                     .unwrap_or_else(|| RpcFailure {
                                         code: "UpstreamFailure".into(),
                                         message: "The selected device label is ambiguous.".into(),
+                                        cause: Some(crate::FailureCause::DeviceNotFound),
                                     }),
                             ),
                         ))
@@ -321,6 +325,7 @@ pub(crate) async fn dispatch(
                 Ok(_) => Err(RpcFailure {
                     code: "ActiveSessionConflict".into(),
                     message: "This device already holds a live session.".into(),
+                    cause: None,
                 }),
                 Err(error) => Err(error),
             };
@@ -354,6 +359,7 @@ pub(crate) async fn dispatch(
                 Ok(_) => Err(RpcFailure {
                     code: "ActiveSessionConflict".into(),
                     message: "This device already holds a live session.".into(),
+                    cause: None,
                 }),
                 Err(error) => Err(error),
             };
@@ -976,8 +982,9 @@ mod tests {
             remote.await.unwrap(),
             RpcResponse::SessionPrepare(game_routes::SelectedGameLaunchOutcome::Ok(_))
         ));
+        // A local start while a stream is selected: this device watches one.
         assert!(
-            matches!(local.await.unwrap(), RpcResponse::SessionPrepare(game_routes::SelectedGameLaunchOutcome::Err(RpcFailure { code, .. })) if code == "ActiveSessionConflict")
+            matches!(local.await.unwrap(), RpcResponse::SessionPrepare(game_routes::SelectedGameLaunchOutcome::Err(RpcFailure { code, cause, .. })) if code == "ActiveSessionConflict" && cause == Some(crate::FailureCause::AlreadyWatchingStream))
         );
         let incoming = AuthorizationContext::Peer(authorization::Principal::OwnerDevice {
             device_public_key: "33".repeat(32),
@@ -995,7 +1002,7 @@ mod tests {
         .await
         .unwrap();
         assert!(
-            matches!(response, RpcResponse::SessionPrepare(game_routes::SelectedGameLaunchOutcome::Err(RpcFailure { code, .. })) if code == "ActiveSessionConflict")
+            matches!(response, RpcResponse::SessionPrepare(game_routes::SelectedGameLaunchOutcome::Err(RpcFailure { code, cause, .. })) if code == "ActiveSessionConflict" && cause == Some(crate::FailureCause::AlreadyWatchingStream))
         );
         server.abort();
     }

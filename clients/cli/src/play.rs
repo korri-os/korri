@@ -140,7 +140,7 @@ impl Module for Play {
                         "Use korri saves to choose the save snapshot before playing.",
                     ));
                 }
-                warnings.extend(check.warnings.iter().cloned());
+                warnings.extend(check.warnings.iter().map(ToString::to_string));
                 warnings.extend(check.in_use.iter().map(|w| {
                     format!(
                         "Game or newer saves in use on device {}.",

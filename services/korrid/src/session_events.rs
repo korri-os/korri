@@ -27,6 +27,7 @@ pub(crate) fn exact_status(
             crate::SessionStatusOutcome::Err(crate::RpcFailure {
                 code: "StaleLaunchIdentity".into(),
                 message: "The subscribed launch was replaced".into(),
+                cause: None,
             })
         }
         other => other,

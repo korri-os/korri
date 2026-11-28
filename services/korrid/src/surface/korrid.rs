@@ -95,18 +95,22 @@ fn failure(mapping: Mapping, refusal: Refusal) -> RpcFailure {
         (Mapping::Route, Refusal::Denied) => RpcFailure {
             code: "PermissionDenied".into(),
             message: "This device does not have permission for this action. Runtime reads remain available.".into(),
+            cause: None,
         },
         (Mapping::SettingWrite, Refusal::Denied) => RpcFailure {
             code: "PermissionDenied".into(),
             message: "This device cannot change this setting.".into(),
+            cause: None,
         },
         (_, Refusal::Denied) => RpcFailure {
             code: "BrainUnreachable".into(),
             message: "korrid returned HTTP 403".into(),
+            cause: None,
         },
         (_, Refusal::Unreachable(message)) => RpcFailure {
             code: "BrainUnreachable".into(),
             message,
+            cause: None,
         },
     }
 }
@@ -141,6 +145,7 @@ macro_rules! ask {
             Ok(_) => Outcome::Err($crate::RpcFailure {
                 code: "BrainUnreachable".into(),
                 message: "korrid answered a different request".into(),
+                cause: None,
             }),
             Err(failure) => Outcome::Err(failure),
         }
@@ -325,6 +330,7 @@ impl Korrid {
                 SessionStatusOutcome::Err(RpcFailure {
                     code: "StatusTimeout".into(),
                     message: "session status timed out".into(),
+                    cause: None,
                 })
             }),
         }

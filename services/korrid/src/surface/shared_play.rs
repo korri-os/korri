@@ -1165,6 +1165,7 @@ impl SharedPlayController {
             let failure = crate::RpcFailure {
                 code: reason.clone(),
                 message: reason.clone(),
+                cause: None,
             };
             self.dispatch(SharedPlayEvent::Failed(netplay_problem(
                 &failure,

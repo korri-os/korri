@@ -158,6 +158,7 @@ fn failure() -> RpcFailure {
     RpcFailure {
         code: "SettingsConflict".into(),
         message: "Settings changed; reload.".into(),
+        cause: None,
     }
 }
 
@@ -313,6 +314,7 @@ fn assert_early_rejection(server: &RpcServer, args: &[&str], input: &str, messag
     let mut expected = serde_json::to_vec(&RpcFailure {
         code: "Usage".into(),
         message: message.into(),
+        cause: None,
     })
     .unwrap();
     expected.push(b'\n');
@@ -353,6 +355,7 @@ fn settings_saves_keep_exact_producer_ids_and_confirm_both_writes() {
         let result = SaveHistoryOutcome::Err(RpcFailure {
             code: "SaveInUse".into(),
             message: "Game is in use.".into(),
+            cause: None,
         });
         let (request, response, action) = if restore {
             (
@@ -597,6 +600,7 @@ fn settings_plugin_install_passes_exact_reviewed_digest_and_keeps_host_refusals(
     let response = RpcResponse::PluginInstall(PluginChangeOutcome::Err(RpcFailure {
         code: "PluginHostRefused".into(),
         message: "Publisher signature refused.".into(),
+        cause: None,
     }));
     let server = RpcServer::start(vec![
         exchange(
@@ -764,6 +768,7 @@ fn settings_identity_switch_preserves_coordinator_disposition_preconditions() {
     let response = RpcResponse::IdentityWordsSwitch(IdentitySwitchOutcome::Err(RpcFailure {
         code: "IdentitySwitchFailed".into(),
         message: "Confirm trust loss first.".into(),
+        cause: None,
     }));
     let server = RpcServer::start(vec![exchange(
         RpcRequest::IdentityWordsSwitch(request),
@@ -980,6 +985,7 @@ fn settings_repository_and_enable_actions_keep_existing_typed_requests_and_respo
             RpcResponse::PluginSetEnabled(PluginChangeOutcome::Err(RpcFailure {
                 code: CODE_NEEDS_REVIEW.into(),
                 message: "Approval changed; review again.".into(),
+                cause: None,
             })),
         ),
         (
@@ -1561,6 +1567,7 @@ fn settings_identity_name_preserves_conflict_and_signer_failures_without_retry()
         RpcFailure {
             code: "PersonSignerUnavailable".into(),
             message: "This device cannot sign for the owner.".into(),
+            cause: None,
         },
     ] {
         let response = RpcResponse::SettingsUpdate(SettingsUpdateOutcome::Err(failure));

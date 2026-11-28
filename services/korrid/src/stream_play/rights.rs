@@ -50,6 +50,7 @@ pub(crate) fn brain_refusal(
             code: "NotSessionStarter".into(),
             message: "Peer session controls must address the holding device, not be forwarded."
                 .into(),
+            cause: None,
         },
     ))
 }

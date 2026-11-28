@@ -530,6 +530,7 @@ impl RunnerChooser {
                 self.problem(&RpcFailure {
                     code: "EndTimeout".into(),
                     message: "The session has not ended. Reload before trying again.".into(),
+                    cause: None,
                 });
             }
             return;

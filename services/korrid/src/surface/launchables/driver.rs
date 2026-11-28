@@ -1635,13 +1635,14 @@ impl Launchables {
     }
 
     /// Carry an overlay's terminal failure through the catalog's launch notice.
-    pub fn session_failed(&self, message: String) {
+    pub fn session_failed(&self, failure: RpcFailure) {
         let mut inner = self.lock();
         let next = inner
             .take_state()
             .with_session_status(&SessionStatusOutcome::Err(RpcFailure {
                 code: "HostLaunchFailed".into(),
-                message,
+                message: failure.message,
+                cause: None,
             }));
         // A newer preparation owns its lock; do not invalidate its reply.
         if !next.is_ready() {

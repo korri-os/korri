@@ -147,6 +147,7 @@ impl HostLauncher {
         let game = self.games.get(game_id).ok_or_else(|| RpcFailure {
             code: "HostGameNotFound".into(),
             message: format!("host game {game_id:?} is not configured"),
+            cause: None,
         })?;
         self.prepare_command(game_id, person_public_key, Ok(&game.command))
     }
@@ -217,6 +218,7 @@ impl HostLauncher {
             .ok_or_else(|| RpcFailure {
                 code: "HostGameNotFound".into(),
                 message: format!("host game {game_id:?} is not configured"),
+                cause: None,
             })
     }
 

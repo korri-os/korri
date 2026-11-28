@@ -300,6 +300,7 @@ mod tests {
             RpcResponse::JoinEnter(JoinOutcome::Ok(JoinStatus::Failed(korrid::RpcFailure {
                 code: "JoinCodeMismatch".into(),
                 message: "The code did not match.".into(),
+                cause: None,
             })));
         assert_eq!(
             output::failure(&response).map(|failure| failure.code),

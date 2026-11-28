@@ -21,16 +21,23 @@ fn linux_route_candidates_for_runner(
     game_id: &str,
     chosen_runner: Option<&str>,
 ) -> Result<Vec<ResolvedRoute>, RouteUnavailable> {
-    let failure = |message: String| RouteDiagnostic {
+    use crate::FailureCause::{GameNotInLibrary, RunnerNotInstalled, StorageUnavailable};
+    let failure = |message: String, cause: Option<crate::FailureCause>| RouteDiagnostic {
         code: RouteDiagnosticCode::LocalRouteUnavailable,
         message,
         playable_id: Some(game_id.into()),
+        cause,
     };
-    let game = snapshot
-        .library
-        .get(game_id)
-        .ok_or_else(|| failure(format!("game {game_id} is unavailable")))?;
-    let mut last_error = failure(format!("game {game_id} has no installed Linux runner"));
+    let game = snapshot.library.get(game_id).ok_or_else(|| {
+        failure(
+            format!("game {game_id} is unavailable"),
+            Some(GameNotInLibrary),
+        )
+    })?;
+    let mut last_error = failure(
+        format!("game {game_id} has no installed Linux runner"),
+        Some(RunnerNotInstalled),
+    );
     let mut candidates = Vec::new();
     let mut emitted = BTreeSet::new();
     for release in &game.releases {
@@ -57,13 +64,13 @@ fn linux_route_candidates_for_runner(
                 .as_deref()
                 .map(|program| registry.installed_file(&runner.id, program))
                 .transpose()
-                .map_err(|error| failure(error.to_string()))?;
+                .map_err(|error| failure(error.to_string(), Some(RunnerNotInstalled)))?;
             let core_path = runner
                 .core
                 .as_ref()
                 .map(|core| registry.installed_file(&runner.id, core))
                 .transpose()
-                .map_err(|error| failure(error.to_string()))?
+                .map_err(|error| failure(error.to_string(), Some(RunnerNotInstalled)))?
                 .map(|path| path.display().to_string());
             let system_title = registry
                 .systems()
@@ -164,6 +171,7 @@ fn linux_route_candidates_for_runner(
                                 code: RouteDiagnosticCode::LocalRomMissing,
                                 message: format!("release {key} location is missing"),
                                 playable_id: Some(game_id.into()),
+                                cause: None,
                             };
                             continue;
                         }
@@ -182,14 +190,16 @@ fn linux_route_candidates_for_runner(
                             )
                             .err()
                         }) {
+                            let missing = error.is_missing_target();
                             last_error = RouteDiagnostic {
-                                code: if error.is_missing_target() {
+                                code: if missing {
                                     RouteDiagnosticCode::LocalRomMissing
                                 } else {
                                     RouteDiagnosticCode::LocalRouteUnavailable
                                 },
                                 message: error.to_string(),
                                 playable_id: Some(game_id.into()),
+                                cause: (!missing).then_some(StorageUnavailable),
                             };
                             continue;
                         }
@@ -229,7 +239,7 @@ fn linux_route_candidates_for_runner(
                     routed = true;
                 } else if let Some(target) = package_target(registry, key) {
                     let path = package_content_path(registry, &target)
-                        .map_err(|error| failure(error.to_string()))?;
+                        .map_err(|error| failure(error.to_string(), None))?;
                     emitted.insert(runner.id.clone());
                     candidates.push(route(
                         None,
@@ -331,6 +341,7 @@ pub(crate) fn linux_route_selection(
             code: RouteDiagnosticCode::LocalRouteUnavailable,
             message: "selected runner is unavailable".into(),
             playable_id: candidates.first().map(|v| v.playable_id.clone()),
+            cause: Some(crate::FailureCause::RunnerUnavailable),
         });
     }
     Ok(match selected {
@@ -366,6 +377,25 @@ pub fn resolve_linux_route(
                     .join(", ")
             ),
             playable_id: Some(game_id.into()),
+            cause: Some(crate::FailureCause::RunnerChoiceNeeded),
         }),
+    }
+}
+
+#[cfg(test)]
+mod cause_tests {
+    use super::*;
+
+    /// A runner the person chose that no route here offers is unavailable,
+    /// not missing: the person picks another in launch settings.
+    #[test]
+    fn a_chosen_runner_no_route_offers_is_unavailable() {
+        let Err(error) =
+            linux_route_selection(&ConfigSnapshot::default(), &[], Some("@korri:gone/core"))
+        else {
+            panic!("a chosen runner with no route cannot be selected")
+        };
+        assert_eq!(error.code, RouteDiagnosticCode::LocalRouteUnavailable);
+        assert_eq!(error.cause, Some(crate::FailureCause::RunnerUnavailable));
     }
 }

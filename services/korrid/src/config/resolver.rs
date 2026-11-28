@@ -83,6 +83,9 @@ pub struct RouteDiagnostic {
     pub message: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub playable_id: Option<String>,
+    /// Which of `LocalRouteUnavailable`'s situations this is, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<crate::FailureCause>,
 }
 
 pub type RouteUnavailable = RouteDiagnostic;
@@ -141,5 +144,6 @@ fn collision(playable_id: Option<&str>, message: String) -> RouteUnavailable {
         code: RouteDiagnosticCode::LocalRouteCollision,
         message,
         playable_id: playable_id.map(str::to_owned),
+        cause: None,
     }
 }

@@ -207,18 +207,21 @@ pub(super) fn cancelled() -> RpcFailure {
     RpcFailure {
         code: "LaunchCancelled".into(),
         message: "the exact launch startup was cancelled".into(),
+        cause: None,
     }
 }
 fn stale() -> RpcFailure {
     RpcFailure {
         code: "StaleLaunchIdentity".into(),
         message: "the exact launch reservation is unavailable or already started".into(),
+        cause: None,
     }
 }
 fn denied() -> RpcFailure {
     RpcFailure {
         code: "AuthorizationDenied".into(),
         message: "the launch reservation belongs to another caller".into(),
+        cause: None,
     }
 }
 

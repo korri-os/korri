@@ -146,6 +146,7 @@ pub fn surface_unavailable() -> RpcFailure {
     RpcFailure {
         code: "SurfaceUnavailable".into(),
         message: "Surfaces are not served on this device.".into(),
+        cause: None,
     }
 }
 
@@ -162,6 +163,7 @@ pub fn check_surface_id(surface_id: &str) -> Result<(), RpcFailure> {
         Err(RpcFailure {
             code: "InvalidSurfaceId".into(),
             message: "A surface id is its package folder name.".into(),
+            cause: None,
         })
     }
 }
@@ -235,9 +237,9 @@ impl SurfaceHub {
     }
 
     /// The selected-session watch can finish while the viewer covers the shell.
-    pub(crate) fn session_failed(&self, message: String) {
+    pub(crate) fn session_failed(&self, failure: crate::RpcFailure) {
         if let Some(root) = self.root.get() {
-            root.session_failed(message);
+            root.session_failed(failure);
         }
     }
 
@@ -461,6 +463,7 @@ impl SurfaceHub {
             panes.check().map_err(|message| RpcFailure {
                 code: "InvalidPanes".into(),
                 message,
+                cause: None,
             })?;
         }
         self.preferences.declare(surface_id, preferences)?;

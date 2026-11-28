@@ -301,7 +301,7 @@ impl Inner {
 
     fn confirm_copy(&self, check: &SaveCheck, local: &HashSet<String>) -> (String, String) {
         let now = now_millis();
-        let warnings = check.warnings.clone();
+        let warnings: Vec<String> = check.warnings.iter().map(ToString::to_string).collect();
         if let Some((first, more)) = check.in_use.split_first() {
             let mut detail =
                 vec!["If you play here too, Korri asks which save to keep afterwards.".to_owned()];

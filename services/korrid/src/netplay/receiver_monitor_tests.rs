@@ -143,6 +143,7 @@ impl Fixture {
                         RpcResponse::SessionStatus(SessionStatusOutcome::Err(RpcFailure {
                             code: "HostLaunchFailed".into(),
                             message: "game unit failed: [redacted]".into(),
+                            cause: None,
                         }))
                     } else if matches!(request, RpcRequest::SessionNetplay(_)) {
                         RpcResponse::SessionNetplay(SessionNetplayOutcome::Ok(reply))

@@ -310,12 +310,31 @@ impl Failure {
             Self::Empty => "The provider sent an empty file.",
             Self::NotSystemFile => "The downloaded file is not a game for this system.",
         };
+        use crate::FailureCause::*;
+        let cause = match self {
+            Self::Network => DownloadInterrupted,
+            Self::Stalled => DownloadStalled,
+            Self::Hash => DownloadCorrupt,
+            Self::Storage => DownloadStorageUnavailable,
+            Self::NoSpace => NotEnoughSpace { bytes: None },
+            Self::Unpack => UnpackFailed,
+            Self::Cancelled => DownloadCancelled,
+            // A place, name or redirect chain Korri does not accept.
+            Self::UnsafeUrl | Self::UnsafePath | Self::Redirect | Self::UndeclaredHost => {
+                DownloadAddressRefused
+            }
+            Self::TooLarge => DownloadTooLarge,
+            Self::WebPage => DownloadNotAFile,
+            Self::Empty => DownloadEmpty,
+            Self::NotSystemFile => DownloadWrongSystem,
+        };
         RpcFailure {
             code: "AcquisitionFailed".into(),
             message: crate::launcher::redaction::status_text(
                 message,
                 crate::launcher::redaction::MAX_REASON_CHARS,
             ),
+            cause: Some(cause),
         }
     }
 }
@@ -325,6 +344,39 @@ impl From<std::io::Error> for Failure {
             Self::NoSpace
         } else {
             Self::Storage
+        }
+    }
+}
+
+#[cfg(test)]
+mod failure_tests {
+    use super::Failure;
+    use crate::FailureCause::*;
+
+    /// Each download failure keeps `AcquisitionFailed` for the CLI and names
+    /// its situation as the cause, so no reader parses the message.
+    #[test]
+    fn each_download_failure_names_its_situation() {
+        for (failure, cause) in [
+            (Failure::Network, DownloadInterrupted),
+            (Failure::Stalled, DownloadStalled),
+            (Failure::Hash, DownloadCorrupt),
+            (Failure::Storage, DownloadStorageUnavailable),
+            (Failure::NoSpace, NotEnoughSpace { bytes: None }),
+            (Failure::Unpack, UnpackFailed),
+            (Failure::Cancelled, DownloadCancelled),
+            (Failure::UnsafeUrl, DownloadAddressRefused),
+            (Failure::UnsafePath, DownloadAddressRefused),
+            (Failure::Redirect, DownloadAddressRefused),
+            (Failure::UndeclaredHost, DownloadAddressRefused),
+            (Failure::TooLarge, DownloadTooLarge),
+            (Failure::WebPage, DownloadNotAFile),
+            (Failure::Empty, DownloadEmpty),
+            (Failure::NotSystemFile, DownloadWrongSystem),
+        ] {
+            let rpc = failure.rpc();
+            assert_eq!(rpc.code, "AcquisitionFailed");
+            assert_eq!(rpc.cause, Some(cause), "{failure:?}");
         }
     }
 }

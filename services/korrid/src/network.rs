@@ -241,6 +241,7 @@ impl NetworkService {
             Err(error) => NetworkStatusOutcome::Err(RpcFailure {
                 code: "NetworkUnavailable".into(),
                 message: error.message.into(),
+                cause: None,
             }),
         }
     }
@@ -256,6 +257,7 @@ impl NetworkService {
             Err(error) => NetworkStatusOutcome::Err(RpcFailure {
                 code: "WifiScanFailed".into(),
                 message: error.message.into(),
+                cause: None,
             }),
         }
     }
@@ -274,6 +276,7 @@ impl NetworkService {
                 return NetworkStatusOutcome::Err(RpcFailure {
                     code: "NetworkUnavailable".into(),
                     message: error.message.into(),
+                    cause: None,
                 })
             }
         };
@@ -281,6 +284,7 @@ impl NetworkService {
             return NetworkStatusOutcome::Err(RpcFailure {
                 code: "NoWifiAdapter".into(),
                 message: "This device has no Wi-Fi adapter.".into(),
+                cause: None,
             });
         };
         let ssid = if hidden {
@@ -290,6 +294,7 @@ impl NetworkService {
                 return NetworkStatusOutcome::Err(RpcFailure {
                     code: "WifiNetworkGone".into(),
                     message: "That network is no longer available. Scan again.".into(),
+                    cause: None,
                 });
             };
             network.ssid.clone()

@@ -314,6 +314,7 @@ pub(crate) fn busy() -> RpcFailure {
     RpcFailure {
         code: "InstallSourceBusy".into(),
         message: "The device that holds this release serves no pieces now.".into(),
+        cause: None,
     }
 }
 

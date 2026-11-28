@@ -231,6 +231,7 @@ impl ProviderError {
         crate::RpcFailure {
             code: code.into(),
             message: message.into(),
+            cause: None,
         }
     }
 }

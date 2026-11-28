@@ -127,6 +127,7 @@ fn absent() -> RpcFailure {
     RpcFailure {
         code: "InviteUnavailable".into(),
         message: "This invite is no longer available.".into(),
+        cause: None,
     }
 }
 
@@ -139,6 +140,7 @@ pub(crate) async fn stream_play(
             return Err(RpcFailure {
                 code: "ActiveSessionConflict".into(),
                 message: "This device already has a live session.".into(),
+                cause: None,
             });
         }
         let invite = state
@@ -155,6 +157,7 @@ pub(crate) async fn stream_play(
                 .map_err(|error| RpcFailure {
                     code: "DeviceLabelUnavailable".into(),
                     message: error.to_string(),
+                    cause: None,
                 })??;
         let active = state
             .remote

@@ -25,6 +25,7 @@ impl LocalLaunchAdmission {
             return Err(RpcFailure {
                 code: "ActiveSessionConflict".into(),
                 message: "This device already has a selected session.".into(),
+                cause: Some(crate::FailureCause::AlreadyWatchingStream),
             });
         }
         Ok(guard)

@@ -118,6 +118,7 @@ pub fn failure(response: &RpcResponse) -> Option<RpcFailure> {
                 return Some(RpcFailure {
                     code: "WifiConnectFailed".into(),
                     message: message.clone(),
+                    cause: None,
                 });
             }
         }

@@ -719,6 +719,7 @@ impl LaunchSettings {
                     return LaunchSettingsWriteOutcome::Err(RpcFailure {
                         code: "SettingsInvalid".into(),
                         message: INVALID.into(),
+                        cause: None,
                     });
                 };
                 let layer = target.place.get("layer").cloned().unwrap_or(Value::Null);

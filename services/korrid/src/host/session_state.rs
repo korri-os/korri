@@ -137,6 +137,8 @@ pub enum HostSessionStatus {
     Failed {
         launch_id: String,
         message: String,
+        /// What the unit's own status says happened, when korrid knows it.
+        cause: Option<crate::FailureCause>,
     },
     NoActive,
     RecoveryBlocked,
@@ -224,6 +226,8 @@ enum ActiveState {
     Failed {
         launch_id: String,
         message: String,
+        /// What the unit's own status says happened, when korrid knows it.
+        cause: Option<crate::FailureCause>,
     },
     NoActive,
     RecoveryPending,
@@ -2560,7 +2564,15 @@ impl HostSessionControl {
             }
         };
         let prepared_command = crate::launcher::plugin_launch::prepare_command(configured_command?)
-            .map_err(|message| failure("LocalRouteUnavailable", message))?;
+            .map_err(|refusal| {
+                let modifier_refused = refusal.modifier_refused;
+                let failure = failure("LocalRouteUnavailable", refusal.message);
+                if modifier_refused {
+                    failure.with_cause(crate::FailureCause::LaunchOptionNeedsSetup)
+                } else {
+                    failure
+                }
+            })?;
         let configured_command = prepared_command.as_slice();
         let composition: Option<crate::launcher::plugin_launch::LaunchComposition> =
             if configured_command
@@ -2593,10 +2605,9 @@ impl HostSessionControl {
                 })?;
         }
         if configured_command.is_empty() {
-            return Err(failure(
-                "HostLaunchFailed",
-                format!("host game {game_id:?} has an empty command"),
-            ));
+            return Err(did_not_start(format!(
+                "host game {game_id:?} has an empty command"
+            )));
         }
 
         // Cancellation and committing effects have one atomic winner. Route
@@ -2996,8 +3007,9 @@ impl HostSessionControl {
                             *state = ActiveState::Failed {
                                 launch_id,
                                 message: unit_error.message.clone(),
+                                cause: unit_error.cause.clone(),
                             };
-                            return Err(failure("HostLaunchFailed", unit_error.message));
+                            return Err(closed_at_start(unit_error));
                         }
                         Ok(LaunchUnitState::Completed) => {}
                         _ => {
@@ -3010,7 +3022,7 @@ impl HostSessionControl {
                         return Err(failure("HostRecoveryBlocked", message));
                     }
                     *state = ActiveState::NoActive;
-                    return Err(failure("HostLaunchFailed", error.message));
+                    return Err(did_not_start(error.message));
                 }
                 _ => {
                     *state = ActiveState::RecoveryBlocked;
@@ -3022,7 +3034,7 @@ impl HostSessionControl {
             Ok(since) => since.unwrap_or(launch_requested),
             Err(error) => {
                 *state = ActiveState::RecoveryBlocked;
-                return Err(failure("HostLaunchFailed", error.message));
+                return Err(did_not_start(error.message));
             }
         };
         if let Some(limits) = limits {
@@ -3093,8 +3105,7 @@ impl HostSessionControl {
                     launch_id,
                     game_id: Some(game_id.into()),
                 };
-                Err(failure(
-                    "HostLaunchFailed",
+                Err(did_not_start(
                     "host game is stopping before prepare completed",
                 ))
             }
@@ -3112,7 +3123,8 @@ impl HostSessionControl {
                 Err(failure(
                     "HostLaunchFailed",
                     format!("host game {game_id:?} exited before prepare completed"),
-                ))
+                )
+                .with_cause(crate::FailureCause::GameClosedAtStart))
             }
             Err(error) if error.kind == LaunchUnitErrorKind::UnitFailed => {
                 if seat_lease.stop(&launch_id).is_err()
@@ -3125,8 +3137,9 @@ impl HostSessionControl {
                 *state = ActiveState::Failed {
                     launch_id,
                     message: error.message.clone(),
+                    cause: error.cause.clone(),
                 };
-                Err(failure("HostLaunchFailed", error.message))
+                Err(closed_at_start(error))
             }
             Err(_) => {
                 let _ = seat_lease.stop(&launch_id);
@@ -3290,6 +3303,7 @@ impl HostSessionControl {
                             ActiveState::Failed {
                                 launch_id: launch_id.clone(),
                                 message: "The game exited before its first frame.".into(),
+                                cause: None,
                             }
                         } else {
                             ActiveState::Completed {
@@ -3304,7 +3318,7 @@ impl HostSessionControl {
                     if matches!(state, ActiveState::Stopping { .. }) {
                         self.complete_failed_stop(state, launch_id);
                     } else {
-                        let _ = self.fail_active(state, launch_id, error.message);
+                        let _ = self.fail_active(state, launch_id, error);
                     }
                 }
                 Err(_) => *state = ActiveState::RecoveryBlocked,
@@ -3331,7 +3345,7 @@ impl HostSessionControl {
         &self,
         state: &mut ActiveState,
         launch_id: String,
-        message: String,
+        error: LaunchUnitError,
     ) -> Result<(), ()> {
         if self
             .mark_hook_result(super::hooks::SessionResult::Failed)
@@ -3342,11 +3356,15 @@ impl HostSessionControl {
             *state = ActiveState::RecoveryBlocked;
             return Err(());
         }
-        *state = ActiveState::Failed { launch_id, message };
+        *state = ActiveState::Failed {
+            launch_id,
+            message: error.message,
+            cause: error.cause,
+        };
         Ok(())
     }
 
-    fn recover_failed_unit(&self, launch_id: String, message: String) -> ActiveState {
+    fn recover_failed_unit(&self, launch_id: String, error: LaunchUnitError) -> ActiveState {
         // Input is not initialized during recovery. As with normal completion,
         // input initialization later reconciles the receiver's retained lease.
         if self
@@ -3357,7 +3375,11 @@ impl HostSessionControl {
         {
             ActiveState::RecoveryBlocked
         } else {
-            ActiveState::Failed { launch_id, message }
+            ActiveState::Failed {
+                launch_id,
+                message: error.message,
+                cause: error.cause,
+            }
         }
     }
 
@@ -3471,7 +3493,7 @@ impl HostSessionControl {
         let observed = match self.backend.state(&launch_id) {
             Ok(observed) => observed,
             Err(error) if error.kind == LaunchUnitErrorKind::UnitFailed => {
-                self.fail_active(&mut state, launch_id, error.message)
+                self.fail_active(&mut state, launch_id, error)
                     .map_err(|()| HostSessionEffectFailure::RecoveryBlocked)?;
                 return Err(HostSessionEffectFailure::NoActive);
             }
@@ -3606,7 +3628,7 @@ impl HostSessionControl {
                     | LaunchUnitState::FreezerTransition,
                 ) => {}
                 Err(error) if error.kind == LaunchUnitErrorKind::UnitFailed => {
-                    self.fail_active(state, launch_id, error.message)
+                    self.fail_active(state, launch_id, error)
                         .map_err(|()| HostSessionEffectFailure::RecoveryBlocked)?;
                     return Ok(());
                 }
@@ -3727,10 +3749,7 @@ impl HostSessionControl {
             let observed = match trace.time("unit_read", || self.backend.state(&launch_id)) {
                 Ok(observed) => observed,
                 Err(error) if error.kind == LaunchUnitErrorKind::UnitFailed => {
-                    return if self
-                        .fail_active(&mut state, launch_id, error.message)
-                        .is_ok()
-                    {
+                    return if self.fail_active(&mut state, launch_id, error).is_ok() {
                         HostSessionFreezeChange::NoActive
                     } else {
                         HostSessionFreezeChange::RecoveryBlocked
@@ -3821,10 +3840,7 @@ impl HostSessionControl {
                             message: error.message,
                         },
                         Err(error) if error.kind == LaunchUnitErrorKind::UnitFailed => {
-                            if self
-                                .fail_active(&mut state, launch_id, error.message)
-                                .is_ok()
-                            {
+                            if self.fail_active(&mut state, launch_id, error).is_ok() {
                                 HostSessionFreezeChange::NoActive
                             } else {
                                 HostSessionFreezeChange::RecoveryBlocked
@@ -4361,9 +4377,14 @@ fn status_from_state(state: &ActiveState) -> HostSessionStatus {
         ActiveState::Completed { launch_id } => HostSessionStatus::Completed {
             launch_id: launch_id.clone(),
         },
-        ActiveState::Failed { launch_id, message } => HostSessionStatus::Failed {
+        ActiveState::Failed {
+            launch_id,
+            message,
+            cause,
+        } => HostSessionStatus::Failed {
             launch_id: launch_id.clone(),
             message: message.clone(),
+            cause: cause.clone(),
         },
         ActiveState::NoActive => HostSessionStatus::NoActive,
         ActiveState::RecoveryPending | ActiveState::RecoveryBlocked => {
@@ -4475,7 +4496,7 @@ impl HostSessionControl {
                     }
                     Ok(LaunchUnitState::Completed) => ActiveState::RecoveryBlocked,
                     Err(error) if error.kind == LaunchUnitErrorKind::UnitFailed => {
-                        self.recover_failed_unit(record.launch_id().to_owned(), error.message)
+                        self.recover_failed_unit(record.launch_id().to_owned(), error)
                     }
                     Err(error) => self.recovery_pending(error),
                 }
@@ -4501,7 +4522,7 @@ impl HostSessionControl {
                         | LaunchUnitState::Stopping,
                     ) => ActiveState::RecoveryBlocked,
                     Err(error) if error.kind == LaunchUnitErrorKind::UnitFailed => {
-                        self.recover_failed_unit(record.launch_id().to_owned(), error.message)
+                        self.recover_failed_unit(record.launch_id().to_owned(), error)
                     }
                     Err(error) => self.recovery_pending(error),
                 }
@@ -4515,7 +4536,22 @@ fn failure(code: &str, message: impl Into<String>) -> RpcFailure {
     RpcFailure {
         code: code.into(),
         message: message.into(),
+        cause: None,
     }
+}
+
+/// A unit that ended as it started. Its own status may say why.
+fn closed_at_start(error: LaunchUnitError) -> RpcFailure {
+    failure("HostLaunchFailed", error.message).with_cause(
+        error
+            .cause
+            .unwrap_or(crate::FailureCause::GameClosedAtStart),
+    )
+}
+
+/// A launch whose unit never started.
+fn did_not_start(message: impl Into<String>) -> RpcFailure {
+    failure("HostLaunchFailed", message).with_cause(crate::FailureCause::GameDidNotStart)
 }
 
 fn recovery_blocked_failure() -> RpcFailure {
@@ -4717,6 +4753,7 @@ mod tests {
         *control.state.lock().unwrap() = ActiveState::Failed {
             launch_id: id.into(),
             message: "runner exited".into(),
+            cause: None,
         };
         assert_eq!(
             control.resolve_ended_session().unwrap(),
@@ -5268,7 +5305,7 @@ mod tests {
         backend.insert(&id, LaunchUnitState::Completed);
         control.observe_first_frame(None, Instant::now());
         assert!(
-            matches!(control.status(), HostSessionStatus::Failed { launch_id, message } if launch_id == id && message.contains("before its first frame"))
+            matches!(control.status(), HostSessionStatus::Failed { launch_id, message, .. } if launch_id == id && message.contains("before its first frame"))
         );
     }
 
@@ -10889,6 +10926,7 @@ printf '[{{"success":true}}]'
         let failed = HostSessionStatus::Failed {
             launch_id: id.clone(),
             message,
+            cause: None,
         };
         assert_eq!(control.status(), failed);
         assert!(backend.live_launch_ids().unwrap().is_empty());
@@ -10992,6 +11030,7 @@ printf '[{{"success":true}}]'
         let failed = HostSessionStatus::Failed {
             launch_id: replacement,
             message,
+            cause: None,
         };
         assert_eq!(control.status(), failed);
         assert_eq!(control.stop(&old), HostSessionStop::NoActive);
@@ -11006,18 +11045,17 @@ printf '[{{"success":true}}]'
         let clock = TestClock::at(1_700_000_000);
         let control = control_with_clock(root.path(), backend, clock);
 
-        assert_eq!(
-            control
-                .prepare(
-                    "wario",
-                    Some(PERSON),
-                    Ok(&["game".into()]),
-                    &BTreeMap::new()
-                )
-                .unwrap_err()
-                .code,
-            "HostLaunchFailed"
-        );
+        // The launch request failed: the game never started.
+        let refused = control
+            .prepare(
+                "wario",
+                Some(PERSON),
+                Ok(&["game".into()]),
+                &BTreeMap::new(),
+            )
+            .unwrap_err();
+        assert_eq!(refused.code, "HostLaunchFailed");
+        assert_eq!(refused.cause, Some(crate::FailureCause::GameDidNotStart));
         assert_eq!(
             stats(&control, "wario"),
             crate::PlayStats {
@@ -11195,6 +11233,7 @@ mod launch_settings_lifecycle_tests {
                     Err(LaunchUnitError {
                         kind: LaunchUnitErrorKind::Failed,
                         message: "restart failed".into(),
+                        cause: None,
                     })
                 } else {
                     Ok(())

@@ -170,6 +170,7 @@ pub(super) fn before(
                 return Err(RpcFailure {
                     code: "HookFailed".into(),
                     message: reason,
+                    cause: None,
                 });
             }
         }

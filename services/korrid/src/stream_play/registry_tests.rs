@@ -118,7 +118,7 @@ async fn stream_player_terminal_failure_returns_once_after_viewer_cleanup() {
     viewer.seed(&holder.launch_id, LinuxViewerStatus::Stopped);
     holder.end_with("HostLaunchFailed");
     assert!(matches!(registry.session_status().await,
-        Err(UpstreamError::Tagged { code, message }) if code == "HostLaunchFailed" && message == "streamed launch ended"));
+        Err(UpstreamError::Tagged { code, message, .. }) if code == "HostLaunchFailed" && message == "streamed launch ended"));
     assert!(!registry.has_selected_session());
     assert!(matches!(registry.session_status().await.unwrap(), UpstreamSessionStatus::SessionStatus { active: None }));
     assert!(registry.stream_play_ended().is_none(), "a generic end screen must not mask the failure notice");
@@ -154,7 +154,11 @@ async fn streamed_session_watch_retires_disconnected_starter_and_stream_player()
             watch.abort();
             retired.expect(code);
             if code == "HostLaunchFailed" {
-                assert_eq!(*notices.lock().unwrap(), ["upstream returned HostLaunchFailed: streamed launch ended"]);
+                // The watch keeps the holder's own code; only the message says where it came from.
+                let notices = notices.lock().unwrap();
+                assert_eq!(notices.len(), 1);
+                assert_eq!(notices[0].code, "HostLaunchFailed");
+                assert_eq!(notices[0].message, "upstream returned HostLaunchFailed: streamed launch ended");
             } else {
                 assert!(notices.lock().unwrap().is_empty());
             }

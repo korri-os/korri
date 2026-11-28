@@ -296,6 +296,7 @@ with socketserver.UnixStreamServer(socket_path, Handler) as server:
         RpcFailure {
             code: "SignerDenied".into(),
             message: "The signer refused the request.".into(),
+            cause: None,
         }
     }
 

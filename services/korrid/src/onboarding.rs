@@ -119,6 +119,7 @@ fn failure() -> RpcFailure {
     RpcFailure {
         code: "OnboardingStorageUnavailable".into(),
         message: "Could not read or save setup progress. Try again.".into(),
+        cause: None,
     }
 }
 pub fn status(root: &Path) -> OnboardingStatusOutcome {
@@ -190,6 +191,7 @@ fn fail(code: &str, message: &str) -> RpcFailure {
     RpcFailure {
         code: code.into(),
         message: message.into(),
+        cause: None,
     }
 }
 

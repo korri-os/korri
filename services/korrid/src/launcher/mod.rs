@@ -43,8 +43,9 @@ pub enum LaunchError {
     Config(String),
     #[error("local configuration is unauthorized: {0}")]
     ConfigUnauthorized(String),
+    /// The cause, when korrid knows which situation it is (`FailureCause`).
     #[error("local route is unavailable: {0}")]
-    RouteUnavailable(String),
+    RouteUnavailable(String, Option<crate::FailureCause>),
     #[error("local route collides with another route: {0}")]
     RouteCollision(String),
 }

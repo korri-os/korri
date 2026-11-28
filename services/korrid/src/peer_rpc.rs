@@ -354,6 +354,7 @@ impl CertificateTransaction {
             let busy = crate::RpcFailure {
                 code: "StreamCertificateControlBusy".into(),
                 message: "This device's certificate work is busy".into(),
+                cause: None,
             };
             return Ok(match request {
                 RpcRequest::MoonlightCertificateProvision(_) => {
@@ -442,6 +443,7 @@ impl CertificateTransaction {
                             code: failure.code,
                             message: "This device's earlier certificate could not be retired first"
                                 .into(),
+                            cause: None,
                         }),
                     ));
                 }
@@ -1472,7 +1474,7 @@ mod tests {
         );
         assert!(matches!(
             thaw_client.session_thaw(&prepared.session.launch_id).await,
-            Err(crate::upstreams::UpstreamError::Tagged { code, message })
+            Err(crate::upstreams::UpstreamError::Tagged { code, message, .. })
                 if code == "HostFocusFailed"
                     && message == "compositor focus authority is not configured"
         ));
@@ -1753,6 +1755,7 @@ mod tests {
             Err(crate::RpcFailure {
                 code: self.0.into(),
                 message: "failed".into(),
+                cause: None,
             })
         }
 
@@ -1937,6 +1940,7 @@ mod tests {
             crate::RpcFailure {
                 code: code.into(),
                 message: "failed".into(),
+                cause: None,
             }
         }
     }

@@ -473,13 +473,51 @@ fn package_snapshot(
     Ok((snapshot, manifest))
 }
 
+/// Why preparation refused. `modifier_refused`: a launch option (a
+/// modifier) refused to compose this launch, so the person can set it up or
+/// turn it off; anything else is the runner's or korrid's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PrepareFailure {
+    pub message: String,
+    pub modifier_refused: bool,
+}
+
+impl std::fmt::Display for PrepareFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
+
+impl From<String> for PrepareFailure {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            modifier_refused: false,
+        }
+    }
+}
+
+impl From<&str> for PrepareFailure {
+    fn from(message: &str) -> Self {
+        message.to_owned().into()
+    }
+}
+
+impl From<PrepareFailure> for String {
+    fn from(failure: PrepareFailure) -> Self {
+        failure.message
+    }
+}
+
 /// All preparation and composition must finish before any declared effect.
 pub fn prepare(
     source: &Path,
     input: &PluginLaunchInput,
     composition: &LaunchComposition,
 ) -> Result<PluginLaunchOutput, String> {
-    prepare_with_diagnostics(source, input, composition).map(|prepared| prepared.plan)
+    prepare_with_diagnostics(source, input, composition)
+        .map(|prepared| prepared.plan)
+        .map_err(String::from)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -502,15 +540,15 @@ pub(crate) fn prepare_handoff(
     input: &PluginLaunchInput,
     composition: &LaunchComposition,
     release_id: &str,
-) -> Result<String, String> {
+) -> Result<String, PrepareFailure> {
     let mut prepared = prepare_with_diagnostics(source, input, composition)?;
     prepared.release_id = Some(release_id.into());
-    serde_json::to_string(&prepared).map_err(|e| e.to_string())
+    Ok(serde_json::to_string(&prepared).map_err(|e| e.to_string())?)
 }
 
 /// Host-only preparation stage. The unit accepts only the resulting plugin-launch
 /// handoff, never this declaration request. This is not a plugin operation.
-pub fn prepare_command(command: &[String]) -> Result<Vec<String>, String> {
+pub fn prepare_command(command: &[String]) -> Result<Vec<String>, PrepareFailure> {
     if command.get(1).map(String::as_str) != Some("plugin-prepare") {
         return Ok(command.to_vec());
     }
@@ -608,7 +646,7 @@ fn prepare_with_diagnostics(
     source: &Path,
     input: &PluginLaunchInput,
     composition: &LaunchComposition,
-) -> Result<PreparedLaunch, String> {
+) -> Result<PreparedLaunch, PrepareFailure> {
     let mut redaction = LaunchRedaction::from_composition(composition)?;
     let package = source
         .parent()
@@ -681,12 +719,13 @@ fn prepare_with_diagnostics(
             validate_save_locations(&input.save_root, &output.save_locations)?;
             Ok(output)
         };
-        plan = compose().map_err(|reason| {
-            format!(
+        plan = compose().map_err(|reason| PrepareFailure {
+            message: format!(
                 "modifier {}: {}",
                 modifier.modifier_id,
                 status_text(&reason, 1024)
-            )
+            ),
+            modifier_refused: true,
         })?;
         crate::steam_engine::saves::declare(
             &input.runner_id,

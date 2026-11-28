@@ -2733,7 +2733,11 @@ mod overlay {
                     json!({"_tag":"Ok", "payload":{}}),
                 );
                 if path == "watch" {
-                    hub.session_failed("game unit failed: [redacted]".into());
+                    hub.session_failed(crate::RpcFailure {
+                        code: "HostLaunchFailed".into(),
+                        message: "game unit failed: [redacted]".into(),
+                        cause: None,
+                    });
                 } else {
                     overlay.resume_game().await;
                 }
@@ -4185,13 +4189,15 @@ mod save_sync {
             let reason = save_failure_reason(&crate::RpcFailure {
                 code: code.into(),
                 message: format!("{code}: raw"),
+                cause: None,
             });
             assert!(!reason.contains(code) && !reason.contains("raw"), "{code}");
         }
         assert_eq!(
             save_failure_reason(&crate::RpcFailure {
                 code: "ActiveSessionConflict".into(),
-                message: String::new()
+                message: String::new(),
+                cause: None,
             }),
             "A game is running. Stop it, then try again."
         );
@@ -4329,7 +4335,7 @@ mod save_sync {
         push(
             &script,
             "app.saves.check",
-            json!({ "_tag": "Ok", "payload": { "warnings": ["The release changed."], "status": "Synced",
+            json!({ "_tag": "Ok", "payload": { "warnings": [{ "_tag": "OtherRunner" }], "status": "Synced",
             "inUse": [{ "device": ZAO, "since": 1_000_000u64 }] } }),
         );
         sync.refresh().await;
@@ -4346,7 +4352,10 @@ mod save_sync {
             .as_deref()
             .unwrap()
             .starts_with("If you play here too, Korri asks which save to keep afterwards."));
-        assert!(detail.as_deref().unwrap().ends_with("The release changed."));
+        assert!(detail
+            .as_deref()
+            .unwrap()
+            .ends_with("These savestates came from a different runner and may not load."));
         sync.act(&action(&status, "Launch anyway"));
         settle().await;
         assert_eq!(
@@ -4367,6 +4376,7 @@ mod save_sync {
             &crate::RpcFailure {
                 code: "DeviceNeedsOwner".into(),
                 message: "raw".into(),
+                cause: None,
             },
             abandon,
         );
@@ -5685,6 +5695,7 @@ mod shared_play {
             &crate::RpcFailure {
                 code: code.into(),
                 message: message.into(),
+                cause: None,
             },
             &facts,
         ) {
