@@ -173,7 +173,7 @@ describe("a session outside the cursor window", () => {
     korri.status = { _tag: "Paused", kicker: "Paused", actions: [], gameId: "g87" }
     pico.publish()
     expect(pico.state().nav.session).toMatchObject({ _tag: "Watching", live: true })
-    korri.status = { _tag: "Ended", kicker: "ENDED", reason: "Simon left.", gameId: "g87" }
+    korri.status = { _tag: "Ended", end: { code: "EndedOn", device: "zao" }, gameId: "g87" }
     pico.publish()
     expect(pico.state().nav.detail?.gameId).toBe("g87")
     korri.status = { _tag: "Browsing" }

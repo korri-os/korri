@@ -81,9 +81,9 @@ export function fixtureSettingsConfirmation() {
   return { actionId: row.control.actionId, confirmation: row.control.confirmation }
 }
 
-// Existing overlay test copy, with the real host retry policy.
+// The overlay's problem, with the real host retry policy: Korri sends codes, Pico writes the words.
 export const retryProblem = {
-  _tag: "Problem", kicker: "STREAM DROPPED", reason: "zao stopped answering.", canRetry: true,
+  _tag: "Problem", attempt: "Stream", failure: { code: "DeviceUnreachable", device: "zao" }, canRetry: true,
 } satisfies SurfaceStatus
 
 // Deliberately inert display values, never credentials or a usable backup.
@@ -207,8 +207,8 @@ export const streamConnectingStatus = {
 
 export const streamFailedStatus = {
   _tag: "Problem",
-  kicker: "Couldn't play on the stream",
-  reason: "Odin 2 Portal did not answer. Check that it is on and on this network.",
+  attempt: "Stream",
+  failure: { code: "DeviceUnreachable", device: "Odin 2 Portal" },
   canRetry: true,
   gameTitle: "Turtles in Time",
 } satisfies SurfaceStatus
@@ -223,15 +223,14 @@ export const streamPausedStatus = {
 
 export const streamEndedStatus = {
   _tag: "Ended",
-  kicker: "Session ended",
-  reason: "Turtles in Time ended on Odin 2 Portal.",
+  end: { code: "EndedOn", device: "Odin 2 Portal" },
   gameTitle: "Turtles in Time",
 } satisfies SurfaceStatus
 
 /* ---- Netplay ----
- * The receiving device's words come from the portal
- * (clients/portal/src/surface/shared-play.ts); these fixtures repeat them, so
- * a render here is what the RG35XX Pro shows when the SP holds the session. */
+ * The receiving device's status as korrid sends it; a failure is a code, and
+ * Pico writes its words (src/words/), so a render here is what the RG35XX Pro
+ * shows when the SP holds the session. */
 
 /** The holder in the first netplay proof (ADR 0040). */
 const HOLDER = "RG35XX SP"
@@ -317,46 +316,43 @@ export const netplayReconnectingStatus = {
 
 export const netplayEndedStatus = {
   _tag: "Ended",
-  kicker: "Session ended",
-  reason: `Turtles in Time ended on ${HOLDER}`,
+  end: { code: "EndedOn", device: HOLDER },
   gameTitle: "Turtles in Time",
 } satisfies SurfaceStatus
 
 export const netplayLostStatus = {
   _tag: "Ended",
-  kicker: "Session ended",
-  reason: `Lost ${HOLDER}`,
+  end: { code: "DeviceLost", device: HOLDER },
   gameTitle: "Turtles in Time",
 } satisfies SurfaceStatus
 
-const STREAM_STILL_WORKS = "Play on stream still works."
-
 export const netplayNoRouteStatus = {
   _tag: "Problem",
-  kicker: "Netplay unavailable",
-  reason: `Turtles in Time can't play here with ${HOLDER} right now. ${STREAM_STILL_WORKS}`,
+  attempt: "Netplay",
+  failure: { code: "NoNetplayRoute", device: HOLDER },
   canRetry: false,
 } satisfies SurfaceStatus
 
 export const netplayVersionStatus = {
   _tag: "Problem",
-  kicker: "Netplay unavailable",
-  reason: `${HOLDER} runs a different version of Snes9x 2010. ${STREAM_STILL_WORKS}`,
+  attempt: "Netplay",
+  failure: { code: "CoreVersionMismatch", device: HOLDER },
   canRetry: false,
 } satisfies SurfaceStatus
 
 export const netplayCopyFailedStatus = {
   _tag: "Problem",
-  kicker: "Copy failed",
-  reason: `Turtles in Time did not copy from ${HOLDER}. Nothing was kept.`,
+  attempt: "Netplay",
+  failure: { code: "CopyFailed", device: HOLDER },
   canRetry: false,
 } satisfies SurfaceStatus
 
 export const netplayNoSpaceStatus = {
   _tag: "Problem",
-  kicker: "Not enough space",
-  reason: `${longInvite.gameTitle} needs 4.7 GB free on this device.`,
+  attempt: "Netplay",
+  failure: { code: "NotEnoughSpace", bytes: 4_700_000_000 },
   canRetry: false,
+  gameTitle: longInvite.gameTitle,
 } satisfies SurfaceStatus
 
 /* The plugin install before netplay: Settings' review, in the portal's words. */
@@ -401,7 +397,7 @@ export const netplayReviewLongStatus = {
 
 export const netplayInstallFailedStatus = {
   _tag: "Problem",
-  kicker: "Install failed",
-  reason: "No plugin repository on this device offers Snes9x 2010.",
+  attempt: "Install",
+  failure: { code: "NoRepositoryOffers" },
   canRetry: false,
 } satisfies SurfaceStatus

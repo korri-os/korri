@@ -34,13 +34,13 @@ describe("picoScreenViewFromModel", () => {
     })
   })
 
-  test("a failure outranks a ready catalog and keeps Korri's own wording", () => {
+  test("a failure outranks a ready catalog, in Pico's words for Korri's codes", () => {
     const view = picoScreenViewFromModel(
       model({
         status: {
           _tag: "Problem",
-          kicker: "COULD NOT START",
-          reason: "zao did not answer.",
+          attempt: "Start",
+          failure: { code: "DeviceUnreachable", device: "zao" },
           canRetry: true,
           gameTitle: "Tetris",
         },
@@ -49,8 +49,8 @@ describe("picoScreenViewFromModel", () => {
 
     expect(view).toEqual({
       _tag: "Problem",
-      kicker: "COULD NOT START",
-      reason: "zao did not answer.",
+      kicker: "Couldn't start",
+      reason: "Can't reach zao. Check it's on and nearby.",
       canRetry: true,
       gameTitle: "Tetris",
     })

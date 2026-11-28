@@ -71,6 +71,7 @@ views `logic.ts` makes of those models.
 | `ui/atoms`, `ui/molecules`, `ui/organisms`, `ui/templates`, `pages/` | One component per file, one per React component of the web Pico at the same layer (`test/inventory.ts`), each with `<Name>.<layer>.preview.slint` beside it. |
 | `logic.ts` → `logic.js` | `globalThis.surface`. Rebuild with `./build.sh` (bun). |
 | `src/state`, `src/pico-*.ts` | Pico's behaviour, from the web Pico. |
+| `src/words/` | Pico's words for what Korri reports by code (workflow surface-error-catalogs): a heading for every attempt, a sentence for every failure, session end and save warning (`en.ts`), keyed by language in `language.ts`. A Problem, an Ended and the save check (`SaveCheck`, asked as Korri's Confirm is) are Pico's cards in these words; no code or message of Korri's reaches the screen (`test/pico-failure-words.test.ts`). |
 | `src/model.ts` | The generated treaty as Pico's code reads it: the cursor window handed over as `catalog.games`. |
 | `src/native/` | The adapter: Pico's own cursor (`focus.ts`), the screens as views and focus targets, requests to Korri, the QR code as a path. |
 | `src/vendor/` | `qrcode`'s encoder and `dijkstrajs`, MIT, unchanged (a package ships no `node_modules`). |

@@ -1,5 +1,6 @@
 import type { SurfaceAction, SurfaceModel, SurfaceStatus, SurfaceSteps } from "./model"
 import { type PicoHomeView, picoHomeViewFromCatalog } from "./pico-home-view"
+import { WORDS } from "./words/language"
 
 /**
  * The cartridge a launch is about: enough of the catalog entry to draw it.
@@ -34,7 +35,8 @@ export type PicoScreenView =
       readonly cart?: PicoLaunchCart
     }
   /** Korri asks before it acts. The actions are Korri's; Pico renders them.
-   * A save split (ChooseSave) asks the same way: one answer per side first. */
+   * A save split (ChooseSave) asks the same way: one answer per side first,
+   * and so does the save check (SaveCheck), in Pico's words. */
   | {
       readonly _tag: "Confirm"
       readonly kicker: string
@@ -66,11 +68,13 @@ export type PicoScreenView =
       readonly actions: readonly SurfaceAction[]
       readonly cart?: PicoLaunchCart
     }
-  /** The session this device played on ended. `reason` is Korri's words. */
+  /** The session this device played on ended, in Pico's words (src/words/):
+   * they name the device, so the game's title stands as the card's title. */
   | {
       readonly _tag: "Ended"
       readonly kicker: string
       readonly reason: string
+      readonly gameTitle?: string
     }
 
 /**
@@ -84,10 +88,12 @@ export function picoScreenViewFromModel(model: SurfaceModel): PicoScreenView {
   switch (status._tag) {
     case "Busy": {
       const cart = cartFor(model, status.gameId)
+      // Why the work waits, when Korri reports a failure under way, before Korri's own detail.
+      const detail = [...(status.failure === undefined ? [] : [WORDS.failure(status.failure)]), ...(status.detail === undefined ? [] : [status.detail])].join(" ")
       return {
         _tag: "Busy",
         kicker: status.kicker,
-        ...(status.detail === undefined ? {} : { detail: status.detail }),
+        ...(detail === "" ? {} : { detail }),
         ...(status.progress === undefined ? {} : { progress: status.progress }),
         ...(status.steps === undefined ? {} : { steps: status.steps }),
         ...(status.actions === undefined ? {} : { actions: status.actions }),
@@ -100,6 +106,22 @@ export function picoScreenViewFromModel(model: SurfaceModel): PicoScreenView {
         _tag: "Confirm",
         kicker: status.kicker,
         ...(status.detail === undefined ? {} : { detail: status.detail }),
+        actions: status.actions,
+        ...(status.declineActionId === undefined ? {} : { declineActionId: status.declineActionId }),
+        ...(cart === undefined ? {} : { cart }),
+      }
+    }
+    case "SaveCheck": {
+      // Where the save is open, else that it may not load; since when and each warning once.
+      const cart = cartFor(model, status.gameId)
+      const inUse = status.inUse ?? []
+      const since = inUse.reduce((first, entry) => Math.min(first, entry.since), Number.POSITIVE_INFINITY)
+      const words = [...(inUse.length === 0 ? [] : [WORDS.inUse(since, model.publishedAt)]), ...(status.warnings ?? []).map(WORDS.warning)]
+      const detail = [...new Set(words)].join(" ")
+      return {
+        _tag: "Confirm",
+        kicker: inUse.length === 0 ? WORDS.mayNotLoad : WORDS.inUseOn(inUse.map(entry => entry.device)),
+        ...(detail === "" ? {} : { detail }),
         actions: status.actions,
         ...(status.declineActionId === undefined ? {} : { declineActionId: status.declineActionId }),
         ...(cart === undefined ? {} : { cart }),
@@ -123,11 +145,12 @@ export function picoScreenViewFromModel(model: SurfaceModel): PicoScreenView {
         ...(cart === undefined ? {} : { gameTitle: cart.title, cart }),
       }
     }
+    // What was tried and why, in Pico's words: Korri sends codes, never sentences.
     case "Problem":
       return {
         _tag: "Problem",
-        kicker: status.kicker,
-        reason: status.reason,
+        kicker: WORDS.attempt(status.attempt),
+        reason: WORDS.failure(status.failure),
         canRetry: status.canRetry,
         ...(status.gameTitle === undefined
           ? {}
@@ -143,10 +166,11 @@ export function picoScreenViewFromModel(model: SurfaceModel): PicoScreenView {
         ...(cart === undefined ? {} : { cart }),
       }
     }
-    // Korri's reason already names the game and the device; the title would
-    // say it twice.
-    case "Ended":
-      return { _tag: "Ended", kicker: status.kicker, reason: status.reason }
+    // The words name the device; the title names the game.
+    case "Ended": {
+      const title = status.gameTitle ?? cartFor(model, status.gameId)?.title
+      return { _tag: "Ended", kicker: WORDS.ended, reason: WORDS.end(status.end), ...(title === undefined ? {} : { gameTitle: title }) }
+    }
     case "Browsing":
       return picoHomeViewFromCatalog(model.catalog)
   }

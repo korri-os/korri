@@ -84,8 +84,8 @@ describe("3. anything else: Pico's own Back", () => {
   })
 
   test("a failure and an ended session are dismissed, as before", () => {
-    expect(back({ _tag: "Problem", kicker: "COULD NOT START", reason: "No runner.", canRetry: false }).requests).toEqual([{ _tag: "DismissProblem" }])
-    expect(back({ _tag: "Ended", kicker: "ENDED", reason: "Simon left." }).requests).toEqual([{ _tag: "DismissProblem" }])
+    expect(back({ _tag: "Problem", attempt: "Start", failure: { code: "RunnerNotInstalled" }, canRetry: false }).requests).toEqual([{ _tag: "DismissProblem" }])
+    expect(back({ _tag: "Ended", end: { code: "EndedOn", device: "zao" } }).requests).toEqual([{ _tag: "DismissProblem" }])
   })
 
   test("browsing: Back closes the top layer", () => {

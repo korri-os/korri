@@ -39,7 +39,7 @@ const open = (gameId: string) => ({ _tag: "OpenedGame", gameId }) as const
 const busy: SurfaceModel = { ...fixtureModel, status: { _tag: "Busy", kicker: "Starting…", gameId: "tetris" } }
 const failing: SurfaceModel = {
   ...fixtureModel,
-  status: { _tag: "Problem", kicker: "LAUNCH FAILED", reason: "Please retry", canRetry: true },
+  status: { _tag: "Problem", attempt: "Start", failure: { code: "GameDidNotStart" }, canRetry: true },
 }
 
 describe("Back acts on the top layer only", () => {

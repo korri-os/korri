@@ -458,7 +458,7 @@ export type PicoBackOnStatus =
   | { readonly _tag: "Pico" }
 
 export function picoBackOnStatus(status: SurfaceModel["status"]): PicoBackOnStatus {
-  const decline = status._tag === "Busy" || status._tag === "Confirm" || status._tag === "ChooseSave" || status._tag === "Paused"
+  const decline = status._tag === "Busy" || status._tag === "Confirm" || status._tag === "SaveCheck" || status._tag === "ChooseSave" || status._tag === "Paused"
     ? status.declineActionId
     : undefined
   if (decline !== undefined) return { _tag: "Run", actionId: decline }

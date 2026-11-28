@@ -569,7 +569,7 @@ export function homeScreen(ctx: Ctx, shown: Extract<PicoShown, { _tag: "Home" }>
     shownCard = placed.card
   } else if (view._tag === "Ended") {
     body = "card"
-    const placed = cardTargets(card({ tone: "tell", kicker: view.kicker, message: view.reason, actions: [button("OK")] }), ["dismiss"], [[nav({ _tag: "PressedDismiss" })]], focused)
+    const placed = cardTargets(card({ tone: "tell", kicker: view.kicker, title: view.gameTitle ?? "", message: view.reason, actions: [button("OK")] }), ["dismiss"], [[nav({ _tag: "PressedDismiss" })]], focused)
     targets.push(...placed.targets)
     shownCard = placed.card
   } else if (view._tag === "Busy" || view._tag === "Running" || view._tag === "Paused") {

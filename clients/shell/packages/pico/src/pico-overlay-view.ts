@@ -5,6 +5,7 @@ import type {
   SurfaceGameplayOverlayPresentation,
   SurfaceStatus,
 } from "./model"
+import { WORDS } from "./words/language"
 
 /**
  * One gameplay control as the overlay draws it, and what pressing it sends.
@@ -202,7 +203,7 @@ export function picoOverlayViewFrom(
       controls: group.controls.map(controlView),
     })),
     ...(status._tag === "Problem"
-      ? { problem: { kicker: status.kicker, reason: status.reason, canRetry: status.canRetry } }
+      ? { problem: { kicker: WORDS.attempt(status.attempt), reason: WORDS.failure(status.failure), canRetry: status.canRetry } }
       : {}),
     ...(presentation.streamPlayers === undefined || presentation.streamPlayers.length === 0
       ? {}

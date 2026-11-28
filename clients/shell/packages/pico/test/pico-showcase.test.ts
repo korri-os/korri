@@ -69,7 +69,7 @@ describe("the showcase follows what the catalog shows", () => {
     ] as const) {
       expect(shown({ ...fixtureModel, catalog })).toEqual({ _tag: "Idle" })
     }
-    expect(shown({ ...fixtureModel, status: { _tag: "Problem", kicker: "COULD NOT START", reason: "No.", canRetry: true } }))
+    expect(shown({ ...fixtureModel, status: { _tag: "Problem", attempt: "Start", failure: { code: "GameDidNotStart" }, canRetry: true } }))
       .toEqual({ _tag: "Idle" })
     const nav = initialNavigation()
     expect(shown(fixtureModel, { ...nav, find: true })).toEqual({ _tag: "Idle" })

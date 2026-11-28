@@ -23,7 +23,7 @@ test("Play waits for fresh session evidence, not a clock or local navigation pub
 
 test.each([
   { _tag: "Busy", kicker: "Starting…" },
-  { _tag: "Problem", kicker: "Couldn't start", reason: "Please retry", canRetry: false },
+  { _tag: "Problem", attempt: "Start", failure: { code: "GameDidNotStart" }, canRetry: false },
 ] satisfies SurfaceStatus[])("%s cannot prove that the watched session ended", status => {
   expect(observe(played(), catalog, status)).toEqual(played())
 })
