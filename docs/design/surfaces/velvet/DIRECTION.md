@@ -75,18 +75,19 @@ C33 The detail's note: "Needs a 1.2 GB download before it can start", then its p
 C4  The detail. One place: Play (Resume). Two or more: one button a place, "Play on <place>"; none is chosen for the person.
 C5  The detail's More, and `options`: a sheet of the game's actions; a destructive one asks first.
 C6  No answer yet: text search is out of scope for the first cut. Sort (recent, A to Z, most played) and the system filter stand in.
-C7  The curtain: the house goes dark, the kicker in caps, the game's name over it, Cancel when Korri offers it.
+C7  The curtain: the house goes dark, the kicker in caps, the game's name over it, Cancel when Korri offers it. A failure the work goes on past is Velvet's own sentence under the name, before Korri's detail (src/words/en.ts).
 C8  The curtain, "Playing now", no button.
-C9  The curtain with the Exit mark: what went wrong in Korri's words (paged when long), Dismiss, and Korri's actions.
+C9  The curtain: the game's mark, then the Exit mark over what was tried ("Couldn't start"), then why in one sentence of Velvet's own (src/words/en.ts; a code it does not know says "Something went wrong. Try again."), Dismiss, and Try again when Korri can. No code or message of Korri's reaches the stage.
 C10 The error page's Try again; the house menu's device actions.
 C31 The curtain as a question: Korri's words, its two answers, the safe one focused.
 C32 A bar under the kicker with Korri's words about it; launch steps as a row of bars, with one line under them: Korri's detail, else the step's name (owner, 2026-11-20: a launch says each thing once; a kicker that only says the title is starting is not repeated under the title).
 C42 A notice at the stage's foot when an invite arrives; Invites in the house menu, each with its answers.
 C43 The curtain: the session is paused elsewhere, with Korri's actions.
-C44 The curtain: the session ended, with Korri's words and Dismiss.
+C44 The curtain: the game's mark, the Exit mark over "Session ended", why in Velvet's words ("Lost zao.", "The game ended on zao."), and Dismiss.
 C45 A fact in the overlay, under the clock: who is playing, by name.
 C34 A fact in the detail: Saves in sync, Saves not in sync, Saves kept by Steam, Two saves to choose from.
 C35 The detail's Choose a save, and the curtain: each save a button with its device and how long ago it was made ("3 h 20 min ago"; a date past thirty days). Never a clock time: Korri's times are UTC and a surface has no zone.
+C47 The curtain as a question before a launch: the game's mark, "In use on zao" (a device Korri has no label for is "another device") or "Save may not load", then since when it has been open and each warning, in Velvet's words. Korri's Launch anyway and Cancel; Cancel is focused, and Back runs it.
 C36 Saves, a list page: each save a row named by how long ago it was made, restore asks first.
 C11 Run with, a list page: one row a runner, the one in force marked.
 C37 Launch settings, a list page: where the game runs under the title; one list, rows by group, each setting once; a changed row says what it was beside its value; a row that cannot change rests and says why; while a row is changed the last row is where the changes are kept; Reload and Close at its foot, and first under Korri's message.
