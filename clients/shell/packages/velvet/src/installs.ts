@@ -23,7 +23,7 @@
  *               moves it further.
  *
  * Reached from the house menu, Settings › More and the detail of a game
- * that installs. Every word is Velvet's (src/words.ts) except a failure's
+ * that installs. Every word is Velvet's (src/phrases.ts) except a failure's
  * reason, which Korri writes.
  */
 import type { SurfaceInstall, SurfaceInstallState, SurfaceModel as Model } from "../../../../../contracts/generated/surface"
@@ -31,7 +31,7 @@ import type { CurtainSpec } from "./curtain"
 import { whereOf } from "./art"
 import { gameById } from "./lists"
 import { NONE, send, seq, type Act, type Game, type PanelSpec, type RowSpec, type State } from "./types"
-import { blocked, bytes, CHECKING, INSTALL_AND_PLAY, INSTALL_FOR_LATER, installed, INSTALLS, inLine, takes, yielded } from "./words"
+import { blocked, bytes, CHECKING, INSTALL_AND_PLAY, INSTALL_FOR_LATER, installed, INSTALLS, inLine, takes, yielded } from "./phrases"
 
 const CLOSE: Act = { t: "close" }
 

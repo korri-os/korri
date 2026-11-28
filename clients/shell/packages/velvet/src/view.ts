@@ -27,7 +27,7 @@ import { badgeModules, QUIET, qrPath } from "./account"
 import { plan, type Plan } from "./plan"
 import type { PanelSpec, RowSpec, State } from "./types"
 import { emptyAt, emptyButtons, panelFocus, panelStacks, split, takesFocus, topLayer } from "./update"
-import { caps } from "./words"
+import { caps } from "./phrases"
 
 interface RowView {
   readonly kind: string

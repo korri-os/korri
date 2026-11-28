@@ -27,7 +27,7 @@ import { NO_POSTER, posterFor, posterView, type PosterView } from "./poster"
 import { plateOf } from "./plate"
 import { TILE_RATIO } from "./plan"
 import type { Game } from "./types"
-import { ago, caps, playtime } from "./words"
+import { ago, caps, playtime } from "./phrases"
 
 /**
  * The pixel budget. The shell keeps at most 24 MiB of decoded pixels for a

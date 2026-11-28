@@ -6,7 +6,7 @@
  */
 import { describe, expect, test } from "bun:test"
 import { join } from "node:path"
-import { ago, bytes, caps, dayOf, duration, games, played, playtime, saved, within } from "../src/words"
+import { ago, bytes, caps, dayOf, duration, games, played, playtime, saved, within } from "../src/phrases"
 
 const NOW = Date.UTC(2026, 10, 11, 21, 47)
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR
@@ -47,7 +47,7 @@ describe("a surface has no time zone", () => {
   // Every time Korri publishes is UTC. The words must be the same on a device set to any zone.
   const zones = ["UTC", "America/Los_Angeles", "Pacific/Kiritimati", "Asia/Kolkata"]
   const run = (zone: string) => {
-    const result = Bun.spawnSync([process.execPath, join(import.meta.dir, "words-zone.ts")], { env: { ...process.env, TZ: zone } })
+    const result = Bun.spawnSync([process.execPath, join(import.meta.dir, "phrases-zone.ts")], { env: { ...process.env, TZ: zone } })
     expect(result.exitCode, `${zone}: ${result.stderr.toString()}`).toBe(0)
     return JSON.parse(result.stdout.toString()) as Record<string, unknown>
   }

@@ -25,11 +25,11 @@ table and its capability map are in `docs/design/surfaces/velvet/DIRECTION.md`.
 | `ui/drawings.slint`, `src/drawings.ts` | Generated. The view's side: `global Drawings`, every card's layers and every palette. The logic's side: each drawing's number, its title box and its ink rule. |
 | `src/systems.ts`, `src/drawings-slots.ts` | The machines Velvet has a drawing for; the palette's places. Shared by the logic and the build. |
 | `src/memo.ts` | The one rule for everything kept between calls: a kept answer is found by all it depends on, exactly, and forgetting it changes only time. Every module says there how to forget what it keeps. |
-| `src/fit.ts`, `src/measure.ts`, `src/words.ts` | Fitting caps titles and fact lines from the fonts' advance tables; words about time and size. |
+| `src/fit.ts`, `src/measure.ts`, `src/phrases.ts` | Fitting caps titles and fact lines from the fonts' advance tables; phrases about time and size, and the words for installs. |
 | `src/words/` | Velvet's words for what Korri reports by code: a heading for every attempt, a sentence for every failure, session end and save warning (`en.ts`), keyed by language in `language.ts`. |
 | `fonts/` | Big Shoulders ExtraBold (display, caps) at opsz 72, and at opsz 28 as Big Shoulders Text for display type under 48 px (looser spacing; the fit measures with it); Archivo semi-condensed 400 and 700; their OFL texts; `fonts/source/` the scripts that cut them. |
 | `test/` | The gates and tests (`bun test packages/velvet/test` in `clients/shell`). |
-| `preview/` | `scenarios.ts` → `scenarios/*.json` (172 models with the presses to each screen), `fixtures/korri.json` (Korri's slices), `art/` (self-drawn test pictures and `build.py`), `previews.ts`, `shots.sh` (the real shell under Xvfb), `probe.sh` (the shell's probe over every scenario). |
+| `preview/` | `scenarios.ts` → `scenarios/*.json` (178 models with the presses to each screen), `fixtures/korri.json` (Korri's slices), `art/` (self-drawn test pictures and `build.py`), `previews.ts`, `shots.sh` (the real shell under Xvfb), `probe.sh` (the shell's probe over every scenario). |
 
 ## The plan
 
@@ -196,7 +196,7 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   ended after it is "Just now". Without it a fact is a date and the pick is
   the last game played. Dates are read in UTC (`getUTC*` only; a surface has
   no zone), and a save says how long ago it was made ("3 h 20 min ago"),
-  never a clock time. `test/words.test.ts` runs the words under four `TZ`
+  never a clock time. `test/phrases.test.ts` runs the words under four `TZ`
   values and expects the same text.
 - Launch settings (ADR 0066) are one list: where the game runs under the
   title, each setting once, a changed row's earlier value beside its value,
@@ -208,7 +208,7 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   the install for the person. "Install for later" is the first row of the
   game's More (`options` opens it). The words say a copy is made and cannot
   be read as Play, Resume, "Play on <place>" or Zone's "Play here" (this
-  device holds it): `src/words.ts`. `Checking` dims the choice as
+  device holds it): `src/phrases.ts`. `Checking` dims the choice as
   "Checking"; `Unavailable` keeps it, with the reason under the buttons:
   dimmed for `noRunner` and `notAllowed`, pressable for `notEnoughSpace`
   (with the size) and `noSource`, where Korri checks again. `NeedsPlugin`
@@ -243,7 +243,7 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   code, id or message of Korri's reaches the stage. `SaveCheck` replaces the
   save check's Confirm: "In use on zao" or "Save may not load", since when
   and each warning, Korri's Launch anyway and Cancel, focus and Back on
-  Cancel. `test/words.test.ts`.
+  Cancel. `test/failures.test.ts`.
 - `FocusGame` whenever the game in focus changes; the detail's More and
   `options` list `model.focusedGame.actions`.
 - Focus (contract 8.4): every target carries `focused`, `focusRegion` and a

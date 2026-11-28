@@ -16,7 +16,7 @@
  */
 import { describe, expect, test } from "bun:test"
 import { Play, play, scenario, SIZES, targets } from "./korri"
-import { blocked, inLine, left, takes, yielded } from "../src/words"
+import { blocked, inLine, left, takes, yielded } from "../src/phrases"
 
 const model = (name: string, at = 0) => scenario(name).models[at]
 const focus = (run: Play) => targets(run.view).find(entry => entry.focused === true)

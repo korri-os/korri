@@ -7,7 +7,7 @@
  */
 import { DISPLAY_ADVANCES, STRONG_ADVANCES, TEXT_ADVANCES } from "./measure"
 import { onForget } from "./memo"
-import { caps } from "./words"
+import { caps } from "./phrases"
 
 /** Kerning and rounding room: Slint shapes the line, the table only adds advances. */
 const SAFETY = 1.03

@@ -123,6 +123,8 @@ describe("Velvet's English is the owner's approved table", () => {
     expect(WORDS.failure({ code: "LaunchOptionNeedsSetup" })).toBe("One of this game's launch options needs setting up. Check launch settings.")
     expect(WORDS.failure({ code: "BusyElsewhere", device: "zao" })).toBe("zao is already playing a game.")
     expect(WORDS.failure({ code: "PublisherNotTrusted", publisher: "Fern Works" })).toBe("Trust Fern Works first, in settings under Plugins.")
+    // Several publishers to trust: Korri names none, so the sentence names them all.
+    expect(WORDS.failure({ code: "PublisherNotTrusted" })).toBe("Trust its publishers first, in settings under Plugins.")
     expect(WORDS.ended).toBe("Session ended")
     expect(WORDS.end({ code: "DeviceLost", device: "zao" })).toBe("Lost zao.")
     expect(WORDS.end({ code: "EndedOn", device: "zao" })).toBe("The game ended on zao.")
@@ -142,7 +144,7 @@ describe("Velvet's English is the owner's approved table", () => {
     expect(library(0, 1)).toBe("1 game is missing its files.")
     expect(library(0, 37)).toBe("37 games are missing their files.")
     expect(library(2, 1)).toBe("2 games need an app that isn't installed. 1 game is missing its files.")
-    expect(library(-4, Number.NaN)).toBe(WORDS.failure({ code: "Unexpected" }))
+    expect(library(1_204, 0)).toBe("1,204 games need an app that isn't installed.")
   })
   test("a value Korri leaves out reads as words, never as a gap", () => {
     expect(WORDS.failure({ code: "GamesUnreadable" })).toBe("Couldn't read the games on this device.")
@@ -158,7 +160,12 @@ describe("Velvet's English is the owner's approved table", () => {
     expect(WORDS.inUse(Date.UTC(2026, 10, 6, 12), undefined)).toBe("It's been open there since 6 Nov 2026. If you play here too, Korri asks which save to keep.")
     expect(WORDS.inUseOn(["zao", "Living room"])).toBe("In use on zao and Living room")
     expect(WORDS.inUseOn(["zao", "mini", "odin"])).toBe("In use on zao, mini and odin")
+    // A device Korri has no label for.
+    expect(WORDS.inUseOn([undefined])).toBe("In use on another device")
     expect(WORDS.inUseOn([""])).toBe("In use on another device")
+    expect(WORDS.inUseOn(["zao", undefined])).toBe("In use on zao and another device")
+    expect(WORDS.inUseOn([undefined, "zao", undefined])).toBe("In use on zao and 2 other devices")
+    expect(WORDS.inUseOn([undefined, undefined])).toBe("In use on 2 other devices")
   })
 })
 
@@ -174,8 +181,6 @@ describe("a code Velvet does not know", () => {
     expect(withStatus(problem("Teleport", { code: "Unexpected" })).curtain.heading).toBe("That didn't work")
     expect(withStatus({ _tag: "Ended", end: { code: "Vanished" }, gameId: "tide-pool" }).curtainLines).toEqual(["The game ended."])
     expect(WORDS.warning({ code: "Haunted" } as any)).toBe("It may not load here.")
-    // A status with no failure at all still draws a sentence.
-    expect(withStatus({ _tag: "Problem", attempt: "Start", canRetry: false }).curtainLines).toEqual(["Something went wrong. Try again."])
   })
 })
 

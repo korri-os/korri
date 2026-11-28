@@ -8,6 +8,8 @@
  * and nothing else: no calendar day, no midnight. Where there is nothing to
  * compare with, the fact is the UTC date. Velvet never works out a clock
  * time: the only clock on the stage is Korri's `clockLabel`.
+ *
+ * Korri's failures have their own words, by code, in src/words/.
  */
 
 const MINUTE = 60_000

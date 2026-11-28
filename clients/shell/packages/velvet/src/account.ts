@@ -24,7 +24,7 @@ import type {
 } from "../../../../../contracts/generated/surface"
 import { onForget } from "./memo"
 import { NONE, send, type Act, type ButtonSpec, type PanelSide, type RowSpec } from "./types"
-import { caps } from "./words"
+import { caps } from "./phrases"
 
 /** The light border around the code, in modules (ISO/IEC 18004 asks for four). */
 export const QUIET = 4

@@ -32,7 +32,7 @@ import { sortWords } from "./pages"
 import { onForget } from "./memo"
 import { ROW_FACT_LINES, TILE_RATIO, type Plan } from "./plan"
 import { NONE, send, type Act, type Direction, type Game, type Request, type SetState, type State } from "./types"
-import { ago, bytes, caps, games as gamesWords } from "./words"
+import { ago, bytes, caps, games as gamesWords } from "./phrases"
 
 // ---- The home's row ----
 

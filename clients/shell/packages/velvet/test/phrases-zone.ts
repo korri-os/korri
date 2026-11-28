@@ -1,10 +1,10 @@
 /**
- * Prints Velvet's words about time as JSON, for test/words.test.ts, which
+ * Prints Velvet's words about time as JSON, for test/phrases.test.ts, which
  * runs this file under several `TZ` values and expects the same words from
  * each. The last entry is not Velvet's: it is the local hour of one instant,
  * there to prove the zone under test took effect.
  */
-import { ago, dayOf, played, saved, within } from "../src/words"
+import { ago, dayOf, played, saved, within } from "../src/phrases"
 
 const NOW = Date.UTC(2026, 10, 11, 21, 47)
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR

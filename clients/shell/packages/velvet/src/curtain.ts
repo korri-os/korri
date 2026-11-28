@@ -38,7 +38,7 @@ import { shortKey } from "./pages"
 import type { Plan } from "./plan"
 import { question } from "./settings"
 import { NONE, send, seq, type Act, type Game, type State } from "./types"
-import { bytes, duration, saved } from "./words"
+import { bytes, duration, saved } from "./phrases"
 import { WORDS } from "./words/language"
 
 export interface CurtainButton {
@@ -156,9 +156,9 @@ function statusCurtain(state: State, model: Model): CurtainSpec | undefined {
     case "SaveCheck": {
       // The heading says where the save is open, else that it may not load; the words say
       // since when and each warning once.
-      const inUse = status.inUse ?? []
+      const inUse = status.inUse
       const since = inUse.reduce((first, entry) => Math.min(first, entry.since), Number.POSITIVE_INFINITY)
-      const words = [...(inUse.length === 0 ? [] : [WORDS.inUse(since, model.publishedAt)]), ...(status.warnings ?? []).map(WORDS.warning)]
+      const words = [...(inUse.length === 0 ? [] : [WORDS.inUse(since, model.publishedAt)]), ...status.warnings.map(WORDS.warning)]
       return {
         key: `savecheck:${status.gameId}`, kind: "ask", kicker: inUse.length === 0 ? WORDS.mayNotLoad : WORDS.inUseOn(inUse.map(entry => entry.device)), ...named(),
         words: [...new Set(words)], progress: NO_PROGRESS,
@@ -183,14 +183,14 @@ function statusCurtain(state: State, model: Model): CurtainSpec | undefined {
     case "Ended": {
       const dismiss = send({ _tag: "Dismiss" })
       return {
-        key: `ended:${status.end?.code ?? ""}`, kind: "problem", kicker: WORDS.ended, ...named(status.gameTitle),
+        key: `ended:${status.end.code}`, kind: "problem", kicker: WORDS.ended, ...named(status.gameTitle),
         words: [WORDS.end(status.end)], progress: NO_PROGRESS, buttons: [{ label: "Dismiss", act: dismiss }], first: 0, back: dismiss,
       }
     }
     case "Problem": {
       const dismiss = send({ _tag: "Dismiss" })
       return {
-        key: `problem:${status.attempt}:${status.failure?.code ?? ""}`, kind: "problem", kicker: WORDS.attempt(status.attempt), ...named(status.gameTitle),
+        key: `problem:${status.attempt}:${status.failure.code}`, kind: "problem", kicker: WORDS.attempt(status.attempt), ...named(status.gameTitle),
         words: [WORDS.failure(status.failure)], progress: NO_PROGRESS,
         buttons: [{ label: "Dismiss", act: dismiss }, ...(status.canRetry ? [{ label: "Try again", act: send({ _tag: "Retry" }) }] : [])], first: 0, back: dismiss,
       }

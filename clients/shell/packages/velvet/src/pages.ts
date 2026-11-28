@@ -28,12 +28,12 @@ import { gameById, sameQuery } from "./lists"
 import { onForget } from "./memo"
 import { actionRow, connectionLine, connectionWords, question, settingRows, wifiRows, WIFI_PASSWORD_MAX, WIFI_SSID_MAX, numberFits } from "./settings"
 import { NONE, send, seq, type Act, type ButtonSpec, type Entry, type GameplayValue, type PageRef, type PanelSpec, type RowSpec, type SheetKind, type State } from "./types"
-import { bytes, caps, duration, saved } from "./words"
+import { bytes, caps, duration, saved } from "./phrases"
 import { accountContent, drawable, entryById, offered, QUIET, stateLine, stateWord, waitingEntry, type AccountContent } from "./account"
 import { breakLines, capsWidth, DISPLAY_LINE, fitCaps, textWidth, type Fit } from "./fit"
 import { codeSlot, CODE_MODULE_PX, plan, type Plan } from "./plan"
 import { installSheet, installsLater, installsPage, laterRow, OPEN_INSTALLS } from "./installs"
-import { INSTALLS } from "./words"
+import { INSTALLS } from "./phrases"
 
 const run = (actionId: string): Act => send({ _tag: "RunAction", actionId })
 const head = (id: string, label: string): RowSpec => ({ id, kind: "head", label })

@@ -57,7 +57,7 @@ import type { CatalogQuery, SurfaceCatalog, SurfaceModel as Model } from "../../
 import { onForget } from "./memo"
 import { ROW_SLOTS, SHELF_SLOTS } from "./plan"
 import type { Game, Lists, Request, SetState, Want } from "./types"
-import { within } from "./words"
+import { within } from "./phrases"
 
 /** Korri's captions for its own two sections (the treaty's SurfaceGame.section); any other section is another device. */
 export const SECTION_CONTINUE = "Continue"
