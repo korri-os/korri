@@ -8,7 +8,9 @@ use std::{
     time::Duration,
 };
 
-use korri_surface_treaty::{SurfaceAction, SurfaceProgress, SurfaceStatus};
+use korri_surface_treaty::{
+    SurfaceAction, SurfaceAttempt, SurfaceFailure, SurfaceProgress, SurfaceStatus,
+};
 
 use super::{
     downloads::{is_active, is_stoppable, total_bytes},
@@ -67,10 +69,19 @@ enum Phase {
     Failed {
         launch: GatedLaunch,
         artifacts: Vec<ArtifactStatus>,
-        kicker: String,
-        reason: String,
+        attempt: SurfaceAttempt,
+        failure: SurfaceFailure,
         retry: RetryKind,
     },
+}
+
+/// Why the download gate stopped. A library korrid cannot read means
+/// downloads do not work right now.
+fn gate_failure(failure: &RpcFailure) -> SurfaceFailure {
+    match failure.code.as_str() {
+        "HostLibraryInvalid" => SurfaceFailure::DownloadsUnavailable,
+        _ => super::failure::surface_failure(failure, None),
+    }
 }
 
 fn is_ready(artifact: &ArtifactStatus) -> bool {
@@ -145,6 +156,7 @@ pub fn acquiring_status(
         SurfaceStatus::Busy {
             kicker,
             detail,
+            failure: None,
             progress,
             steps: None,
             // Back is the cancel on offer, as the portal's Back was.
@@ -277,6 +289,7 @@ impl AcquisitionGate {
         let busy = |kicker: String, detail: &str, launch: &GatedLaunch| SurfaceStatus::Busy {
             kicker,
             detail: Some(detail.into()),
+            failure: None,
             progress: None,
             steps: None,
             actions: None,
@@ -291,6 +304,7 @@ impl AcquisitionGate {
                 SurfaceStatus::Busy {
                     kicker: format!("Starting {}…", launch.game.title),
                     detail: Some("Checking what it needs".into()),
+                    failure: None,
                     progress: None,
                     steps: None,
                     decline_action_id: Some(cancel.id.clone()),
@@ -332,13 +346,13 @@ impl AcquisitionGate {
             }
             Phase::Failed {
                 launch,
-                kicker,
-                reason,
+                attempt,
+                failure,
                 retry,
                 ..
             } => SurfaceStatus::Problem {
-                kicker: kicker.clone(),
-                reason: reason.clone(),
+                attempt: *attempt,
+                failure: failure.clone(),
                 can_retry: *retry != RetryKind::None,
                 game_id: Some(launch.game.surface_id.clone()),
                 game_title: Some(launch.game.title.clone()),
@@ -379,16 +393,17 @@ impl AcquisitionGate {
         &self,
         launch: GatedLaunch,
         artifacts: Vec<ArtifactStatus>,
-        kicker: String,
+        attempt: SurfaceAttempt,
         failure: RpcFailure,
         retry: RetryKind,
     ) {
+        super::failure::journal(attempt, &failure);
         self.bump();
         self.publish(Phase::Failed {
             launch,
             artifacts,
-            kicker,
-            reason: failure.message,
+            attempt,
+            failure: gate_failure(&failure),
             retry,
         });
     }
@@ -412,14 +427,14 @@ impl AcquisitionGate {
             self.finish(&launch);
             return;
         }
-        if let Some((title, reason)) = artifacts.iter().find_map(|artifact| match &artifact.state {
-            ArtifactState::Failed { reason } => Some((artifact.title.clone(), reason.clone())),
+        if let Some(reason) = artifacts.iter().find_map(|artifact| match &artifact.state {
+            ArtifactState::Failed { reason } => Some(reason.clone()),
             _ => None,
         }) {
             self.failed(
                 launch,
                 artifacts,
-                format!("Couldn't download {title}"),
+                SurfaceAttempt::Download,
                 reason,
                 RetryKind::Start,
             );
@@ -465,7 +480,7 @@ impl AcquisitionGate {
                     self.failed(
                         launch,
                         artifacts,
-                        "Lost sight of the download".into(),
+                        SurfaceAttempt::Download,
                         failure,
                         RetryKind::Start,
                     );
@@ -522,7 +537,7 @@ impl AcquisitionGate {
                     self.failed(
                         launch,
                         artifacts,
-                        "Couldn't start the download".into(),
+                        SurfaceAttempt::Download,
                         failure,
                         RetryKind::Start,
                     );
@@ -551,7 +566,7 @@ impl AcquisitionGate {
                 self.failed(
                     launch,
                     Vec::new(),
-                    "Couldn't check for downloads".into(),
+                    SurfaceAttempt::CheckDownloads,
                     failure,
                     RetryKind::Check,
                 );
@@ -634,14 +649,13 @@ impl AcquisitionGate {
                 return;
             }
             if let AcquisitionOutcome::Err(failure) = result {
-                self.bump();
-                self.publish(Phase::Failed {
+                self.failed(
                     launch,
                     artifacts,
-                    kicker: "Couldn't cancel the download".into(),
-                    reason: failure.message,
-                    retry: RetryKind::None,
-                });
+                    SurfaceAttempt::CancelDownload,
+                    failure,
+                    RetryKind::None,
+                );
                 return;
             }
         }
@@ -809,5 +823,26 @@ impl AcquisitionGate {
         };
         self.leave_failed(launch, artifacts);
         true
+    }
+}
+
+#[cfg(test)]
+mod failure_tests {
+    use super::*;
+
+    /// On the download gate, a library korrid cannot read means downloads do
+    /// not work right now; elsewhere that code stays unexpected.
+    #[test]
+    fn an_unreadable_library_on_the_gate_is_downloads_unavailable() {
+        let failure = RpcFailure {
+            code: "HostLibraryInvalid".into(),
+            message: "installed game library is unavailable".into(),
+            cause: None,
+        };
+        assert_eq!(gate_failure(&failure), SurfaceFailure::DownloadsUnavailable);
+        assert_eq!(
+            super::super::failure::surface_failure(&failure, None),
+            SurfaceFailure::Unexpected
+        );
     }
 }

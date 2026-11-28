@@ -793,6 +793,218 @@ pub struct SurfaceSaveSide {
     pub image_url: Option<String>,
 }
 
+/// What the person tried when something did not work. A surface writes a
+/// failure's heading from it, in its own words.
+#[typeshare(serialized_as = "SurfaceAttemptWire")]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum SurfaceAttempt {
+    Start,
+    Resume,
+    End,
+    Cancel,
+    LoadLibrary,
+    CheckDownloads,
+    Download,
+    CancelDownload,
+    RemoveDownload,
+    Install,
+    CancelInstall,
+    ReadSaves,
+    UseSave,
+    Netplay,
+    Stream,
+    LeaveSession,
+    GameplayAction,
+    StreamControl,
+    RecoverSession,
+    Setup,
+}
+
+/// Why something did not work: one code for each situation a person can act
+/// on. A surface writes one sentence from the code and its values. Every value
+/// is safe to show: a device's name, a publisher's name, a count, a size.
+/// Korri keeps the raw message, ids, paths and exit status in its journal;
+/// none of them crosses. A surface that meets a code it does not know shows
+/// its `Unexpected` sentence.
+///
+/// - `BusyElsewhere`, `DeviceUnreachable`, `DeviceNotFound`,
+///   `NoNetplayRoute`, `CopyFailed`, `CoreVersionMismatch`: `device` is the
+///   other device's name.
+/// - `NotEnoughSpace`: `bytes` is how much more space is needed, when Korri
+///   knows it.
+/// - `PublisherNotTrusted`: `publisher` is the name the person trusts in
+///   Settings, under Plugins.
+/// - `LibraryIncomplete`: how many listed games need a runner that is not
+///   installed, and how many miss their files. At least one is above 0.
+/// - `GamesUnreadable`: `device` is the device whose games Korri could not
+///   read; absent for this device.
+/// - `Unexpected`: anything else. Korri has journaled what happened.
+#[typeshare(serialized_as = "SurfaceFailureWire")]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "code", rename_all_fields = "camelCase")]
+pub enum SurfaceFailure {
+    // Launch and route
+    GameNotInLibrary,
+    RunnerNotInstalled,
+    RunnerChoiceNeeded,
+    RunnerUnavailable,
+    RouteConflict,
+    GameFilesMissing,
+    StorageUnavailable,
+    LaunchSettingsInvalid,
+    SettingsChanged,
+    LaunchOptionNeedsSetup,
+    RunnerRefused,
+    AppMissing,
+    NeedsDownload,
+    // Starting and running
+    GameClosedAtStart,
+    GameDidNotStart,
+    ControllersUnavailable,
+    AnotherGameRunning,
+    AlreadyWatchingStream,
+    BusyElsewhere {
+        device: String,
+    },
+    SessionChanged,
+    NotYourSession,
+    SessionGone,
+    SessionStopping,
+    RecoveryBlocked,
+    WindowNotForward,
+    // Devices and streams
+    DeviceUnreachable {
+        device: String,
+    },
+    DeviceNotFound {
+        device: String,
+    },
+    ViewerFailed,
+    // Owner and saves
+    NeedsOwner,
+    OwnerChanged,
+    SavesUnavailable,
+    SavesSplit,
+    SaveFilesMissing,
+    SplitSidesMissing,
+    GameRunningForSaves,
+    // Downloads
+    DownloadInterrupted,
+    DownloadStalled,
+    DownloadCorrupt,
+    DownloadStorageUnavailable,
+    NotEnoughSpace {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bytes: Option<u64>,
+    },
+    UnpackFailed,
+    DownloadCancelled,
+    DownloadAddressRefused,
+    DownloadTooLarge,
+    DownloadNotAFile,
+    DownloadEmpty,
+    DownloadWrongSystem,
+    DownloadUnknown,
+    DownloadBusy,
+    DownloadsUnavailable,
+    GameRunningForDownload,
+    // Installs
+    InstalledNotInLibrary,
+    NoRepositoryOffers,
+    PluginCheckFailed,
+    PublisherNotTrusted {
+        publisher: String,
+    },
+    InstallSourceUnreachable,
+    InstallFailed,
+    // Netplay
+    NoNetplayRoute {
+        device: String,
+    },
+    CopyFailed {
+        device: String,
+    },
+    CoreVersionMismatch {
+        device: String,
+    },
+    InviteGone,
+    // Gameplay overlay
+    ActionsUnavailable,
+    ActionRefused,
+    StillStopping,
+    StreamControlChanged,
+    StreamControlRefused,
+    // Library
+    LibraryIncomplete {
+        games_without_runner: u32,
+        games_without_files: u32,
+    },
+    LibrarySettingsUnreadable,
+    GamesUnreadable {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        device: Option<String>,
+    },
+    PeersGamesUnreadable,
+    DevicesUnlisted,
+    LibraryUnreadable,
+    // Setup
+    SetupUnreadable,
+    NetworkJoinFailed,
+    NetworkScanFailed,
+    SetupUnsaved,
+    SetupRestartFailed,
+    RecoveryWordsNeeded,
+    // Last resort
+    KorriNotAnswering,
+    Unexpected,
+}
+
+/// How a live session this device played on ended (`Ended`). `device` is
+/// the other device's name.
+///
+/// - `DeviceLost`: this device lost its connection to `device`.
+/// - `EndedOn`: the game ended on `device`.
+#[typeshare(serialized_as = "SurfaceSessionEndWire")]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "code", rename_all_fields = "camelCase")]
+pub enum SurfaceSessionEnd {
+    DeviceLost { device: String },
+    EndedOn { device: String },
+}
+
+/// Why a save may not load, found by the save check before a launch
+/// (`SaveCheck`). `device` is absent where Korri has no name for the device.
+///
+/// - `OtherRelease`: the save is from another release of the game, played on
+///   `device`.
+/// - `OtherRunner`: the save was made by a different runner.
+/// - `RecordsNotArrived`: `device` reported saves whose records have not
+///   arrived yet. The launch can go on.
+#[typeshare(serialized_as = "SurfaceSaveWarningWire")]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "code", rename_all_fields = "camelCase")]
+pub enum SurfaceSaveWarning {
+    OtherRelease {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        device: Option<String>,
+    },
+    OtherRunner,
+    RecordsNotArrived {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        device: Option<String>,
+    },
+}
+
+/// A device that has this game's saves open now (`SaveCheck`). `since` is
+/// UTC epoch milliseconds, by that device's clock. Display only.
+#[typeshare]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SurfaceSaveInUse {
+    pub device: String,
+    pub since: f64,
+}
+
 /// Where the current launch stands. A cancellable `Busy` state carries its
 /// host-authorized actions. `Running` is informational; `Problem` offers
 /// recovery.
@@ -801,7 +1013,9 @@ pub struct SurfaceSaveSide {
 ///   presentation.
 /// - `Busy`: work is under way. `kicker` is a short, calm headline
 ///   ("Starting…"). `detail` is optional progress detail, never an error code
-///   or raw output. `progress` is measured progress when the work has a known
+///   or raw output. `failure` is a failure the work met and goes on past,
+///   such as a refused cancel; the surface words it as it words a `Problem`'s.
+///   `progress` is measured progress when the work has a known
 ///   position; without it the work has no known end. `steps` names a
 ///   launch's steps and the one running now, when the work is a launch.
 ///   `actions` are supplied by the host for this work, such as real
@@ -813,21 +1027,27 @@ pub struct SurfaceSaveSide {
 ///   reports the chosen one through `RunAction`. `declineActionId` is the id
 ///   of the action that declines; Korri sets it on every `Confirm` that has
 ///   one, and a surface puts its cursor there first.
-/// - `declineActionId` on `Busy`, `ChooseSave` and `Paused`, and on
-///   `Confirm`: the id of the action that backs out. A surface's Back runs
-///   it, when present, before its own Back handling. Surfaces never infer
-///   meaning from action ids. `Busy` without `declineActionId`: Back is
+/// - `declineActionId` on `Busy`, `ChooseSave`, `SaveCheck` and `Paused`,
+///   and on `Confirm`: the id of the action that backs out. A surface's Back
+///   runs it, when present, before its own Back handling. Surfaces never
+///   infer meaning from action ids. `Busy` without `declineActionId`: Back is
 ///   swallowed. `Confirm` without `declineActionId`: nothing to decline;
 ///   Back goes to the surface's own handling.
 /// - `ChooseSave`: a save split needs a choice before this game can launch.
 ///   Side action ids go unchanged to `RunAction`. At least two sides.
+/// - `SaveCheck`: the save check before a launch found something the person
+///   should know first. `inUse` lists the devices that have this game's saves
+///   open now; `warnings` says why a save may not load. At least one of the
+///   two is not empty. `actions` launches anyway or cancels, through
+///   `RunAction`.
 /// - `Running`: a launch is live. `gameId` is present when Korri knows which.
 /// - `Paused`: this device plays on another device's live session, and that
 ///   device has paused it. Korri hides the stream until it resumes.
-/// - `Ended`: the live session this device played on has ended. `reason` is
-///   finished, user-facing copy. Acknowledge it with `Dismiss`.
-/// - `Problem`: something did not work, in plain language. `reason` is
-///   already user-facing copy. `gameId` and `gameTitle` name the game the
+/// - `Ended`: the live session this device played on has ended; `end` says
+///   how. Acknowledge it with `Dismiss`.
+/// - `Problem`: something did not work. `attempt` is what the person tried
+///   and `failure` is why; the surface writes both in its own words. Neither
+///   carries Korri's English. `gameId` and `gameTitle` name the game the
 ///   failure belongs to, when it belongs to exactly one.
 #[typeshare(serialized_as = "SurfaceStatusWire")]
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -838,6 +1058,8 @@ pub enum SurfaceStatus {
         kicker: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         detail: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        failure: Option<SurfaceFailure>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         progress: Option<SurfaceProgress>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -869,6 +1091,14 @@ pub enum SurfaceStatus {
         decline_action_id: Option<String>,
         sides: Vec<SurfaceSaveSide>,
     },
+    SaveCheck {
+        game_id: String,
+        in_use: Vec<SurfaceSaveInUse>,
+        warnings: Vec<SurfaceSaveWarning>,
+        actions: Vec<SurfaceAction>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        decline_action_id: Option<String>,
+    },
     Running {
         kicker: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -885,16 +1115,15 @@ pub enum SurfaceStatus {
         game_id: Option<String>,
     },
     Ended {
-        kicker: String,
-        reason: String,
+        end: SurfaceSessionEnd,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         game_id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         game_title: Option<String>,
     },
     Problem {
-        kicker: String,
-        reason: String,
+        attempt: SurfaceAttempt,
+        failure: SurfaceFailure,
         can_retry: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         game_id: Option<String>,
@@ -2264,6 +2493,7 @@ mod tests {
             serde_json::to_value(SurfaceStatus::Busy {
                 kicker: "Checking saves…".into(),
                 detail: None,
+                failure: None,
                 progress: None,
                 steps: None,
                 actions: Some(vec![SurfaceAction::new("saves:cancel", "Cancel", true)]),
@@ -2279,6 +2509,7 @@ mod tests {
             serde_json::to_value(SurfaceStatus::Busy {
                 kicker: "Starting Anguna…".into(),
                 detail: None,
+                failure: None,
                 progress: None,
                 steps: Some(SurfaceSteps {
                     labels: vec!["Checking saves".into(), "Starting RetroArch".into()],
@@ -2425,17 +2656,6 @@ mod tests {
 
     #[test]
     fn ported_types_keep_their_json() {
-        let status = SurfaceStatus::Problem {
-            kicker: "k".into(),
-            reason: "r".into(),
-            can_retry: false,
-            game_id: Some("g".into()),
-            game_title: None,
-        };
-        assert_eq!(
-            serde_json::to_value(&status).unwrap(),
-            json!({"_tag": "Problem", "kicker": "k", "reason": "r", "canRetry": false, "gameId": "g"})
-        );
         assert_eq!(
             serde_json::to_value(SurfacePresentation::catalog()).unwrap(),
             json!({"kind": "catalog"})
@@ -2690,6 +2910,448 @@ mod tests {
                 request
             );
         }
+    }
+
+    /// The TypeScript that typeshare.toml spells for `name`.
+    fn wire(name: &str) -> &'static str {
+        let prefix = format!("{name} = '");
+        include_str!("../typeshare.toml")
+            .lines()
+            .find_map(|line| line.strip_prefix(prefix.as_str()))
+            .and_then(|rest| rest.strip_suffix('\''))
+            .unwrap_or_else(|| panic!("typeshare.toml has no {name}"))
+    }
+
+    /// Each value with the TypeScript member its wire spells for it, in
+    /// declaration order. Each member's fields are the JSON's keys.
+    fn check_tagged_wire<T: Serialize>(name: &str, members: &[(T, &str)]) {
+        let spelled: Vec<&str> = members.iter().map(|(_, member)| *member).collect();
+        assert_eq!(wire(name), spelled.join(" | "), "{name}");
+        for (value, member) in members {
+            let json = serde_json::to_value(value).unwrap();
+            let object = json.as_object().unwrap();
+            let code = object["code"].as_str().unwrap();
+            assert!(
+                member.starts_with(&format!("{{ code: \"{code}\"")),
+                "{member}"
+            );
+            let mut fields: Vec<String> = member
+                .trim_start_matches('{')
+                .trim_end_matches('}')
+                .split(';')
+                .skip(1)
+                .map(|field| {
+                    field
+                        .split(':')
+                        .next()
+                        .unwrap()
+                        .trim()
+                        .trim_end_matches('?')
+                        .into()
+                })
+                .collect();
+            let mut keys: Vec<String> = object
+                .keys()
+                .filter(|key| *key != "code")
+                .cloned()
+                .collect();
+            fields.sort();
+            keys.sort();
+            assert_eq!(fields, keys, "{member}");
+        }
+    }
+
+    /// Adding a `SurfaceFailure` fails to compile here until it is listed in
+    /// `every_failure` and spelled in typeshare.toml.
+    fn listed(failure: &SurfaceFailure) {
+        use SurfaceFailure::*;
+        match failure {
+            GameNotInLibrary
+            | RunnerNotInstalled
+            | RunnerChoiceNeeded
+            | RunnerUnavailable
+            | RouteConflict
+            | GameFilesMissing
+            | StorageUnavailable
+            | LaunchSettingsInvalid
+            | SettingsChanged
+            | LaunchOptionNeedsSetup
+            | RunnerRefused
+            | AppMissing
+            | NeedsDownload
+            | GameClosedAtStart
+            | GameDidNotStart
+            | ControllersUnavailable
+            | AnotherGameRunning
+            | AlreadyWatchingStream
+            | BusyElsewhere { .. }
+            | SessionChanged
+            | NotYourSession
+            | SessionGone
+            | SessionStopping
+            | RecoveryBlocked
+            | WindowNotForward
+            | DeviceUnreachable { .. }
+            | DeviceNotFound { .. }
+            | ViewerFailed
+            | NeedsOwner
+            | OwnerChanged
+            | SavesUnavailable
+            | SavesSplit
+            | SaveFilesMissing
+            | SplitSidesMissing
+            | GameRunningForSaves
+            | DownloadInterrupted
+            | DownloadStalled
+            | DownloadCorrupt
+            | DownloadStorageUnavailable
+            | NotEnoughSpace { .. }
+            | UnpackFailed
+            | DownloadCancelled
+            | DownloadAddressRefused
+            | DownloadTooLarge
+            | DownloadNotAFile
+            | DownloadEmpty
+            | DownloadWrongSystem
+            | DownloadUnknown
+            | DownloadBusy
+            | DownloadsUnavailable
+            | GameRunningForDownload
+            | InstalledNotInLibrary
+            | NoRepositoryOffers
+            | PluginCheckFailed
+            | PublisherNotTrusted { .. }
+            | InstallSourceUnreachable
+            | InstallFailed
+            | NoNetplayRoute { .. }
+            | CopyFailed { .. }
+            | CoreVersionMismatch { .. }
+            | InviteGone
+            | ActionsUnavailable
+            | ActionRefused
+            | StillStopping
+            | StreamControlChanged
+            | StreamControlRefused
+            | LibraryIncomplete { .. }
+            | LibrarySettingsUnreadable
+            | GamesUnreadable { .. }
+            | PeersGamesUnreadable
+            | DevicesUnlisted
+            | LibraryUnreadable
+            | SetupUnreadable
+            | NetworkJoinFailed
+            | NetworkScanFailed
+            | SetupUnsaved
+            | SetupRestartFailed
+            | RecoveryWordsNeeded
+            | KorriNotAnswering
+            | Unexpected => {}
+        }
+    }
+
+    fn every_failure() -> Vec<(SurfaceFailure, &'static str)> {
+        use SurfaceFailure::*;
+        let device = || "zao".to_string();
+        let unit = |failure: SurfaceFailure| {
+            let code = serde_json::to_value(&failure).unwrap()["code"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            (failure, &*format!("{{ code: \"{code}\" }}").leak())
+        };
+        vec![
+            unit(GameNotInLibrary),
+            unit(RunnerNotInstalled),
+            unit(RunnerChoiceNeeded),
+            unit(RunnerUnavailable),
+            unit(RouteConflict),
+            unit(GameFilesMissing),
+            unit(StorageUnavailable),
+            unit(LaunchSettingsInvalid),
+            unit(SettingsChanged),
+            unit(LaunchOptionNeedsSetup),
+            unit(RunnerRefused),
+            unit(AppMissing),
+            unit(NeedsDownload),
+            unit(GameClosedAtStart),
+            unit(GameDidNotStart),
+            unit(ControllersUnavailable),
+            unit(AnotherGameRunning),
+            unit(AlreadyWatchingStream),
+            (
+                BusyElsewhere { device: device() },
+                r#"{ code: "BusyElsewhere"; device: string }"#,
+            ),
+            unit(SessionChanged),
+            unit(NotYourSession),
+            unit(SessionGone),
+            unit(SessionStopping),
+            unit(RecoveryBlocked),
+            unit(WindowNotForward),
+            (
+                DeviceUnreachable { device: device() },
+                r#"{ code: "DeviceUnreachable"; device: string }"#,
+            ),
+            (
+                DeviceNotFound { device: device() },
+                r#"{ code: "DeviceNotFound"; device: string }"#,
+            ),
+            unit(ViewerFailed),
+            unit(NeedsOwner),
+            unit(OwnerChanged),
+            unit(SavesUnavailable),
+            unit(SavesSplit),
+            unit(SaveFilesMissing),
+            unit(SplitSidesMissing),
+            unit(GameRunningForSaves),
+            unit(DownloadInterrupted),
+            unit(DownloadStalled),
+            unit(DownloadCorrupt),
+            unit(DownloadStorageUnavailable),
+            (
+                NotEnoughSpace {
+                    bytes: Some(4_700_000_000),
+                },
+                r#"{ code: "NotEnoughSpace"; bytes?: number }"#,
+            ),
+            unit(UnpackFailed),
+            unit(DownloadCancelled),
+            unit(DownloadAddressRefused),
+            unit(DownloadTooLarge),
+            unit(DownloadNotAFile),
+            unit(DownloadEmpty),
+            unit(DownloadWrongSystem),
+            unit(DownloadUnknown),
+            unit(DownloadBusy),
+            unit(DownloadsUnavailable),
+            unit(GameRunningForDownload),
+            unit(InstalledNotInLibrary),
+            unit(NoRepositoryOffers),
+            unit(PluginCheckFailed),
+            (
+                PublisherNotTrusted {
+                    publisher: "korri".into(),
+                },
+                r#"{ code: "PublisherNotTrusted"; publisher: string }"#,
+            ),
+            unit(InstallSourceUnreachable),
+            unit(InstallFailed),
+            (
+                NoNetplayRoute { device: device() },
+                r#"{ code: "NoNetplayRoute"; device: string }"#,
+            ),
+            (
+                CopyFailed { device: device() },
+                r#"{ code: "CopyFailed"; device: string }"#,
+            ),
+            (
+                CoreVersionMismatch { device: device() },
+                r#"{ code: "CoreVersionMismatch"; device: string }"#,
+            ),
+            unit(InviteGone),
+            unit(ActionsUnavailable),
+            unit(ActionRefused),
+            unit(StillStopping),
+            unit(StreamControlChanged),
+            unit(StreamControlRefused),
+            (
+                LibraryIncomplete {
+                    games_without_runner: 2,
+                    games_without_files: 0,
+                },
+                r#"{ code: "LibraryIncomplete"; gamesWithoutRunner: number; gamesWithoutFiles: number }"#,
+            ),
+            unit(LibrarySettingsUnreadable),
+            (
+                GamesUnreadable {
+                    device: Some(device()),
+                },
+                r#"{ code: "GamesUnreadable"; device?: string }"#,
+            ),
+            unit(PeersGamesUnreadable),
+            unit(DevicesUnlisted),
+            unit(LibraryUnreadable),
+            unit(SetupUnreadable),
+            unit(NetworkJoinFailed),
+            unit(NetworkScanFailed),
+            unit(SetupUnsaved),
+            unit(SetupRestartFailed),
+            unit(RecoveryWordsNeeded),
+            unit(KorriNotAnswering),
+            unit(Unexpected),
+        ]
+    }
+
+    /// The JSON that typeshare.toml's failure wires spell: one `code` per
+    /// situation, display-safe values beside it, camelCase.
+    #[test]
+    fn failure_wires() {
+        let failures = every_failure();
+        for (failure, _) in &failures {
+            listed(failure);
+            let json = serde_json::to_value(failure).unwrap();
+            assert_eq!(
+                &serde_json::from_value::<SurfaceFailure>(json).unwrap(),
+                failure
+            );
+        }
+        check_tagged_wire("SurfaceFailureWire", &failures);
+        assert_eq!(
+            serde_json::to_value(SurfaceFailure::NotEnoughSpace { bytes: None }).unwrap(),
+            json!({"code": "NotEnoughSpace"})
+        );
+        assert_eq!(
+            serde_json::to_value(SurfaceFailure::LibraryIncomplete {
+                games_without_runner: 1,
+                games_without_files: 3,
+            })
+            .unwrap(),
+            json!({"code": "LibraryIncomplete", "gamesWithoutRunner": 1, "gamesWithoutFiles": 3})
+        );
+        assert_eq!(
+            serde_json::to_value(SurfaceFailure::GamesUnreadable { device: None }).unwrap(),
+            json!({"code": "GamesUnreadable"})
+        );
+        check_tagged_wire(
+            "SurfaceSessionEndWire",
+            &[
+                (
+                    SurfaceSessionEnd::DeviceLost {
+                        device: "zao".into(),
+                    },
+                    r#"{ code: "DeviceLost"; device: string }"#,
+                ),
+                (
+                    SurfaceSessionEnd::EndedOn {
+                        device: "zao".into(),
+                    },
+                    r#"{ code: "EndedOn"; device: string }"#,
+                ),
+            ],
+        );
+        check_tagged_wire(
+            "SurfaceSaveWarningWire",
+            &[
+                (
+                    SurfaceSaveWarning::OtherRelease {
+                        device: Some("zao".into()),
+                    },
+                    r#"{ code: "OtherRelease"; device?: string }"#,
+                ),
+                (
+                    SurfaceSaveWarning::OtherRunner,
+                    r#"{ code: "OtherRunner" }"#,
+                ),
+                (
+                    SurfaceSaveWarning::RecordsNotArrived {
+                        device: Some("zao".into()),
+                    },
+                    r#"{ code: "RecordsNotArrived"; device?: string }"#,
+                ),
+            ],
+        );
+        assert_eq!(
+            serde_json::to_value(SurfaceSaveWarning::RecordsNotArrived { device: None }).unwrap(),
+            json!({"code": "RecordsNotArrived"})
+        );
+        let attempts = [
+            SurfaceAttempt::Start,
+            SurfaceAttempt::Resume,
+            SurfaceAttempt::End,
+            SurfaceAttempt::Cancel,
+            SurfaceAttempt::LoadLibrary,
+            SurfaceAttempt::CheckDownloads,
+            SurfaceAttempt::Download,
+            SurfaceAttempt::CancelDownload,
+            SurfaceAttempt::RemoveDownload,
+            SurfaceAttempt::Install,
+            SurfaceAttempt::CancelInstall,
+            SurfaceAttempt::ReadSaves,
+            SurfaceAttempt::UseSave,
+            SurfaceAttempt::Netplay,
+            SurfaceAttempt::Stream,
+            SurfaceAttempt::LeaveSession,
+            SurfaceAttempt::GameplayAction,
+            SurfaceAttempt::StreamControl,
+            SurfaceAttempt::RecoverSession,
+            SurfaceAttempt::Setup,
+        ];
+        let spelled: Vec<String> = attempts
+            .iter()
+            .map(|attempt| serde_json::to_value(attempt).unwrap().to_string())
+            .collect();
+        assert_eq!(wire("SurfaceAttemptWire"), spelled.join(" | "));
+    }
+
+    /// The JSON of the statuses that carry a failure, an end or a save check,
+    /// as typeshare.toml's `SurfaceStatusWire` spells it.
+    #[test]
+    fn failure_status_wire() {
+        let problem = SurfaceStatus::Problem {
+            attempt: SurfaceAttempt::Start,
+            failure: SurfaceFailure::BusyElsewhere {
+                device: "zao".into(),
+            },
+            can_retry: false,
+            game_id: Some("g".into()),
+            game_title: None,
+        };
+        let wire = json!({"_tag": "Problem", "attempt": "Start",
+            "failure": {"code": "BusyElsewhere", "device": "zao"}, "canRetry": false, "gameId": "g"});
+        assert_eq!(serde_json::to_value(&problem).unwrap(), wire);
+        assert_eq!(
+            serde_json::from_value::<SurfaceStatus>(wire).unwrap(),
+            problem
+        );
+        let ended = SurfaceStatus::Ended {
+            end: SurfaceSessionEnd::EndedOn {
+                device: "zao".into(),
+            },
+            game_id: None,
+            game_title: Some("Wario Land 4".into()),
+        };
+        let wire = json!({"_tag": "Ended", "end": {"code": "EndedOn", "device": "zao"},
+            "gameTitle": "Wario Land 4"});
+        assert_eq!(serde_json::to_value(&ended).unwrap(), wire);
+        assert_eq!(
+            serde_json::from_value::<SurfaceStatus>(wire).unwrap(),
+            ended
+        );
+        let busy = SurfaceStatus::Busy {
+            kicker: "Cancelling launch…".into(),
+            detail: None,
+            failure: Some(SurfaceFailure::KorriNotAnswering),
+            progress: None,
+            steps: None,
+            actions: None,
+            decline_action_id: None,
+            game_id: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&busy).unwrap(),
+            json!({"_tag": "Busy", "kicker": "Cancelling launch…",
+                "failure": {"code": "KorriNotAnswering"}})
+        );
+        let check = SurfaceStatus::SaveCheck {
+            game_id: "g".into(),
+            in_use: vec![SurfaceSaveInUse {
+                device: "zao".into(),
+                since: 1_700_000_000_000.0,
+            }],
+            warnings: vec![SurfaceSaveWarning::OtherRunner],
+            actions: vec![SurfaceAction::new("saves:launch", "Launch anyway", true)],
+            decline_action_id: Some("saves:cancel".into()),
+        };
+        let wire = json!({"_tag": "SaveCheck", "gameId": "g",
+            "inUse": [{"device": "zao", "since": 1_700_000_000_000.0}],
+            "warnings": [{"code": "OtherRunner"}],
+            "actions": [{"id": "saves:launch", "label": "Launch anyway", "enabled": true}],
+            "declineActionId": "saves:cancel"});
+        assert_eq!(serde_json::to_value(&check).unwrap(), wire);
+        assert_eq!(
+            serde_json::from_value::<SurfaceStatus>(wire).unwrap(),
+            check
+        );
     }
 
     #[test]

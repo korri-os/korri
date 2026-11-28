@@ -5,13 +5,15 @@
 use std::sync::{Arc, Mutex};
 
 use korri_surface_treaty::{
-    SurfaceNetwork, SurfaceNetworkConnection, SurfaceWifi, SurfaceWifiAttempt, SurfaceWifiNetwork,
+    SurfaceAttempt, SurfaceFailure, SurfaceNetwork, SurfaceNetworkConnection, SurfaceWifi,
+    SurfaceWifiAttempt, SurfaceWifiNetwork,
 };
 
 use super::{korrid::Korrid, Notify};
 use crate::{
     network::{NetworkConnection, NetworkSnapshot, NetworkStatusOutcome, Wifi, WifiAttempt},
     onboarding::OnboardingStatusOutcome,
+    RpcFailure,
 };
 
 fn attempt_from(attempt: &WifiAttempt) -> SurfaceWifiAttempt {
@@ -71,7 +73,16 @@ pub fn network_from(snapshot: &NetworkSnapshot) -> SurfaceNetwork {
 pub struct NetworkOnboardingState {
     pub network: Option<SurfaceNetwork>,
     pub onboarding_needed: Option<bool>,
-    pub problem: Option<String>,
+    /// Setup's own failure; it outranks the launch status (`root.rs`).
+    pub problem: Option<SurfaceFailure>,
+}
+
+/// Set setup's problem, journaling korrid's failure when it first shows.
+fn set_problem(state: &mut NetworkOnboardingState, failure: SurfaceFailure, cause: &RpcFailure) {
+    if state.problem.as_ref() != Some(&failure) {
+        super::failure::journal(SurfaceAttempt::Setup, cause);
+    }
+    state.problem = Some(failure);
 }
 
 const FAILURE: &str = "Could not change the network or save setup progress. Try again.";
@@ -291,8 +302,8 @@ impl NetworkOnboarding {
                         OnboardingStatusOutcome::Ok(status) => {
                             state.onboarding_needed = Some(status.needed)
                         }
-                        OnboardingStatusOutcome::Err(_) => {
-                            state.problem = Some("Could not read setup progress. Try again.".into())
+                        OnboardingStatusOutcome::Err(failure) => {
+                            set_problem(state, SurfaceFailure::SetupUnreadable, failure)
                         }
                     }
                 }
@@ -345,8 +356,8 @@ impl NetworkOnboarding {
         if self.lock().generation == current {
             self.publish(|state| match &outcome {
                 NetworkStatusOutcome::Ok(snapshot) => state.network = Some(network_from(snapshot)),
-                NetworkStatusOutcome::Err(_) => {
-                    state.problem = Some("Could not join the network. Scan and try again.".into());
+                NetworkStatusOutcome::Err(failure) => {
+                    set_problem(state, SurfaceFailure::NetworkJoinFailed, failure);
                     if let (Some(network), Some(ssid)) = (&state.network, &ssid) {
                         if let Some(next) = with_attempt(
                             network,
@@ -405,8 +416,8 @@ impl NetworkOnboarding {
             }
             this.publish(|state| match &outcome {
                 NetworkStatusOutcome::Ok(snapshot) => state.network = Some(network_from(snapshot)),
-                NetworkStatusOutcome::Err(_) => {
-                    state.problem = Some("Could not scan for networks. Try again.".into())
+                NetworkStatusOutcome::Err(failure) => {
+                    set_problem(state, SurfaceFailure::NetworkScanFailed, failure)
                 }
             });
             {
@@ -428,7 +439,7 @@ impl NetworkOnboarding {
 
     /// Finishing or restarting setup is independent of a radio scan. One
     /// command at a time; a reply from an older command is dropped.
-    fn change_onboarding(self: &Arc<Self>, restart: bool, failure: &'static str) {
+    fn change_onboarding(self: &Arc<Self>, restart: bool, failure: SurfaceFailure) {
         let current = {
             let mut inner = self.lock();
             if inner.finishing {
@@ -459,19 +470,21 @@ impl NetworkOnboarding {
                 // when the person confirms its recovery words. No surface
                 // shows them yet, so Korri says where setup ends instead.
                 OnboardingStatusOutcome::Err(refused) if refused.code == "RecoveryWordsNeeded" => {
-                    state.problem = Some(refused.message.clone())
+                    set_problem(state, SurfaceFailure::RecoveryWordsNeeded, refused)
                 }
-                OnboardingStatusOutcome::Err(_) => state.problem = Some(failure.into()),
+                OnboardingStatusOutcome::Err(refused) => {
+                    set_problem(state, failure.clone(), refused)
+                }
             });
             this.lock().finishing = false;
         });
     }
 
     pub fn finish_onboarding(self: &Arc<Self>) {
-        self.change_onboarding(false, "Could not save setup progress. Try again.");
+        self.change_onboarding(false, SurfaceFailure::SetupUnsaved);
     }
     pub fn restart_onboarding(self: &Arc<Self>) {
-        self.change_onboarding(true, "Could not restart setup. Try again.");
+        self.change_onboarding(true, SurfaceFailure::SetupRestartFailed);
     }
     pub fn dismiss_problem(&self) {
         self.publish(|state| state.problem = None);

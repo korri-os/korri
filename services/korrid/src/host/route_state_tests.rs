@@ -773,6 +773,23 @@ async fn a_game_without_a_runner_blocks_only_itself() {
         json!({"_tag": "RunnerNotInstalled"}),
         "{refused}"
     );
+    // A game the library does not hold is that situation, whichever code
+    // the route read reports it with.
+    let unknown = rpc(
+        &app,
+        "app.session.prepare",
+        json!({"gameId": "never-added"}),
+    )
+    .await;
+    assert_eq!(unknown["_tag"], "Err", "{unknown}");
+    assert_eq!(
+        crate::surface::failure::surface_failure(
+            &serde_json::from_value(unknown["payload"].clone()).unwrap(),
+            None
+        ),
+        korri_surface_treaty::SurfaceFailure::GameNotInLibrary,
+        "{unknown}"
+    );
     let started = rpc(&app, "app.session.prepare", json!({"gameId": GAME})).await;
     assert_eq!(started["_tag"], "Ok", "{started}");
     let status = rpc(&app, "app.session.status", json!({})).await;

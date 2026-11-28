@@ -4,8 +4,8 @@
 //! outcome or an error code. Anything Korri cannot honestly report is absent.
 
 use korri_surface_treaty::{
-    SurfaceAction, SurfaceGame, SurfaceGameDownload, SurfaceLaunchLocation, SurfaceMedia,
-    SurfaceStatus, SurfaceTrue,
+    SurfaceAction, SurfaceAttempt, SurfaceFailure, SurfaceGame, SurfaceGameDownload,
+    SurfaceLaunchLocation, SurfaceMedia, SurfaceStatus, SurfaceTrue,
 };
 
 use super::{
@@ -474,6 +474,7 @@ fn busy(kicker: String, detail: Option<String>, game_id: Option<String>) -> Surf
     SurfaceStatus::Busy {
         kicker,
         detail,
+        failure: None,
         progress: None,
         steps: None,
         actions: None,
@@ -482,10 +483,10 @@ fn busy(kicker: String, detail: Option<String>, game_id: Option<String>) -> Surf
     }
 }
 
-fn problem(kicker: impl Into<String>, reason: impl Into<String>, can_retry: bool) -> SurfaceStatus {
+fn problem(attempt: SurfaceAttempt, failure: SurfaceFailure, can_retry: bool) -> SurfaceStatus {
     SurfaceStatus::Problem {
-        kicker: kicker.into(),
-        reason: reason.into(),
+        attempt,
+        failure,
         can_retry,
         game_id: None,
         game_title: None,
@@ -506,11 +507,11 @@ pub fn status_from(state: &LaunchablesState) -> SurfaceStatus {
         _ => None,
     };
     let game_id = status_game_id(loaded, subject.as_ref());
-    let notice_message = loaded
+    let notice_failure = loaded
         .content
         .notice
         .as_ref()
-        .map(|notice| notice.message().to_owned());
+        .map(|notice| notice.failure().clone());
     match &loaded.phase {
         Phase::Preparing { title, .. } => busy(
             format!("Preparing {title}…"),
@@ -532,9 +533,10 @@ pub fn status_from(state: &LaunchablesState) -> SurfaceStatus {
         ),
         Phase::Choosing { choices } => SurfaceStatus::Busy {
             kicker: format!("{} launches are starting", choices.len()),
-            detail: Some(
-                notice_message.unwrap_or_else(|| "Cancel each launch you do not want.".into()),
-            ),
+            detail: notice_failure
+                .is_none()
+                .then(|| "Cancel each launch you do not want.".into()),
+            failure: notice_failure,
             progress: None,
             steps: None,
             actions: Some(
@@ -601,13 +603,14 @@ pub fn status_from(state: &LaunchablesState) -> SurfaceStatus {
             } else {
                 format!("Starting {title}…")
             },
-            detail: Some(notice_message.unwrap_or_else(|| {
+            detail: notice_failure.is_none().then(|| {
                 if *cancelling {
                     "Waiting for the exact launch to end".into()
                 } else {
                     "Opening your session".into()
                 }
-            })),
+            }),
+            failure: notice_failure,
             progress: None,
             steps: None,
             actions: Some(vec![SurfaceAction::new(
@@ -630,8 +633,8 @@ pub fn status_from(state: &LaunchablesState) -> SurfaceStatus {
             None,
         ),
         Phase::Recovery => problem(
-            "Launch recovery needed",
-            notice_message.unwrap_or_default(),
+            SurfaceAttempt::RecoverSession,
+            notice_failure.unwrap_or(SurfaceFailure::Unexpected),
             true,
         ),
         Phase::Ready => {
@@ -644,15 +647,17 @@ pub fn status_from(state: &LaunchablesState) -> SurfaceStatus {
                 None => None,
             };
             if let Some(failure) = failure {
-                let reason: Vec<String> = [
-                    notice_message,
-                    Some(format!("{}: {}", failure.code, failure.message)),
-                ]
-                .into_iter()
-                .flatten()
-                .filter(|part| !part.is_empty())
-                .collect();
-                return problem("Live session recovery needed", reason.join(" · "), true);
+                // The failed read is the problem now; a notice beside it
+                // waits until the read recovers.
+                return problem(
+                    SurfaceAttempt::RecoverSession,
+                    super::failure::surface_failure(
+                        failure,
+                        super::launchables::state::streamed_host(&loaded.content.entries)
+                            .as_deref(),
+                    ),
+                    true,
+                );
             }
             match &loaded.content.notice {
                 None => SurfaceStatus::Browsing,
@@ -666,21 +671,16 @@ pub fn status_from(state: &LaunchablesState) -> SurfaceStatus {
 fn problem_from_notice(notice: &LaunchNotice, game_id: Option<String>) -> SurfaceStatus {
     // Nothing about the failure changed, so an immediate second attempt would
     // fail identically; the user acknowledges instead.
-    let reason = notice.message().to_owned();
-    match notice {
-        LaunchNotice::Catalog { .. } => problem("Catalog problem", reason, false),
-        LaunchNotice::Stop { .. } => problem("Couldn't end the session", reason, false),
-        LaunchNotice::Action { .. } => problem("Operation failed", reason, false),
-        LaunchNotice::Launch { subject, .. } => SurfaceStatus::Problem {
-            kicker: match subject {
-                Some(subject) => format!("Couldn't start {}", subject.title),
-                None => "Couldn't start".into(),
-            },
-            reason,
-            can_retry: false,
-            game_id: subject.as_ref().and(game_id),
-            game_title: subject.as_ref().map(|subject| subject.title.clone()),
-        },
+    let subject = match notice {
+        LaunchNotice::Launch { subject, .. } => subject.as_ref(),
+        _ => None,
+    };
+    SurfaceStatus::Problem {
+        attempt: notice.attempt(),
+        failure: notice.failure().clone(),
+        can_retry: false,
+        game_id: subject.and(game_id),
+        game_title: subject.map(|subject| subject.title.clone()),
     }
 }
 

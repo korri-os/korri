@@ -3,12 +3,14 @@
 //! never inspects an RPC payload directly.
 
 use super::fold::{fold_game_copies, GameCopy};
+use crate::surface::failure::{journal, surface_failure};
 use crate::{
     game_routes::SelectedGameLaunchOutcome, launcher::LocalGame, stream_play::StreamPlayEnded,
     ActiveSession, CatalogSnapshotOutcome, Game, InitialHandoff, LocalGamesListOutcome,
     PeerListOutcome, PeerListState, PendingLaunchPhase, RpcFailure, SessionEndOutcome,
     SessionPrepared, SessionStatus, SessionStatusOutcome,
 };
+use korri_surface_treaty::{SurfaceAttempt, SurfaceFailure};
 
 #[derive(Clone, Debug)]
 pub struct SessionCatalogEntry {
@@ -220,39 +222,95 @@ pub struct LaunchSubject {
     pub title: String,
 }
 
-/// A notice always states what it is about.
+/// A notice always states what it is about: what was tried and why it did
+/// not work, as typed facts. korrid's own words stay in its journal.
 #[derive(Clone, Debug, PartialEq)]
 pub enum LaunchNotice {
     Catalog {
-        message: String,
+        failure: SurfaceFailure,
     },
     Launch {
-        message: String,
+        attempt: SurfaceAttempt,
+        failure: SurfaceFailure,
         subject: Option<LaunchSubject>,
     },
     Stop {
-        message: String,
+        failure: SurfaceFailure,
     },
     Action {
-        message: String,
+        failure: SurfaceFailure,
     },
 }
 
 impl LaunchNotice {
-    pub fn message(&self) -> &str {
+    pub fn attempt(&self) -> SurfaceAttempt {
         match self {
-            Self::Catalog { message }
-            | Self::Launch { message, .. }
-            | Self::Stop { message }
-            | Self::Action { message } => message,
+            Self::Catalog { .. } => SurfaceAttempt::LoadLibrary,
+            Self::Launch { attempt, .. } => *attempt,
+            Self::Stop { .. } => SurfaceAttempt::End,
+            Self::Action { .. } => SurfaceAttempt::Start,
         }
     }
-    fn launch(message: impl Into<String>) -> Self {
-        Self::Launch {
-            message: message.into(),
-            subject: None,
+    pub fn failure(&self) -> &SurfaceFailure {
+        match self {
+            Self::Catalog { failure }
+            | Self::Launch { failure, .. }
+            | Self::Stop { failure }
+            | Self::Action { failure } => failure,
         }
     }
+}
+
+/// The notice for a korrid failure with no subject, naming the device a
+/// streamed session in `content` plays on. It journals the raw failure
+/// unless `content` already shows this notice, so an observation that
+/// repeats on every poll is journaled once.
+fn noticed(content: &Content, attempt: SurfaceAttempt, failure: &RpcFailure) -> LaunchNotice {
+    let device = streamed_host(&content.entries);
+    with_subject(
+        content.notice.as_ref(),
+        attempt,
+        failure,
+        None,
+        device.as_deref(),
+    )
+}
+
+fn with_subject(
+    current: Option<&LaunchNotice>,
+    attempt: SurfaceAttempt,
+    failure: &RpcFailure,
+    subject: Option<LaunchSubject>,
+    device: Option<&str>,
+) -> LaunchNotice {
+    let notice = LaunchNotice::Launch {
+        attempt,
+        failure: surface_failure(failure, device),
+        subject,
+    };
+    if current != Some(&notice) {
+        journal(attempt, failure);
+    }
+    notice
+}
+
+/// The other device a streamed session in `entries` plays on.
+pub fn streamed_host(entries: &[Entry]) -> Option<String> {
+    entries.iter().find_map(|entry| {
+        entry
+            .session()
+            .filter(|session| !is_local_catalog_session(session, entries))
+            .and_then(|session| session.host.clone())
+    })
+}
+
+/// A streamed session ends for good when its holder's launch failed, its
+/// connection is gone, or its viewer stopped (`stream_play::device::spawn_watch`).
+fn ends_streamed_session(failure: &RpcFailure) -> bool {
+    matches!(
+        failure.code.as_str(),
+        "HostLaunchFailed" | "PeerConnectionGone" | "ViewerStopped"
+    )
 }
 
 #[derive(Clone, Debug, Default)]
@@ -355,13 +413,14 @@ fn subject_of(phase: &Phase) -> Option<LaunchSubject> {
     }
 }
 
-/// Return to browsing while keeping the failed start's own identity.
-fn ready_from(state: Loaded, message: impl Into<String>) -> LaunchablesState {
-    let message = message.into();
+/// Return to browsing while keeping the failed start's own identity. A
+/// failed stop is the stop's notice, whatever `attempt` says.
+fn ready_from(state: Loaded, attempt: SurfaceAttempt, failure: SurfaceFailure) -> LaunchablesState {
     let notice = match &state.phase {
-        Phase::Stopping { .. } => LaunchNotice::Stop { message },
+        Phase::Stopping { .. } => LaunchNotice::Stop { failure },
         phase => LaunchNotice::Launch {
-            message,
+            attempt,
+            failure,
             subject: subject_of(phase),
         },
     };
@@ -374,10 +433,26 @@ fn ready_from(state: Loaded, message: impl Into<String>) -> LaunchablesState {
     })
 }
 
+/// Journal a korrid failure and return to browsing with its notice.
+fn ready_failed(
+    state: Loaded,
+    attempt: SurfaceAttempt,
+    failure: &RpcFailure,
+    device: Option<&str>,
+) -> LaunchablesState {
+    let attempt = match state.phase {
+        Phase::Stopping { .. } => SurfaceAttempt::End,
+        _ => attempt,
+    };
+    journal(attempt, failure);
+    ready_from(state, attempt, surface_failure(failure, device))
+}
+
 fn retire_failed_streamed_session(mut state: Loaded, failure: &RpcFailure) -> LaunchablesState {
+    let device = streamed_host(&state.content.entries);
     state.content.entries = without_sessions(&state.content.entries);
     state.content.unavailable_session_status = None;
-    ready_from(state, format!("{}: {}", failure.code, failure.message))
+    ready_failed(state, SurfaceAttempt::Stream, failure, device.as_deref())
 }
 
 pub fn launch_subject_for_game(game: &Game, entries: &[Entry]) -> LaunchSubject {
@@ -443,56 +518,78 @@ fn has_local_catalog(entries: &[Entry]) -> bool {
     })
 }
 
-/// The catalog notice in plain words. `Problem.reason` is finished copy
-/// (contract `SurfaceStatus`), so codes and game ids stay in korrid's RPC
-/// results and the CLI; the surface gets one short sentence per kind.
+/// What kept games out of the catalog, as one typed situation (contract
+/// `SurfaceFailure`). Codes, messages and game ids stay in korrid's RPC
+/// results and the CLI. A Problem carries one failure, so the most basic
+/// trouble wins: the library, then this device's settings and games, then
+/// the games that cannot run, then other devices.
 #[derive(Default)]
 struct CatalogTrouble {
-    missing_runner: usize,
-    missing_files: usize,
-    sentences: Vec<String>,
+    library_unreadable: bool,
+    settings_unreadable: bool,
+    games_unreadable: bool,
+    missing_runner: u32,
+    missing_files: u32,
+    unreadable_hosts: Vec<String>,
+    peers_unreadable: bool,
+    devices_unlisted: bool,
 }
 
 impl CatalogTrouble {
-    fn add(&mut self, sentence: String) {
-        if !self.sentences.contains(&sentence) {
-            self.sentences.push(sentence);
-        }
-    }
-
     /// A failure a game source reported beside its games. One game's own
     /// failure counts only when `counts_games`: nothing is listed at all.
-    fn listed_failure(&mut self, code: &str, host: Option<&str>, counts_games: bool) {
+    fn listed_failure(
+        &mut self,
+        code: &str,
+        cause: Option<&crate::FailureCause>,
+        host: Option<&str>,
+        counts_games: bool,
+    ) {
+        let missing_files =
+            code == "LocalRomMissing" || cause == Some(&crate::FailureCause::GameFilesMissing);
         match code {
             // A warning about a setting; the game still launches.
             "LaunchSettingUnsupported" => {}
-            "LocalRouteUnavailable" if counts_games => self.missing_runner += 1,
-            "LocalRomMissing" if counts_games => self.missing_files += 1,
-            "LocalRouteUnavailable" | "LocalRomMissing" => {}
-            code if code.starts_with("LocalConfig") => {
-                self.add("This device's library settings couldn't be read.".into())
+            "LocalRouteUnavailable" | "LocalRomMissing" if counts_games && missing_files => {
+                self.missing_files += 1
             }
-            _ => self.add(match host {
-                Some(host) => format!("Korri couldn't read the games on {host}."),
-                None => "Korri couldn't read some of this device's games.".into(),
-            }),
+            "LocalRouteUnavailable" if counts_games => self.missing_runner += 1,
+            "LocalRouteUnavailable" | "LocalRomMissing" => {}
+            code if code.starts_with("LocalConfig") => self.settings_unreadable = true,
+            // stream_play::device names every streamed peer's read "Peers".
+            _ => match host {
+                Some("Peers") => self.peers_unreadable = true,
+                Some(host) => {
+                    if !self.unreadable_hosts.iter().any(|known| known == host) {
+                        self.unreadable_hosts.push(host.to_owned());
+                    }
+                }
+                None => self.games_unreadable = true,
+            },
         }
     }
 
-    fn message(self) -> Option<String> {
-        let mut parts = Vec::new();
-        match self.missing_runner {
-            0 => {}
-            1 => parts.push("1 game needs a runner that isn't installed.".to_owned()),
-            n => parts.push(format!("{n} games need a runner that isn't installed.")),
-        }
-        match self.missing_files {
-            0 => {}
-            1 => parts.push("1 game is missing its files.".to_owned()),
-            n => parts.push(format!("{n} games are missing their files.")),
-        }
-        parts.extend(self.sentences);
-        (!parts.is_empty()).then(|| parts.join(" "))
+    fn failure(self) -> Option<SurfaceFailure> {
+        Some(if self.library_unreadable {
+            SurfaceFailure::LibraryUnreadable
+        } else if self.settings_unreadable {
+            SurfaceFailure::LibrarySettingsUnreadable
+        } else if self.games_unreadable {
+            SurfaceFailure::GamesUnreadable { device: None }
+        } else if self.missing_runner + self.missing_files > 0 {
+            SurfaceFailure::LibraryIncomplete {
+                games_without_runner: self.missing_runner,
+                games_without_files: self.missing_files,
+            }
+        } else if let Some(host) = self.unreadable_hosts.into_iter().next() {
+            SurfaceFailure::GamesUnreadable { device: Some(host) }
+        } else if self.peers_unreadable {
+            SurfaceFailure::PeersGamesUnreadable
+        } else if self.devices_unlisted {
+            SurfaceFailure::DevicesUnlisted
+        } else {
+            return None;
+        })
     }
 }
 
@@ -561,17 +658,22 @@ impl LaunchablesState {
         match local_games {
             Some(LocalGamesListOutcome::Ok(payload)) => {
                 for failure in payload.failures.iter().flatten() {
-                    trouble.listed_failure(&failure.code, None, nothing_listed);
+                    trouble.listed_failure(
+                        &failure.code,
+                        failure.cause.as_ref(),
+                        None,
+                        nothing_listed,
+                    );
                 }
             }
             // An absent inventory capability is not a failed read.
             Some(LocalGamesListOutcome::Err(failure)) if failure.code != "OperationUnsupported" => {
-                trouble.add("Korri couldn't read this device's games.".into());
+                trouble.games_unreadable = true;
             }
             _ => {}
         }
         if let Some(PeerListOutcome::Err(_)) = peers {
-            trouble.add("Korri couldn't list your other devices.".into());
+            trouble.devices_unlisted = true;
         }
         match korrid {
             CatalogSnapshotOutcome::Ok(payload) => {
@@ -579,20 +681,20 @@ impl LaunchablesState {
                 // notice only when no game source succeeded.
                 if nothing_listed {
                     for failure in payload.failures.iter().flatten() {
-                        trouble.listed_failure(&failure.code, Some(&failure.host), true);
+                        trouble.listed_failure(&failure.code, None, Some(&failure.host), true);
                     }
                 }
             }
             CatalogSnapshotOutcome::Err(_) => {
-                trouble.add("Korri couldn't read the game library.".into());
+                trouble.library_unreadable = true;
             }
         }
         let notice = trouble
-            .message()
-            .map(|message| LaunchNotice::Catalog { message });
+            .failure()
+            .map(|failure| LaunchNotice::Catalog { failure });
         if let Some(session) = session {
             if let SessionStatusOutcome::Err(failure) = session {
-                if failure.code == "HostLaunchFailed" && has_streamed_session(previous_entries) {
+                if ends_streamed_session(failure) && has_streamed_session(previous_entries) {
                     return retire_failed_streamed_session(
                         Loaded {
                             phase: Phase::Ready,
@@ -653,7 +755,7 @@ impl LaunchablesState {
         let failure = status_failure(status).cloned();
         let payload = match status {
             SessionStatusOutcome::Err(error) => {
-                if error.code == "HostLaunchFailed" && has_streamed_session(&state.entries) {
+                if ends_streamed_session(error) && has_streamed_session(&state.entries) {
                     return retire_failed_streamed_session(
                         Loaded {
                             phase: Phase::Ready,
@@ -665,10 +767,7 @@ impl LaunchablesState {
                 return if !is_authoritative_session_status(status)
                     && has_local_catalog(&state.entries)
                 {
-                    state.notice = Some(LaunchNotice::launch(format!(
-                        "{}: {}",
-                        error.code, error.message
-                    )));
+                    state.notice = Some(noticed(&state, SurfaceAttempt::RecoverSession, error));
                     LaunchablesState::Loaded(Loaded {
                         phase: Phase::Recovery,
                         content: state,
@@ -763,7 +862,7 @@ impl LaunchablesState {
         choices.sort_by(|left, right| left.launch_id.cmp(&right.launch_id));
         if choices.len() > 1 {
             if let Some(failure) = &failure {
-                state.notice = Some(LaunchNotice::launch(failure.message.clone()));
+                state.notice = Some(noticed(&state, SurfaceAttempt::RecoverSession, failure));
             }
             return LaunchablesState::Loaded(Loaded {
                 phase: Phase::Choosing { choices },
@@ -785,10 +884,7 @@ impl LaunchablesState {
             }
             return match failure {
                 Some(failure) => {
-                    state.notice = Some(LaunchNotice::launch(format!(
-                        "{}: {}",
-                        failure.code, failure.message
-                    )));
+                    state.notice = Some(noticed(&state, SurfaceAttempt::RecoverSession, &failure));
                     LaunchablesState::Loaded(Loaded {
                         phase: Phase::Recovery,
                         content: state,
@@ -811,7 +907,7 @@ impl LaunchablesState {
         let cancelling_phase = choice.phase == ChoicePhase::Pending(PendingLaunchPhase::Cancelling);
         let mut cancel_retry_available = (choice.cancel == CancelState::Retry).then_some(true);
         if let Some(failure) = &failure {
-            state.notice = Some(LaunchNotice::launch(failure.message.clone()));
+            state.notice = Some(noticed(&state, SurfaceAttempt::Start, failure));
             cancel_retry_available = Some(!cancelling_phase && choice.cancel != CancelState::Sent);
         }
         LaunchablesState::Loaded(Loaded {
@@ -888,9 +984,11 @@ impl LaunchablesState {
             }
             SessionEndOutcome::Err(failure) => {
                 if matches!(loaded.phase, Phase::Starting { .. }) {
-                    return LaunchablesState::Loaded(loaded).startup_problem(&failure.message);
+                    return LaunchablesState::Loaded(loaded)
+                        .startup_problem(SurfaceAttempt::Cancel, failure);
                 }
-                loaded.content.notice = Some(LaunchNotice::launch(failure.message.clone()));
+                loaded.content.notice =
+                    Some(noticed(&loaded.content, SurfaceAttempt::Cancel, failure));
                 if let Phase::Choosing { choices } = &mut loaded.phase {
                     for choice in choices.iter_mut() {
                         if choice.launch_id == launch_id {
@@ -904,12 +1002,10 @@ impl LaunchablesState {
     }
 
     /// Replace the notice on a Ready state, leaving its entries alone.
-    pub fn with_notice(self, message: impl Into<String>) -> LaunchablesState {
+    pub fn with_notice(self, failure: SurfaceFailure) -> LaunchablesState {
         match self {
             LaunchablesState::Loaded(mut loaded) if matches!(loaded.phase, Phase::Ready) => {
-                loaded.content.notice = Some(LaunchNotice::Action {
-                    message: message.into(),
-                });
+                loaded.content.notice = Some(LaunchNotice::Action { failure });
                 LaunchablesState::Loaded(loaded)
             }
             other => other,
@@ -992,7 +1088,13 @@ impl LaunchablesState {
         }
     }
 
-    pub fn startup_problem(self, message: &str) -> LaunchablesState {
+    /// A start goes on past a failure it met, such as a refused cancel. The
+    /// failure shows on the Busy status and offers the cancel again.
+    pub fn startup_problem(
+        self,
+        attempt: SurfaceAttempt,
+        failure: &RpcFailure,
+    ) -> LaunchablesState {
         match self {
             LaunchablesState::Loaded(Loaded {
                 phase:
@@ -1005,10 +1107,13 @@ impl LaunchablesState {
                     },
                 mut content,
             }) => {
-                content.notice = Some(LaunchNotice::Launch {
-                    message: message.into(),
-                    subject: Some(subject.clone()),
-                });
+                content.notice = Some(with_subject(
+                    content.notice.as_ref(),
+                    attempt,
+                    failure,
+                    Some(subject.clone()),
+                    None,
+                ));
                 LaunchablesState::Loaded(Loaded {
                     phase: Phase::Starting {
                         title,
@@ -1024,7 +1129,7 @@ impl LaunchablesState {
         }
     }
 
-    pub fn fail_startup(self, message: &str, preserve_session: bool) -> LaunchablesState {
+    pub fn fail_startup(self, failure: &RpcFailure, preserve_session: bool) -> LaunchablesState {
         match self {
             LaunchablesState::Loaded(mut loaded) => {
                 let Phase::Starting { launch_id, .. } = &loaded.phase else {
@@ -1038,7 +1143,7 @@ impl LaunchablesState {
                             .is_none_or(|session| Some(&session.launch_id) != launch_id.as_ref())
                     });
                 }
-                ready_from(loaded, message)
+                ready_failed(loaded, SurfaceAttempt::Start, failure, None)
             }
             other => other,
         }
@@ -1093,7 +1198,7 @@ impl LaunchablesState {
             LaunchablesState::Loaded(loaded) if matches!(loaded.phase, Phase::Launching { .. }) => {
                 match failure {
                     Some(failure)
-                        if failure.code == "HostLaunchFailed"
+                        if ends_streamed_session(failure)
                             && has_streamed_session(&loaded.content.entries) =>
                     {
                         retire_failed_streamed_session(loaded, failure)
@@ -1111,7 +1216,8 @@ impl LaunchablesState {
                         ))
                     }
                     Some(failure) => {
-                        ready_from(loaded, format!("{}: {}", failure.code, failure.message))
+                        let device = streamed_host(&loaded.content.entries);
+                        ready_failed(loaded, SurfaceAttempt::Resume, failure, device.as_deref())
                     }
                 }
             }
@@ -1129,9 +1235,12 @@ impl LaunchablesState {
         match self {
             LaunchablesState::Loaded(loaded) if matches!(loaded.phase, Phase::Preparing { .. }) => {
                 match outcome {
-                    SelectedGameLaunchOutcome::Err(failure) => {
-                        ready_from(loaded, format!("{}: {}", failure.code, failure.message))
-                    }
+                    SelectedGameLaunchOutcome::Err(failure) => ready_failed(
+                        loaded,
+                        SurfaceAttempt::Start,
+                        failure,
+                        (!game.source.is_local).then_some(game.source.label.as_str()),
+                    ),
                     SelectedGameLaunchOutcome::Ok(payload) => {
                         ready(Content::with_entries(loaded.content.entries, None))
                             .with_local_catalog_acknowledgement(&payload.session, game)
@@ -1193,7 +1302,7 @@ impl LaunchablesState {
         if let SessionStatusOutcome::Err(failure) = status {
             // A returned streamed launch is terminal, not an unavailable read.
             // Local startup failures keep their existing exact-cleanup flow.
-            if failure.code == "HostLaunchFailed"
+            if ends_streamed_session(failure)
                 && matches!(
                     loaded.phase,
                     Phase::Ready | Phase::Launching { .. } | Phase::Recovery
@@ -1220,8 +1329,11 @@ impl LaunchablesState {
                 if !authoritative {
                     return match status_failure(status) {
                         Some(failure) => {
-                            loaded.content.notice =
-                                Some(LaunchNotice::launch(failure.message.clone()));
+                            loaded.content.notice = Some(noticed(
+                                &loaded.content,
+                                SurfaceAttempt::RecoverSession,
+                                failure,
+                            ));
                             loaded.content.unavailable_session_status = Some(status.clone());
                             // Failed cleanup authorizes exact retry.
                             let choices = if failure.code == "HostRecoveryBlocked" {
@@ -1305,8 +1417,8 @@ impl LaunchablesState {
                             if failure.code == "HostRecoveryBlocked"
                                 || failure.code == "HostLaunchFailed" =>
                         {
-                            let message = failure.message.clone();
-                            restore(loaded.content).startup_problem(&message)
+                            let failure = failure.clone();
+                            restore(loaded.content).startup_problem(SurfaceAttempt::Start, &failure)
                         }
                         _ => restore(loaded.content),
                     };
@@ -1464,7 +1576,8 @@ impl LaunchablesState {
             (LaunchablesState::Loaded(loaded), SessionEndOutcome::Err(failure))
                 if matches!(loaded.phase, Phase::Stopping { .. }) =>
             {
-                ready_from(loaded, format!("{}: {}", failure.code, failure.message))
+                let device = streamed_host(&loaded.content.entries);
+                ready_failed(loaded, SurfaceAttempt::End, failure, device.as_deref())
             }
             (other, _) => other,
         }
@@ -1482,7 +1595,8 @@ impl LaunchablesState {
             return match status_failure(status).cloned() {
                 Some(failure) => {
                     loaded.content.unavailable_session_status = Some(status.clone());
-                    ready_from(loaded, format!("{}: {}", failure.code, failure.message))
+                    let device = streamed_host(&loaded.content.entries);
+                    ready_failed(loaded, SurfaceAttempt::End, &failure, device.as_deref())
                 }
                 None => LaunchablesState::Loaded(loaded),
             };
@@ -1505,7 +1619,7 @@ impl LaunchablesState {
     pub fn stop_timed_out(self) -> LaunchablesState {
         match self {
             LaunchablesState::Loaded(loaded) if matches!(loaded.phase, Phase::Stopping { .. }) => {
-                ready_from(loaded, "The session is still ending.")
+                ready_from(loaded, SurfaceAttempt::End, SurfaceFailure::StillStopping)
             }
             other => other,
         }

@@ -6,8 +6,9 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use futures::{SinkExt, StreamExt};
 use korri_surface_treaty::{
-    CatalogFrom, CatalogOrder, CatalogQuery, SurfaceAction, SurfaceCatalog, SurfaceModel,
-    SurfacePreferenceDeclaration, SurfacePreferenceMark, SurfaceRequest, SurfaceStatus,
+    CatalogFrom, CatalogOrder, CatalogQuery, SurfaceAction, SurfaceAttempt, SurfaceCatalog,
+    SurfaceFailure, SurfaceModel, SurfacePreferenceDeclaration, SurfacePreferenceMark,
+    SurfaceRequest, SurfaceStatus,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
@@ -31,14 +32,15 @@ fn source(label: &str) -> Value {
 
 fn ready(
     entries: Vec<Entry>,
-    notice: Option<&str>,
+    notice: Option<SurfaceFailure>,
     subject: Option<LaunchSubject>,
 ) -> LaunchablesState {
     LaunchablesState::recover_startup(
         Content {
             entries,
-            notice: notice.map(|message| LaunchNotice::Launch {
-                message: message.into(),
+            notice: notice.map(|failure| LaunchNotice::Launch {
+                attempt: SurfaceAttempt::Start,
+                failure,
                 subject,
             }),
             ..Content::default()
@@ -158,7 +160,9 @@ mod surface_model {
         );
         assert_eq!(
             serde_json::to_value(status_from(&state)).unwrap(),
-            json!({ "_tag": "Problem", "kicker": "Catalog problem", "reason": "1 game is missing its files.", "canRetry": false })
+            json!({ "_tag": "Problem", "attempt": "LoadLibrary",
+                "failure": { "code": "LibraryIncomplete", "gamesWithoutRunner": 0, "gamesWithoutFiles": 1 },
+                "canRetry": false })
         );
         assert!(games(&state).is_empty());
     }
@@ -167,8 +171,15 @@ mod surface_model {
     fn stop_failures_are_not_labelled_as_attempted_launches() {
         let stopping = ready(vec![now_playing()], None, None).begin_stopping(&now_playing());
         let state = stopping.stop_timed_out();
-        assert!(
-            matches!(status_from(&state), SurfaceStatus::Problem { kicker, .. } if kicker == "Couldn't end the session")
+        assert_eq!(
+            status_from(&state),
+            SurfaceStatus::Problem {
+                attempt: SurfaceAttempt::End,
+                failure: SurfaceFailure::StillStopping,
+                can_retry: false,
+                game_id: None,
+                game_title: None,
+            }
         );
     }
 
@@ -439,10 +450,14 @@ mod surface_model {
 
     #[test]
     fn a_notice_becomes_a_problem_the_user_acknowledges() {
-        let state = ready(vec![local_game()], Some("local ROM is missing"), None);
+        let state = ready(
+            vec![local_game()],
+            Some(SurfaceFailure::GameFilesMissing),
+            None,
+        );
         assert_eq!(
             serde_json::to_value(status_from(&state)).unwrap(),
-            json!({ "_tag": "Problem", "kicker": "Couldn't start", "reason": "local ROM is missing", "canRetry": false })
+            json!({ "_tag": "Problem", "attempt": "Start", "failure": { "code": "GameFilesMissing" }, "canRetry": false })
         );
     }
 
@@ -450,7 +465,7 @@ mod surface_model {
     fn a_failure_names_the_game_it_belongs_to() {
         let state = ready(
             vec![local_game()],
-            Some("ActiveSessionConflict: a session must end"),
+            Some(SurfaceFailure::AnotherGameRunning),
             Some(LaunchSubject {
                 id: Some("wl4".into()),
                 entry_id: None,
@@ -459,7 +474,7 @@ mod surface_model {
         );
         assert_eq!(
             serde_json::to_value(status_from(&state)).unwrap(),
-            json!({ "_tag": "Problem", "kicker": "Couldn't start Wario Land 4", "reason": "ActiveSessionConflict: a session must end",
+            json!({ "_tag": "Problem", "attempt": "Start", "failure": { "code": "AnotherGameRunning" },
                 "canRetry": false, "gameId": "local-game:wl4", "gameTitle": "Wario Land 4" })
         );
     }
@@ -2711,7 +2726,8 @@ mod overlay {
                 json!({"_tag":"Ok", "payload":{"launchId":"L1", "groups":[]}}),
             );
             outcomes.insert("app.session.resume".into(),
-                json!({"_tag":"Err", "payload":{"code":"HostLaunchFailed", "message":"game unit failed: [redacted]"}}));
+                json!({"_tag":"Err", "payload":{"code":"HostLaunchFailed", "message":"game unit failed: [redacted]",
+                    "cause":{"_tag":"GameClosedAtStart"}}}));
             let (hub, outcomes, _directory) = hub_with(outcomes);
             settled(&hub, "pico").await;
             home_intent("L1");
@@ -2733,9 +2749,11 @@ mod overlay {
                     json!({"_tag":"Ok", "payload":{}}),
                 );
                 if path == "watch" {
+                    // The stream watch keeps the real code, not a HostLaunchFailed carrier.
                     hub.session_failed(crate::RpcFailure {
-                        code: "HostLaunchFailed".into(),
-                        message: "game unit failed: [redacted]".into(),
+                        code: "PeerConnectionGone".into(),
+                        message: "upstream returned PeerConnectionGone: Peer connection is gone."
+                            .into(),
                         cause: None,
                     });
                 } else {
@@ -2743,7 +2761,8 @@ mod overlay {
                 }
             } else {
                 outcomes.lock().unwrap().insert("app.session.status".into(),
-                    json!({"_tag":"Err", "payload":{"code":"HostLaunchFailed", "message":"game unit failed: [redacted]"}}));
+                    json!({"_tag":"Err", "payload":{"code":"HostLaunchFailed", "message":"game unit failed: [redacted]",
+                        "cause":{"_tag":"GameClosedAtStart"}}}));
                 overlay.refresh().await;
                 outcomes.lock().unwrap().insert(
                     "app.session.status".into(),
@@ -2755,10 +2774,17 @@ mod overlay {
                 model.presentation,
                 SurfacePresentation::Catalog(_)
             ));
+            let expected = if path == "watch" {
+                SurfaceFailure::DeviceUnreachable {
+                    device: "aka".into(),
+                }
+            } else {
+                SurfaceFailure::GameClosedAtStart
+            };
             assert!(
-                matches!(model.status, SurfaceStatus::Problem { ref reason, .. }
-                if reason == "HostLaunchFailed: game unit failed: [redacted]"),
-                "{model:?}"
+                matches!(&model.status, SurfaceStatus::Problem { attempt: SurfaceAttempt::Stream, failure, .. }
+                if *failure == expected),
+                "{path}: {model:?}"
             );
             assert!(hub.root().launchables.state().is_ready());
             assert!(hub
@@ -2826,9 +2852,11 @@ mod overlay {
         overlay.refresh().await;
         assert_eq!(
             *exits.lock().unwrap(),
-            vec![OverlayExit::SessionFailed(
-                "game unit failed: [redacted]".into()
-            )]
+            vec![OverlayExit::SessionFailed(crate::RpcFailure {
+                code: "HostLaunchFailed".into(),
+                message: "game unit failed: [redacted]".into(),
+                cause: None,
+            })]
         );
         assert!(!matches!(
             overlay.model().status,
@@ -2859,7 +2887,11 @@ mod overlay {
             assert_eq!(
                 *exits.lock().unwrap(),
                 vec![if code == "HostLaunchFailed" {
-                    OverlayExit::SessionFailed("streamed launch ended".into())
+                    OverlayExit::SessionFailed(crate::RpcFailure {
+                        code: code.into(),
+                        message: "streamed launch ended".into(),
+                        cause: None,
+                    })
                 } else {
                     OverlayExit::SessionEnded
                 }],
@@ -2891,9 +2923,15 @@ mod overlay {
 
         overlay.refresh().await;
 
-        assert!(
-            matches!(overlay.model().status, SurfaceStatus::Problem { kicker, can_retry: false, .. } if kicker == "Session changed")
-        );
+        assert!(matches!(
+            overlay.model().status,
+            SurfaceStatus::Problem {
+                attempt: SurfaceAttempt::GameplayAction,
+                failure: SurfaceFailure::SessionChanged,
+                can_retry: false,
+                ..
+            }
+        ));
         assert_eq!(script.lock().unwrap().calls.len(), 1);
     }
 
@@ -3303,7 +3341,7 @@ mod acquisition_gate {
     }
 
     #[tokio::test]
-    async fn failed_shows_korrids_words_and_dismiss_closes_without_starting() {
+    async fn a_failed_start_says_why_and_dismiss_closes_without_starting() {
         let (korrid, script) = scripted();
         push(
             &script,
@@ -3320,13 +3358,15 @@ mod acquisition_gate {
         push(
             &script,
             "app.acquisition.start",
-            json!({ "_tag": "Err", "payload": { "code": "X", "message": "No space left." } }),
+            json!({ "_tag": "Err", "payload": { "code": "AcquisitionFailed",
+                "message": "There is not enough space for this download.",
+                "cause": { "_tag": "NotEnoughSpace", "payload": {} } } }),
         );
         gate.act(&action_id(gate.status(), "Download"));
         settle().await;
         assert_eq!(
             serde_json::to_value(gate.status()).unwrap(),
-            json!({ "_tag": "Problem", "kicker": "Couldn't start the download", "reason": "No space left.", "canRetry": true,
+            json!({ "_tag": "Problem", "attempt": "Download", "failure": { "code": "NotEnoughSpace" }, "canRetry": true,
                 "gameId": "game:steam:1", "gameTitle": "Hollow Knight" })
         );
         assert!(gate.dismiss());
@@ -3958,6 +3998,7 @@ mod save_sync {
                 ..
             })
             | Some(SurfaceStatus::Confirm { actions, .. })
+            | Some(SurfaceStatus::SaveCheck { actions, .. })
             | Some(SurfaceStatus::ChooseSave { actions, .. }) => actions
                 .iter()
                 .find(|action| action.label == label)
@@ -3974,6 +4015,9 @@ mod save_sync {
                 decline_action_id, ..
             })
             | Some(SurfaceStatus::Confirm {
+                decline_action_id, ..
+            })
+            | Some(SurfaceStatus::SaveCheck {
                 decline_action_id, ..
             })
             | Some(SurfaceStatus::ChooseSave {
@@ -4129,7 +4173,7 @@ mod save_sync {
         sync.launch(game(), proceed, abandon);
         settle().await;
         let status = sync.status();
-        assert!(matches!(&status, Some(SurfaceStatus::Confirm { .. })));
+        assert!(matches!(&status, Some(SurfaceStatus::SaveCheck { .. })));
         assert_eq!(declined(&status), Some(action(&status, "Cancel")));
         sync.act(&declined(&status).unwrap());
         assert!(sync.status().is_none());
@@ -4173,7 +4217,37 @@ mod save_sync {
     }
 
     #[test]
-    fn no_failure_code_reaches_the_person() {
+    fn a_save_failure_is_one_typed_situation() {
+        let failure = |code: &str| {
+            save_failure(&crate::RpcFailure {
+                code: code.into(),
+                message: format!("{code}: raw"),
+                cause: None,
+            })
+        };
+        for (code, expected) in [
+            ("SavesSplit", SurfaceFailure::SavesSplit),
+            ("SaveContentUnavailable", SurfaceFailure::SaveFilesMissing),
+            ("SavePayloadUnavailable", SurfaceFailure::SaveFilesMissing),
+            // A game running here blocks saves, not a launch.
+            ("ActiveSessionConflict", SurfaceFailure::GameRunningForSaves),
+            ("DeviceNeedsOwner", SurfaceFailure::NeedsOwner),
+            ("SavesUnavailable", SurfaceFailure::SavesUnavailable),
+            ("SaveIdentityUnavailable", SurfaceFailure::SavesUnavailable),
+            ("SaveIdentityChanged", SurfaceFailure::OwnerChanged),
+            ("BrainUnreachable", SurfaceFailure::KorriNotAnswering),
+            ("HostRecoveryBlocked", SurfaceFailure::RecoveryBlocked),
+            ("PermissionDenied", SurfaceFailure::Unexpected),
+            ("SomethingNew", SurfaceFailure::Unexpected),
+        ] {
+            assert_eq!(failure(code), expected, "{code}");
+        }
+    }
+
+    /// The save history's words (`SurfaceSaveHistory.Error`) are not a
+    /// typed failure yet; they still never show a code.
+    #[test]
+    fn no_failure_code_reaches_the_save_history() {
         for code in [
             "SavesSplit",
             "SaveContentUnavailable",
@@ -4335,8 +4409,14 @@ mod save_sync {
         push(
             &script,
             "app.saves.check",
-            json!({ "_tag": "Ok", "payload": { "warnings": [{ "_tag": "OtherRunner" }], "status": "Synced",
-            "inUse": [{ "device": ZAO, "since": 1_000_000u64 }] } }),
+            json!({ "_tag": "Ok", "payload": {
+                "warnings": [
+                    { "_tag": "OtherRelease", "payload": { "title": "Wario Land 4" } },
+                    { "_tag": "OtherRunner" },
+                    { "_tag": "RecordsNotArrived", "payload": { "device": "aka" } }
+                ],
+                "status": "Synced",
+                "inUse": [{ "device": ZAO, "since": 1_000_000u64 }] } }),
         );
         sync.refresh().await;
         let (proceeded, proceed) = counter();
@@ -4344,18 +4424,37 @@ mod save_sync {
         sync.launch(game(), proceed, abandon);
         settle().await;
         let status = sync.status();
-        let Some(SurfaceStatus::Confirm { kicker, detail, .. }) = &status else {
+        let Some(SurfaceStatus::SaveCheck {
+            game_id,
+            in_use,
+            warnings,
+            actions,
+            decline_action_id,
+        }) = &status
+        else {
             panic!("{status:?}")
         };
-        assert!(kicker.starts_with("In use on zao since "));
-        assert!(detail
-            .as_deref()
-            .unwrap()
-            .starts_with("If you play here too, Korri asks which save to keep afterwards."));
-        assert!(detail
-            .as_deref()
-            .unwrap()
-            .ends_with("These savestates came from a different runner and may not load."));
+        assert_eq!(game_id, "game:wl4");
+        assert_eq!(
+            serde_json::to_value(in_use).unwrap(),
+            json!([{ "device": "zao", "since": 1_000_000.0 }])
+        );
+        assert_eq!(
+            serde_json::to_value(warnings).unwrap(),
+            json!([
+                { "code": "OtherRelease" },
+                { "code": "OtherRunner" },
+                { "code": "RecordsNotArrived", "device": "aka" }
+            ])
+        );
+        assert_eq!(
+            actions
+                .iter()
+                .map(|action| action.label.as_str())
+                .collect::<Vec<_>>(),
+            ["Launch anyway", "Cancel"]
+        );
+        assert_eq!(decline_action_id.as_ref(), Some(&actions[1].id));
         sync.act(&action(&status, "Launch anyway"));
         settle().await;
         assert_eq!(
@@ -4382,7 +4481,7 @@ mod save_sync {
         );
         assert_eq!(
             serde_json::to_value(sync.status()).unwrap(),
-            json!({ "_tag": "Problem", "kicker": "Couldn't start Wario Land 4", "reason": "This device needs an owner before it can start a game.",
+            json!({ "_tag": "Problem", "attempt": "Start", "failure": { "code": "NeedsOwner" },
                 "canRetry": false, "gameId": "game:wl4", "gameTitle": "Wario Land 4" })
         );
         assert!(sync.dismiss());
@@ -5685,54 +5784,73 @@ mod shared_play {
     }
 
     #[test]
-    fn every_problem_names_the_game_and_the_device_and_codes_never_reach_the_person() {
-        let facts = NetplayProblemFacts {
-            game_title: "Turtles".into(),
-            device_label: "Odin".into(),
-            core: None,
-        };
-        let reason = |code: &str, message: &str| match netplay_problem(
+    fn every_problem_names_the_device_and_carries_no_words() {
+        let failure = |code: &str, cause: Option<crate::FailureCause>| match netplay_problem(
             &crate::RpcFailure {
                 code: code.into(),
-                message: message.into(),
-                cause: None,
+                message: "korrid's words, for the journal".into(),
+                cause,
             },
-            &facts,
+            "Odin",
         ) {
-            SurfaceStatus::Problem { kicker, reason, .. } => (kicker, reason),
-            _ => unreachable!(),
+            SurfaceStatus::Problem {
+                attempt: SurfaceAttempt::Netplay,
+                failure,
+                ..
+            } => failure,
+            other => panic!("{other:?}"),
         };
+        let odin = || "Odin".to_string();
         assert_eq!(
-            reason("NoNetplayRoute", "x"),
-            (
-                "Netplay unavailable".into(),
-                "Turtles can't play here with Odin right now. Play on stream still works.".into()
-            )
+            failure("NoNetplayRoute", None),
+            SurfaceFailure::NoNetplayRoute { device: odin() }
         );
         assert_eq!(
-            reason("CopyFailed", "x"),
-            (
-                "Copy failed".into(),
-                "Turtles did not copy from Odin. Nothing was kept.".into()
-            )
+            failure("CopyFailed", None),
+            SurfaceFailure::CopyFailed { device: odin() }
         );
         assert_eq!(
-            reason("NotEnoughSpace", "The copy needs 4700000000 bytes."),
-            (
-                "Not enough space".into(),
-                "Turtles needs 4.7 GB free on this device.".into()
-            )
+            failure("CoreVersionMismatch", None),
+            SurfaceFailure::CoreVersionMismatch { device: odin() }
+        );
+        // The bytes travel as a value, never parsed from the message.
+        assert_eq!(
+            failure(
+                "NotEnoughSpace",
+                Some(crate::FailureCause::NotEnoughSpace {
+                    bytes: Some(4_700_000_000)
+                })
+            ),
+            SurfaceFailure::NotEnoughSpace {
+                bytes: Some(4_700_000_000)
+            }
         );
         assert_eq!(
-            reason("NotEnoughSpace", "odd"),
-            (
-                "Not enough space".into(),
-                "Turtles needs more free space on this device.".into()
-            )
+            failure("NotEnoughSpace", None),
+            SurfaceFailure::NotEnoughSpace { bytes: None }
         );
         assert_eq!(
-            reason("CoreVersionMismatch", "x").1,
-            "Odin runs a different version of the game's core. Play on stream still works."
+            failure("ActiveSessionConflict", None),
+            SurfaceFailure::AnotherGameRunning
+        );
+        assert_eq!(
+            failure("InviteUnavailable", None),
+            SurfaceFailure::InviteGone
+        );
+        assert_eq!(
+            failure("HostConfigInvalid", None),
+            SurfaceFailure::Unexpected
+        );
+    }
+
+    /// The netplay copy's own producers carry the bytes it needs.
+    #[test]
+    fn a_copy_that_does_not_fit_names_its_bytes() {
+        assert_eq!(
+            crate::acquisition::netplay::not_enough_space(4_700_000_000).cause,
+            Some(crate::FailureCause::NotEnoughSpace {
+                bytes: Some(4_700_000_000)
+            })
         );
     }
 
@@ -5816,8 +5934,8 @@ mod shared_play {
         let problem = shared_play_step(
             cancelling,
             SharedPlayEvent::Failed(SurfaceStatus::Problem {
-                kicker: "k".into(),
-                reason: "r".into(),
+                attempt: SurfaceAttempt::Stream,
+                failure: SurfaceFailure::Unexpected,
                 can_retry: false,
                 game_id: None,
                 game_title: None,
@@ -5897,7 +6015,7 @@ mod shared_play {
     }
 
     #[tokio::test]
-    async fn a_refused_netplay_is_a_problem_in_plain_words_and_dismiss_ends_it() {
+    async fn a_refused_netplay_is_a_typed_problem_and_dismiss_ends_it() {
         let (korrid, script) = scripted();
         push(
             &script,
@@ -5915,7 +6033,7 @@ mod shared_play {
         settle().await;
         assert_eq!(
             serde_json::to_value(shared.status()).unwrap(),
-            json!({ "_tag": "Problem", "kicker": "Netplay unavailable", "reason": "Turtles can't play here with Odin right now. Play on stream still works.", "canRetry": false })
+            json!({ "_tag": "Problem", "attempt": "Netplay", "failure": { "code": "NoNetplayRoute", "device": "Odin" }, "canRetry": false })
         );
         assert!(shared.dismiss());
         assert!(shared.status().is_none());
@@ -5945,7 +6063,7 @@ mod shared_play {
         settle().await;
         assert_eq!(
             serde_json::to_value(shared.status()).unwrap(),
-            json!({ "_tag": "Problem", "kicker": "Install failed", "reason": "No plugin repository on this device offers mGBA.", "canRetry": false })
+            json!({ "_tag": "Problem", "attempt": "Install", "failure": { "code": "NoRepositoryOffers" }, "canRetry": false })
         );
         let _ = Mutex::new(());
     }
@@ -6069,7 +6187,9 @@ async fn a_steam_cloud_conflict_on_launch_goes_to_the_split_choice() {
     );
     outcomes.lock().unwrap().insert(
         "app.session.status".into(),
-        json!({ "_tag": "Err", "payload": { "code": "HostLaunchFailed", "message": "host launch exact failed: plugin-launch: steam-cloud-conflict" } }),
+        json!({ "_tag": "Err", "payload": { "code": "HostLaunchFailed",
+            "message": "host launch exact failed: plugin-launch: steam-cloud-conflict",
+            "cause": { "_tag": "SteamCloudConflict" } } }),
     );
     *access.conflicted.lock().unwrap() = Some("g00001".into());
     for _ in 0..800 {
@@ -6085,9 +6205,17 @@ async fn a_steam_cloud_conflict_on_launch_goes_to_the_split_choice() {
         hub.model("pico").unwrap().status
     );
     tokio::time::sleep(Duration::from_millis(300)).await;
+    // The refused unit's failure is no news to the person: its typed cause
+    // dismissed the notice; no Problem shows it.
     let status = hub.model("pico").unwrap().status;
     assert!(
-        !matches!(&status, SurfaceStatus::Problem { reason, .. } if reason.contains("steam-cloud-conflict")),
+        !matches!(
+            &status,
+            SurfaceStatus::Problem {
+                attempt: SurfaceAttempt::Start,
+                ..
+            }
+        ),
         "{status:?}"
     );
 }

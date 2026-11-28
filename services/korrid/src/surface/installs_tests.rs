@@ -838,11 +838,17 @@ async fn no_repository_offering_the_plugin_is_a_problem_that_says_so() {
         matches!(installs.status(), Some(SurfaceStatus::Problem { .. }))
     })
     .await;
-    let Some(SurfaceStatus::Problem { kicker, reason, .. }) = installs.status() else {
+    let Some(SurfaceStatus::Problem {
+        attempt, failure, ..
+    }) = installs.status()
+    else {
         unreachable!()
     };
-    assert_eq!(kicker, "Install failed");
-    assert_eq!(reason, "No plugin repository on this device offers Snes9x.");
+    assert_eq!(attempt, korri_surface_treaty::SurfaceAttempt::Install);
+    assert_eq!(
+        failure,
+        korri_surface_treaty::SurfaceFailure::NoRepositoryOffers
+    );
     assert!(installs.dismiss());
     assert_eq!(installs.status(), None);
     assert!(access.started.lock().unwrap().is_empty());
@@ -1176,12 +1182,21 @@ async fn play_here_that_cannot_find_the_installed_game_says_so_and_retries() {
     })
     .await;
     let SurfaceStatus::Problem {
-        kicker, can_retry, ..
+        attempt,
+        failure,
+        can_retry,
+        game_title,
+        ..
     } = model.status
     else {
         unreachable!()
     };
-    assert_eq!(kicker, "Couldn't start Anguna");
+    assert_eq!(attempt, korri_surface_treaty::SurfaceAttempt::Start);
+    assert_eq!(
+        failure,
+        korri_surface_treaty::SurfaceFailure::InstalledNotInLibrary
+    );
+    assert_eq!(game_title.as_deref(), Some("Anguna"));
     assert!(can_retry);
     library_holds_it(&device.outcomes);
     device.hub.request("velvet", SurfaceRequest::Retry).unwrap();

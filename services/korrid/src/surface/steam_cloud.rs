@@ -245,6 +245,7 @@ mod tests {
         let busy = |enabled: bool| SurfaceStatus::Busy {
             kicker: "Starting Sonic Mania…".into(),
             detail: None,
+            failure: None,
             progress: None,
             steps: None,
             actions: Some(vec![SurfaceAction::new(CANCEL_LAUNCH, "Cancel", enabled)]),

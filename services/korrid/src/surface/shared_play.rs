@@ -2,7 +2,10 @@
 //! Paused and Ended of shared play this device takes part in, and the
 //! invites another device of the same person offers.
 
-use korri_surface_treaty::{SurfaceAction, SurfaceInvite, SurfaceProgress, SurfaceStatus};
+use korri_surface_treaty::{
+    SurfaceAction, SurfaceAttempt, SurfaceFailure, SurfaceInvite, SurfaceProgress,
+    SurfaceSessionEnd, SurfaceStatus,
+};
 
 use super::launchables::state::{Entry, LaunchablesState, Loaded, Phase};
 use crate::{
@@ -31,14 +34,12 @@ fn game_entry_id(state: &LaunchablesState, game_id: Option<&str>) -> Option<Stri
     })
 }
 
-pub fn stream_end_reason(ended: &StreamPlayEnded) -> String {
+/// How the session this device played on ended, as the surface words it.
+pub fn stream_end(ended: &StreamPlayEnded) -> SurfaceSessionEnd {
+    let device = ended.device_label.clone();
     match ended.cause {
-        StreamPlayEndCause::DeviceUnreachable => format!("Lost {}", ended.device_label),
-        StreamPlayEndCause::SessionEnded => format!(
-            "{} ended on {}",
-            ended.game_title.as_deref().unwrap_or("The session"),
-            ended.device_label
-        ),
+        StreamPlayEndCause::DeviceUnreachable => SurfaceSessionEnd::DeviceLost { device },
+        StreamPlayEndCause::SessionEnded => SurfaceSessionEnd::EndedOn { device },
     }
 }
 
@@ -76,8 +77,7 @@ pub fn stream_status_from(state: &LaunchablesState) -> Option<SurfaceStatus> {
     }
     let ended = content.stream_play_ended.as_ref()?;
     Some(SurfaceStatus::Ended {
-        kicker: "Session ended".into(),
-        reason: stream_end_reason(ended),
+        end: stream_end(ended),
         game_id: game_entry_id(state, ended.game_id.as_deref()),
         game_title: ended.game_title.clone(),
     })
@@ -163,25 +163,6 @@ const NETPLAY_CANCEL: &str = "netplay:cancel";
 const NETPLAY_INSTALL: &str = "netplay:install";
 const NETPLAY_LEAVE: &str = "netplay:leave:";
 
-/// `RpcFailure.code` of `app.invites.netplay`, and `InviteNetplay.Unavailable.reason`.
-pub mod netplay_failure {
-    pub const NO_NETPLAY_ROUTE: &str = "NoNetplayRoute";
-    pub const COPY_FAILED: &str = "CopyFailed";
-    pub const NOT_ENOUGH_SPACE: &str = "NotEnoughSpace";
-    pub const CORE_VERSION_MISMATCH: &str = "CoreVersionMismatch";
-}
-
-/// The bytes a NotEnoughSpace message names ("The copy needs 4700000000 bytes.").
-pub fn needed_bytes(message: Option<&str>) -> Option<f64> {
-    let text = message?.trim();
-    let digits = text
-        .strip_prefix("The copy needs ")?
-        .strip_suffix(" bytes.")?;
-    (!digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()))
-        .then(|| digits.parse().ok())
-        .flatten()
-}
-
 /// "42% of 512 MB": how far the copy is.
 pub fn copy_detail(done: u64, total: u64) -> String {
     let percent = done
@@ -209,6 +190,7 @@ pub fn netplay_status_from(
         SurfaceStatus::Busy {
             kicker,
             detail,
+            failure: None,
             progress,
             steps: None,
             // Every action shared play puts on a Busy status cancels.
@@ -254,63 +236,13 @@ pub fn netplay_status_from(
     })
 }
 
-/// Who and what a netplay problem is about, for its words.
-#[derive(Clone, Debug)]
-pub struct NetplayProblemFacts {
-    pub game_title: String,
-    pub device_label: String,
-    pub core: Option<String>,
-}
-
-const STREAM_STILL_WORKS: &str = "Play on stream still works.";
-
-/// The words for a netplay failure code; None for a code Korri has no words for.
-pub fn netplay_reason(
-    code: &str,
-    facts: &NetplayProblemFacts,
-    message: Option<&str>,
-) -> Option<String> {
-    use netplay_failure::*;
-    Some(match code {
-        NO_NETPLAY_ROUTE => format!(
-            "{} can't play here with {} right now. {STREAM_STILL_WORKS}",
-            facts.game_title, facts.device_label
-        ),
-        COPY_FAILED => format!(
-            "{} did not copy from {}. Nothing was kept.",
-            facts.game_title, facts.device_label
-        ),
-        NOT_ENOUGH_SPACE => match needed_bytes(message) {
-            None => format!("{} needs more free space on this device.", facts.game_title),
-            Some(bytes) => format!(
-                "{} needs {} free on this device.",
-                facts.game_title,
-                format_bytes(bytes)
-            ),
-        },
-        CORE_VERSION_MISMATCH => format!(
-            "{} runs a different version of {}. {STREAM_STILL_WORKS}",
-            facts.device_label,
-            facts.core.as_deref().unwrap_or("the game's core")
-        ),
-        _ => return None,
-    })
-}
-
-pub fn netplay_problem(failure: &crate::RpcFailure, facts: &NetplayProblemFacts) -> SurfaceStatus {
-    SurfaceStatus::Problem {
-        kicker: match failure.code.as_str() {
-            netplay_failure::COPY_FAILED => "Copy failed",
-            netplay_failure::NOT_ENOUGH_SPACE => "Not enough space",
-            _ => "Netplay unavailable",
-        }
-        .into(),
-        reason: netplay_reason(&failure.code, facts, Some(&failure.message))
-            .unwrap_or_else(|| failure.message.clone()),
-        can_retry: false,
-        game_id: None,
-        game_title: None,
-    }
+/// A refused netplay, named for the device that holds the game. A copy
+/// that does not fit carries the bytes it needs as its cause.
+pub fn netplay_problem(failure: &crate::RpcFailure, device_label: &str) -> SurfaceStatus {
+    problem_of(
+        SurfaceAttempt::Netplay,
+        super::failure::reported(SurfaceAttempt::Netplay, failure, Some(device_label)),
+    )
 }
 
 /// What a netplay start needs to show itself before korrid reports it.
@@ -625,6 +557,7 @@ pub fn shared_play_status(model: &SharedPlay) -> Option<SurfaceStatus> {
     let busy = |kicker: String, actions: Option<Vec<SurfaceAction>>| SurfaceStatus::Busy {
         kicker,
         detail: None,
+        failure: None,
         progress: None,
         steps: None,
         decline_action_id: actions
@@ -684,10 +617,10 @@ fn watching(model: &SharedPlay) -> bool {
     )
 }
 
-fn problem_of(reason: impl Into<String>, kicker: &str) -> SurfaceStatus {
+fn problem_of(attempt: SurfaceAttempt, failure: SurfaceFailure) -> SurfaceStatus {
     SurfaceStatus::Problem {
-        kicker: kicker.into(),
-        reason: reason.into(),
+        attempt,
+        failure,
         can_retry: false,
         game_id: None,
         game_title: None,
@@ -888,8 +821,33 @@ impl SharedPlayController {
         self.refresh().await;
     }
 
-    fn fail(self: &std::sync::Arc<Self>, reason: impl Into<String>, kicker: &str) {
-        self.dispatch(SharedPlayEvent::Failed(problem_of(reason, kicker)));
+    /// Journal korrid's failure and show its situation. `device` is the
+    /// other device the attempt was with.
+    fn fail(
+        self: &std::sync::Arc<Self>,
+        attempt: SurfaceAttempt,
+        failure: &crate::RpcFailure,
+        device: Option<&str>,
+    ) {
+        let failure = super::failure::reported(attempt, failure, device);
+        self.dispatch(SharedPlayEvent::Failed(problem_of(attempt, failure)));
+    }
+
+    /// The plugin step before a netplay stopped. `message` is the plugin
+    /// controller's own words, for the journal only.
+    fn install_failed(
+        self: &std::sync::Arc<Self>,
+        failure: SurfaceFailure,
+        message: Option<String>,
+    ) {
+        if let Some(message) = message {
+            let message = message.replace(['\r', '\n'], " ");
+            eprintln!("<4>korrid: Install: {failure:?}: {message}");
+        }
+        self.dispatch(SharedPlayEvent::Failed(problem_of(
+            SurfaceAttempt::Install,
+            failure,
+        )));
     }
 
     /// Read every second; observe korrid's report while it is worth it.
@@ -913,7 +871,8 @@ impl SharedPlayController {
         op: u64,
         outcome: crate::stream_play::SessionStreamPlayOutcome,
         failed: impl FnOnce(&std::sync::Arc<Self>, crate::RpcFailure),
-        kicker: &str,
+        attempt: SurfaceAttempt,
+        device: &str,
         game_id: Option<String>,
     ) {
         let current = self.model();
@@ -926,7 +885,7 @@ impl SharedPlayController {
             if let crate::stream_play::SessionStreamPlayOutcome::Ok(session) = &outcome {
                 let left = self.korrid.session_leave(session.launch_id.clone()).await;
                 if let crate::SessionTransitionOutcome::Err(failure) = left {
-                    self.fail(failure.message, kicker);
+                    self.fail(attempt, &failure, Some(device));
                     return;
                 }
             }
@@ -967,27 +926,16 @@ impl SharedPlayController {
             },
             crate::stream_play::SessionStreamPlayOutcome
         );
+        let device = invite.device_label.clone();
         self.answered(
             op,
             outcome,
-            |this, failure| this.fail(failure.message, "Stream unavailable"),
-            "Stream unavailable",
+            |this, failure| this.fail(SurfaceAttempt::Stream, &failure, Some(&device)),
+            SurfaceAttempt::Stream,
+            &invite.device_label,
             None,
         )
         .await;
-    }
-
-    fn facts(invite: &Invite, core: Option<String>) -> NetplayProblemFacts {
-        NetplayProblemFacts {
-            game_title: invite
-                .session
-                .title
-                .clone()
-                .or_else(|| invite.session.game_id.clone())
-                .unwrap_or_else(|| "The game".into()),
-            device_label: invite.device_label.clone(),
-            core,
-        }
     }
 
     /// Copy when needed, then netplay: korrid does both in one request.
@@ -1017,14 +965,15 @@ impl SharedPlayController {
             },
             crate::stream_play::SessionStreamPlayOutcome
         );
-        let facts = Self::facts(&invite, core);
+        let device = invite.device_label.clone();
         self.answered(
             op,
             outcome,
             move |this, failure| {
-                this.dispatch(SharedPlayEvent::Failed(netplay_problem(&failure, &facts)))
+                this.dispatch(SharedPlayEvent::Failed(netplay_problem(&failure, &device)))
             },
-            "Netplay unavailable",
+            SurfaceAttempt::Netplay,
+            &invite.device_label,
             game_id,
         )
         .await;
@@ -1065,10 +1014,7 @@ impl SharedPlayController {
             return;
         }
         let Some(target) = newest_release(&found, &plugin_id) else {
-            self.fail(
-                format!("No plugin repository on this device offers {title}."),
-                "Install failed",
-            );
+            self.install_failed(SurfaceFailure::NoRepositoryOffers, None);
             return;
         };
         self.dispatch(SharedPlayEvent::InstallStepped {
@@ -1083,9 +1029,9 @@ impl SharedPlayController {
         }
         let review = review_for(&checked, &target).cloned();
         let (Some(review), None) = (review, failure.clone()) else {
-            self.fail(
-                failure.unwrap_or_else(|| format!("{title} could not be checked.")),
-                "Install failed",
+            self.install_failed(
+                SurfaceFailure::PluginCheckFailed,
+                Some(failure.unwrap_or_else(|| format!("{title} could not be checked."))),
             );
             return;
         };
@@ -1096,12 +1042,11 @@ impl SharedPlayController {
             .collect();
         let name = review.report.title.clone().unwrap_or_else(|| title.clone());
         if !untrusted.is_empty() {
-            self.fail(
-                format!(
-                    "{name} needs you to trust {} first. Check the key in Settings, under Plugins.",
-                    untrusted.join(", ")
-                ),
-                "Install failed",
+            self.install_failed(
+                SurfaceFailure::PublisherNotTrusted {
+                    publisher: untrusted.join(", "),
+                },
+                None,
             );
             return;
         }
@@ -1145,7 +1090,7 @@ impl SharedPlayController {
             return;
         }
         if let Some(failure) = failure {
-            self.fail(failure, "Install failed");
+            self.install_failed(SurfaceFailure::PluginCheckFailed, Some(failure));
             return;
         }
         // korrid decides the route again with the new core.
@@ -1169,18 +1114,19 @@ impl SharedPlayController {
             };
             self.dispatch(SharedPlayEvent::Failed(netplay_problem(
                 &failure,
-                &Self::facts(&again, Some(title)),
+                &again.device_label,
             )));
             return;
         }
         Box::pin(self.netplay(again, Some(title))).await;
     }
 
+    /// Leave a session another device holds. `device` is that device.
     async fn leave(
         self: std::sync::Arc<Self>,
         launch_id: String,
         kicker: &'static str,
-        failed: &'static str,
+        device: Option<String>,
     ) {
         let op = self.next_op();
         self.dispatch(SharedPlayEvent::LeaveRequested {
@@ -1193,7 +1139,7 @@ impl SharedPlayController {
             return;
         }
         if let crate::SessionTransitionOutcome::Err(failure) = outcome {
-            self.fail(failure.message, failed);
+            self.fail(SurfaceAttempt::LeaveSession, &failure, device.as_deref());
             return;
         }
         self.settle(None).await;
@@ -1236,7 +1182,7 @@ impl SharedPlayController {
             tokio::spawn(std::sync::Arc::clone(self).leave(
                 held.launch_id,
                 "Leaving",
-                "Netplay unavailable",
+                Some(held.device_label),
             ));
             return true;
         }
@@ -1249,7 +1195,7 @@ impl SharedPlayController {
                 tokio::spawn(std::sync::Arc::clone(self).leave(
                     launch_id,
                     "Leaving stream",
-                    "Stream unavailable",
+                    super::launchables::state::streamed_host(state.entries()),
                 ));
                 return true;
             }
@@ -1292,7 +1238,7 @@ impl SharedPlayController {
                 );
                 match outcome {
                     crate::invites::InviteDismissOutcome::Err(failure) => {
-                        this.fail(failure.message, "Stream unavailable")
+                        this.fail(SurfaceAttempt::Stream, &failure, Some(&invite.device_label))
                     }
                     crate::invites::InviteDismissOutcome::Ok(_) => this.refresh().await,
                 }
@@ -1310,20 +1256,19 @@ impl SharedPlayController {
             tokio::spawn(std::sync::Arc::clone(self).leave(
                 held.launch_id,
                 "Leaving",
-                "Netplay unavailable",
+                Some(held.device_label),
             ));
             return true;
         }
-        let Some(SurfaceStatus::Paused { actions, .. }) =
-            stream_status_from(&(self.context.state)())
-        else {
+        let state = (self.context.state)();
+        let Some(SurfaceStatus::Paused { actions, .. }) = stream_status_from(&state) else {
             return false;
         };
         let launch_id = actions[0].id[LEAVE.len()..].to_owned();
         tokio::spawn(std::sync::Arc::clone(self).leave(
             launch_id,
             "Leaving stream",
-            "Stream unavailable",
+            super::launchables::state::streamed_host(state.entries()),
         ));
         true
     }

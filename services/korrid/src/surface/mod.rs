@@ -16,6 +16,7 @@ pub mod acquisition_gate;
 pub mod catalog;
 pub mod controllers;
 pub mod downloads;
+pub mod failure;
 pub mod installs;
 pub mod korrid;
 pub mod launch_model;

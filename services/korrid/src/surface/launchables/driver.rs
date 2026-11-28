@@ -15,8 +15,8 @@ use std::{
 };
 
 use korri_surface_treaty::{
-    SurfaceIdentityDisposition, SurfaceIdentityManagement, SurfaceIdentityStatus,
-    SurfaceSettingsStatus,
+    SurfaceAttempt, SurfaceFailure, SurfaceIdentityDisposition, SurfaceIdentityManagement,
+    SurfaceIdentityStatus, SurfaceSettingsStatus,
 };
 
 use super::state::{
@@ -27,6 +27,7 @@ use crate::{
     game_routes::SelectedGameLaunchOutcome,
     launcher::typed_settings::LaunchWarning,
     surface::{
+        failure::reported,
         korrid::Korrid,
         settings_model::{DeviceFacts, SETUP_RESTART_ACTION_ID},
         Notify,
@@ -143,6 +144,35 @@ pub struct Launchables {
     hooks: LaunchablesHooks,
 }
 
+/// The failed session read a Ready state shows as "the game needs a look"
+/// (`model::status_from`): journaled once, when it first shows, unless the
+/// same publish brought a notice, which journaled it already.
+fn journal_unavailable_status(previous: &LaunchablesState, next: &LaunchablesState) {
+    let LaunchablesState::Loaded(Loaded {
+        phase: Phase::Ready,
+        content,
+    }) = next
+    else {
+        return;
+    };
+    let failure = |content: &Content| match &content.unavailable_session_status {
+        Some(SessionStatusOutcome::Err(failure)) => Some(failure.clone()),
+        Some(SessionStatusOutcome::Ok(payload)) => payload.observation_failure.clone(),
+        None => None,
+    };
+    let Some(shown) = failure(content) else {
+        return;
+    };
+    let before = previous.loaded().map(|loaded| &loaded.content);
+    let known = before.and_then(failure).as_ref() == Some(&shown);
+    let noticed =
+        content.notice.is_some() && before.map(|content| &content.notice) != Some(&content.notice);
+    if known || noticed {
+        return;
+    }
+    crate::surface::failure::journal(SurfaceAttempt::RecoverSession, &shown);
+}
+
 impl Inner {
     /// Port of the portal's `publish`: the counters move exactly as there.
     fn publish(&mut self, mut next: LaunchablesState) {
@@ -256,6 +286,7 @@ impl Inner {
         if let LaunchablesState::Loaded(loaded) = &next {
             self.last_entries = loaded.content.entries.clone();
         }
+        journal_unavailable_status(&self.state, &next);
         self.state = next;
     }
 
@@ -766,12 +797,12 @@ impl Launchables {
         }
     }
 
-    fn notice_on_ready(&self, operation: u64, message: &str) {
+    fn notice_on_ready(&self, operation: u64, failure: SurfaceFailure) {
         let mut inner = self.lock();
         if operation != inner.action_seq || !inner.state.is_ready() {
             return;
         }
-        let next = inner.take_state().with_notice(message);
+        let next = inner.take_state().with_notice(failure);
         inner.publish(next);
         drop(inner);
         self.changed();
@@ -1050,7 +1081,9 @@ impl Launchables {
             }
             // A transport failure does not prove that the exact cancel failed.
             SessionEndOutcome::Err(failure) if failure.code == "BrainUnreachable" => {
-                let next = self.state().startup_problem(&failure.message);
+                let next = self
+                    .state()
+                    .startup_problem(SurfaceAttempt::Cancel, &failure);
                 self.publish(next);
             }
             // A stale exact cancel must only observe a replacement.
@@ -1058,7 +1091,9 @@ impl Launchables {
                 self.load(true, None).await
             }
             SessionEndOutcome::Err(failure) => {
-                let next = self.state().startup_problem(&failure.message);
+                let next = self
+                    .state()
+                    .startup_problem(SurfaceAttempt::Cancel, &failure);
                 self.publish(next);
             }
         }
@@ -1227,9 +1262,7 @@ impl Launchables {
                             },
                         })
                     } else {
-                        inner
-                            .take_state()
-                            .fail_startup(&format!("{}: {}", failure.code, failure.message), false)
+                        inner.take_state().fail_startup(&failure, false)
                     };
                     inner.publish(next);
                     cancelled
@@ -1311,7 +1344,8 @@ impl Launchables {
                     if let SelectedGameLaunchOutcome::Err(failure) = &outcome {
                         let mut next = content.clone();
                         next.notice = Some(LaunchNotice::Launch {
-                            message: format!("{}: {}", failure.code, failure.message),
+                            attempt: SurfaceAttempt::Start,
+                            failure: reported(SurfaceAttempt::Start, failure, None),
                             subject: Some(launch_subject_for_game(&game, current.entries())),
                         });
                         self.publish(LaunchablesState::Loaded(Loaded {
@@ -1328,7 +1362,7 @@ impl Launchables {
         if cancelled {
             if let SelectedGameLaunchOutcome::Err(failure) = &outcome {
                 if failure.code != "LaunchCancelled" && failure.code != "BrainUnreachable" {
-                    let next = self.state().startup_problem(&failure.message);
+                    let next = self.state().startup_problem(SurfaceAttempt::Start, failure);
                     self.publish(next);
                     self.spawn_load(true);
                 }
@@ -1338,7 +1372,7 @@ impl Launchables {
         if let SelectedGameLaunchOutcome::Err(failure) = &outcome {
             if failure.code == "BrainUnreachable" {
                 // The request may have started. Never start again.
-                let next = self.state().startup_problem(&failure.message);
+                let next = self.state().startup_problem(SurfaceAttempt::Start, failure);
                 self.publish(next);
                 self.spawn_load(true);
                 return None;
@@ -1346,9 +1380,7 @@ impl Launchables {
             {
                 let mut inner = self.lock();
                 inner.startup = None;
-                let next = inner
-                    .take_state()
-                    .fail_startup(&format!("{}: {}", failure.code, failure.message), false);
+                let next = inner.take_state().fail_startup(failure, false);
                 inner.publish(next);
             }
             self.changed();
@@ -1459,7 +1491,8 @@ impl Launchables {
                 });
             }
             Entry::LocalGame { .. } => {
-                self.notice_on_ready(operation, "Korri cannot start this entry on this device.");
+                eprintln!("<4>korrid: Start: a local game with no catalog route cannot start here");
+                self.notice_on_ready(operation, SurfaceFailure::Unexpected);
             }
             Entry::Game { game, .. } => {
                 let subject = launch_subject_for_game(&game, &content.entries);
@@ -1634,16 +1667,13 @@ impl Launchables {
         self.changed();
     }
 
-    /// Carry an overlay's terminal failure through the catalog's launch notice.
+    /// Carry an overlay's or the stream watch's terminal failure through the
+    /// catalog's launch notice. The failure keeps its own code and cause.
     pub fn session_failed(&self, failure: RpcFailure) {
         let mut inner = self.lock();
         let next = inner
             .take_state()
-            .with_session_status(&SessionStatusOutcome::Err(RpcFailure {
-                code: "HostLaunchFailed".into(),
-                message: failure.message,
-                cause: None,
-            }));
+            .with_session_status(&SessionStatusOutcome::Err(failure));
         // A newer preparation owns its lock; do not invalidate its reply.
         if !next.is_ready() {
             return;

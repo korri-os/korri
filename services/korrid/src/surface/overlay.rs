@@ -16,13 +16,13 @@ use std::{
 };
 
 use korri_surface_treaty::{
-    SurfaceCatalog, SurfaceGameplayControl, SurfaceGameplayControlGroup,
-    SurfaceGameplayControlInteraction, SurfaceGameplayControlValue, SurfaceGameplayOverlayKind,
-    SurfaceGameplayOverlayPresentation, SurfaceModel, SurfacePresentation, SurfaceSettingChoice,
-    SurfaceSettingsStatus, SurfaceStatus,
+    SurfaceAttempt, SurfaceCatalog, SurfaceFailure, SurfaceGameplayControl,
+    SurfaceGameplayControlGroup, SurfaceGameplayControlInteraction, SurfaceGameplayControlValue,
+    SurfaceGameplayOverlayKind, SurfaceGameplayOverlayPresentation, SurfaceModel,
+    SurfacePresentation, SurfaceSettingChoice, SurfaceSettingsStatus, SurfaceStatus,
 };
 
-use super::{korrid::Korrid, Notify};
+use super::{failure::reported, korrid::Korrid, Notify};
 use crate::{
     ActiveSession, SessionControl, SessionControlFailureReason, SessionControlGroup,
     SessionControlInteraction, SessionControlInvokeOutcome, SessionControlValue, SessionControls,
@@ -181,6 +181,7 @@ fn model_for(launch_id: &str, title: Option<String>) -> SurfaceModel {
         status: SurfaceStatus::Busy {
             kicker: "Loading session…".into(),
             detail: None,
+            failure: None,
             progress: None,
             steps: None,
             actions: None,
@@ -209,33 +210,34 @@ fn model_for(launch_id: &str, title: Option<String>) -> SurfaceModel {
     }
 }
 
+/// The game the overlay shows, so a problem names it.
+fn overlay_title(model: &SurfaceModel) -> Option<String> {
+    match &model.presentation {
+        SurfacePresentation::GameplayOverlay(presentation) => presentation.title.clone(),
+        SurfacePresentation::Catalog(_) => None,
+    }
+}
+
 fn is_stale_session_code(code: &str) -> bool {
     code == "StaleLaunchIdentity" || code == "SelectedRemoteSessionReplaced"
 }
 
-fn action_failure(reason: SessionControlFailureReason, message: &str) -> String {
-    match reason {
-        SessionControlFailureReason::NotSessionStarter => {
-            "Only the device that started this session can use its gameplay actions.".into()
-        }
-        SessionControlFailureReason::StaleSession => {
-            "That game is no longer running. Reload the session before acting.".into()
-        }
-        SessionControlFailureReason::UnknownControl => {
-            "That gameplay action is no longer available.".into()
-        }
-        SessionControlFailureReason::Disabled if message.is_empty() => {
-            "That gameplay action is unavailable right now.".into()
-        }
-        SessionControlFailureReason::Unavailable if message.is_empty() => {
-            "That gameplay action did not answer.".into()
-        }
-        SessionControlFailureReason::Disabled | SessionControlFailureReason::Unavailable => {
-            message.into()
-        }
-        SessionControlFailureReason::InvalidValue => {
-            "That value is not valid for this gameplay action.".into()
-        }
+/// Why a gameplay action, or the list of them, did not work. `refused`: the
+/// person asked for one action; otherwise Korri was listing them.
+fn action_failure(failure: &crate::SessionControlFailure, refused: bool) -> SurfaceFailure {
+    super::failure::journal(
+        SurfaceAttempt::GameplayAction,
+        &crate::RpcFailure {
+            code: format!("{:?}", failure.reason),
+            message: failure.message.clone(),
+            cause: None,
+        },
+    );
+    match failure.reason {
+        SessionControlFailureReason::NotSessionStarter => SurfaceFailure::NotYourSession,
+        SessionControlFailureReason::StaleSession => SurfaceFailure::SessionChanged,
+        _ if refused => SurfaceFailure::ActionRefused,
+        _ => SurfaceFailure::ActionsUnavailable,
     }
 }
 
@@ -245,7 +247,7 @@ pub enum OverlayExit {
     /// Show the catalog: the session ended.
     SessionEnded,
     /// Show the catalog with the existing launch notice.
-    SessionFailed(String),
+    SessionFailed(crate::RpcFailure),
     /// The live Android viewer has resumed and released its Surface.
     Resumed,
     /// Show the catalog while watching the exact launch's return.
@@ -372,21 +374,26 @@ impl OverlayController {
         (self.notify)();
     }
 
-    fn problem(&self, kicker: &str, reason: String, retry: Option<Retry>) {
+    fn problem(&self, attempt: SurfaceAttempt, failure: SurfaceFailure, retry: Option<Retry>) {
         let can_retry = retry.is_some();
         self.lock().retry = retry;
         self.publish(
             |model| {
                 model.status = SurfaceStatus::Problem {
-                    kicker: kicker.into(),
-                    reason,
+                    attempt,
+                    failure,
                     can_retry,
                     game_id: None,
-                    game_title: None,
+                    game_title: overlay_title(model),
                 }
             },
             None,
         );
+    }
+
+    /// Journal a korrid failure and show it.
+    fn failed(&self, attempt: SurfaceAttempt, failure: &crate::RpcFailure, retry: Option<Retry>) {
+        self.problem(attempt, reported(attempt, failure, None), retry);
     }
 
     fn stale(&self) {
@@ -402,12 +409,11 @@ impl OverlayController {
                     presentation.groups.clear();
                 }
                 model.status = SurfaceStatus::Problem {
-                    kicker: "Session changed".into(),
-                    reason: "That game is no longer running. Reload the session before acting."
-                        .into(),
+                    attempt: SurfaceAttempt::GameplayAction,
+                    failure: SurfaceFailure::SessionChanged,
                     can_retry: false,
                     game_id: None,
-                    game_title: None,
+                    game_title: overlay_title(model),
                 };
             },
             None,
@@ -433,8 +439,8 @@ impl OverlayController {
 
     fn could_not_resume(&self) {
         self.problem(
-            "Could not resume",
-            "The game is running, but Korri could not bring its window forward. Resume is still available.".into(),
+            SurfaceAttempt::Resume,
+            SurfaceFailure::WindowNotForward,
             Some(Retry::Resume),
         );
     }
@@ -464,12 +470,16 @@ impl OverlayController {
                     self.stale();
                 } else if failure.code == "HostLaunchFailed" {
                     self.lock().sticky = false;
-                    (self.exit)(OverlayExit::SessionFailed(failure.message));
+                    (self.exit)(OverlayExit::SessionFailed(failure));
                 } else if failure.code == "SessionCompleted" || failure.code == "NoActiveSession" {
                     self.lock().sticky = false;
                     (self.exit)(OverlayExit::SessionEnded);
                 } else if !self.lock().sticky {
-                    self.problem("Session unavailable", failure.message, Some(Retry::Refresh));
+                    self.failed(
+                        SurfaceAttempt::GameplayAction,
+                        &failure,
+                        Some(Retry::Refresh),
+                    );
                 }
                 return;
             }
@@ -512,8 +522,8 @@ impl OverlayController {
                     self.stale();
                 } else if !self.lock().sticky {
                     self.problem(
-                        "Actions unavailable",
-                        action_failure(failure.reason, &failure.message),
+                        SurfaceAttempt::GameplayAction,
+                        action_failure(&failure, false),
                         Some(Retry::Refresh),
                     );
                 }
@@ -590,7 +600,7 @@ impl OverlayController {
             self.could_not_resume();
         } else if failure.code == "HostLaunchFailed" {
             self.lock().sticky = false;
-            (self.exit)(OverlayExit::SessionFailed(failure.message));
+            (self.exit)(OverlayExit::SessionFailed(failure));
         } else if matches!(
             failure.code.as_str(),
             "SessionCompleted" | "NoActiveSession"
@@ -600,7 +610,7 @@ impl OverlayController {
         } else if is_stale_session_code(&failure.code) {
             self.stale();
         } else {
-            self.problem("Could not resume", failure.message, Some(Retry::Resume));
+            self.failed(SurfaceAttempt::Resume, &failure, Some(Retry::Resume));
         }
     }
 
@@ -618,8 +628,8 @@ impl OverlayController {
                 }
                 self.lock().sticky = true;
                 self.problem(
-                    "Game is still stopping",
-                    "Korri has not confirmed that this exact game stopped.".into(),
+                    SurfaceAttempt::End,
+                    SurfaceFailure::StillStopping,
                     Some(Retry::End),
                 );
             }
@@ -630,7 +640,7 @@ impl OverlayController {
                 {
                     self.stale();
                 } else {
-                    self.problem("Could not end game", failure.message, Some(Retry::End));
+                    self.failed(SurfaceAttempt::End, &failure, Some(Retry::End));
                 }
             }
         }
@@ -660,8 +670,8 @@ impl OverlayController {
                     self.remove_plugin_control(&control_id);
                 }
                 self.problem(
-                    "Action refused",
-                    action_failure(failure.reason, &failure.message),
+                    SurfaceAttempt::GameplayAction,
+                    action_failure(&failure, true),
                     (!unknown).then_some(Retry::Invoke(control_id, value)),
                 );
             }
@@ -690,9 +700,11 @@ impl OverlayController {
             {
                 (self.exit)(OverlayExit::SessionEnded)
             }
-            SessionStatusOutcome::Err(failure) => {
-                self.problem("Action completed", failure.message, Some(Retry::Refresh))
-            }
+            SessionStatusOutcome::Err(failure) => self.failed(
+                SurfaceAttempt::GameplayAction,
+                &failure,
+                Some(Retry::Refresh),
+            ),
             SessionStatusOutcome::Ok(status)
                 if status.active.as_ref().map(|active| &active.launch_id)
                     != Some(&self.launch_id) =>
@@ -717,9 +729,9 @@ impl OverlayController {
                 crate::SessionViewerAction::OpenKorri => OverlayExit::OpenKorri,
                 crate::SessionViewerAction::Disconnect => OverlayExit::SessionEnded,
             }),
-            crate::SessionViewerOutcome::Err(failure) => self.problem(
-                "Could not leave the stream",
-                failure.message,
+            crate::SessionViewerOutcome::Err(failure) => self.failed(
+                SurfaceAttempt::LeaveSession,
+                &failure,
                 Some(Retry::Viewer(action)),
             ),
         }
@@ -768,8 +780,8 @@ impl OverlayController {
         }) else {
             self.lock().sticky = true;
             self.problem(
-                "Control unavailable",
-                "That stream control changed. Reopen the overlay and try again.".into(),
+                SurfaceAttempt::StreamControl,
+                SurfaceFailure::StreamControlChanged,
                 None,
             );
             return;
@@ -782,7 +794,7 @@ impl OverlayController {
             if let SessionTransitionOutcome::Err(failure) =
                 self.korrid.session_resume(self.launch_id.clone()).await
             {
-                self.problem("Could not resume", failure.message, Some(Retry::Resume));
+                self.failed(SurfaceAttempt::Resume, &failure, Some(Retry::Resume));
                 return;
             }
         }
@@ -798,11 +810,12 @@ impl OverlayController {
             Ok(()) => {
                 self.refresh_viewer().await;
             }
-            Err(_) => {
+            Err(error) => {
+                eprintln!("<4>korrid: StreamControl: ViewerControlFailed: {error}");
                 self.lock().sticky = true;
                 self.problem(
-                    "Stream control refused",
-                    "The local viewer could not apply that stream control.".into(),
+                    SurfaceAttempt::StreamControl,
+                    SurfaceFailure::StreamControlRefused,
                     None,
                 )
             }

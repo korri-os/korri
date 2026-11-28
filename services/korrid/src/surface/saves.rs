@@ -12,8 +12,8 @@ use std::{
 };
 
 use korri_surface_treaty::{
-    SurfaceAction, SurfaceSaveHistory, SurfaceSaveHistoryEntry, SurfaceSaveSide, SurfaceSaves,
-    SurfaceStatus,
+    SurfaceAction, SurfaceAttempt, SurfaceFailure, SurfaceSaveHistory, SurfaceSaveHistoryEntry,
+    SurfaceSaveInUse, SurfaceSaveSide, SurfaceSaveWarning, SurfaceSaves, SurfaceStatus,
 };
 
 use super::{
@@ -25,7 +25,7 @@ use crate::{
     saves::types::{
         SaveCheck, SaveCheckOutcome, SaveCheckRequest, SaveGameRequest, SaveHistory,
         SaveHistoryEntry, SaveHistoryOutcome, SaveMark, SavePickRequest, SaveStatusOutcome,
-        SaveStatusRequest,
+        SaveStatusRequest, SaveWarning,
     },
     PeerListOutcome, RpcFailure,
 };
@@ -77,8 +77,8 @@ enum Phase {
     Confirming(Flow, SaveCheck),
     Failed {
         flow: Flow,
-        kicker: String,
-        reason: String,
+        attempt: SurfaceAttempt,
+        failure: SurfaceFailure,
         retry: Option<Retry>,
     },
 }
@@ -129,7 +129,17 @@ pub fn offers_save_history(fact: Option<&SaveMarkFact>) -> bool {
     fact.is_some_and(|fact| !matches!(fact.mark, SaveMark::NotSynced | SaveMark::SyncedBySteam))
 }
 
-/// Plain words for a save failure. No code reaches the person.
+/// Why a save question failed. A game running here blocks saves, not a
+/// launch.
+pub fn save_failure(failure: &RpcFailure) -> SurfaceFailure {
+    match failure.code.as_str() {
+        "ActiveSessionConflict" => SurfaceFailure::GameRunningForSaves,
+        _ => super::failure::surface_failure(failure, None),
+    }
+}
+
+/// The save history's words for a failure (`SurfaceSaveHistory.Error`). No
+/// code reaches the person.
 pub fn save_failure_reason(failure: &RpcFailure) -> String {
     match failure.code.as_str() {
         "SavesSplit" => "This game's saves are split between two devices. Pick one save first.",
@@ -144,43 +154,6 @@ pub fn save_failure_reason(failure: &RpcFailure) -> String {
         _ => "Korri could not finish that. Try again in a moment.",
     }
     .into()
-}
-
-fn local_tm(epoch_seconds: i64) -> Option<libc::tm> {
-    // SAFETY: localtime_r writes only into the provided struct.
-    unsafe {
-        let time = epoch_seconds as libc::time_t;
-        let mut tm: libc::tm = std::mem::zeroed();
-        (!libc::localtime_r(&time, &mut tm).is_null()).then_some(tm)
-    }
-}
-
-/// "4:02 PM" today, else "Oct 12, 4:02 PM", in local time.
-pub fn format_since(since_millis: u64, now_millis: u64) -> String {
-    let (Some(date), Some(now)) = (
-        local_tm((since_millis / 1000) as i64),
-        local_tm((now_millis / 1000) as i64),
-    ) else {
-        return String::new();
-    };
-    let hour = date.tm_hour % 12;
-    let time = format!(
-        "{}:{:02} {}",
-        if hour == 0 { 12 } else { hour },
-        date.tm_min,
-        if date.tm_hour < 12 { "AM" } else { "PM" }
-    );
-    if (date.tm_year, date.tm_yday) == (now.tm_year, now.tm_yday) {
-        return time;
-    }
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    format!(
-        "{} {}, {time}",
-        MONTHS[date.tm_mon.clamp(0, 11) as usize],
-        date.tm_mday
-    )
 }
 
 fn ended_millis(entry: &SaveHistoryEntry) -> f64 {
@@ -261,12 +234,6 @@ pub struct SaveSync {
     check_limit: Duration,
 }
 
-fn now_millis() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_millis() as u64)
-}
-
 fn same_heads(a: &[String], b: &[String]) -> bool {
     let mut a = a.to_vec();
     let mut b = b.to_vec();
@@ -299,30 +266,37 @@ impl Inner {
         )
     }
 
-    fn confirm_copy(&self, check: &SaveCheck, local: &HashSet<String>) -> (String, String) {
-        let now = now_millis();
-        let warnings: Vec<String> = check.warnings.iter().map(ToString::to_string).collect();
-        if let Some((first, more)) = check.in_use.split_first() {
-            let mut detail =
-                vec!["If you play here too, Korri asks which save to keep afterwards.".to_owned()];
-            detail.extend(more.iter().map(|other| {
-                format!(
-                    "Also in use on {} since {}.",
-                    self.device_name(&other.device, local),
-                    format_since(other.since, now)
-                )
-            }));
-            detail.extend(warnings);
-            return (
-                format!(
-                    "In use on {} since {}",
-                    self.device_name(&first.device, local),
-                    format_since(first.since, now)
-                ),
-                detail.join(" "),
-            );
-        }
-        ("Saves may not load".into(), warnings.join(" "))
+    /// The save check's facts as the surface words them: each device that
+    /// has the saves open, by name, and each typed warning.
+    fn save_check(
+        &self,
+        check: &SaveCheck,
+        local: &HashSet<String>,
+    ) -> (Vec<SurfaceSaveInUse>, Vec<SurfaceSaveWarning>) {
+        let in_use = check
+            .in_use
+            .iter()
+            .map(|warning| SurfaceSaveInUse {
+                device: self.device_name(&warning.device, local),
+                since: warning.since as f64,
+            })
+            .collect();
+        let warnings = check
+            .warnings
+            .iter()
+            .map(|warning| match warning {
+                SaveWarning::OtherRelease { device, .. } => SurfaceSaveWarning::OtherRelease {
+                    device: device.clone(),
+                },
+                SaveWarning::OtherRunner => SurfaceSaveWarning::OtherRunner,
+                SaveWarning::RecordsNotArrived { device } => {
+                    SurfaceSaveWarning::RecordsNotArrived {
+                        device: device.clone(),
+                    }
+                }
+            })
+            .collect();
+        (in_use, warnings)
     }
 
     fn status_for(&self, local: &HashSet<String>) -> Option<SurfaceStatus> {
@@ -333,6 +307,7 @@ impl Inner {
             |kicker: &str, mut actions: Vec<SurfaceAction>, back: bool| SurfaceStatus::Busy {
                 kicker: kicker.into(),
                 detail: None,
+                failure: None,
                 progress: None,
                 steps: None,
                 decline_action_id: back.then(|| cancel.id.clone()),
@@ -377,18 +352,18 @@ impl Inner {
                     .collect(),
             },
             Phase::Confirming(_, check) => {
-                let (kicker, detail) = self.confirm_copy(check, local);
-                SurfaceStatus::Confirm {
-                    kicker,
-                    detail: (!detail.is_empty()).then_some(detail),
+                let (in_use, warnings) = self.save_check(check, local);
+                SurfaceStatus::SaveCheck {
+                    game_id: game_id.unwrap_or_default(),
+                    in_use,
+                    warnings,
                     actions: vec![self.action("launch-anyway", "Launch anyway"), self.action("cancel", "Cancel")],
                     decline_action_id: Some(self.action("cancel", "Cancel").id),
-                    game_id,
                 }
             }
-            Phase::Failed { flow, kicker, reason, retry } => SurfaceStatus::Problem {
-                kicker: kicker.clone(),
-                reason: reason.clone(),
+            Phase::Failed { flow, attempt, failure, retry } => SurfaceStatus::Problem {
+                attempt: *attempt,
+                failure: failure.clone(),
                 can_retry: retry.is_some(),
                 game_id,
                 game_title: Some(flow.game.title.clone()),
@@ -669,14 +644,32 @@ impl SaveSync {
         self.render();
     }
 
-    fn failed(&self, flow: Flow, kicker: &str, reason: String, retry: Option<Retry>) {
+    fn failed(
+        &self,
+        flow: Flow,
+        attempt: SurfaceAttempt,
+        failure: SurfaceFailure,
+        retry: Option<Retry>,
+    ) {
         self.bump();
         self.publish(Phase::Failed {
             flow,
-            kicker: kicker.into(),
-            reason,
+            attempt,
+            failure,
             retry,
         });
+    }
+
+    /// Journal korrid's failure and show its situation.
+    fn refused(
+        &self,
+        flow: Flow,
+        attempt: SurfaceAttempt,
+        failure: &RpcFailure,
+        retry: Option<Retry>,
+    ) {
+        super::failure::journal(attempt, failure);
+        self.failed(flow, attempt, save_failure(failure), retry);
     }
 
     /// After the split (or none): ask about in-use and warnings, then go.
@@ -713,10 +706,10 @@ impl SaveSync {
         }
         let history = match result {
             SaveHistoryOutcome::Err(failure) => {
-                self.failed(
+                self.refused(
                     flow,
-                    "Couldn't read the saves",
-                    save_failure_reason(&failure),
+                    SurfaceAttempt::ReadSaves,
+                    &failure,
                     Some(Retry::ReadSides(check, offline)),
                 );
                 return;
@@ -740,8 +733,8 @@ impl SaveSync {
         if sides.len() < 2 {
             self.failed(
                 flow,
-                "Couldn't read both saves",
-                "Korri found a split but not both of its saves. Try again.".into(),
+                SurfaceAttempt::ReadSaves,
+                SurfaceFailure::SplitSidesMissing,
                 Some(Retry::RefreshThenReadSides(check, offline)),
             );
             return;
@@ -833,10 +826,10 @@ impl SaveSync {
             return;
         }
         if let SaveHistoryOutcome::Err(failure) = result {
-            self.failed(
+            self.refused(
                 flow,
-                "Couldn't use that save",
-                save_failure_reason(&failure),
+                SurfaceAttempt::UseSave,
+                &failure,
                 Some(Retry::Pick(sides, check, offline, snapshot_id)),
             );
             return;
@@ -967,15 +960,14 @@ impl SaveSync {
         if !self.idle() {
             return;
         }
-        let kicker = format!("Couldn't start {}", game.title);
-        self.failed(
+        self.refused(
             Flow {
                 game,
                 proceed: None,
                 abandon,
             },
-            &kicker,
-            save_failure_reason(failure),
+            SurfaceAttempt::Start,
+            failure,
             None,
         );
     }
@@ -992,7 +984,7 @@ impl SaveSync {
                 actions: Some(actions),
                 ..
             })
-            | Some(SurfaceStatus::Confirm { actions, .. }) => {
+            | Some(SurfaceStatus::SaveCheck { actions, .. }) => {
                 candidates.extend(actions.iter().cloned())
             }
             Some(SurfaceStatus::ChooseSave { actions, sides, .. }) => {

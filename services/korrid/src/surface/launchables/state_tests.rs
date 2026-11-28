@@ -8,6 +8,11 @@ use super::state::*;
 use crate::{
     CatalogSnapshotOutcome, Game, LocalGamesListOutcome, SessionEndOutcome, SessionStatusOutcome,
 };
+use korri_surface_treaty::{SurfaceAttempt, SurfaceFailure};
+
+fn failure_of(state: &LaunchablesState) -> Option<&SurfaceFailure> {
+    notice(state).map(LaunchNotice::failure)
+}
 
 fn from<T: DeserializeOwned>(value: Value) -> T {
     serde_json::from_value(value).expect("fixture decodes")
@@ -390,7 +395,7 @@ mod from_sources {
         assert_eq!(
             notice(&state),
             Some(&LaunchNotice::Catalog {
-                message: "Korri couldn't read this device's games.".into()
+                failure: SurfaceFailure::GamesUnreadable { device: None }
             })
         );
     }
@@ -408,8 +413,8 @@ mod from_sources {
             None,
         );
         assert_eq!(
-            notice(&state).map(LaunchNotice::message),
-            Some("This device's library settings couldn't be read.")
+            failure_of(&state),
+            Some(&SurfaceFailure::LibrarySettingsUnreadable)
         );
         assert!(matches!(&state.entries()[0], Entry::LocalGame { game, .. } if game.id == "wl4"));
     }
@@ -440,24 +445,69 @@ mod from_sources {
     }
 
     #[test]
-    fn an_empty_library_says_in_plain_words_why_its_games_are_missing() {
-        let state = LaunchablesState::from_sources(
-            &catalog_of(vec![]),
-            None,
-            Some(&from(json!({ "_tag": "Ok", "payload": {
-                "games": [],
-                "failures": [
-                    { "code": "LocalRouteUnavailable", "message": "game eggshell-1 has no installed Linux runner" },
-                    { "code": "LocalRouteUnavailable", "message": "game eggshell-2 has no installed Linux runner" },
-                    { "code": "LocalConfigReloadFailed", "message": "library.yaml is malformed" }
-                ]
-            } }))),
-            &[],
-            None,
+    fn an_empty_library_says_why_its_games_are_missing() {
+        let listing = |failures: Value| {
+            LaunchablesState::from_sources(
+                &catalog_of(vec![]),
+                None,
+                Some(&from(
+                    json!({ "_tag": "Ok", "payload": { "games": [], "failures": failures } }),
+                )),
+                &[],
+                None,
+            )
+        };
+        let state = listing(json!([
+            { "code": "LocalRouteUnavailable", "message": "game eggshell-1 has no installed Linux runner" },
+            { "code": "LocalRouteUnavailable", "message": "game eggshell-2 has no installed Linux runner" },
+            { "code": "LocalRomMissing", "message": "release key location is missing" },
+            { "code": "LocalRouteUnavailable", "message": "local ROM is missing: gone",
+                "cause": { "_tag": "GameFilesMissing" } }
+        ]));
+        assert_eq!(
+            notice(&state),
+            Some(&LaunchNotice::Catalog {
+                failure: SurfaceFailure::LibraryIncomplete {
+                    games_without_runner: 2,
+                    games_without_files: 2,
+                }
+            })
+        );
+        // One failure per Problem: unreadable settings explain more than the
+        // games they keep out.
+        let state = listing(json!([
+            { "code": "LocalRouteUnavailable", "message": "game eggshell-1 has no installed Linux runner" },
+            { "code": "LocalConfigReloadFailed", "message": "library.yaml is malformed" }
+        ]));
+        assert_eq!(
+            failure_of(&state),
+            Some(&SurfaceFailure::LibrarySettingsUnreadable)
+        );
+    }
+
+    #[test]
+    fn an_empty_library_names_the_device_whose_games_it_could_not_read() {
+        let read = |host: &str| {
+            LaunchablesState::from_sources(
+                &from(json!({ "_tag": "Ok", "payload": {
+                    "games": [],
+                    "failures": [{ "host": host, "code": "UpstreamUnreachable", "message": "connection refused" }]
+                } })),
+                None,
+                None,
+                &[],
+                None,
+            )
+        };
+        assert_eq!(
+            failure_of(&read("zao")),
+            Some(&SurfaceFailure::GamesUnreadable {
+                device: Some("zao".into())
+            })
         );
         assert_eq!(
-            notice(&state).map(LaunchNotice::message),
-            Some("2 games need a runner that isn't installed. This device's library settings couldn't be read.")
+            failure_of(&read("Peers")),
+            Some(&SurfaceFailure::PeersGamesUnreadable)
         );
     }
 
@@ -478,10 +528,7 @@ mod from_sources {
     #[test]
     fn degrades_a_failed_korrid_catalog_to_a_notice() {
         let state = LaunchablesState::from_sources(&games_err(), None, None, &[], None);
-        assert_eq!(
-            notice(&state).map(LaunchNotice::message),
-            Some("Korri couldn't read the game library.")
-        );
+        assert_eq!(failure_of(&state), Some(&SurfaceFailure::LibraryUnreadable));
     }
 
     #[test]
@@ -518,10 +565,7 @@ mod from_sources {
             &[],
             Some(&failed_peers),
         );
-        assert_eq!(
-            notice(&state).map(LaunchNotice::message),
-            Some("Korri couldn't list your other devices.")
-        );
+        assert_eq!(failure_of(&state), Some(&SurfaceFailure::DevicesUnlisted));
     }
 
     #[test]
@@ -603,9 +647,12 @@ mod now_playing {
             json!({ "_tag": "Err", "payload": { "code": "HostUnavailable", "message": "host is unavailable" } }),
         ));
         assert_eq!(
-            notice(&failed).map(LaunchNotice::message),
-            Some("HostUnavailable: host is unavailable")
+            notice(&failed),
+            Some(&LaunchNotice::Stop {
+                failure: SurfaceFailure::Unexpected
+            })
         );
+        assert_eq!(notice(&failed).unwrap().attempt(), SurfaceAttempt::End);
     }
 
     #[test]
@@ -623,7 +670,7 @@ mod now_playing {
         assert_eq!(
             notice(&timed_out),
             Some(&LaunchNotice::Stop {
-                message: "The session is still ending.".into()
+                failure: SurfaceFailure::StillStopping
             })
         );
     }
@@ -639,9 +686,16 @@ mod now_playing {
                 &from(json!({ "_tag": "Err", "payload": { "code": "UpstreamUnreachable", "message": "host offline" } })),
                 &game,
             );
+        // The prepare named the device that holds the game.
         assert_eq!(
-            notice(&failed).map(LaunchNotice::message),
-            Some("UpstreamUnreachable: host offline")
+            notice(&failed),
+            Some(&LaunchNotice::Launch {
+                attempt: SurfaceAttempt::Start,
+                failure: SurfaceFailure::DeviceUnreachable {
+                    device: "aka".into()
+                },
+                subject: None,
+            })
         );
     }
 }
@@ -700,6 +754,36 @@ mod owned_local_startup {
         );
     }
 
+    /// A start goes on past a refused cancel: the Busy status carries the
+    /// failure, and `detail` stays progress words only.
+    #[test]
+    fn a_failure_the_start_goes_on_past_is_the_busy_failure_not_its_detail() {
+        let refused = reserved().cancel_startup().startup_problem(
+            SurfaceAttempt::Cancel,
+            &crate::RpcFailure {
+                code: "BrainUnreachable".into(),
+                message: "korrid answered a different request".into(),
+                cause: None,
+            },
+        );
+        let korri_surface_treaty::SurfaceStatus::Busy {
+            detail, failure, ..
+        } = crate::surface::model::status_from(&refused)
+        else {
+            panic!("a start under way is Busy")
+        };
+        assert_eq!(detail, None);
+        assert_eq!(failure, Some(SurfaceFailure::KorriNotAnswering));
+        let korri_surface_treaty::SurfaceStatus::Busy {
+            detail, failure, ..
+        } = crate::surface::model::status_from(&reserved())
+        else {
+            panic!("a start under way is Busy")
+        };
+        assert_eq!(detail.as_deref(), Some("Opening your session"));
+        assert_eq!(failure, None);
+    }
+
     #[test]
     fn reports_a_failed_host_launch_without_treating_it_as_idle() {
         for cancelling in [false, true] {
@@ -710,7 +794,8 @@ mod owned_local_startup {
                 initial
             };
             let failure = status(
-                json!({ "_tag": "Err", "payload": { "code": "HostLaunchFailed", "message": "game unit failed with signal 6" } }),
+                json!({ "_tag": "Err", "payload": { "code": "HostLaunchFailed", "message": "game unit failed with signal 6",
+                    "cause": { "_tag": "GameClosedAtStart" } } }),
             );
             let observed = state.clone().with_session_status(&failure);
             let LaunchablesState::Loaded(Loaded {
@@ -731,8 +816,8 @@ mod owned_local_startup {
             assert_eq!(*cancel_retry_available, Some(true));
             assert_eq!(content.entries.len(), state.entries().len());
             assert!(
-                matches!(&content.notice, Some(LaunchNotice::Launch { message, subject: Some(subject) })
-                if message == "game unit failed with signal 6" && subject.id.as_deref() == Some("owned") && subject.title == "Owned game")
+                matches!(&content.notice, Some(LaunchNotice::Launch { attempt: SurfaceAttempt::Start, failure: SurfaceFailure::GameClosedAtStart, subject: Some(subject) })
+                if subject.id.as_deref() == Some("owned") && subject.title == "Owned game")
             );
             let game: Game = from(game());
             assert_eq!(tag(&observed.clone().begin_startup(&game)), "Starting");
@@ -912,7 +997,8 @@ mod manual_pending_launch_choices {
         assert_eq!(
             notice(&unknown),
             Some(&LaunchNotice::Launch {
-                message: "Window unknown".into(),
+                attempt: SurfaceAttempt::RecoverSession,
+                failure: SurfaceFailure::Unexpected,
                 subject: None
             })
         );
@@ -963,8 +1049,8 @@ mod manual_pending_launch_choices {
             })
         ));
         assert_eq!(
-            notice(&retried).map(LaunchNotice::message),
-            Some("Exact retry")
+            notice(&retried).map(|notice| (notice.attempt(), notice.failure().clone())),
+            Some((SurfaceAttempt::Cancel, SurfaceFailure::KorriNotAnswering))
         );
     }
 
@@ -1096,7 +1182,7 @@ fn terminal_resume_returns_to_library_with_only_failure_noticed() {
         let ended = resuming.with_resume_outcome(Some(&crate::RpcFailure {
             code: code.into(),
             message: "streamed launch ended".into(),
-            cause: None,
+            cause: Some(crate::FailureCause::GameClosedAtStart),
         }));
         assert_eq!(tag(&ended), "Ready");
         assert!(
@@ -1108,8 +1194,8 @@ fn terminal_resume_returns_to_library_with_only_failure_noticed() {
         );
         if code == "HostLaunchFailed" {
             assert_eq!(
-                notice(&ended).unwrap().message(),
-                "HostLaunchFailed: streamed launch ended"
+                notice(&ended).map(|notice| (notice.attempt(), notice.failure().clone())),
+                Some((SurfaceAttempt::Stream, SurfaceFailure::GameClosedAtStart))
             );
         } else {
             assert!(notice(&ended).is_none(), "{code}");
@@ -1124,7 +1210,8 @@ fn terminal_streamed_status_returns_to_library_with_only_failure_noticed() {
             "active": {"launchId":"exact", "gameId":"skate3", "host":"aka", "phase":"running"}
         }})));
         let failure = status(json!({"_tag":"Err", "payload": {
-            "code": code, "message": "game unit failed: [redacted]"
+            "code": code, "message": "game unit failed: [redacted]",
+            "cause": {"_tag": "GameClosedAtStart"}
         }}));
         let ended = running.with_session_status(&failure);
         assert_eq!(tag(&ended), "Ready", "{code}");
@@ -1140,10 +1227,7 @@ fn terminal_streamed_status_returns_to_library_with_only_failure_noticed() {
             "{code}"
         );
         if code == "HostLaunchFailed" {
-            assert_eq!(
-                notice(&ended).unwrap().message(),
-                "HostLaunchFailed: game unit failed: [redacted]"
-            );
+            assert_eq!(failure_of(&ended), Some(&SurfaceFailure::GameClosedAtStart));
         } else {
             assert!(notice(&ended).is_none(), "{code}");
         }
@@ -1161,7 +1245,8 @@ fn terminal_streamed_status_returns_to_library_with_only_failure_noticed() {
 #[test]
 fn catalog_refresh_keeps_a_terminal_streamed_failure_as_a_launch_notice() {
     let failure = status(json!({"_tag":"Err", "payload": {
-        "code":"HostLaunchFailed", "message":"game unit failed: [redacted]"
+        "code":"HostLaunchFailed", "message":"game unit failed: [redacted]",
+        "cause": {"_tag": "GameClosedAtStart"}
     }}));
     let running = ready().with_session_status(&status(json!({"_tag":"Ok", "payload": {
         "active":{"launchId":"exact", "gameId":"skate3", "host":"aka", "phase":"running"}
@@ -1169,10 +1254,14 @@ fn catalog_refresh_keeps_a_terminal_streamed_failure_as_a_launch_notice() {
     let loaded =
         LaunchablesState::from_sources(&games_ok(), Some(&failure), None, running.entries(), None);
     assert_eq!(tag(&loaded), "Ready");
-    assert!(
-        matches!(notice(&loaded), Some(LaunchNotice::Launch { message, .. })
-        if message == "HostLaunchFailed: game unit failed: [redacted]")
-    );
+    assert!(matches!(
+        notice(&loaded),
+        Some(LaunchNotice::Launch {
+            attempt: SurfaceAttempt::Stream,
+            failure: SurfaceFailure::GameClosedAtStart,
+            ..
+        })
+    ));
 }
 
 mod terminal_streamed_review {
@@ -1200,7 +1289,8 @@ mod terminal_streamed_review {
     }
     fn failed() -> SessionStatusOutcome {
         status(
-            json!({"_tag":"Err", "payload":{"code":"HostLaunchFailed", "message":"game unit failed: [redacted]"}}),
+            json!({"_tag":"Err", "payload":{"code":"HostLaunchFailed", "message":"game unit failed: [redacted]",
+                "cause":{"_tag":"GameClosedAtStart"}}}),
         )
     }
     fn timeout() -> SessionStatusOutcome {
@@ -1226,8 +1316,8 @@ mod terminal_streamed_review {
             .all(|entry| entry.session().is_none()));
         assert!(content(&loaded).unavailable_session_status.is_none());
         assert_eq!(
-            notice(&loaded).unwrap().message(),
-            "HostLaunchFailed: game unit failed: [redacted]"
+            failure_of(&loaded),
+            Some(&SurfaceFailure::GameClosedAtStart)
         );
         assert_eq!(tag(&loaded.begin_preparing("Remote", None)), "Preparing");
         let local = running(true);

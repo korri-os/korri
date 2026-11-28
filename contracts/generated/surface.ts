@@ -37,6 +37,12 @@ export type Cursor = string;
 export type SurfaceAccountState = { _tag: "SignedOut"; kicker?: string; actions: SurfaceAction[] } | { _tag: "Code"; qr: SurfaceQrCode; kicker: string; detail?: string; forGame?: string; actions: SurfaceAction[] } | { _tag: "Working"; kicker: string; forGame?: string; actions: SurfaceAction[] } | { _tag: "SignedIn"; accountName: string; actions: SurfaceAction[] } | { _tag: "Problem"; kicker: string; reason: string; actions: SurfaceAction[] };
 
 /**
+ * What the person tried when something did not work. A surface writes a
+ * failure's heading from it, in its own words.
+ */
+export type SurfaceAttempt = "Start" | "Resume" | "End" | "Cancel" | "LoadLibrary" | "CheckDownloads" | "Download" | "CancelDownload" | "RemoveDownload" | "Install" | "CancelInstall" | "ReadSaves" | "UseSave" | "Netplay" | "Stream" | "LeaveSession" | "GameplayAction" | "StreamControl" | "RecoverSession" | "Setup";
+
+/**
  * A semantic button. The shell, not the surface, decides how each device
  * maps to these, so a surface never learns which device produced one.
  */
@@ -47,6 +53,29 @@ export type SurfaceButton = "up" | "down" | "left" | "right" | "confirm" | "back
  * window of the surface's current query.
  */
 export type SurfaceCatalog = { _tag: "Loading" } | { _tag: "Error"; message: string } | { _tag: "Empty" } | { _tag: "Ready"; total: number; window: SurfaceGame[]; firstIndex: number; before?: Cursor; after?: Cursor; query: CatalogQuery };
+
+/**
+ * Why something did not work: one code for each situation a person can act
+ * on. A surface writes one sentence from the code and its values. Every value
+ * is safe to show: a device's name, a publisher's name, a count, a size.
+ * Korri keeps the raw message, ids, paths and exit status in its journal;
+ * none of them crosses. A surface that meets a code it does not know shows
+ * its `Unexpected` sentence.
+ *
+ * - `BusyElsewhere`, `DeviceUnreachable`, `DeviceNotFound`,
+ * `NoNetplayRoute`, `CopyFailed`, `CoreVersionMismatch`: `device` is the
+ * other device's name.
+ * - `NotEnoughSpace`: `bytes` is how much more space is needed, when Korri
+ * knows it.
+ * - `PublisherNotTrusted`: `publisher` is the name the person trusts in
+ * Settings, under Plugins.
+ * - `LibraryIncomplete`: how many listed games need a runner that is not
+ * installed, and how many miss their files. At least one is above 0.
+ * - `GamesUnreadable`: `device` is the device whose games Korri could not
+ * read; absent for this device.
+ * - `Unexpected`: anything else. Korri has journaled what happened.
+ */
+export type SurfaceFailure = { code: "GameNotInLibrary" } | { code: "RunnerNotInstalled" } | { code: "RunnerChoiceNeeded" } | { code: "RunnerUnavailable" } | { code: "RouteConflict" } | { code: "GameFilesMissing" } | { code: "StorageUnavailable" } | { code: "LaunchSettingsInvalid" } | { code: "SettingsChanged" } | { code: "LaunchOptionNeedsSetup" } | { code: "RunnerRefused" } | { code: "AppMissing" } | { code: "NeedsDownload" } | { code: "GameClosedAtStart" } | { code: "GameDidNotStart" } | { code: "ControllersUnavailable" } | { code: "AnotherGameRunning" } | { code: "AlreadyWatchingStream" } | { code: "BusyElsewhere"; device: string } | { code: "SessionChanged" } | { code: "NotYourSession" } | { code: "SessionGone" } | { code: "SessionStopping" } | { code: "RecoveryBlocked" } | { code: "WindowNotForward" } | { code: "DeviceUnreachable"; device: string } | { code: "DeviceNotFound"; device: string } | { code: "ViewerFailed" } | { code: "NeedsOwner" } | { code: "OwnerChanged" } | { code: "SavesUnavailable" } | { code: "SavesSplit" } | { code: "SaveFilesMissing" } | { code: "SplitSidesMissing" } | { code: "GameRunningForSaves" } | { code: "DownloadInterrupted" } | { code: "DownloadStalled" } | { code: "DownloadCorrupt" } | { code: "DownloadStorageUnavailable" } | { code: "NotEnoughSpace"; bytes?: number } | { code: "UnpackFailed" } | { code: "DownloadCancelled" } | { code: "DownloadAddressRefused" } | { code: "DownloadTooLarge" } | { code: "DownloadNotAFile" } | { code: "DownloadEmpty" } | { code: "DownloadWrongSystem" } | { code: "DownloadUnknown" } | { code: "DownloadBusy" } | { code: "DownloadsUnavailable" } | { code: "GameRunningForDownload" } | { code: "InstalledNotInLibrary" } | { code: "NoRepositoryOffers" } | { code: "PluginCheckFailed" } | { code: "PublisherNotTrusted"; publisher: string } | { code: "InstallSourceUnreachable" } | { code: "InstallFailed" } | { code: "NoNetplayRoute"; device: string } | { code: "CopyFailed"; device: string } | { code: "CoreVersionMismatch"; device: string } | { code: "InviteGone" } | { code: "ActionsUnavailable" } | { code: "ActionRefused" } | { code: "StillStopping" } | { code: "StreamControlChanged" } | { code: "StreamControlRefused" } | { code: "LibraryIncomplete"; gamesWithoutRunner: number; gamesWithoutFiles: number } | { code: "LibrarySettingsUnreadable" } | { code: "GamesUnreadable"; device?: string } | { code: "PeersGamesUnreadable" } | { code: "DevicesUnlisted" } | { code: "LibraryUnreadable" } | { code: "SetupUnreadable" } | { code: "NetworkJoinFailed" } | { code: "NetworkScanFailed" } | { code: "SetupUnsaved" } | { code: "SetupRestartFailed" } | { code: "RecoveryWordsNeeded" } | { code: "KorriNotAnswering" } | { code: "Unexpected" };
 
 /** `SurfaceGame.download`: `SurfaceDownloadState & { bytes?: number }`. */
 export type SurfaceGameDownload = SurfaceDownloadState & { bytes?: number };
@@ -203,8 +232,29 @@ export type SurfaceRunnerChoice = { _tag: "Closed" } | ({ _tag: "Loading" | "Rea
  */
 export type SurfaceSaveHistory = { _tag: "Loading"; gameId: string; actions: SurfaceAction[] } | { _tag: "Error"; gameId: string; message: string; actions: SurfaceAction[] } | { _tag: "Ready"; gameId: string; entries: SurfaceSaveHistoryEntry[]; actions: SurfaceAction[] };
 
+/**
+ * Why a save may not load, found by the save check before a launch
+ * (`SaveCheck`). `device` is absent where Korri has no name for the device.
+ *
+ * - `OtherRelease`: the save is from another release of the game, played on
+ * `device`.
+ * - `OtherRunner`: the save was made by a different runner.
+ * - `RecordsNotArrived`: `device` reported saves whose records have not
+ * arrived yet. The launch can go on.
+ */
+export type SurfaceSaveWarning = { code: "OtherRelease"; device?: string } | { code: "OtherRunner" } | { code: "RecordsNotArrived"; device?: string };
+
 /** Save-sync facts for this person and game. */
 export type SurfaceSaves = { _tag: "Synced" | "NotChecked" | "NotSynced" | "SyncedBySteam" } | { _tag: "Split"; choose: SurfaceAction };
+
+/**
+ * How a live session this device played on ended (`Ended`). `device` is
+ * the other device's name.
+ *
+ * - `DeviceLost`: this device lost its connection to `device`.
+ * - `EndedOn`: the game ended on `device`.
+ */
+export type SurfaceSessionEnd = { code: "DeviceLost"; device: string } | { code: "EndedOn"; device: string };
 
 /**
  * How a user may interact with a setting. Absent means read-only.
@@ -250,7 +300,9 @@ export type SurfaceStarterPack = { _tag: "Offered"; actions: SurfaceAction[] } |
  * presentation.
  * - `Busy`: work is under way. `kicker` is a short, calm headline
  * ("Starting…"). `detail` is optional progress detail, never an error code
- * or raw output. `progress` is measured progress when the work has a known
+ * or raw output. `failure` is a failure the work met and goes on past,
+ * such as a refused cancel; the surface words it as it words a `Problem`'s.
+ * `progress` is measured progress when the work has a known
  * position; without it the work has no known end. `steps` names a
  * launch's steps and the one running now, when the work is a launch.
  * `actions` are supplied by the host for this work, such as real
@@ -262,24 +314,30 @@ export type SurfaceStarterPack = { _tag: "Offered"; actions: SurfaceAction[] } |
  * reports the chosen one through `RunAction`. `declineActionId` is the id
  * of the action that declines; Korri sets it on every `Confirm` that has
  * one, and a surface puts its cursor there first.
- * - `declineActionId` on `Busy`, `ChooseSave` and `Paused`, and on
- * `Confirm`: the id of the action that backs out. A surface's Back runs
- * it, when present, before its own Back handling. Surfaces never infer
- * meaning from action ids. `Busy` without `declineActionId`: Back is
+ * - `declineActionId` on `Busy`, `ChooseSave`, `SaveCheck` and `Paused`,
+ * and on `Confirm`: the id of the action that backs out. A surface's Back
+ * runs it, when present, before its own Back handling. Surfaces never
+ * infer meaning from action ids. `Busy` without `declineActionId`: Back is
  * swallowed. `Confirm` without `declineActionId`: nothing to decline;
  * Back goes to the surface's own handling.
  * - `ChooseSave`: a save split needs a choice before this game can launch.
  * Side action ids go unchanged to `RunAction`. At least two sides.
+ * - `SaveCheck`: the save check before a launch found something the person
+ * should know first. `inUse` lists the devices that have this game's saves
+ * open now; `warnings` says why a save may not load. At least one of the
+ * two is not empty. `actions` launches anyway or cancels, through
+ * `RunAction`.
  * - `Running`: a launch is live. `gameId` is present when Korri knows which.
  * - `Paused`: this device plays on another device's live session, and that
  * device has paused it. Korri hides the stream until it resumes.
- * - `Ended`: the live session this device played on has ended. `reason` is
- * finished, user-facing copy. Acknowledge it with `Dismiss`.
- * - `Problem`: something did not work, in plain language. `reason` is
- * already user-facing copy. `gameId` and `gameTitle` name the game the
+ * - `Ended`: the live session this device played on has ended; `end` says
+ * how. Acknowledge it with `Dismiss`.
+ * - `Problem`: something did not work. `attempt` is what the person tried
+ * and `failure` is why; the surface writes both in its own words. Neither
+ * carries Korri's English. `gameId` and `gameTitle` name the game the
  * failure belongs to, when it belongs to exactly one.
  */
-export type SurfaceStatus = { _tag: "Browsing" } | { _tag: "Busy"; kicker: string; detail?: string; progress?: SurfaceProgress; steps?: SurfaceSteps; actions?: SurfaceAction[]; declineActionId?: string; gameId?: string } | { _tag: "Confirm"; kicker: string; detail?: string; actions: SurfaceAction[]; declineActionId?: string; gameId?: string } | { _tag: "ChooseSave"; gameId: string; kicker: string; detail?: string; actions: SurfaceAction[]; declineActionId?: string; sides: SurfaceSaveSide[] } | { _tag: "Running"; kicker: string; gameId?: string } | { _tag: "Paused"; kicker: string; detail?: string; actions: SurfaceAction[]; declineActionId?: string; gameId?: string } | { _tag: "Ended"; kicker: string; reason: string; gameId?: string; gameTitle?: string } | { _tag: "Problem"; kicker: string; reason: string; canRetry: boolean; gameId?: string; gameTitle?: string };
+export type SurfaceStatus = { _tag: "Browsing" } | { _tag: "Busy"; kicker: string; detail?: string; failure?: SurfaceFailure; progress?: SurfaceProgress; steps?: SurfaceSteps; actions?: SurfaceAction[]; declineActionId?: string; gameId?: string } | { _tag: "Confirm"; kicker: string; detail?: string; actions: SurfaceAction[]; declineActionId?: string; gameId?: string } | { _tag: "ChooseSave"; gameId: string; kicker: string; detail?: string; actions: SurfaceAction[]; declineActionId?: string; sides: SurfaceSaveSide[] } | { _tag: "SaveCheck"; gameId: string; inUse: SurfaceSaveInUse[]; warnings: SurfaceSaveWarning[]; actions: SurfaceAction[]; declineActionId?: string } | { _tag: "Running"; kicker: string; gameId?: string } | { _tag: "Paused"; kicker: string; detail?: string; actions: SurfaceAction[]; declineActionId?: string; gameId?: string } | { _tag: "Ended"; end: SurfaceSessionEnd; gameId?: string; gameTitle?: string } | { _tag: "Problem"; attempt: SurfaceAttempt; failure: SurfaceFailure; canRetry: boolean; gameId?: string; gameTitle?: string };
 
 export type SurfaceStoreDetails = { _tag: "Closed" } | { _tag: "Loading"; entry: SurfaceStoreEntry } | { _tag: "Problem"; entry: SurfaceStoreEntry; message: string; actions: SurfaceAction[] } | { _tag: "Ready"; entry: SurfaceStoreEntry; description?: string; get: SurfaceStoreGet };
 
@@ -962,6 +1020,15 @@ export interface SurfaceSaveHistoryEntry {
 	current: boolean;
 	/** Host action that restores this entry. Absent on the current entry. */
 	restore?: SurfaceAction;
+}
+
+/**
+ * A device that has this game's saves open now (`SaveCheck`). `since` is
+ * UTC epoch milliseconds, by that device's clock. Display only.
+ */
+export interface SurfaceSaveInUse {
+	device: string;
+	since: number;
 }
 
 /** One side of a save split. */

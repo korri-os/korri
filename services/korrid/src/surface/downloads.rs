@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 
-use korri_surface_treaty::{SurfaceProgress, SurfaceStatus};
+use korri_surface_treaty::{SurfaceAttempt, SurfaceFailure, SurfaceProgress, SurfaceStatus};
 
 use super::{korrid::Korrid, Notify};
 use crate::{
@@ -88,15 +88,12 @@ pub fn total_bytes<'a>(artifacts: impl IntoIterator<Item = &'a ArtifactStatus>) 
     Some(sum)
 }
 
-/// korrid's words, except where they are not words a person reads.
-fn plain_reason(failure: &RpcFailure, game: &DownloadGameRef) -> String {
+/// Why a game's download action did not work. The game running blocks its
+/// own download, not a launch.
+fn download_failure(failure: &RpcFailure) -> SurfaceFailure {
     match failure.code.as_str() {
-        "ActiveSessionConflict" => format!(
-            "{} is running. Stop it first, then remove the download.",
-            game.title
-        ),
-        "BrainUnreachable" => "Korri did not answer. Try again in a moment.".into(),
-        _ => failure.message.clone(),
+        "ActiveSessionConflict" => SurfaceFailure::GameRunningForDownload,
+        _ => super::failure::surface_failure(failure, None),
     }
 }
 
@@ -482,7 +479,7 @@ impl GameDownloads {
     }
 
     /// Run one action against korrid for a game, at most one at a time.
-    fn act<F, Fut>(self: &Arc<Self>, game: DownloadGameRef, kicker: String, run: F)
+    fn act<F, Fut>(self: &Arc<Self>, game: DownloadGameRef, attempt: SurfaceAttempt, run: F)
     where
         F: FnOnce(Arc<Self>) -> Fut + Send + 'static,
         Fut: std::future::Future<Output = Option<RpcFailure>> + Send + 'static,
@@ -498,9 +495,10 @@ impl GameDownloads {
                 let mut inner = this.lock();
                 inner.pending.remove(&game.id);
                 if let Some(failure) = failure {
+                    super::failure::journal(attempt, &failure);
                     inner.problem = Some(SurfaceStatus::Problem {
-                        kicker,
-                        reason: plain_reason(&failure, &game),
+                        attempt,
+                        failure: download_failure(&failure),
                         can_retry: false,
                         game_id: Some(game.surface_id.clone()),
                         game_title: Some(game.title.clone()),
@@ -513,9 +511,8 @@ impl GameDownloads {
     }
 
     pub fn download(self: &Arc<Self>, game: DownloadGameRef) {
-        let kicker = format!("Couldn't download {}", game.title);
         let id = game.id.clone();
-        self.act(game, kicker, move |this| async move {
+        self.act(game, SurfaceAttempt::Download, move |this| async move {
             match this.korrid.acquisition_download(id.clone()).await {
                 AcquisitionOutcome::Err(failure) => Some(failure),
                 AcquisitionOutcome::Ok(payload) => {
@@ -535,7 +532,7 @@ impl GameDownloads {
         let id = game.id.clone();
         self.act(
             game,
-            "Couldn't cancel the download".into(),
+            SurfaceAttempt::CancelDownload,
             move |this| async move {
                 let held = this.held();
                 let targets = {
@@ -565,7 +562,7 @@ impl GameDownloads {
         let id = game.id.clone();
         self.act(
             game,
-            "Couldn't remove the download".into(),
+            SurfaceAttempt::RemoveDownload,
             move |this| async move {
                 match this.korrid.acquisition_remove(id.clone()).await {
                     AcquisitionOutcome::Err(failure) => Some(failure),
@@ -585,6 +582,46 @@ impl GameDownloads {
         }
         self.publish();
         true
+    }
+}
+
+#[cfg(test)]
+mod failure_tests {
+    use super::*;
+
+    fn rpc(code: &str, cause: Option<crate::FailureCause>) -> RpcFailure {
+        RpcFailure {
+            code: code.into(),
+            message: "korrid's words".into(),
+            cause,
+        }
+    }
+
+    /// The game running blocks its own download, not a launch.
+    #[test]
+    fn a_download_failure_is_the_downloads_situation() {
+        assert_eq!(
+            download_failure(&rpc("ActiveSessionConflict", None)),
+            SurfaceFailure::GameRunningForDownload
+        );
+        assert_eq!(
+            download_failure(&rpc("AcquisitionBusy", None)),
+            SurfaceFailure::DownloadBusy
+        );
+        assert_eq!(
+            download_failure(&rpc(
+                "LocalRouteUnavailable",
+                Some(crate::FailureCause::GameNotInLibrary)
+            )),
+            SurfaceFailure::GameNotInLibrary
+        );
+        assert_eq!(
+            download_failure(&rpc(
+                "AcquisitionFailed",
+                Some(crate::FailureCause::DownloadStalled)
+            )),
+            SurfaceFailure::DownloadStalled
+        );
     }
 }
 

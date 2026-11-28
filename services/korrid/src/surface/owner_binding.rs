@@ -83,6 +83,7 @@ pub fn owner_binding_status(
         return Some(SurfaceStatus::Busy {
             kicker: "Approve in your signer".into(),
             detail: Some("Choose the same person key as your other Korri devices and approve this device's owner binding.".into()),
+            failure: None,
             progress: None,
             steps: None,
             actions: None,

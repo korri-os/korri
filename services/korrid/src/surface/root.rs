@@ -1063,11 +1063,7 @@ impl Root {
                 let Some(root) = weak.upgrade() else { return };
                 match exit {
                     OverlayExit::SessionEnded | OverlayExit::Resumed => root.show_catalog(None),
-                    OverlayExit::SessionFailed(message) => root.session_failed(crate::RpcFailure {
-                        code: "HostLaunchFailed".into(),
-                        message,
-                        cause: None,
-                    }),
+                    OverlayExit::SessionFailed(failure) => root.session_failed(failure),
                     OverlayExit::OpenKorri => root.show_catalog(Some(launch_id.clone())),
                 }
             }),
@@ -1349,8 +1345,8 @@ impl Root {
         let settings = settings_from(&facts);
         let mut status = match &network.problem {
             Some(problem) => SurfaceStatus::Problem {
-                kicker: "Setup needs attention".into(),
-                reason: problem.clone(),
+                attempt: korri_surface_treaty::SurfaceAttempt::Setup,
+                failure: problem.clone(),
                 can_retry: true,
                 game_id: None,
                 game_title: None,
@@ -1810,6 +1806,7 @@ impl Root {
         let SurfaceStatus::Busy {
             kicker,
             detail,
+            failure,
             progress,
             actions,
             decline_action_id,
@@ -1859,6 +1856,7 @@ impl Root {
         SurfaceStatus::Busy {
             kicker,
             detail,
+            failure,
             progress,
             steps: plan.as_ref().map(LaunchPlan::surface_steps),
             actions,
@@ -1970,10 +1968,17 @@ impl Root {
     /// finds the split and asks for the choice, as korrid's `SavesSplit`
     /// refusal does. The refused unit's failure is no news to the person.
     fn steam_conflict_again(self: &Arc<Self>) {
+        // The shim's refusal arrives typed (`FailureCause::SteamCloudConflict`),
+        // and its notice says the saves are split.
         let refused = matches!(
-            self.launchables.state().loaded().and_then(|loaded| loaded.content.notice.as_ref()),
-            Some(super::launchables::state::LaunchNotice::Launch { message, .. })
-                if message.contains(crate::steam_engine::CONFLICT_REFUSAL)
+            self.launchables
+                .state()
+                .loaded()
+                .and_then(|loaded| loaded.content.notice.as_ref()),
+            Some(super::launchables::state::LaunchNotice::Launch {
+                failure: korri_surface_treaty::SurfaceFailure::SavesSplit,
+                ..
+            })
         );
         if refused {
             self.launchables.dismiss_notice();

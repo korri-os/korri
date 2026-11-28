@@ -29,8 +29,9 @@ use std::{
 
 use futures::future::BoxFuture;
 use korri_surface_treaty::{
-    SurfaceAction, SurfaceGameDownload, SurfaceInstall, SurfaceInstallBlock, SurfaceInstallHere,
-    SurfaceInstallState, SurfaceInstallYield, SurfaceProgress, SurfaceStatus, SurfaceTrue,
+    SurfaceAction, SurfaceAttempt, SurfaceFailure, SurfaceGameDownload, SurfaceInstall,
+    SurfaceInstallBlock, SurfaceInstallHere, SurfaceInstallState, SurfaceInstallYield,
+    SurfaceProgress, SurfaceStatus, SurfaceTrue,
 };
 
 use super::{
@@ -558,6 +559,7 @@ impl Installs {
         let busy = |kicker: String, cancel: bool| SurfaceStatus::Busy {
             kicker,
             detail: None,
+            failure: None,
             progress: None,
             steps: None,
             actions: cancel.then(|| vec![SurfaceAction::new(CANCEL_PLUGIN, "Cancel", true)]),
@@ -697,11 +699,8 @@ impl Installs {
         {
             let mut inner = self.lock();
             inner.problem = Some(SurfaceStatus::Problem {
-                kicker: format!("Couldn't start {}", play.title),
-                reason: format!(
-                    "{} is installed, but it is not in this device's library yet.",
-                    play.title
-                ),
+                attempt: SurfaceAttempt::Start,
+                failure: SurfaceFailure::InstalledNotInLibrary,
                 can_retry: true,
                 game_id: None,
                 game_title: Some(play.title.clone()),
@@ -816,7 +815,7 @@ impl Installs {
             Err(failure) => {
                 let mut inner = self.lock();
                 inner.releases.entry(release.key.clone()).or_default().check = Check::Idle;
-                inner.problem = Some(problem(&release, failure.message));
+                inner.problem = Some(problem(&release, &failure));
             }
         }
         (self.notify)();
@@ -855,9 +854,7 @@ impl Installs {
             return;
         }
         let Some(target) = plugins::newest_release(&found, &plugin_id) else {
-            return self.flow_failed(format!(
-                "No plugin repository on this device offers {title}."
-            ));
+            return self.flow_failed(SurfaceFailure::NoRepositoryOffers, None);
         };
         self.set_phase(PluginPhase::Checking);
         let (checked, failure) = super::shared_play::plugin_step(
@@ -872,8 +869,10 @@ impl Installs {
         }
         let review = plugins::review_for(&checked, &target).cloned();
         let (Some(review), None) = (review, failure.clone()) else {
-            return self
-                .flow_failed(failure.unwrap_or_else(|| format!("{title} could not be checked.")));
+            return self.flow_failed(
+                SurfaceFailure::PluginCheckFailed,
+                Some(failure.unwrap_or_else(|| format!("{title} could not be checked."))),
+            );
         };
         let untrusted: Vec<String> = plugins::publishers_to_trust(&review.report)
             .into_iter()
@@ -881,10 +880,12 @@ impl Installs {
             .collect();
         let name = review.report.title.clone().unwrap_or_else(|| title.clone());
         if !untrusted.is_empty() {
-            return self.flow_failed(format!(
-                "{name} needs you to trust {} first. Check the key in Settings, under Plugins.",
-                untrusted.join(", ")
-            ));
+            return self.flow_failed(
+                SurfaceFailure::PublisherNotTrusted {
+                    publisher: untrusted.join(", "),
+                },
+                None,
+            );
         }
         let question = SurfaceStatus::Confirm {
             kicker: format!("Install {name}?"),
@@ -925,7 +926,7 @@ impl Installs {
         )
         .await;
         if let Some(failure) = failure {
-            return self.flow_failed(failure);
+            return self.flow_failed(SurfaceFailure::PluginCheckFailed, Some(failure));
         }
         (self.host.library_changed)();
         {
@@ -954,13 +955,19 @@ impl Installs {
         (self.notify)();
     }
 
-    fn flow_failed(&self, reason: String) {
+    /// The plugin step before an install stopped. `message` is the plugin
+    /// controller's own words, for the journal only.
+    fn flow_failed(&self, failure: SurfaceFailure, message: Option<String>) {
+        if let Some(message) = message {
+            let message = message.replace(['\r', '\n'], " ");
+            eprintln!("<4>korrid: Install: {failure:?}: {message}");
+        }
         {
             let mut inner = self.lock();
             if let Some(flow) = inner.plugin.take() {
                 inner.problem = Some(SurfaceStatus::Problem {
-                    kicker: "Install failed".into(),
-                    reason,
+                    attempt: SurfaceAttempt::Install,
+                    failure,
                     can_retry: false,
                     game_id: Some(flow.release.game_id.clone()),
                     game_title: Some(flow.release.title.clone()),
@@ -1063,8 +1070,12 @@ impl Installs {
                 }
                 if let Err(failure) = result {
                     inner.problem = Some(SurfaceStatus::Problem {
-                        kicker: "Couldn't cancel the install".into(),
-                        reason: failure.message,
+                        attempt: SurfaceAttempt::CancelInstall,
+                        failure: super::failure::reported(
+                            SurfaceAttempt::CancelInstall,
+                            &failure,
+                            None,
+                        ),
                         can_retry: false,
                         game_id: None,
                         game_title: None,
@@ -1241,10 +1252,10 @@ fn state_has(state: &LaunchablesState, id: &str) -> bool {
         .any(|entry: &Entry| entry.key() == id)
 }
 
-fn problem(release: &PeerRelease, reason: String) -> SurfaceStatus {
+fn problem(release: &PeerRelease, failure: &crate::RpcFailure) -> SurfaceStatus {
     SurfaceStatus::Problem {
-        kicker: format!("Couldn't install {}", release.title),
-        reason,
+        attempt: SurfaceAttempt::Install,
+        failure: super::failure::reported(SurfaceAttempt::Install, failure, None),
         can_retry: false,
         game_id: Some(release.game_id.clone()),
         game_title: Some(release.title.clone()),
