@@ -113,10 +113,25 @@ pub fn surface_failure(failure: &RpcFailure, device: Option<&str>) -> SurfaceFai
     }
 }
 
+/// The publisher to trust, when the plugin needs exactly one; a surface
+/// words several without naming them.
+pub fn one_publisher(untrusted: &[String]) -> Option<String> {
+    match untrusted {
+        [publisher] => Some(publisher.clone()),
+        _ => None,
+    }
+}
+
 /// Journal the raw failure where its words stop reaching the screen, once.
 pub fn journal(attempt: SurfaceAttempt, failure: &RpcFailure) {
-    let message = failure.message.replace(['\r', '\n'], " ");
-    eprintln!("<4>korrid: {attempt:?}: {}: {message}", failure.code);
+    journal_raw(attempt, &failure.code, &failure.message);
+}
+
+/// Journal a failure that is not an RPC failure, at warning level, as
+/// `<attempt>: <code>: <message>` on one line.
+pub fn journal_raw(attempt: SurfaceAttempt, code: impl std::fmt::Display, message: &str) {
+    let message = message.replace(['\r', '\n'], " ");
+    eprintln!("<4>korrid: {attempt:?}: {code}: {message}");
 }
 
 /// Journal the raw failure and return the surface's situation for it.

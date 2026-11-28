@@ -208,8 +208,7 @@ impl NativeClient {
                 UpstreamError::MoonlightCertificatePeerUnavailable
             }
             UpstreamError::Wire(_) => UpstreamError::MoonlightCertificatePeerProtocol,
-            UpstreamError::Failure(_)
-            | UpstreamError::UnknownPeer(_)
+            UpstreamError::Failure(..)
             | UpstreamError::MoonlightCertificatePeerUnavailable
             | UpstreamError::MoonlightCertificatePeerProtocol
             | UpstreamError::MoonlightCertificateRejected

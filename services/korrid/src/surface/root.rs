@@ -20,7 +20,7 @@ use super::{
     launchables::driver::SessionStartResult,
     launchables::{
         driver::{Launchables, LaunchablesHooks},
-        state::{Entry, LaunchablesState, Loaded, Phase},
+        state::{is_local_catalog_session, Entry, LaunchablesState, Loaded, Phase},
     },
     model::{
         catalog_games, entry_for_id, entry_for_launch_location, game_actions_for_entry,
@@ -1054,9 +1054,15 @@ impl Root {
     fn show_overlay(self: &Arc<Self>, active: crate::ActiveSession) {
         let weak = Arc::downgrade(self);
         let launch_id = active.launch_id.clone();
+        // A streamed session's failures name the device that holds it.
+        let holder = active
+            .host
+            .clone()
+            .filter(|_| !is_local_catalog_session(&active, self.launchables.state().entries()));
         let controller = OverlayController::new(
             active.launch_id,
             active.title,
+            holder,
             self.korrid.clone(),
             self.notify.clone(),
             Box::new(move |exit| {
@@ -1968,18 +1974,12 @@ impl Root {
     /// finds the split and asks for the choice, as korrid's `SavesSplit`
     /// refusal does. The refused unit's failure is no news to the person.
     fn steam_conflict_again(self: &Arc<Self>) {
-        // The shim's refusal arrives typed (`FailureCause::SteamCloudConflict`),
-        // and its notice says the saves are split.
-        let refused = matches!(
-            self.launchables
-                .state()
-                .loaded()
-                .and_then(|loaded| loaded.content.notice.as_ref()),
-            Some(super::launchables::state::LaunchNotice::Launch {
-                failure: korri_surface_treaty::SurfaceFailure::SavesSplit,
-                ..
-            })
-        );
+        let refused = self
+            .launchables
+            .state()
+            .loaded()
+            .and_then(|loaded| loaded.content.notice.as_ref())
+            .is_some_and(super::launchables::state::LaunchNotice::is_steam_cloud_refusal);
         if refused {
             self.launchables.dismiss_notice();
         }

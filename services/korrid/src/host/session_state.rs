@@ -2564,14 +2564,9 @@ impl HostSessionControl {
             }
         };
         let prepared_command = crate::launcher::plugin_launch::prepare_command(configured_command?)
-            .map_err(|refusal| {
-                let modifier_refused = refusal.modifier_refused;
-                let failure = failure("LocalRouteUnavailable", refusal.message);
-                if modifier_refused {
-                    failure.with_cause(crate::FailureCause::LaunchOptionNeedsSetup)
-                } else {
-                    failure
-                }
+            .map_err(|refusal| RpcFailure {
+                cause: refusal.cause,
+                ..failure("LocalRouteUnavailable", refusal.message)
             })?;
         let configured_command = prepared_command.as_slice();
         let composition: Option<crate::launcher::plugin_launch::LaunchComposition> =

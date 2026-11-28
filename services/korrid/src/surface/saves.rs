@@ -267,7 +267,9 @@ impl Inner {
     }
 
     /// The save check's facts as the surface words them: each device that
-    /// has the saves open, by name, and each typed warning.
+    /// has the saves open, by the name korrid knows for it, and each typed
+    /// warning. A device without a known name, and this device (whose claim
+    /// is no use elsewhere), have none: korrid's own words never cross.
     fn save_check(
         &self,
         check: &SaveCheck,
@@ -277,7 +279,9 @@ impl Inner {
             .in_use
             .iter()
             .map(|warning| SurfaceSaveInUse {
-                device: self.device_name(&warning.device, local),
+                device: (!local.contains(&warning.device))
+                    .then(|| self.peers.get(&warning.device).cloned())
+                    .flatten(),
                 since: warning.since as f64,
             })
             .collect();

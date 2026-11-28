@@ -225,9 +225,10 @@ fn is_stale_session_code(code: &str) -> bool {
 /// Why a gameplay action, or the list of them, did not work. `refused`: the
 /// person asked for one action; otherwise Korri was listing them.
 fn action_failure(failure: &crate::SessionControlFailure, refused: bool) -> SurfaceFailure {
-    super::failure::journal(
+    super::failure::journal_raw(
         SurfaceAttempt::GameplayAction,
-        &crate::RpcFailure::new(format!("{:?}", failure.reason), failure.message.clone()),
+        format_args!("{:?}", failure.reason),
+        &failure.message,
     );
     match failure.reason {
         SessionControlFailureReason::NotSessionStarter => SurfaceFailure::NotYourSession,
@@ -273,6 +274,7 @@ struct Inner {
 /// One live overlay for one exact launch.
 pub struct OverlayController {
     launch_id: String,
+    holder: Option<String>,
     korrid: Korrid,
     inner: Mutex<Inner>,
     notify: Notify,
@@ -281,9 +283,12 @@ pub struct OverlayController {
 }
 
 impl OverlayController {
+    /// `holder` is the device that holds a streamed session, so a failure
+    /// that names a device names it; absent for a local game.
     pub fn new(
         launch_id: String,
         title: Option<String>,
+        holder: Option<String>,
         korrid: Korrid,
         notify: Notify,
         exit: Box<dyn Fn(OverlayExit) + Send + Sync>,
@@ -300,6 +305,7 @@ impl OverlayController {
                 viewer_generation: 0,
             }),
             launch_id,
+            holder,
             korrid,
             viewer_operation: tokio::sync::Mutex::new(()),
             notify,
@@ -389,7 +395,11 @@ impl OverlayController {
 
     /// Journal a korrid failure and show it.
     fn failed(&self, attempt: SurfaceAttempt, failure: &crate::RpcFailure, retry: Option<Retry>) {
-        self.problem(attempt, reported(attempt, failure, None), retry);
+        self.problem(
+            attempt,
+            reported(attempt, failure, self.holder.as_deref()),
+            retry,
+        );
     }
 
     fn stale(&self) {
@@ -807,7 +817,11 @@ impl OverlayController {
                 self.refresh_viewer().await;
             }
             Err(error) => {
-                eprintln!("<4>korrid: StreamControl: ViewerControlFailed: {error}");
+                super::failure::journal_raw(
+                    SurfaceAttempt::StreamControl,
+                    "ViewerControlFailed",
+                    &error.to_string(),
+                );
                 self.lock().sticky = true;
                 self.problem(
                     SurfaceAttempt::StreamControl,
@@ -912,6 +926,7 @@ mod live_overlay_tests {
         let overlay = OverlayController::new(
             "launch".into(),
             Some("Game".into()),
+            None,
             korrid,
             Arc::new(|| {}),
             Box::new(|_| panic!("toggle must stay open")),

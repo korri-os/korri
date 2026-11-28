@@ -47,11 +47,15 @@ Rules for an answer:
 
 ## Status (`SurfaceModel.status`)
 
-- **C7 Busy.** `kicker`, optional `detail`, host-supplied `actions` such as a
-  real cancel, and the game it belongs to.
+- **C7 Busy.** `kicker`, optional `detail` (progress words only), an
+  optional `failure` the work met and goes on past (worded as a Problem's),
+  host-supplied `actions` such as a real cancel, and the game it belongs to.
 - **C8 Running.** `kicker` and the game, shown while a launch is live.
-- **C9 Problem.** `kicker`, `reason`, `retry()` when `canRetry`, `dismiss()`,
-  stated against `gameTitle` and not whatever is on screen.
+- **C9 Problem.** What was tried (`attempt`) and why it did not work
+  (`failure`, one `code` with display-safe values); the surface writes both
+  in its own words, with a sentence for every code and its `Unexpected`
+  sentence for a code it does not know. `retry()` when `canRetry`,
+  `dismiss()`, stated against `gameTitle` and not whatever is on screen.
 - **C10 Reload.** `reload()` when the model needs a fresh start.
 - **C31 Confirm.** Korri asks before it does something, such as a large
   download: `kicker` is the question, `detail` names what and how much; the
@@ -68,12 +72,13 @@ Rules for an answer:
   optional `coverArtUrl`, and host `actions` through `runAction` unchanged.
 - **C43 Paused.** `kicker`, optional `detail`, exact host `actions` and the
   game, while the device that holds a stream-play session has paused it.
-- **C44 Ended.** `kicker`, `reason`, optional `gameId` and `gameTitle`;
-  acknowledge with `dismiss()`.
+- **C44 Ended.** `end`: the device was lost, or the game ended on it, with
+  that device's name, worded by the surface; optional `gameId` and
+  `gameTitle`; acknowledge with `dismiss()`.
 - **C45 Stream players.** Overlay `streamPlayers`: person names, falling
   back to device labels; absent when nobody plays on the stream.
 
-## Saves (`SurfaceGame.saves`, `ChooseSave`, `SurfaceModel.saveHistory`)
+## Saves (`SurfaceGame.saves`, `ChooseSave`, `SaveCheck`, `SurfaceModel.saveHistory`)
 
 - **C34 Save marks.** `saves` on a game: Synced, NotChecked, NotSynced,
   SyncedBySteam, or Split with its `choose` action; absent until Korri knows.
@@ -81,6 +86,11 @@ Rules for an answer:
   least two `sides` (`device`, `endedAt`, `durationSeconds`, optional
   `imageUrl`), each side's `actionId` and the host's `actions` run with
   `runAction`; the surface never picks a side itself.
+- **C47 Save check.** The `SaveCheck` status before a launch: `inUse`
+  (each device that has the saves open, its `device` name when Korri has
+  one, and `since`) and typed `warnings` (`OtherRelease`, `OtherRunner`,
+  `RecordsNotArrived`), worded by the surface; the host's launch-anyway and
+  cancel `actions` through `runAction`.
 - **C36 Save history.** `saveHistory`: Loading, Error with a message, Ready
   with entries newest first (`device`, `endedAt`, `durationSeconds`,
   `interrupted`, `current`, and `restore` on every entry but the current

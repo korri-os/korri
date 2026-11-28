@@ -1347,6 +1347,7 @@ impl Launchables {
                             attempt: SurfaceAttempt::Start,
                             failure: reported(SurfaceAttempt::Start, failure, None),
                             subject: Some(launch_subject_for_game(&game, current.entries())),
+                            cause: failure.cause.clone(),
                         });
                         self.publish(LaunchablesState::Loaded(Loaded {
                             phase: Phase::Ready,
@@ -1491,7 +1492,11 @@ impl Launchables {
                 });
             }
             Entry::LocalGame { .. } => {
-                eprintln!("<4>korrid: Start: a local game with no catalog route cannot start here");
+                crate::surface::failure::journal_raw(
+                    SurfaceAttempt::Start,
+                    "Unexpected",
+                    "a local game with no catalog route cannot start here",
+                );
                 self.notice_on_ready(operation, SurfaceFailure::Unexpected);
             }
             Entry::Game { game, .. } => {

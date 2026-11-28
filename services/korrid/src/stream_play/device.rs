@@ -270,6 +270,7 @@ pub(crate) async fn dispatch(
                             host: "Peers".into(),
                             code: error.code().into(),
                             message: error.to_string(),
+                            all_peers: true,
                         });
                     CatalogSnapshotOutcome::Ok(local)
                 }

@@ -487,12 +487,9 @@ mod from_sources {
 
     #[test]
     fn an_empty_library_names_the_device_whose_games_it_could_not_read() {
-        let read = |host: &str| {
+        let read = |failure: Value| {
             LaunchablesState::from_sources(
-                &from(json!({ "_tag": "Ok", "payload": {
-                    "games": [],
-                    "failures": [{ "host": host, "code": "UpstreamUnreachable", "message": "connection refused" }]
-                } })),
+                &from(json!({ "_tag": "Ok", "payload": { "games": [], "failures": [failure] } })),
                 None,
                 None,
                 &[],
@@ -500,13 +497,25 @@ mod from_sources {
             )
         };
         assert_eq!(
-            failure_of(&read("zao")),
+            failure_of(&read(
+                json!({ "host": "zao", "code": "UpstreamUnreachable", "message": "connection refused" })
+            )),
             Some(&SurfaceFailure::GamesUnreadable {
                 device: Some("zao".into())
             })
         );
+        // A device a person named "Peers" is still that device.
         assert_eq!(
-            failure_of(&read("Peers")),
+            failure_of(&read(
+                json!({ "host": "Peers", "code": "UpstreamUnreachable", "message": "connection refused" })
+            )),
+            Some(&SurfaceFailure::GamesUnreadable {
+                device: Some("Peers".into())
+            })
+        );
+        assert_eq!(
+            failure_of(&read(json!({ "host": "Peers", "allPeers": true,
+                "code": "UpstreamUnreachable", "message": "connection refused" }))),
             Some(&SurfaceFailure::PeersGamesUnreadable)
         );
     }
@@ -695,6 +704,7 @@ mod now_playing {
                     device: "aka".into()
                 },
                 subject: None,
+                cause: None,
             })
         );
     }
@@ -812,7 +822,7 @@ mod owned_local_startup {
             assert_eq!(*cancel_retry_available, Some(true));
             assert_eq!(content.entries.len(), state.entries().len());
             assert!(
-                matches!(&content.notice, Some(LaunchNotice::Launch { attempt: SurfaceAttempt::Start, failure: SurfaceFailure::GameClosedAtStart, subject: Some(subject) })
+                matches!(&content.notice, Some(LaunchNotice::Launch { attempt: SurfaceAttempt::Start, failure: SurfaceFailure::GameClosedAtStart, subject: Some(subject), cause: Some(crate::FailureCause::GameClosedAtStart) })
                 if subject.id.as_deref() == Some("owned") && subject.title == "Owned game")
             );
             let game: Game = from(game());
@@ -995,7 +1005,8 @@ mod manual_pending_launch_choices {
             Some(&LaunchNotice::Launch {
                 attempt: SurfaceAttempt::RecoverSession,
                 failure: SurfaceFailure::Unexpected,
-                subject: None
+                subject: None,
+                cause: None,
             })
         );
         let retired = unknown.with_session_status(&status(json!({ "_tag": "Ok", "payload": {} })));
@@ -1197,6 +1208,98 @@ fn terminal_resume_returns_to_library_with_only_failure_noticed() {
             assert!(notice(&ended).is_none(), "{code}");
         }
     }
+}
+
+/// The status poll retires a streamed session that lost its holder or its
+/// viewer, as the stream watch does, and names the cause.
+#[test]
+fn a_lost_stream_retires_from_the_status_poll() {
+    for (code, expected) in [
+        (
+            "PeerConnectionGone",
+            SurfaceFailure::DeviceUnreachable {
+                device: "aka".into(),
+            },
+        ),
+        ("ViewerStopped", SurfaceFailure::ViewerFailed),
+    ] {
+        let running = ready().with_session_status(&status(json!({"_tag":"Ok", "payload": {
+            "active": {"launchId":"exact", "gameId":"skate3", "host":"aka", "phase":"running"}
+        }})));
+        let lost = running.with_session_status(&status(json!({"_tag":"Err", "payload": {
+            "code": code, "message": format!("upstream returned {code}: gone")
+        }})));
+        assert_eq!(tag(&lost), "Ready", "{code}");
+        assert!(
+            lost.entries().iter().all(|entry| entry.session().is_none()),
+            "{code}"
+        );
+        assert!(
+            content(&lost).unavailable_session_status.is_none(),
+            "{code}"
+        );
+        assert_eq!(
+            notice(&lost).map(|notice| (notice.attempt(), notice.failure().clone())),
+            Some((SurfaceAttempt::Stream, expected)),
+            "{code}"
+        );
+    }
+}
+
+/// The netplay receiver plays its copy here (netplay/receiver.rs): its
+/// session is this device's own, with no holder, so the PeerConnectionGone
+/// it reports for the moment before its end report retires nothing. The
+/// failed read waits, as any local read does, until the end report.
+#[test]
+fn a_local_netplay_session_is_not_retired_by_peer_connection_gone() {
+    let catalog = catalog_of(vec![json!({ "id": "wl4", "title": "Wario Land 4",
+        "supportsRunnerSelection": false, "source": { "label": "this", "isLocal": true } })]);
+    let running = LaunchablesState::from_sources(
+        &catalog,
+        Some(&status(json!({"_tag":"Ok", "payload": {
+            "active": {"launchId":"netplay", "gameId":"wl4", "phase":"running"}
+        }}))),
+        None,
+        &[],
+        None,
+    );
+    assert!(running.entries().iter().any(Entry::is_now_playing));
+    let gone = running.with_session_status(&status(json!({"_tag":"Err", "payload": {
+        "code": "PeerConnectionGone", "message": "Peer connection is gone. Leave or end this session."
+    }})));
+    assert_eq!(tag(&gone), "Ready");
+    assert!(gone.entries().iter().any(Entry::is_now_playing));
+    assert!(notice(&gone).is_none());
+    assert!(content(&gone).unavailable_session_status.is_some());
+}
+
+/// Only the Steam shim's typed refusal dismisses a launch notice; korrid's
+/// own SavesSplit refusal says the same thing in words but is not it.
+#[test]
+fn only_the_steam_cloud_refusal_is_one() {
+    let running = ready().with_session_status(&status(json!({"_tag":"Ok", "payload": {
+        "active": {"launchId":"exact", "gameId":"skate3", "host":"aka", "phase":"running"}
+    }})));
+    let refused = |cause: Value| {
+        running
+            .clone()
+            .with_session_status(&status(json!({"_tag":"Err", "payload": {
+                "code": "HostLaunchFailed", "message": "plugin-launch: steam-cloud-conflict",
+                "cause": cause
+            }})))
+    };
+    let steam = refused(json!({"_tag": "SteamCloudConflict"}));
+    assert_eq!(failure_of(&steam), Some(&SurfaceFailure::SavesSplit));
+    assert!(notice(&steam).unwrap().is_steam_cloud_refusal());
+    let closed = refused(json!({"_tag": "GameClosedAtStart"}));
+    assert!(!notice(&closed).unwrap().is_steam_cloud_refusal());
+    let split = LaunchNotice::Launch {
+        attempt: SurfaceAttempt::Start,
+        failure: SurfaceFailure::SavesSplit,
+        subject: None,
+        cause: None,
+    };
+    assert!(!split.is_steam_cloud_refusal());
 }
 
 #[test]

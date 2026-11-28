@@ -498,7 +498,11 @@ fn compose_refusals_missing_sources_files_and_invalid_plans_stop_before_all_effe
         let (command, input, _) = setup(root.path(), record);
         let refusal = korrid::launcher::plugin_launch::prepare_command(&command).unwrap_err();
         // A launch option refused, so the person can set it up or turn it off.
-        assert!(refusal.modifier_refused, "{refusal}");
+        assert_eq!(
+            refusal.cause,
+            Some(korrid::FailureCause::LaunchOptionNeedsSetup),
+            "{refusal}"
+        );
         let reason = refusal.message;
         assert!(reason.contains(expected), "{reason}");
         assert!(reason.contains("@test:wrapper/main"), "{reason}");

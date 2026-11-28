@@ -225,7 +225,7 @@ fn decode_exit_value(body: &str) -> Result<Value, UpstreamError> {
         if exit.get("_tag").and_then(Value::as_str) == Some("Success") {
             return Ok(exit.get("value").cloned().unwrap_or(Value::Null));
         }
-        return Err(UpstreamError::Failure(exit.to_string()));
+        return Err(UpstreamError::Failure(exit.to_string(), None));
     }
     Err(UpstreamError::Wire("no Exit frame in RPC response".into()))
 }
@@ -279,7 +279,7 @@ mod tests {
     fn surfaces_a_failure_exit_as_an_error() {
         let body = r#"[{"exit":{"_tag":"Failure","cause":{"_tag":"Fail"}}}]"#;
         let error = decode_exit_value(body).expect_err("failure exit");
-        assert!(matches!(error, UpstreamError::Failure(_)));
+        assert!(matches!(error, UpstreamError::Failure(..)));
     }
 
     #[test]

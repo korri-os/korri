@@ -832,8 +832,8 @@ pub enum SurfaceAttempt {
 ///   other device's name.
 /// - `NotEnoughSpace`: `bytes` is how much more space is needed, when Korri
 ///   knows it.
-/// - `PublisherNotTrusted`: `publisher` is the name the person trusts in
-///   Settings, under Plugins.
+/// - `PublisherNotTrusted`: `publisher` is the one name the person trusts
+///   in Settings, under Plugins; absent when the plugin needs several.
 /// - `LibraryIncomplete`: how many listed games need a runner that is not
 ///   installed, and how many miss their files. At least one is above 0.
 /// - `GamesUnreadable`: `device` is the device whose games Korri could not
@@ -913,7 +913,8 @@ pub enum SurfaceFailure {
     NoRepositoryOffers,
     PluginCheckFailed,
     PublisherNotTrusted {
-        publisher: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        publisher: Option<String>,
     },
     InstallSourceUnreachable,
     InstallFailed,
@@ -995,13 +996,15 @@ pub enum SurfaceSaveWarning {
     },
 }
 
-/// A device that has this game's saves open now (`SaveCheck`). `since` is
-/// UTC epoch milliseconds, by that device's clock. Display only.
+/// A device that has this game's saves open now (`SaveCheck`). `device` is
+/// its name, absent where Korri has none for it. `since` is UTC epoch
+/// milliseconds, by that device's clock. Display only.
 #[typeshare]
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SurfaceSaveInUse {
-    pub device: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
     pub since: f64,
 }
 
@@ -3130,9 +3133,9 @@ mod tests {
             unit(PluginCheckFailed),
             (
                 PublisherNotTrusted {
-                    publisher: "korri".into(),
+                    publisher: Some("korri".into()),
                 },
-                r#"{ code: "PublisherNotTrusted"; publisher: string }"#,
+                r#"{ code: "PublisherNotTrusted"; publisher?: string }"#,
             ),
             unit(InstallSourceUnreachable),
             unit(InstallFailed),
@@ -3211,6 +3214,10 @@ mod tests {
         assert_eq!(
             serde_json::to_value(SurfaceFailure::GamesUnreadable { device: None }).unwrap(),
             json!({"code": "GamesUnreadable"})
+        );
+        assert_eq!(
+            serde_json::to_value(SurfaceFailure::PublisherNotTrusted { publisher: None }).unwrap(),
+            json!({"code": "PublisherNotTrusted"})
         );
         check_tagged_wire(
             "SurfaceSessionEndWire",
@@ -3334,16 +3341,23 @@ mod tests {
         );
         let check = SurfaceStatus::SaveCheck {
             game_id: "g".into(),
-            in_use: vec![SurfaceSaveInUse {
-                device: "zao".into(),
-                since: 1_700_000_000_000.0,
-            }],
+            in_use: vec![
+                SurfaceSaveInUse {
+                    device: Some("zao".into()),
+                    since: 1_700_000_000_000.0,
+                },
+                SurfaceSaveInUse {
+                    device: None,
+                    since: 1_700_000_000_000.0,
+                },
+            ],
             warnings: vec![SurfaceSaveWarning::OtherRunner],
             actions: vec![SurfaceAction::new("saves:launch", "Launch anyway", true)],
             decline_action_id: Some("saves:cancel".into()),
         };
         let wire = json!({"_tag": "SaveCheck", "gameId": "g",
-            "inUse": [{"device": "zao", "since": 1_700_000_000_000.0}],
+            "inUse": [{"device": "zao", "since": 1_700_000_000_000.0},
+                {"since": 1_700_000_000_000.0}],
             "warnings": [{"code": "OtherRunner"}],
             "actions": [{"id": "saves:launch", "label": "Launch anyway", "enabled": true}],
             "declineActionId": "saves:cancel"});

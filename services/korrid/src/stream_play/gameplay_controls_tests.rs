@@ -129,6 +129,7 @@ async fn streamed_plugin_controls_reach_the_overlay_and_invoke_the_holder_plugin
         let overlay = OverlayController::new(
             launch.clone(),
             None,
+            None,
             Korrid::new(send.clone()),
             Arc::new(|| {}),
             Box::new(|_| {}),

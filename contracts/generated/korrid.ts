@@ -346,6 +346,11 @@ export interface CatalogHostFailure {
 	host: string;
 	code: string;
 	message: string;
+	/**
+	 * The read of every streamed peer's games failed as one; `host` then
+	 * names them all ("Peers"), not one device.
+	 */
+	allPeers?: boolean;
 }
 
 export type GameIdentity =

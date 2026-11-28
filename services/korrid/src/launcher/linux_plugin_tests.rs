@@ -1045,3 +1045,71 @@ fn an_enabled_modifier_that_is_not_installed_needs_setting_up() {
     );
     assert!(!game.root.path().join("users").exists());
 }
+
+/// Launch values korrid cannot apply are this game's launch settings to
+/// check, not a missing runner (B12).
+#[test]
+fn a_launch_value_korrid_cannot_apply_is_an_invalid_launch_setting() {
+    let game = DiscoveredGame::new();
+    let launch: crate::launch_settings::LaunchOverride =
+        serde_json::from_value(serde_json::json!({"cpu": {"min": 90, "max": 10}})).unwrap();
+    let outcome = launch_route(
+        game.root.path(),
+        &game.snapshot,
+        &game.registry,
+        &game.route,
+        Some(launch),
+        None,
+        None,
+        "f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9",
+    );
+    assert!(
+        matches!(
+            &outcome,
+            Err(LaunchError::RouteUnavailable(
+                _,
+                Some(crate::FailureCause::LaunchSettingsInvalid)
+            ))
+        ),
+        "{outcome:?}"
+    );
+    assert!(!game.root.path().join("users").exists());
+}
+
+/// A game file that is no longer a file is its storage's trouble, both when
+/// the route resolves (A4) and when the launch reads it (B7).
+#[test]
+fn a_target_that_is_no_longer_a_file_is_storage_unavailable() {
+    let game = DiscoveredGame::new();
+    fs::remove_file(game.rom()).unwrap();
+    fs::create_dir(game.rom()).unwrap();
+    let launched = game.launch();
+    assert!(
+        matches!(
+            &launched,
+            Err(LaunchError::RouteUnavailable(
+                _,
+                Some(crate::FailureCause::StorageUnavailable)
+            ))
+        ),
+        "{launched:?}"
+    );
+    let resolved = crate::config::resolver::resolve_linux_route(
+        game.root.path(),
+        &game.snapshot,
+        &game.registry,
+        &game.route.playable_id,
+        None,
+    );
+    let Err(diagnostic) = resolved else {
+        panic!("a directory is no game file")
+    };
+    assert_eq!(
+        diagnostic.code,
+        crate::config::resolver::RouteDiagnosticCode::LocalRouteUnavailable
+    );
+    assert_eq!(
+        diagnostic.cause,
+        Some(crate::FailureCause::StorageUnavailable)
+    );
+}

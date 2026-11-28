@@ -559,6 +559,7 @@ impl HostRuntime {
                         host: config.label.clone(),
                         code: failure.code.clone(),
                         message: failure.message.clone(),
+                        all_peers: false,
                     }),
             );
             for game in &dynamic.games {

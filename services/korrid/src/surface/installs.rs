@@ -882,7 +882,7 @@ impl Installs {
         if !untrusted.is_empty() {
             return self.flow_failed(
                 SurfaceFailure::PublisherNotTrusted {
-                    publisher: untrusted.join(", "),
+                    publisher: super::failure::one_publisher(&untrusted),
                 },
                 None,
             );
@@ -959,8 +959,11 @@ impl Installs {
     /// controller's own words, for the journal only.
     fn flow_failed(&self, failure: SurfaceFailure, message: Option<String>) {
         if let Some(message) = message {
-            let message = message.replace(['\r', '\n'], " ");
-            eprintln!("<4>korrid: Install: {failure:?}: {message}");
+            super::failure::journal_raw(
+                SurfaceAttempt::Install,
+                format_args!("{failure:?}"),
+                &message,
+            );
         }
         {
             let mut inner = self.lock();

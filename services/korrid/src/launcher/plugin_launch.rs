@@ -473,13 +473,13 @@ fn package_snapshot(
     Ok((snapshot, manifest))
 }
 
-/// Why preparation refused. `modifier_refused`: a launch option (a
-/// modifier) refused to compose this launch, so the person can set it up or
-/// turn it off; anything else is the runner's or korrid's.
+/// Why preparation refused, and the situation when korrid knows it: a
+/// launch option (a modifier) that refused to compose this launch is
+/// `LaunchOptionNeedsSetup`, so the person can set it up or turn it off.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PrepareFailure {
     pub message: String,
-    pub modifier_refused: bool,
+    pub cause: Option<crate::FailureCause>,
 }
 
 impl std::fmt::Display for PrepareFailure {
@@ -492,7 +492,7 @@ impl From<String> for PrepareFailure {
     fn from(message: String) -> Self {
         Self {
             message,
-            modifier_refused: false,
+            cause: None,
         }
     }
 }
@@ -725,7 +725,7 @@ fn prepare_with_diagnostics(
                 modifier.modifier_id,
                 status_text(&reason, 1024)
             ),
-            modifier_refused: true,
+            cause: Some(crate::FailureCause::LaunchOptionNeedsSetup),
         })?;
         crate::steam_engine::saves::declare(
             &input.runner_id,

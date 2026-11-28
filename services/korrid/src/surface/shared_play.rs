@@ -841,8 +841,11 @@ impl SharedPlayController {
         message: Option<String>,
     ) {
         if let Some(message) = message {
-            let message = message.replace(['\r', '\n'], " ");
-            eprintln!("<4>korrid: Install: {failure:?}: {message}");
+            super::failure::journal_raw(
+                SurfaceAttempt::Install,
+                format_args!("{failure:?}"),
+                &message,
+            );
         }
         self.dispatch(SharedPlayEvent::Failed(problem_of(
             SurfaceAttempt::Install,
@@ -1044,7 +1047,7 @@ impl SharedPlayController {
         if !untrusted.is_empty() {
             self.install_failed(
                 SurfaceFailure::PublisherNotTrusted {
-                    publisher: untrusted.join(", "),
+                    publisher: super::failure::one_publisher(&untrusted),
                 },
                 None,
             );
@@ -1191,7 +1194,7 @@ impl SharedPlayController {
                 tokio::spawn(std::sync::Arc::clone(self).leave(
                     launch_id,
                     "Leaving stream",
-                    super::launchables::state::streamed_host(state.entries()),
+                    super::launchables::state::stream_holder(state.entries()),
                 ));
                 return true;
             }
@@ -1264,7 +1267,7 @@ impl SharedPlayController {
         tokio::spawn(std::sync::Arc::clone(self).leave(
             launch_id,
             "Leaving stream",
-            super::launchables::state::streamed_host(state.entries()),
+            super::launchables::state::stream_holder(state.entries()),
         ));
         true
     }

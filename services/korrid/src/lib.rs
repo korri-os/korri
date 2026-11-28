@@ -323,6 +323,14 @@ pub struct CatalogHostFailure {
     pub host: String,
     pub code: String,
     pub message: String,
+    /// The read of every streamed peer's games failed as one; `host` then
+    /// names them all ("Peers"), not one device.
+    #[serde(
+        default,
+        rename = "allPeers",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub all_peers: bool,
 }
 
 #[typeshare]
@@ -1058,8 +1066,9 @@ mod failure_cause_tests {
             assert_eq!(failure.code, "ActiveSessionConflict");
             assert_eq!(failure.cause, Some(FailureCause::BusyElsewhere));
         }
-        let failure = upstream_failure(upstreams::UpstreamError::UnknownPeer(
+        let failure = upstream_failure(upstreams::UpstreamError::Failure(
             "upstream host \"odin\" is not configured".into(),
+            Some(FailureCause::DeviceNotFound),
         ));
         assert_eq!(failure.code, "UpstreamFailure");
         assert_eq!(
@@ -1069,6 +1078,7 @@ mod failure_cause_tests {
         assert_eq!(failure.cause, Some(FailureCause::DeviceNotFound));
         let failure = upstream_failure(upstreams::UpstreamError::Failure(
             "host is required when multiple upstreams are configured".into(),
+            None,
         ));
         assert_eq!(failure.cause, None);
     }
@@ -2966,6 +2976,7 @@ fn brain_local_catalog(
                     host: label.clone(),
                     code: failure.code,
                     message: failure.message,
+                    all_peers: false,
                 })
                 .collect()
         }),
@@ -4353,6 +4364,7 @@ async fn dispatch(
                 }
                 _ => Err(upstreams::UpstreamError::Failure(
                     "Local viewer control is unavailable".into(),
+                    None,
                 )),
             };
             let outcome = match result {

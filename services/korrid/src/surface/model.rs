@@ -653,7 +653,7 @@ pub fn status_from(state: &LaunchablesState) -> SurfaceStatus {
                     SurfaceAttempt::RecoverSession,
                     super::failure::surface_failure(
                         failure,
-                        super::launchables::state::streamed_host(&loaded.content.entries)
+                        super::launchables::state::stream_holder(&loaded.content.entries)
                             .as_deref(),
                     ),
                     true,

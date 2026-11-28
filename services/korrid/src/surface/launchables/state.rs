@@ -233,6 +233,9 @@ pub enum LaunchNotice {
         attempt: SurfaceAttempt,
         failure: SurfaceFailure,
         subject: Option<LaunchSubject>,
+        /// korrid's own cause (`RpcFailure.cause`), for korrid's decisions
+        /// only; the surface sees `failure`.
+        cause: Option<crate::FailureCause>,
     },
     Stop {
         failure: SurfaceFailure,
@@ -251,6 +254,18 @@ impl LaunchNotice {
             Self::Action { .. } => SurfaceAttempt::Start,
         }
     }
+    /// The Steam shim refused this launch over a Steam Cloud conflict
+    /// (ADR 0083): korrid wrote the split, so the notice is no news.
+    pub fn is_steam_cloud_refusal(&self) -> bool {
+        matches!(
+            self,
+            Self::Launch {
+                cause: Some(crate::FailureCause::SteamCloudConflict),
+                ..
+            }
+        )
+    }
+
     pub fn failure(&self) -> &SurfaceFailure {
         match self {
             Self::Catalog { failure }
@@ -266,7 +281,7 @@ impl LaunchNotice {
 /// unless `content` already shows this notice, so an observation that
 /// repeats on every poll is journaled once.
 fn noticed(content: &Content, attempt: SurfaceAttempt, failure: &RpcFailure) -> LaunchNotice {
-    let device = streamed_host(&content.entries);
+    let device = stream_holder(&content.entries);
     with_subject(
         content.notice.as_ref(),
         attempt,
@@ -287,6 +302,7 @@ fn with_subject(
         attempt,
         failure: surface_failure(failure, device),
         subject,
+        cause: failure.cause.clone(),
     };
     if current != Some(&notice) {
         journal(attempt, failure);
@@ -295,7 +311,7 @@ fn with_subject(
 }
 
 /// The other device a streamed session in `entries` plays on.
-pub fn streamed_host(entries: &[Entry]) -> Option<String> {
+pub fn stream_holder(entries: &[Entry]) -> Option<String> {
     entries.iter().find_map(|entry| {
         entry
             .session()
@@ -415,13 +431,19 @@ fn subject_of(phase: &Phase) -> Option<LaunchSubject> {
 
 /// Return to browsing while keeping the failed start's own identity. A
 /// failed stop is the stop's notice, whatever `attempt` says.
-fn ready_from(state: Loaded, attempt: SurfaceAttempt, failure: SurfaceFailure) -> LaunchablesState {
+fn ready_from(
+    state: Loaded,
+    attempt: SurfaceAttempt,
+    failure: SurfaceFailure,
+    cause: Option<crate::FailureCause>,
+) -> LaunchablesState {
     let notice = match &state.phase {
         Phase::Stopping { .. } => LaunchNotice::Stop { failure },
         phase => LaunchNotice::Launch {
             attempt,
             failure,
             subject: subject_of(phase),
+            cause,
         },
     };
     ready(Content {
@@ -445,11 +467,16 @@ fn ready_failed(
         _ => attempt,
     };
     journal(attempt, failure);
-    ready_from(state, attempt, surface_failure(failure, device))
+    ready_from(
+        state,
+        attempt,
+        surface_failure(failure, device),
+        failure.cause.clone(),
+    )
 }
 
 fn retire_failed_streamed_session(mut state: Loaded, failure: &RpcFailure) -> LaunchablesState {
-    let device = streamed_host(&state.content.entries);
+    let device = stream_holder(&state.content.entries);
     state.content.entries = without_sessions(&state.content.entries);
     state.content.unavailable_session_status = None;
     ready_failed(state, SurfaceAttempt::Stream, failure, device.as_deref())
@@ -530,9 +557,17 @@ struct CatalogTrouble {
     games_unreadable: bool,
     missing_runner: u32,
     missing_files: u32,
-    unreadable_hosts: Vec<String>,
+    unreadable_devices: Vec<String>,
     peers_unreadable: bool,
     devices_unlisted: bool,
+}
+
+/// Whose games a listed failure is about.
+enum Lister<'a> {
+    ThisDevice,
+    Device(&'a str),
+    /// Every streamed peer, read as one (`CatalogHostFailure.allPeers`).
+    AllPeers,
 }
 
 impl CatalogTrouble {
@@ -542,7 +577,7 @@ impl CatalogTrouble {
         &mut self,
         code: &str,
         cause: Option<&crate::FailureCause>,
-        host: Option<&str>,
+        lister: Lister,
         counts_games: bool,
     ) {
         let missing_files =
@@ -556,15 +591,14 @@ impl CatalogTrouble {
             "LocalRouteUnavailable" if counts_games => self.missing_runner += 1,
             "LocalRouteUnavailable" | "LocalRomMissing" => {}
             code if code.starts_with("LocalConfig") => self.settings_unreadable = true,
-            // stream_play::device names every streamed peer's read "Peers".
-            _ => match host {
-                Some("Peers") => self.peers_unreadable = true,
-                Some(host) => {
-                    if !self.unreadable_hosts.iter().any(|known| known == host) {
-                        self.unreadable_hosts.push(host.to_owned());
+            _ => match lister {
+                Lister::AllPeers => self.peers_unreadable = true,
+                Lister::Device(device) => {
+                    if !self.unreadable_devices.iter().any(|known| known == device) {
+                        self.unreadable_devices.push(device.to_owned());
                     }
                 }
-                None => self.games_unreadable = true,
+                Lister::ThisDevice => self.games_unreadable = true,
             },
         }
     }
@@ -581,8 +615,10 @@ impl CatalogTrouble {
                 games_without_runner: self.missing_runner,
                 games_without_files: self.missing_files,
             }
-        } else if let Some(host) = self.unreadable_hosts.into_iter().next() {
-            SurfaceFailure::GamesUnreadable { device: Some(host) }
+        } else if let Some(device) = self.unreadable_devices.into_iter().next() {
+            SurfaceFailure::GamesUnreadable {
+                device: Some(device),
+            }
         } else if self.peers_unreadable {
             SurfaceFailure::PeersGamesUnreadable
         } else if self.devices_unlisted {
@@ -661,7 +697,7 @@ impl LaunchablesState {
                     trouble.listed_failure(
                         &failure.code,
                         failure.cause.as_ref(),
-                        None,
+                        Lister::ThisDevice,
                         nothing_listed,
                     );
                 }
@@ -681,7 +717,12 @@ impl LaunchablesState {
                 // notice only when no game source succeeded.
                 if nothing_listed {
                     for failure in payload.failures.iter().flatten() {
-                        trouble.listed_failure(&failure.code, None, Some(&failure.host), true);
+                        let lister = if failure.all_peers {
+                            Lister::AllPeers
+                        } else {
+                            Lister::Device(&failure.host)
+                        };
+                        trouble.listed_failure(&failure.code, None, lister, true);
                     }
                 }
             }
@@ -1216,7 +1257,7 @@ impl LaunchablesState {
                         ))
                     }
                     Some(failure) => {
-                        let device = streamed_host(&loaded.content.entries);
+                        let device = stream_holder(&loaded.content.entries);
                         ready_failed(loaded, SurfaceAttempt::Resume, failure, device.as_deref())
                     }
                 }
@@ -1576,7 +1617,7 @@ impl LaunchablesState {
             (LaunchablesState::Loaded(loaded), SessionEndOutcome::Err(failure))
                 if matches!(loaded.phase, Phase::Stopping { .. }) =>
             {
-                let device = streamed_host(&loaded.content.entries);
+                let device = stream_holder(&loaded.content.entries);
                 ready_failed(loaded, SurfaceAttempt::End, failure, device.as_deref())
             }
             (other, _) => other,
@@ -1595,7 +1636,7 @@ impl LaunchablesState {
             return match status_failure(status).cloned() {
                 Some(failure) => {
                     loaded.content.unavailable_session_status = Some(status.clone());
-                    let device = streamed_host(&loaded.content.entries);
+                    let device = stream_holder(&loaded.content.entries);
                     ready_failed(loaded, SurfaceAttempt::End, &failure, device.as_deref())
                 }
                 None => LaunchablesState::Loaded(loaded),
@@ -1619,7 +1660,12 @@ impl LaunchablesState {
     pub fn stop_timed_out(self) -> LaunchablesState {
         match self {
             LaunchablesState::Loaded(loaded) if matches!(loaded.phase, Phase::Stopping { .. }) => {
-                ready_from(loaded, SurfaceAttempt::End, SurfaceFailure::StillStopping)
+                ready_from(
+                    loaded,
+                    SurfaceAttempt::End,
+                    SurfaceFailure::StillStopping,
+                    None,
+                )
             }
             other => other,
         }

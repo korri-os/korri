@@ -67,15 +67,15 @@ export type SurfaceCatalog = { _tag: "Loading" } | { _tag: "Error"; message: str
  * other device's name.
  * - `NotEnoughSpace`: `bytes` is how much more space is needed, when Korri
  * knows it.
- * - `PublisherNotTrusted`: `publisher` is the name the person trusts in
- * Settings, under Plugins.
+ * - `PublisherNotTrusted`: `publisher` is the one name the person trusts
+ * in Settings, under Plugins; absent when the plugin needs several.
  * - `LibraryIncomplete`: how many listed games need a runner that is not
  * installed, and how many miss their files. At least one is above 0.
  * - `GamesUnreadable`: `device` is the device whose games Korri could not
  * read; absent for this device.
  * - `Unexpected`: anything else. Korri has journaled what happened.
  */
-export type SurfaceFailure = { code: "GameNotInLibrary" } | { code: "RunnerNotInstalled" } | { code: "RunnerChoiceNeeded" } | { code: "RunnerUnavailable" } | { code: "RouteConflict" } | { code: "GameFilesMissing" } | { code: "StorageUnavailable" } | { code: "LaunchSettingsInvalid" } | { code: "SettingsChanged" } | { code: "LaunchOptionNeedsSetup" } | { code: "RunnerRefused" } | { code: "AppMissing" } | { code: "NeedsDownload" } | { code: "GameClosedAtStart" } | { code: "GameDidNotStart" } | { code: "ControllersUnavailable" } | { code: "AnotherGameRunning" } | { code: "AlreadyWatchingStream" } | { code: "BusyElsewhere"; device: string } | { code: "SessionChanged" } | { code: "NotYourSession" } | { code: "SessionGone" } | { code: "SessionStopping" } | { code: "RecoveryBlocked" } | { code: "WindowNotForward" } | { code: "DeviceUnreachable"; device: string } | { code: "DeviceNotFound"; device: string } | { code: "ViewerFailed" } | { code: "NeedsOwner" } | { code: "OwnerChanged" } | { code: "SavesUnavailable" } | { code: "SavesSplit" } | { code: "SaveFilesMissing" } | { code: "SplitSidesMissing" } | { code: "GameRunningForSaves" } | { code: "DownloadInterrupted" } | { code: "DownloadStalled" } | { code: "DownloadCorrupt" } | { code: "DownloadStorageUnavailable" } | { code: "NotEnoughSpace"; bytes?: number } | { code: "UnpackFailed" } | { code: "DownloadCancelled" } | { code: "DownloadAddressRefused" } | { code: "DownloadTooLarge" } | { code: "DownloadNotAFile" } | { code: "DownloadEmpty" } | { code: "DownloadWrongSystem" } | { code: "DownloadUnknown" } | { code: "DownloadBusy" } | { code: "DownloadsUnavailable" } | { code: "GameRunningForDownload" } | { code: "InstalledNotInLibrary" } | { code: "NoRepositoryOffers" } | { code: "PluginCheckFailed" } | { code: "PublisherNotTrusted"; publisher: string } | { code: "InstallSourceUnreachable" } | { code: "InstallFailed" } | { code: "NoNetplayRoute"; device: string } | { code: "CopyFailed"; device: string } | { code: "CoreVersionMismatch"; device: string } | { code: "InviteGone" } | { code: "ActionsUnavailable" } | { code: "ActionRefused" } | { code: "StillStopping" } | { code: "StreamControlChanged" } | { code: "StreamControlRefused" } | { code: "LibraryIncomplete"; gamesWithoutRunner: number; gamesWithoutFiles: number } | { code: "LibrarySettingsUnreadable" } | { code: "GamesUnreadable"; device?: string } | { code: "PeersGamesUnreadable" } | { code: "DevicesUnlisted" } | { code: "LibraryUnreadable" } | { code: "SetupUnreadable" } | { code: "NetworkJoinFailed" } | { code: "NetworkScanFailed" } | { code: "SetupUnsaved" } | { code: "SetupRestartFailed" } | { code: "RecoveryWordsNeeded" } | { code: "KorriNotAnswering" } | { code: "Unexpected" };
+export type SurfaceFailure = { code: "GameNotInLibrary" } | { code: "RunnerNotInstalled" } | { code: "RunnerChoiceNeeded" } | { code: "RunnerUnavailable" } | { code: "RouteConflict" } | { code: "GameFilesMissing" } | { code: "StorageUnavailable" } | { code: "LaunchSettingsInvalid" } | { code: "SettingsChanged" } | { code: "LaunchOptionNeedsSetup" } | { code: "RunnerRefused" } | { code: "AppMissing" } | { code: "NeedsDownload" } | { code: "GameClosedAtStart" } | { code: "GameDidNotStart" } | { code: "ControllersUnavailable" } | { code: "AnotherGameRunning" } | { code: "AlreadyWatchingStream" } | { code: "BusyElsewhere"; device: string } | { code: "SessionChanged" } | { code: "NotYourSession" } | { code: "SessionGone" } | { code: "SessionStopping" } | { code: "RecoveryBlocked" } | { code: "WindowNotForward" } | { code: "DeviceUnreachable"; device: string } | { code: "DeviceNotFound"; device: string } | { code: "ViewerFailed" } | { code: "NeedsOwner" } | { code: "OwnerChanged" } | { code: "SavesUnavailable" } | { code: "SavesSplit" } | { code: "SaveFilesMissing" } | { code: "SplitSidesMissing" } | { code: "GameRunningForSaves" } | { code: "DownloadInterrupted" } | { code: "DownloadStalled" } | { code: "DownloadCorrupt" } | { code: "DownloadStorageUnavailable" } | { code: "NotEnoughSpace"; bytes?: number } | { code: "UnpackFailed" } | { code: "DownloadCancelled" } | { code: "DownloadAddressRefused" } | { code: "DownloadTooLarge" } | { code: "DownloadNotAFile" } | { code: "DownloadEmpty" } | { code: "DownloadWrongSystem" } | { code: "DownloadUnknown" } | { code: "DownloadBusy" } | { code: "DownloadsUnavailable" } | { code: "GameRunningForDownload" } | { code: "InstalledNotInLibrary" } | { code: "NoRepositoryOffers" } | { code: "PluginCheckFailed" } | { code: "PublisherNotTrusted"; publisher?: string } | { code: "InstallSourceUnreachable" } | { code: "InstallFailed" } | { code: "NoNetplayRoute"; device: string } | { code: "CopyFailed"; device: string } | { code: "CoreVersionMismatch"; device: string } | { code: "InviteGone" } | { code: "ActionsUnavailable" } | { code: "ActionRefused" } | { code: "StillStopping" } | { code: "StreamControlChanged" } | { code: "StreamControlRefused" } | { code: "LibraryIncomplete"; gamesWithoutRunner: number; gamesWithoutFiles: number } | { code: "LibrarySettingsUnreadable" } | { code: "GamesUnreadable"; device?: string } | { code: "PeersGamesUnreadable" } | { code: "DevicesUnlisted" } | { code: "LibraryUnreadable" } | { code: "SetupUnreadable" } | { code: "NetworkJoinFailed" } | { code: "NetworkScanFailed" } | { code: "SetupUnsaved" } | { code: "SetupRestartFailed" } | { code: "RecoveryWordsNeeded" } | { code: "KorriNotAnswering" } | { code: "Unexpected" };
 
 /** `SurfaceGame.download`: `SurfaceDownloadState & { bytes?: number }`. */
 export type SurfaceGameDownload = SurfaceDownloadState & { bytes?: number };
@@ -1023,11 +1023,12 @@ export interface SurfaceSaveHistoryEntry {
 }
 
 /**
- * A device that has this game's saves open now (`SaveCheck`). `since` is
- * UTC epoch milliseconds, by that device's clock. Display only.
+ * A device that has this game's saves open now (`SaveCheck`). `device` is
+ * its name, absent where Korri has none for it. `since` is UTC epoch
+ * milliseconds, by that device's clock. Display only.
  */
 export interface SurfaceSaveInUse {
-	device: string;
+	device?: string;
 	since: number;
 }
 

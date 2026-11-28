@@ -42,6 +42,7 @@ fn ready(
                 attempt: SurfaceAttempt::Start,
                 failure,
                 subject,
+                cause: None,
             }),
             ..Content::default()
         },
@@ -2814,6 +2815,7 @@ mod overlay {
         let overlay = OverlayController::new(
             "L1".into(),
             None,
+            None,
             korrid,
             Arc::new(|| {}),
             Box::new(move |exit| observed.lock().unwrap().push(exit)),
@@ -2842,6 +2844,7 @@ mod overlay {
         let observed = exits.clone();
         let overlay = OverlayController::new(
             "L1".into(),
+            None,
             None,
             korrid,
             Arc::new(|| {}),
@@ -2876,6 +2879,7 @@ mod overlay {
             let overlay = OverlayController::new(
                 "L1".into(),
                 None,
+                None,
                 korrid,
                 Arc::new(|| {}),
                 Box::new(move |exit| observed.lock().unwrap().push(exit)),
@@ -2900,6 +2904,54 @@ mod overlay {
         }
     }
 
+    /// A streamed overlay's failures name the device that holds the game,
+    /// and the holder's own conflict reads as that device being busy.
+    #[tokio::test]
+    async fn a_streamed_overlay_names_its_holder_in_failures() {
+        use crate::surface::overlay::OverlayController;
+        for (failure, expected) in [
+            (
+                json!({"code": "PeerConnectionGone", "message": "upstream returned PeerConnectionGone: gone"}),
+                SurfaceFailure::DeviceUnreachable {
+                    device: "aka".into(),
+                },
+            ),
+            (
+                json!({"code": "ActiveSessionConflict", "message": "upstream returned ActiveSessionConflict: busy",
+                    "cause": {"_tag": "BusyElsewhere"}}),
+                SurfaceFailure::BusyElsewhere {
+                    device: "aka".into(),
+                },
+            ),
+        ] {
+            let (korrid, script) = super::acquisition_gate::scripted();
+            super::acquisition_gate::push(
+                &script,
+                "app.session.resume",
+                json!({"_tag": "Err", "payload": failure}),
+            );
+            let overlay = OverlayController::new(
+                "L1".into(),
+                Some("Wario Land 4".into()),
+                Some("aka".into()),
+                korrid,
+                Arc::new(|| {}),
+                Box::new(|_| panic!("a failed resume keeps the overlay")),
+            );
+            overlay.resume_game().await;
+            assert_eq!(
+                overlay.model().status,
+                SurfaceStatus::Problem {
+                    attempt: SurfaceAttempt::Resume,
+                    failure: expected,
+                    can_retry: true,
+                    game_id: None,
+                    game_title: Some("Wario Land 4".into()),
+                }
+            );
+        }
+    }
+
     #[tokio::test]
     async fn a_different_live_launch_still_reports_session_changed() {
         use crate::surface::overlay::OverlayController;
@@ -2911,6 +2963,7 @@ mod overlay {
         );
         let overlay = OverlayController::new(
             "L1".into(),
+            None,
             None,
             korrid,
             Arc::new(|| {}),
@@ -4402,7 +4455,11 @@ mod save_sync {
                     { "_tag": "RecordsNotArrived", "payload": { "device": "aka" } }
                 ],
                 "status": "Synced",
-                "inUse": [{ "device": ZAO, "since": 1_000_000u64 }] } }),
+                "inUse": [
+                    { "device": ZAO, "since": 1_000_000u64 },
+                    { "device": "unknown-key", "since": 2_000_000u64 },
+                    { "device": HERE, "since": 3_000_000u64 }
+                ] } }),
         );
         sync.refresh().await;
         let (proceeded, proceed) = counter();
@@ -4421,9 +4478,15 @@ mod save_sync {
             panic!("{status:?}")
         };
         assert_eq!(game_id, "game:wl4");
+        // Only a name korrid knows crosses: never "Another device" or
+        // "This device" in korrid's words.
         assert_eq!(
             serde_json::to_value(in_use).unwrap(),
-            json!([{ "device": "zao", "since": 1_000_000.0 }])
+            json!([
+                { "device": "zao", "since": 1_000_000.0 },
+                { "since": 2_000_000.0 },
+                { "since": 3_000_000.0 }
+            ])
         );
         assert_eq!(
             serde_json::to_value(warnings).unwrap(),

@@ -51,11 +51,10 @@ pub enum UpstreamError {
         message: String,
         cause: Option<crate::FailureCause>,
     },
+    /// The situation, when korrid knows it: `DeviceNotFound` when no
+    /// configured peer, or more than one, has the label a call names.
     #[error("upstream call failed: {0}")]
-    Failure(String),
-    /// No configured peer, or more than one, has the label a call names.
-    #[error("upstream call failed: {0}")]
-    UnknownPeer(String),
+    Failure(String, Option<crate::FailureCause>),
     #[error("certificate peer is unavailable")]
     MoonlightCertificatePeerUnavailable,
     #[error("certificate peer returned an invalid response")]
@@ -95,7 +94,7 @@ impl UpstreamError {
             Self::Http(_) => "UpstreamHttp",
             Self::Wire(_) => "UpstreamWire",
             Self::Tagged { code, .. } => code,
-            Self::Failure(_) | Self::UnknownPeer(_) => "UpstreamFailure",
+            Self::Failure(..) => "UpstreamFailure",
             Self::MoonlightCertificatePeerUnavailable => "MoonlightCertificatePeerUnavailable",
             Self::MoonlightCertificatePeerProtocol => "MoonlightCertificatePeerProtocol",
             Self::MoonlightCertificateRejected => "MoonlightCertificateRejected",
@@ -118,7 +117,7 @@ impl UpstreamError {
     pub fn cause(&self) -> Option<crate::FailureCause> {
         match self {
             Self::Tagged { cause, .. } => cause.clone(),
-            Self::UnknownPeer(_) => Some(crate::FailureCause::DeviceNotFound),
+            Self::Failure(_, cause) => cause.clone(),
             _ => None,
         }
     }
@@ -247,7 +246,10 @@ impl RegisteredHost {
 
     async fn native_session_status(&self) -> Result<UpstreamSessionStatus, UpstreamError> {
         let RegisteredClient::Native(client) = &self.client else {
-            return Err(UpstreamError::Failure("session peer is not native".into()));
+            return Err(UpstreamError::Failure(
+                "session peer is not native".into(),
+                None,
+            ));
         };
         client
             .session_status()
@@ -894,6 +896,7 @@ impl UpstreamRegistry {
                         host: host.label.clone(),
                         code: error.code().into(),
                         message: error.to_string(),
+                        all_peers: false,
                     });
                 }
             }
@@ -1097,9 +1100,10 @@ impl UpstreamRegistry {
         let registry = self.resolved()?;
         match &registry.host_for(Some(host_label))?.client {
             RegisteredClient::Native(client) => client.call(request).await,
-            RegisteredClient::Legacy(_) => Err(UpstreamError::Failure(format!(
-                "{host_label} does not offer launch settings"
-            ))),
+            RegisteredClient::Legacy(_) => Err(UpstreamError::Failure(
+                format!("{host_label} does not offer launch settings"),
+                None,
+            )),
         }
     }
 
@@ -1108,23 +1112,29 @@ impl UpstreamRegistry {
             Some(label) => {
                 let mut matches = self.hosts.iter().filter(|host| host.label == label);
                 let host = matches.next().ok_or_else(|| {
-                    UpstreamError::UnknownPeer(format!("upstream host {label:?} is not configured"))
+                    UpstreamError::Failure(
+                        format!("upstream host {label:?} is not configured"),
+                        Some(crate::FailureCause::DeviceNotFound),
+                    )
                 })?;
                 // Authenticated display labels are not unique device identities.
                 // The existing label selector must not guess between peers.
                 if matches.next().is_some() {
-                    return Err(UpstreamError::UnknownPeer(
+                    return Err(UpstreamError::Failure(
                         "upstream host label is ambiguous".into(),
+                        Some(crate::FailureCause::DeviceNotFound),
                     ));
                 }
                 Ok(host)
             }
             None if self.hosts.len() == 1 => Ok(&self.hosts[0]),
-            None if self.hosts.is_empty() => Err(UpstreamError::UnknownPeer(
+            None if self.hosts.is_empty() => Err(UpstreamError::Failure(
                 "no upstream hosts configured".into(),
+                Some(crate::FailureCause::DeviceNotFound),
             )),
             None => Err(UpstreamError::Failure(
                 "host is required when multiple upstreams are configured".into(),
+                None,
             )),
         }
     }
@@ -1145,10 +1155,13 @@ impl UpstreamRegistry {
         let prepared = match &host.client {
             RegisteredClient::Legacy(client) => {
                 if launch.runner_id.is_some() || launch.launch.is_some() {
-                    return Err(UpstreamError::Failure(format!(
-                        "{} takes no runner choice and no launch settings",
-                        host.label
-                    )));
+                    return Err(UpstreamError::Failure(
+                        format!(
+                            "{} takes no runner choice and no launch settings",
+                            host.label
+                        ),
+                        None,
+                    ));
                 }
                 let prepared = client.prepare_stream(game_id).await?;
                 let prepared = SessionPrepared {
@@ -1384,6 +1397,7 @@ impl UpstreamRegistry {
                     UpstreamSessionStatus::SessiondNotConfigured {} => {
                         return Err(UpstreamError::Failure(
                             "selected legacy session status is not configured".into(),
+                            None,
                         ))
                     }
                     UpstreamSessionStatus::HostUnavailable {} => {
@@ -1403,6 +1417,7 @@ impl UpstreamRegistry {
             UpstreamSessionStatus::SessionStatus { active: None } => Ok(()),
             UpstreamSessionStatus::SessiondNotConfigured {} => Err(UpstreamError::Failure(
                 "legacy session status is not configured".into(),
+                None,
             )),
             UpstreamSessionStatus::HostUnavailable {} => Err(UpstreamError::Unreachable(
                 "legacy session status is unavailable".into(),
@@ -2132,6 +2147,7 @@ impl UpstreamRegistry {
                         UpstreamSessionStatus::SessiondNotConfigured {} => {
                             return Err(UpstreamError::Failure(
                                 "selected legacy session status is not configured".into(),
+                                None,
                             ))
                         }
                         UpstreamSessionStatus::HostUnavailable {} => {
