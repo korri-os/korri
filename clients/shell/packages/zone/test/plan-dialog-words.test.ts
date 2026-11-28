@@ -1,7 +1,9 @@
 /**
- * Korri's long words in the sky dialog (src/plan/dialog-words.ts): the
- * headline and the buttons always stand whole, the lines fit the column,
- * no word is lost, and up and down reach every line.
+ * Long words in the sky dialog (src/plan/dialog-words.ts): the headline and
+ * the buttons always stand whole, the lines fit the column, no word is lost,
+ * and up and down reach every line. A failure is Zone's own sentence now
+ * (src/words/); Korri's long words are its questions, such as a plugin's
+ * review before netplay.
  */
 import { describe, expect, test } from "bun:test"
 import type { SurfaceModel } from "../../../../../contracts/generated/surface"
@@ -13,15 +15,15 @@ import { SIZES, Walk } from "./walk"
 
 const WINDOWS = [[240, 480], [320, 240], [1280, 300], ...SIZES] as const
 
-/** A reason as korrid sent one to an RG353M (608 characters). */
+/** A plugin's review as Korri asks it before netplay (508 characters), hyphenated names and all. */
 const LONG = [
-  "average-day-in-america-by-bug",
-  "eggshell-66c0dfbd9ceda85a76e3e25b",
-  "eggshell-68c27d6be7c30cea4ebd4641",
-  "eggshell-6a2ee4c46c21aa46014604d2",
-  "eggshell-rust-spike",
-  "mega-man-rock-n-roll",
-].map(game => `local games: LocalRouteUnavailable: game ${game} has no installed Linux runner`).join(" · ")
+  "Warning: This core uses a lot of memory on devices with 1 GB or less.",
+  "Opens network ports: TCP 55435; UDP 55435; UDP 55436.",
+  "Runs in the background: retroarch-netplay-relay.service and retroarch-netplay-lobby.service.",
+  "Also installs RetroArch, Beetle PSX HW (Mednafen PlayStation) and the PlayStation memory-card-manager.",
+  "Also uses PlayStation BIOS files scph5500.bin, scph5501.bin and scph5502.bin. You approved them before.",
+  "Writes saves beside those of average-day-in-america-by-bug and mega-man-rock-n-roll.",
+].join(" ")
 
 const UNBROKEN = "supercalifragilisticexpialidocious".repeat(4)
 
@@ -118,7 +120,7 @@ describe("the dialog's lines", () => {
 describe("the status layer's dialog scrolls with up and down", () => {
   for (const [w, h] of [...SIZES, [240, 480]] as const) {
     test(`${w}x${h}`, () => {
-      const walk = new Walk("status-problem-long", w, h)
+      const walk = new Walk("status-confirm-long", w, h)
       const shown = () => walk.view().dialog as { headline: string; lines: string[]; breaks: number; above: boolean; below: boolean; buttons: { label: string; focused?: boolean }[] }
       // ZoneDialog's one text, a line break between each line.
       const dialog = () => {
@@ -128,10 +130,10 @@ describe("the status layer's dialog scrolls with up and down", () => {
         return { ...view, lines }
       }
       const start = dialog()
-      expect(start.headline).toBe("Catalog problem")
-      expect(start.buttons.map(button => button.label)).toEqual(["Dismiss", "Retry"])
+      expect(start.headline.replace(/\n/g, " ")).toBe("Install Beetle PSX HW (Mednafen PlayStation)?")
+      expect(start.buttons.map(button => button.label)).toEqual(["Install and play here", "Cancel"])
       expect(start.above).toBe(false)
-      // The reason as read on the way down: each step brings one new line in at the foot.
+      // The words as read on the way down: each step brings one new line in at the foot.
       const read = [...start.lines]
       let before = start.lines
       for (let i = 0; i < 40; i++) {
@@ -145,22 +147,22 @@ describe("the status layer's dialog scrolls with up and down", () => {
       }
       const end = dialog()
       expect(end.below).toBe(false)
-      // Every line of the reason was shown on the way down, in order.
-      expect(letters(read.join(" "))).toBe(letters((walk.model.status as { reason: string }).reason))
+      // Every line of the words was shown on the way down, in order.
+      expect(letters(read.join(" "))).toBe(letters((walk.model.status as { detail: string }).detail))
       for (let i = 0; i < 40; i++) walk.press("up")
       expect(dialog().above).toBe(false)
       expect(dialog().lines).toEqual(start.lines)
-      // The buttons are still reachable, and DISMISS still dismisses.
+      // The buttons are still reachable.
       expect(dialog().buttons.some(button => button.focused === true)).toBe(true)
     })
   }
 
-  test("a new reason starts at its first line", () => {
-    const walk = new Walk("status-problem-long", 640, 480)
+  test("new words start at their first line", () => {
+    const walk = new Walk("status-confirm-long", 640, 480)
     for (let i = 0; i < 5; i++) walk.press("down")
     expect(walk.state.zone.dialogLine.line).toBeGreaterThan(0)
-    const status = walk.model.status as Extract<SurfaceModel["status"], { _tag: "Problem" }>
-    walk.model = { ...walk.model, status: { ...status, reason: `${status.reason} · one more` } }
+    const status = walk.model.status as Extract<SurfaceModel["status"], { _tag: "Confirm" }>
+    walk.model = { ...walk.model, status: { ...status, detail: `${status.detail} One more.` } }
     walk.deliver({ _tag: "KorriPublished" })
     expect((walk.view().dialog as { above: boolean }).above).toBe(false)
     // and the next down moves it from there.
@@ -185,7 +187,7 @@ describe("the status layer's dialog scrolls with up and down", () => {
     expect(walk.state.zone.nav.zone).toBe("tabs")
   })
 
-  test("a short reason does not move", () => {
+  test("a short sentence does not move", () => {
     const walk = new Walk("status-problem", 640, 480)
     const before = walk.state
     walk.press("down")

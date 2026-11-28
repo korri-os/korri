@@ -2,7 +2,8 @@
  * The status layer: what Zone draws over any page while Korri's status is
  * not Browsing, as one value, and the one function that changes it.
  *
- *     shown    which layer is up: none, busy, running, problem, confirm,
+ *     shown    which layer is up: none, busy, running, problem, confirm
+ *              (Korri's question, a save split, the save check),
  *              paused or ended. It
  *              follows Korri's status on every message, so it can never be
  *              stale.
@@ -69,6 +70,7 @@ export function shownFor(status: SurfaceStatus): ZoneStatusShown {
     case "Problem":
       return "problem"
     case "Confirm":
+    case "SaveCheck":
     case "ChooseSave":
       return "confirm"
     case "Paused":
@@ -91,6 +93,7 @@ export function statusButtonCount(status: SurfaceStatus): number {
     case "Problem":
       return problemButtons(status).length
     case "Confirm":
+    case "SaveCheck":
       return status.actions.length
     case "ChooseSave":
       // One answer per side, then Korri's own (src/zone-save-split.ts).
@@ -132,7 +135,7 @@ function step(model: ZoneStatusModel, message: ZoneStatusMessage, status: Surfac
       if (message.button === "retry") return status.canRetry ? ask(model, { _tag: "Retry" }) : stay(model)
       return ask(model, { _tag: "DismissProblem" })
     case "ChoseConfirmAction":
-      return status._tag === "Confirm" ? runOffered(model, status.actions, message.actionId) : stay(model)
+      return status._tag === "Confirm" || status._tag === "SaveCheck" ? runOffered(model, status.actions, message.actionId) : stay(model)
     case "ChosePausedAction":
       return status._tag === "Paused" ? runOffered(model, status.actions, message.actionId) : stay(model)
     case "ChoseEndedDismiss":
@@ -153,7 +156,7 @@ function runOffered(model: ZoneStatusModel, actions: readonly SurfaceAction[] | 
  * none enabled, on the first.
  */
 function opening(status: SurfaceStatus): number {
-  if (status._tag !== "Confirm" && status._tag !== "Paused") return 0
+  if (status._tag !== "Confirm" && status._tag !== "SaveCheck" && status._tag !== "Paused") return 0
   return Math.max(0, status.actions.findIndex(action => action.enabled))
 }
 

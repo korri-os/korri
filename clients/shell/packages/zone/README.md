@@ -15,6 +15,7 @@ fixtures' words and look are Zone's.
 | `logic.ts` → `logic.js` | The adapter around Zone's own program (`src/state/`, `src/plan/`, ported to the generated treaty types). `bun run zone:build` in `clients/shell`, with the flake's bun (`nix shell --inputs-from . nixpkgs#bun`): `zone-check` rebuilds it and fails on any difference. |
 | `src/press.ts` | Focus in the model: each press becomes the fact Zone's page reported in the browser. |
 | `src/view.ts`, `src/rows.ts` | The view. |
+| `src/words/` | Zone's words for what Korri reports by code (workflow surface-error-catalogs): a heading for every attempt, a sentence for every failure, session end and save warning (`en.ts`), keyed by language in `language.ts`. A Problem, an Ended and the save check (`SaveCheck`, a question with Korri's Launch anyway and Cancel) stand in the sky dialog in these words; no code or message of Korri's reaches the screen (`test/failure-words.test.ts`). |
 | `src/keys.ts`, `src/qr.ts` | The keyboard's grid; the backup's QR code (own encoder, held equal to `qrcode` by test). |
 | `fonts/` | Zone Caps, Jersey 10 (converted from Zone's woff2), Anton; their licences; `fonts/source/` the Zone Caps grid and the font build scripts. |
 | `art/` | The veil's checker, one tile per art pixel size. |

@@ -154,9 +154,9 @@ export function zoneShown(state: ZoneSurfaceState, korri: SurfaceModel): ZoneSho
   return state.nav.tab
 }
 
-/** Korri's status covers the page: Busy, Problem and Confirm make it inert. */
+/** Korri's status covers the page: Busy, Problem, Confirm and the save check make it inert. */
 const covered = (korri: SurfaceModel): boolean =>
-  korri.status._tag === "Busy" || korri.status._tag === "Problem" || korri.status._tag === "Confirm"
+  korri.status._tag === "Busy" || korri.status._tag === "Problem" || korri.status._tag === "Confirm" || korri.status._tag === "SaveCheck"
 
 /** The start, in the look the device kept (zone-look-preference.ts reads it; the default without). */
 export function zoneSurfaceStart(korri: SurfaceModel, look: ZoneLook): ZoneSurfaceState {
@@ -321,7 +321,7 @@ function back(steps: Steps, korri: SurfaceModel): void {
   }
   // Korri's question is answered only by its own actions. Busy never reaches
   // here: logic.ts's backRoute runs its declineActionId or swallows Back.
-  if (korri.status._tag === "Confirm") return
+  if (korri.status._tag === "Confirm" || korri.status._tag === "SaveCheck") return
   switch (zoneShown(state, korri)) {
     case "paused":
       if (korri.presentation.kind === "gameplay-overlay") {

@@ -26,6 +26,7 @@ import { withLook, zoneShown, type ZoneShown, type ZoneSurfaceState } from "./st
 import { focusView, targetRows } from "./focus"
 import type { ZoneScreen } from "./plan/screen"
 import { dialogRoom } from "./plan/dialog-words"
+import { WORDS } from "./words/language"
 
 const TAB_WORDS: Readonly<Record<ZoneTab, string>> = { games: "Games", options: "Options", savedata: "Save data" }
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -235,10 +236,13 @@ function statusView(state: ZoneSurfaceState, korri: SurfaceModel) {
         : status.detail !== undefined ? status.detail
         : progress.total !== undefined ? `${formatZoneBytes(progress.done)} / ${formatZoneBytes(progress.total)}`
         : progress.done > 0 ? formatZoneBytes(progress.done) : ""
+      // Why the work waits, when Korri reports a failure under way: Zone's sentence, before Korri's detail.
+      const failed = status.failure === undefined ? "" : WORDS.failure(status.failure)
+      const detail = progress === undefined ? (status.detail ?? "") : ""
       busy = {
         shown: true,
         kicker: status.kicker,
-        detail: progress === undefined ? (status.detail ?? "") : "",
+        detail: [failed, detail].filter(words => words !== "").join(" "),
         game: gameTitleOf(korri, status.gameId),
         buttons: (status.actions ?? []).map((action, index) => btn(action.label, { focused: index === focus, lit: index === focus, disabled: !action.enabled, danger: action.destructive === true, focusId: `busy:${index}` })),
         meter: progress !== undefined,
@@ -250,14 +254,24 @@ function statusView(state: ZoneSurfaceState, korri: SurfaceModel) {
       }
       break
     }
+    // What was tried and why, in Zone's words (src/words/): Korri sends codes, never sentences.
     case "Problem":
-      dialog = dialogView(status.kicker, true, [status.reason], gameTitleOf(korri, status.gameId, status.gameTitle),
+      dialog = dialogView(WORDS.attempt(status.attempt), true, [WORDS.failure(status.failure)], gameTitleOf(korri, status.gameId, status.gameTitle),
         problemButtons(status).map((which, index) => btn(which === "dismiss" ? "Dismiss" : "Retry", { focused: index === focus })))
       break
     case "Confirm":
       dialog = dialogView(status.kicker, true, [status.detail ?? ""], gameTitleOf(korri, status.gameId),
         status.actions.map((action, index) => btn(action.label, { focused: index === focus, disabled: !action.enabled, danger: action.destructive === true })))
       break
+    case "SaveCheck": {
+      // Where the save is open, else that it may not load; since when and each warning once.
+      const inUse = status.inUse ?? []
+      const since = inUse.reduce((first, entry) => Math.min(first, entry.since), Number.POSITIVE_INFINITY)
+      const words = [...(inUse.length === 0 ? [] : [WORDS.inUse(since, korri.publishedAt)]), ...(status.warnings ?? []).map(WORDS.warning)]
+      dialog = dialogView(inUse.length === 0 ? WORDS.mayNotLoad : WORDS.inUseOn(inUse.map(entry => entry.device)), true, [[...new Set(words)].join(" ")], gameTitleOf(korri, status.gameId),
+        status.actions.map((action, index) => btn(action.label, { focused: index === focus, disabled: !action.enabled, danger: action.destructive === true })))
+      break
+    }
     case "ChooseSave": {
       const answers = [
         ...status.sides.map(side => `${side.device} · ${dayOf(side.endedAt)} · ${hoursAndMinutes(playtime(side.durationSeconds))}`),
@@ -272,7 +286,7 @@ function statusView(state: ZoneSurfaceState, korri: SurfaceModel) {
         status.actions.map((action, index) => btn(action.label, { focused: index === focus, disabled: !action.enabled })))
       break
     case "Ended":
-      dialog = dialogView(status.kicker, true, [status.reason], gameTitleOf(korri, status.gameId, status.gameTitle), [btn("Dismiss", { focused: true })])
+      dialog = dialogView(WORDS.ended, true, [WORDS.end(status.end)], gameTitleOf(korri, status.gameId, status.gameTitle), [btn("Dismiss", { focused: true })])
       break
     case "Running":
       hud = { shown: true, kicker: status.kicker, title: gameTitleOf(korri, status.gameId) }

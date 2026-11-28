@@ -140,8 +140,8 @@ function keyBoxes(grid: readonly ZoneGridKey[]): ZoneBox[] {
 /** The status layer's buttons, when it holds the cursor. True when it took the press. */
 function statusLayer(state: ZoneSurfaceState, button: Exclude<SurfaceButton, "back" | "menu" | "system" | "options">, korri: SurfaceModel, send: Send): boolean {
   const status = korri.status
-  const holds = status._tag === "Busy" || status._tag === "Problem" || status._tag === "Confirm" || status._tag === "ChooseSave"
-    || status._tag === "Paused" || status._tag === "Ended"
+  const holds = status._tag === "Busy" || status._tag === "Problem" || status._tag === "Confirm" || status._tag === "SaveCheck"
+    || status._tag === "ChooseSave" || status._tag === "Paused" || status._tag === "Ended"
   if (!holds) return false
   const count = statusButtonCount(status)
   const focus = clamp(state.status.focus, 0, Math.max(0, count - 1))
@@ -166,7 +166,8 @@ function statusLayer(state: ZoneSurfaceState, button: Exclude<SurfaceButton, "ba
       if (which !== undefined) message({ _tag: "ChoseProblemButton", button: which })
       return true
     }
-    case "Confirm": {
+    case "Confirm":
+    case "SaveCheck": {
       const action = status.actions[focus]
       if (action !== undefined) message({ _tag: "ChoseConfirmAction", actionId: action.id })
       return true
@@ -217,6 +218,7 @@ function statusLabels(status: SurfaceModel["status"]): string[] {
     case "Problem":
       return problemButtons(status).map(which => (which === "dismiss" ? "Dismiss" : "Retry"))
     case "Confirm":
+    case "SaveCheck":
     case "Paused":
       return status.actions.map(action => action.label)
     case "ChooseSave":
@@ -885,7 +887,7 @@ function focusKey(state: ZoneSurfaceState, id: string, korri: SurfaceModel, send
 /** A dialog's button: Korri's status layer's, or the page's own question's. */
 function focusDialog(state: ZoneSurfaceState, index: number, korri: SurfaceModel, send: Send): void {
   const status = korri.status._tag
-  if (status === "Problem" || status === "Confirm" || status === "ChooseSave" || status === "Paused" || status === "Ended") {
+  if (status === "Problem" || status === "Confirm" || status === "SaveCheck" || status === "ChooseSave" || status === "Paused" || status === "Ended") {
     return send({ _tag: "Status", message: { _tag: "FocusedStatusButton", index } })
   }
   const answer = index === 0 ? 0 : 1

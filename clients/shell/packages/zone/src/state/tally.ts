@@ -97,6 +97,7 @@ const names = (status: SurfaceStatus, gameId: string): boolean => {
     case "Running":
       return status.gameId === undefined || status.gameId === gameId
     case "ChooseSave":
+    case "SaveCheck":
       return status.gameId === gameId
     // A stream session runs on another device: it is not this launch.
     case "Browsing":

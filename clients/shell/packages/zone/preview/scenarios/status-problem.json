@@ -126,8 +126,11 @@
    },
    "status": {
     "_tag": "Problem",
-    "kicker": "Could not start",
-    "reason": "zao did not answer in time. Check that it is awake and on the same network.",
+    "attempt": "Start",
+    "failure": {
+     "code": "DeviceUnreachable",
+     "device": "zao"
+    },
     "canRetry": true,
     "gameId": "spelunky",
     "gameTitle": "Spelunky"

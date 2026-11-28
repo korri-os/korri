@@ -10,7 +10,7 @@ export component Busy inherits ZonePreview {
 }
 
 export component Problem inherits ZonePreview {
-    ZoneStatusLayer { x: 0; y: 0; width: parent.width; height: parent.height; dialog: { shown: true, headline: "Couldn't start", korri: true, lines: ["The emulator exited before the game loaded."], title: "Spelunky", buttons: [{ label: "Dismiss", focused: true }, { label: "Retry" }] }; }
+    ZoneStatusLayer { x: 0; y: 0; width: parent.width; height: parent.height; dialog: { shown: true, headline: "Couldn't start", korri: true, lines: ["The game closed as it started. Try again."], title: "Spelunky", buttons: [{ label: "Dismiss", focused: true }, { label: "Retry" }] }; }
 }
 
 // A reason longer than the dialog holds: the plan's window of its lines, more above and below.

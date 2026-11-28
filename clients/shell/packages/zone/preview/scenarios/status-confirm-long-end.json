@@ -1,8 +1,8 @@
 {
- "name": "status-problem-long",
+ "name": "status-confirm-long-end",
  "ref": [
   "ZoneStatusLayer",
-  "ProblemLongReason"
+  "ConfirmLongDetail"
  ],
  "models": [
   {
@@ -125,10 +125,22 @@
     ]
    },
    "status": {
-    "_tag": "Problem",
-    "kicker": "Catalog problem",
-    "reason": "local games: LocalRouteUnavailable: game average-day-in-america-by-bug has no installed Linux runner · local games: LocalRouteUnavailable: game eggshell-66c0dfbd9ceda85a76e3e25b has no installed Linux runner · local games: LocalRouteUnavailable: game eggshell-68c27d6be7c30cea4ebd4641 has no installed Linux runner · local games: LocalRouteUnavailable: game eggshell-6a2ee4c46c21aa46014604d2 has no installed Linux runner · local games: LocalRouteUnavailable: game eggshell-rust-spike has no installed Linux runner · local games: LocalRouteUnavailable: game mega-man-rock-n-roll has no installed Linux runner",
-    "canRetry": true
+    "_tag": "Confirm",
+    "kicker": "Install Beetle PSX HW (Mednafen PlayStation)?",
+    "detail": "Warning: This core uses a lot of memory on devices with 1 GB or less. Opens network ports: TCP 55435; UDP 55435; UDP 55436. Runs in the background: retroarch-netplay-relay.service and retroarch-netplay-lobby.service. Also installs RetroArch, Beetle PSX HW (Mednafen PlayStation) and the PlayStation memory-card-manager. Also uses PlayStation BIOS files scph5500.bin, scph5501.bin and scph5502.bin. You approved them before. Writes saves beside those of average-day-in-america-by-bug and mega-man-rock-n-roll.",
+    "actions": [
+     {
+      "id": "netplay:install",
+      "label": "Install and play here",
+      "enabled": true
+     },
+     {
+      "id": "netplay:cancel",
+      "label": "Cancel",
+      "enabled": true
+     }
+    ],
+    "declineActionId": "netplay:cancel"
    },
    "clockLabel": "21:47",
    "actions": [],
@@ -154,5 +166,46 @@
    }
   }
  ],
- "steps": []
+ "steps": [
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down",
+  "down"
+ ]
 }

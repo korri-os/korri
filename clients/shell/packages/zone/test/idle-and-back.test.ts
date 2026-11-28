@@ -100,7 +100,7 @@ describe("Back runs Korri's marked decline", () => {
   }
 
   test("an unmarked status leaves Back to Zone: a Problem is dismissed", () => {
-    const { state, korri } = start({ _tag: "Problem", kicker: "Couldn't start", reason: "No answer", canRetry: true })
+    const { state, korri } = start({ _tag: "Problem", attempt: "Start", failure: { code: "DeviceUnreachable", device: "zao" }, canRetry: true })
     const step = update(state, press("back"), korri)
     expect(step.requests.filter(request => request._tag !== "FocusGame")).toEqual([{ _tag: "Dismiss" }])
   })

@@ -407,7 +407,7 @@ function settleLayers(nav: ZoneNavigation, korri: SurfaceModel): ZoneNavigation 
     ...own.filter(layer => layer !== "idle"),
     ...(status === "Busy" ? ["busy" as const] : []),
     ...(status === "Problem" ? ["problem" as const] : []),
-    ...(status === "Confirm" ? ["confirm" as const] : []),
+    ...(status === "Confirm" || status === "SaveCheck" ? ["confirm" as const] : []),
     ...(korri.presentation.kind === "gameplay-overlay" ? ["overlay" as const] : []),
     ...(own.includes("idle") && own.length === 1 && status === "Browsing" && nav.launch === undefined && nav.tally === undefined
       && korri.presentation.kind === "catalog" && korri.onboarding === undefined ? ["idle" as const] : []),
