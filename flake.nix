@@ -90,6 +90,13 @@
         inherit nixpkgs op6-nixpkgs op6-mobile-nixos;
         korri = self;
       };
+      # The Nubia RedMagic 11 Pro (NX809J), hostname tsurugi. The kernel is
+      # the boot worker's; until it lands the console builds with a
+      # placeholder (nix/devices/nx809j/system/boot-seam.nix).
+      nx809j = import ./nix/devices/nx809j {
+        inherit nixpkgs;
+        korri = self;
+      };
       nixosModules = {
         korri-product = import ./nix/product/nixos-module.nix { korri = self; };
         # The server part alone, for a device that only serves peers (ADR 0051).
@@ -125,6 +132,7 @@
         rg35xxpro = rg35xxpro.configuration;
         tabs6 = tabs6.configuration;
         op6 = op6.configuration;
+        tsurugi-console = nx809j.consoleConfiguration;
       };
     }
     // flake-utils.lib.eachDefaultSystem (
@@ -307,6 +315,9 @@
         # The OnePlus 6 kernel is the one already on the phone; its deploy tool
         # signs on this host (nix/devices/op6/README.md).
         // op6.packages
+        # The tsurugi console, its firmware and the firmware tarball tool
+        # (nix/devices/nx809j/README.md).
+        // nx809j.packages
         // {
           # The NDK's compilers run on x86_64 Linux only.
           korri-viewer-android-apk = viewer.android.apk;
@@ -442,6 +453,7 @@
             rpminiv2-recovery-initrd-modules = rpminiv2.recoveryInitrdModulesCheck pkgs;
             tabs6 = tabs6.moduleCheck pkgs;
             tabs6-systemd-freezer = tabs6.systemdCheck pkgs;
+            nx809j = nx809j.moduleCheck pkgs;
             r36tmax = r36tmax.moduleCheck pkgs;
             r36tmax-registry = r36tmax.registryCheck pkgs;
             r36tmax-mpp-binding = r36tmax.mppBindingCheck pkgs;
