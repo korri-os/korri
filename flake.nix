@@ -90,6 +90,12 @@
         inherit nixpkgs op6-nixpkgs op6-mobile-nixos;
         korri = self;
       };
+      # The Nubia RedMagic 11 Pro (tsurugi) boot chain; its images are built
+      # from the console system once it exists (nix/devices/nx809j/README.md).
+      nx809jBoot = import ./nix/devices/nx809j/boot.nix {
+        inherit nixpkgs;
+        consoleConfiguration = self.nixosConfigurations.tsurugi-console or null;
+      };
       nixosModules = {
         korri-product = import ./nix/product/nixos-module.nix { korri = self; };
         # The server part alone, for a device that only serves peers (ADR 0051).
@@ -307,6 +313,9 @@
         # The OnePlus 6 kernel is the one already on the phone; its deploy tool
         # signs on this host (nix/devices/op6/README.md).
         // op6.packages
+        # The NX809J boot chain builds on x86_64; the images that carry the
+        # phone's own firmware stay on that host (nix/devices/nx809j/README.md).
+        // nx809jBoot.packages
         // {
           # The NDK's compilers run on x86_64 Linux only.
           korri-viewer-android-apk = viewer.android.apk;
@@ -482,6 +491,7 @@
             korri-viewer-android = viewer.android.check;
           }
           // pkgs.lib.optionalAttrs (system == "x86_64-linux") tabs6.checks
+          // pkgs.lib.optionalAttrs (system == "x86_64-linux") nx809jBoot.checks
         );
       }
     );
