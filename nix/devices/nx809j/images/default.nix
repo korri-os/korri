@@ -98,7 +98,7 @@ let
             # 4096-byte logical sectors: UFS LUN 0's sector size, so the
             # FAT mounts directly from the partition (no 512-byte loop as on
             # tabs6). FAT32 needs >= 65525 clusters: 262144 here.
-            mkfs.vfat -F 32 -S 4096 -s 1 -n esp -i 75525547 --invariant $img
+            mkfs.vfat -F 32 -S 4096 -s 1 -n esp --invariant $img
             export MTOOLS_SKIP_CHECK=1
             mcopy -s -i $img tree/* ::/
             mdir -/ -i $img ::/ > $out/listing.txt

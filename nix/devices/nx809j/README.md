@@ -146,6 +146,7 @@ Measured on aka (2026-11-30):
 | `boot_a.efi` (canoe-image, incl. building it) | 54 s | 688 128 bytes |
 | Mu-Silicium (`MU.fd` / `Mu-nx809j.img`) | 34 s build phase | 3 145 728 / 100 663 296 bytes |
 | `BOOTAA64.EFI` (dispatcher) | seconds | 4 608 bytes |
+| `esp.img` + `rootfs.img` (with a minimal stand-in system, not tsurugi-console) | 3 min 50 s | 1 GiB (about 52 MiB used) / 2.0 GiB |
 
 ### Mu-Silicium in the Nix sandbox
 
