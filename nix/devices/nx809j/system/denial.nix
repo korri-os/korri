@@ -51,7 +51,11 @@ in
   environment.systemPackages = [
     denial
     pkgs.xwayland
+    pkgs.firefox
+    pkgs.chromium
   ];
+  # Chromium and Electron apps as native Wayland clients.
+  environment.sessionVariables.NIXOS_OZONE_WL = "1";
   services.dbus.packages = [ denial ];
   systemd.packages = [ denial ];
   # Portal routing from upstream's denial-portals.conf.

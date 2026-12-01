@@ -29,6 +29,7 @@
   libglvnd,
   vulkan-loader,
   pam,
+  libpulseaudio,
 }:
 let
   version = "0.6.12";
@@ -69,11 +70,13 @@ stdenvNoCC.mkDerivation {
     atk
     cairo
   ];
-  # dlopen()ed: EGL/GL, Vulkan, PAM (the lock screen's password check).
+  # dlopen()ed: EGL/GL, Vulkan, PAM (the lock screen's password check),
+  # libpulse (media and volume controls).
   runtimeDependencies = [
     libglvnd
     vulkan-loader
     pam
+    libpulseaudio
   ];
   dontUnpack = true;
   dontStrip = true;
