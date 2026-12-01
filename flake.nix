@@ -86,15 +86,14 @@
         inherit nixpkgs tabs6-nixpkgs;
         korri = self;
       };
-      op6 = import ./nix/devices/op6 {
-        inherit nixpkgs op6-nixpkgs op6-mobile-nixos;
-        korri = self;
-      };
-      # The Nubia RedMagic 11 Pro (NX809J), hostname tsurugi. The kernel is
-      # the boot worker's; until it lands the console builds with a
-      # placeholder (nix/devices/nx809j/system/boot-seam.nix).
+      # The Nubia RedMagic 11 Pro (NX809J) console, hostname tsurugi
+      # (nix/devices/nx809j/system/README.md).
       nx809j = import ./nix/devices/nx809j {
         inherit nixpkgs;
+        korri = self;
+      };
+      op6 = import ./nix/devices/op6 {
+        inherit nixpkgs op6-nixpkgs op6-mobile-nixos;
         korri = self;
       };
       nixosModules = {
@@ -312,12 +311,11 @@
         # The Tab S6 kernel cross-builds on x86_64; its firmware, images and
         # deploy tool stay on that host (nix/devices/tabs6/README.md).
         // tabs6.packages
+        # The tsurugi console and its firmware (nix/devices/nx809j/system/README.md).
+        // nx809j.packages
         # The OnePlus 6 kernel is the one already on the phone; its deploy tool
         # signs on this host (nix/devices/op6/README.md).
         // op6.packages
-        # The tsurugi console, its firmware and the firmware tarball tool
-        # (nix/devices/nx809j/README.md).
-        // nx809j.packages
         // {
           # The NDK's compilers run on x86_64 Linux only.
           korri-viewer-android-apk = viewer.android.apk;

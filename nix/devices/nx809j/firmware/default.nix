@@ -22,10 +22,10 @@
 # part of this input.
 #
 # The input is one tarball made by ./make-tarball.sh from the phone's EDL
-# dumps and added to the store by hash (README.md). It is proprietary: this
-# derivation and its output never go to a binary cache, and the image or
-# deploy step writes them to /lib/firmware and /usr/share/qcom on the root
-# file system, outside the system closure.
+# dumps and added to the store by hash (../system/README.md). The console
+# carries the output in hardware.firmware and serves share/qcom to
+# hexagonrpcd (../system/audio.nix). It is proprietary: this derivation, its
+# output and any closure that holds it never go to a binary cache.
 {
   lib,
   stdenvNoCC,

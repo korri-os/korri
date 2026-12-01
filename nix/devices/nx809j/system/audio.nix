@@ -1,4 +1,4 @@
-# Audio and the redistributable firmware in the closure.
+# Audio and the firmware in the closure.
 #
 # From the port's device/rootfs (Reixo0/nx809j-mainline 6a674f0):
 #   usr/share/alsa/ucm2/...                      UCM profile (./device/ucm2)
@@ -11,6 +11,7 @@
   config,
   lib,
   pkgs,
+  nx809jFirmware,
   ...
 }:
 let
@@ -27,11 +28,11 @@ let
     patches = (old.patches or [ ]) ++ [ ./hexagonrpc/0001-hexagonrpcd-create-the-audio-PD.patch ];
   });
 
-  # The directory the port serves to the audio PD. It holds the ADSP's voice
-  # modules from Android's vendor/dsp/adsp, which are proprietary: they come
-  # from ../firmware (share/qcom/...) onto the root file system, never into
-  # the closure.
-  audioRoot = "/usr/share/qcom/kaanapali/Nubia/NX809J-audio";
+  # The directory the port serves to the audio PD
+  # (/usr/share/qcom/kaanapali/Nubia/NX809J-audio there): the ADSP's voice
+  # modules from Android's vendor/dsp/adsp, in the phone's own firmware
+  # (../firmware, share/qcom/...).
+  audioRoot = "${nx809jFirmware}/share/qcom/kaanapali/Nubia/NX809J-audio";
 
   # alsa-ucm-conf plus the NX809J profile, as tabs6 layers its own.
   ucm2 = pkgs.runCommand "nx809j-ucm2" { } ''
@@ -71,9 +72,16 @@ in
       mkdir -p $out
       cp -rL --no-preserve=mode ${gpuMicrocode}/. ${topology}/. $out/
     '';
-    hardware.firmware = [ config.nx809j.publicFirmware ];
-    # The phone's own firmware is in /lib/firmware on the root file system;
-    # the closure carries only the files above.
+    # The phone's own firmware (../firmware) and the files above. Both reach
+    # the kernel and tqftpserv through /run/current-system/firmware, the
+    # firmware_class.path NixOS sets. The phone's firmware is proprietary:
+    # the closure that carries it must never go to a binary cache.
+    hardware.firmware = [
+      nx809jFirmware
+      config.nx809j.publicFirmware
+    ];
+    # Signed remoteproc images stay byte for byte as the port installs them.
+    hardware.firmwareCompression = "none";
     hardware.enableRedistributableFirmware = false;
 
     # nx809j-audio.conf: load the codec macros and SoundWire controllers at

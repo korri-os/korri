@@ -1,67 +1,80 @@
-# Nubia RedMagic 11 Pro (NX809J, SM8850 Kaanapali), hostname tsurugi
+# tsurugi console (Nubia RedMagic 11 Pro, NX809J, SM8850 Kaanapali)
 
-This directory builds the tsurugi console, `nixosConfigurations.tsurugi-console`:
-simon's sway + foot + tmux session on the panel, the RNDIS + ACM USB
-lifeline at `172.16.42.1` with key-only SSH, NetworkManager Wi-Fi, BlueZ,
-PipeWire, and the phone's services ported from the port's `device/rootfs`.
-It has no Korri product module.
+`nixosConfigurations.tsurugi-console`, hostname tsurugi: simon's sway + foot
++ tmux session on the panel, the RNDIS + ACM USB lifeline at `172.16.42.1`
+with key-only SSH, NetworkManager Wi-Fi, BlueZ, PipeWire, and the phone's
+services ported from the port's `device/rootfs`. It has no Korri product
+module. The boot chain (kernel, Mu-Silicium, Canoe, GPT, images) is the boot
+worker's: [../README.md](../README.md).
 
 Sources: [Reixo0/nx809j-mainline](https://github.com/Reixo0/nx809j-mainline)
 at `6a674f02bc544e5d988c70c6d348151899d85f1b` ("the port"). Every ported file
-names its source. Files in `system/device/` are byte-identical copies.
+names its source. Files in `device/` here are byte-identical copies.
 
-| Here | What |
+| Path (under `nix/devices/nx809j/`) | What |
 | --- | --- |
-| `default.nix` | The console system, the firmware, the packages, the module check |
-| `system/boot-seam.nix` | The kernel and root file system seam to the boot worker |
+| `default.nix` | The console system, its firmware, the packages, the module check |
+| `system/boot.nix`, `system/esp-install.sh` | Kernel, mounts, root growth, the ESP install hook |
 | `system/console.nix` | sway + foot + tmux, wvkbd, lisgd, brightness (from tabs6) |
 | `system/lifeline.nix`, `system/usb-gadget.sh` | USB lifeline and SSH (from tabs6) |
 | `system/network.nix` | NetworkManager, Wi-Fi MAC from persist, resolved |
 | `system/device.nix` | rmtfs from copies, tqftpserv, Bluetooth address, modem and ADSP recovery rules, deep idle, zram, GPU |
-| `system/audio.nix` | UCM, topology, hexagonrpcd audio PD, PipeWire, GPU microcode |
+| `system/audio.nix` | UCM, topology, hexagonrpcd audio PD, PipeWire, firmware |
 | `audio/` | The AudioReach topology (`scripts/build-topology.sh`) |
 | `firmware/` | The phone's own firmware from a local tarball |
 | `module-check.nix` | Evaluation assertions (`checks.<system>.nx809j`) |
 
 ## Build
 
-On zao, which sends the work to the builders (never on the phone):
+On zao, which sends the work to the builders (never on the phone). The
+system needs the firmware tarball in the store first (below).
 
 ```sh
 nix build .#packages.x86_64-linux.nx809j-console-toplevel
 nix build .#checks.x86_64-linux.nx809j
+nix build .#nx809j-rootfs-image .#nx809j-esp-image   # the boot worker's images of this system
 ```
 
-## The kernel seam
+## Boot
 
-The boot worker owns the kernel (`kernel/`, Reixo0/linux `nx809j`
-`8ad4fba`), the ESP and the images. `default.nix` takes `kernel ? null`.
-With `null`, `system/boot-seam.nix` uses `pkgs.linuxPackages_latest` as a
-placeholder so the system evaluates and builds; it has no Kaanapali support
-and never boots the phone. `config.nx809j.placeholderKernel` tells which one
-a build carries. To swap it, pass the kernel derivation in `flake.nix`:
+`system/boot.nix` meets the rules the boot worker's images check:
 
-```nix
-nx809j = import ./nix/devices/nx809j {
-  inherit nixpkgs;
-  korri = self;
-  kernel = <the boot worker's kernel derivation>;
-};
-```
+| Rule | Here |
+| --- | --- |
+| Kernel | `boot.kernelPackages = pkgs.linuxPackagesFor nx809jBoot.kernel` (`../boot.nix`, the flake's `nx809jBoot`) |
+| `/` | `/dev/disk/by-partlabel/linux`, ext4, `autoResize` (resize2fs in the initrd on first boot) |
+| `/boot` | `/dev/disk/by-partlabel/esp`, vfat, `nofail` |
+| Boot loader | `boot.loader.external` with `nx809j-esp-install`; NixOS's systemd-boot installer is off |
+| Kernel arguments | the port's Fedora entry (`fedora/rpm/nx809j.conf`) without its bring-up initramfs arguments |
 
-The root file system is the GPT partition named `linux`, as in the port's
-images and initramfs. No boot loader is installed from this system.
+`nx809j-esp-install <toplevel>` (the install hook, run by
+`switch-to-configuration boot|switch`) writes only `tsurugi/Image`,
+`tsurugi/initrd`, `tsurugi/kaanapali-nubia-nx809j.dtb` and
+`loader/entries/tsurugi.conf`, in the layout of the boot worker's
+`esp/nx809j-esp-stage.sh`. It never writes `canoe.cfg`, `boot_a.efi*`,
+`EFI/BOOT/BOOTAA64.EFI` (the Mu-Silicium dispatcher), `nx809j/mu`,
+`EFI/systemd` or `loader/loader.conf`, and refuses an ESP without the
+dispatcher and `canoe.cfg`. Each file is written beside its target and
+renamed over it. There is one entry and no fallback generation: a bad
+kernel is recovered through Canoe's menu (Volume Up, Android) and a new ESP
+image.
+
+On a tree without `../boot.nix` the system evaluates with
+`pkgs.linuxPackages_latest` as a placeholder (`nx809j.placeholderKernel`);
+it never boots the phone.
 
 ## Firmware
 
 The phone's firmware is signed for this phone and proprietary. It never goes
-into git, a binary cache or the system closure.
+into git or a binary cache. The console carries it in its closure
+(`hardware.firmware`, uncompressed), so **never push a tsurugi-console
+closure or the images made from it to a cache**.
 
-| Part | Where it comes from | Where it goes |
-| --- | --- | --- |
-| Adreno 840 microcode `qcom/gen80200_{sqe,gmu,aqe}` | nixpkgs `linux-firmware` | closure (`hardware.firmware`) |
-| AudioReach topology `qcom/kaanapali/Nubia-NX809J-tplg.bin` | built from `audio/` | closure (`hardware.firmware`) |
-| Everything else (`firmware/default.nix`) | the phone's EDL dumps | `/lib/firmware`, `/usr/share/qcom` on the root file system |
+| Part | Where it comes from |
+| --- | --- |
+| Adreno 840 microcode `qcom/gen80200_{sqe,gmu,aqe}` | nixpkgs `linux-firmware` |
+| AudioReach topology `qcom/kaanapali/Nubia-NX809J-tplg.bin` | built from `audio/` |
+| Everything else (`firmware/default.nix`) | the phone's EDL dumps |
 
 `firmware/default.nix` lays the files out as the port's
 `scripts/firmware-files.sh` maps them and squashes `.mdt`/`.bNN` into `.mbn`
@@ -107,21 +120,13 @@ If the hash differs, the dumps changed: check them, then update the hash in
 `firmware/default.nix`. Never commit or upload the tarball or the build
 output.
 
-### Installing it on the root file system
+### How the services find it
 
-The image or deploy step (the boot worker's) copies the firmware output into
-the root file system:
-
-```sh
-cp -a "$fw/lib/firmware/." "$root/lib/firmware/"
-cp -a "$fw/share/qcom/." "$root/usr/share/qcom/"
-```
-
-The kernel looks in `/run/current-system/firmware` first and then in
-`/lib/firmware`. tqftpserv 1.3 serves the modem's `modem_pr`/`modem_oem`
-files from next to `modem.mbn` in the same places. hexagonrpcd serves
-`/usr/share/qcom/kaanapali/Nubia/NX809J-audio`, the port's path, and does not
-start without it.
+The kernel and tqftpserv 1.3 read `/run/current-system/firmware`, the
+`firmware_class.path` NixOS sets; tqftpserv serves the modem's `modem_pr` and
+`modem_oem` files from next to `modem.mbn` there. hexagonrpcd serves
+`share/qcom/kaanapali/Nubia/NX809J-audio` from the firmware's store path
+(the port's `/usr/share/qcom/kaanapali/Nubia/NX809J-audio`).
 
 ## Ported, dropped and left out
 

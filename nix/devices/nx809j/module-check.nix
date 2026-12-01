@@ -5,6 +5,8 @@
 {
   pkgs,
   consoleConfiguration,
+  # ../boot.nix, the boot worker's chain; null on a tree without it.
+  nx809jBoot,
 }:
 let
   inherit (pkgs) lib;
@@ -35,8 +37,25 @@ assert lib.all (a: a.assertion) c.assertions;
 assert c.nix.settings.max-jobs == 0;
 assert c.system.stateVersion == "26.11";
 
-# Root file system on the port's `linux` partition.
+# The boot worker's rules (../README.md, ../images/default.nix): root on
+# `linux` (ext4, grown on first boot), /boot on `esp` (vfat), its kernel,
+# and an external boot loader hook: NixOS's systemd-boot installer would
+# replace EFI/BOOT/BOOTAA64.EFI, the Mu-Silicium dispatcher.
 assert c.fileSystems."/".device == "/dev/disk/by-partlabel/linux";
+assert c.fileSystems."/".fsType == "ext4";
+assert c.fileSystems."/".autoResize;
+assert c.fileSystems."/boot".device == "/dev/disk/by-partlabel/esp";
+assert c.fileSystems."/boot".fsType == "vfat";
+assert c.boot.loader.external.enable;
+assert lib.hasSuffix "/bin/nx809j-esp-install" c.boot.loader.external.installHook;
+assert !c.boot.loader.systemd-boot.enable;
+assert !c.boot.loader.grub.enable;
+assert lib.hasInfix "nx809j-esp-install" c.system.build.installBootLoader;
+assert
+  if nx809jBoot == null then
+    c.nx809j.placeholderKernel
+  else
+    !c.nx809j.placeholderKernel && c.boot.kernelPackages.kernel.outPath == nx809jBoot.kernel.outPath;
 
 # Console session: simon, sway + foot, portrait panel without transform.
 assert c.users.users ? simon;
@@ -86,15 +105,17 @@ assert lib.all (p: !(lib.hasInfix p (execOf "rmtfs"))) forbiddenInExec;
 
 # Audio: hexagonrpcd's audio PD, PipeWire with the NX809J UCM profile, the
 # topology and the GPU microcode in the closure.
-assert lib.hasInfix "hexagonrpcd -f /dev/fastrpc-adsp-secure -d adsp -a -R /usr/share/qcom/kaanapali/Nubia/NX809J-audio" (
+assert lib.hasInfix "hexagonrpcd -f /dev/fastrpc-adsp-secure -d adsp -a -R " (execOf "nx809j-audio-hexagonrpcd");
+assert lib.hasSuffix "-nx809j-device-firmware/share/qcom/kaanapali/Nubia/NX809J-audio" (
   execOf "nx809j-audio-hexagonrpcd"
 );
 assert c.services.pipewire.enable;
 assert lib.hasInfix "nx809j-ucm2" c.environment.sessionVariables.ALSA_CONFIG_UCM2;
 assert lib.elem c.nx809j.publicFirmware firmware;
 assert !c.hardware.enableRedistributableFirmware;
-# The phone's own (unfree) firmware never enters the closure.
-assert lib.all (p: !(lib.hasInfix "nx809j-device-firmware" (p.name or ""))) firmware;
+# The phone's own firmware, uncompressed, next to the public files.
+assert lib.any (p: (p.name or "") == "nx809j-device-firmware") firmware;
+assert c.hardware.firmwareCompression == "none";
 
 # Deep idle off while awake, on while asleep; zram.
 assert c.environment.etc ? "systemd/system-sleep/nx809j-deep-idle";
@@ -117,7 +138,7 @@ pkgs.runCommand "nx809j-module-check"
   }
   ''
     ${lib.optionalString c.nx809j.placeholderKernel ''
-      echo "note: tsurugi-console carries the nixpkgs placeholder kernel (system/boot-seam.nix)"
+      echo "note: tsurugi-console carries the nixpkgs placeholder kernel (system/boot.nix)"
     ''}
     touch "$out"
   ''

@@ -14,10 +14,10 @@
 let
   # The port packages tqftpserv 1.3 (fedora/rpm/tqftpserv.spec). nixpkgs has a
   # 2025 snapshot without the modem_pr and vendor paths the modem asks for.
-  # Upstream's /lib/firmware stays the fallback (nixpkgs points it into the
-  # system profile): the phone's own firmware lives in /lib/firmware on the
-  # root file system (../firmware, README.md). 1.3 tries the
-  # firmware_class.path directory first.
+  # 1.3 looks next to each remoteproc's firmware in the firmware_class.path
+  # directory first (/run/current-system/firmware, audio.nix), then in
+  # upstream's /lib/firmware, which is kept (nixpkgs points it into the
+  # system profile instead).
   tqftpserv = pkgs.tqftpserv.overrideAttrs (old: {
     version = "1.3";
     src = pkgs.fetchFromGitHub {

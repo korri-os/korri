@@ -5,11 +5,11 @@
 # Wi-Fi, BlueZ and PipeWire. The phone's services come from the port's
 # device/rootfs (Reixo0/nx809j-mainline 6a674f0): device.nix, audio.nix,
 # network.nix. The kernel and the boot chain are the boot worker's
-# (boot-seam.nix).
+# (../boot.nix); boot.nix here meets the rules its images check.
 { lib, ... }:
 {
   imports = [
-    ./boot-seam.nix
+    ./boot.nix
     ./lifeline.nix
     ./network.nix
     ./console.nix
