@@ -13,6 +13,7 @@
   autoPatchelfHook,
   zstd,
   stdenv,
+  bash,
   libgbm,
   seatd,
   systemd,
@@ -51,7 +52,9 @@ stdenvNoCC.mkDerivation {
     autoPatchelfHook
     zstd
   ];
+  # bash: patchShebangs for bin/denial-session.
   buildInputs = [
+    bash
     stdenv.cc.cc.lib
     libgbm
     seatd
@@ -78,14 +81,16 @@ stdenvNoCC.mkDerivation {
     runHook preInstall
     mkdir unpacked
     for archive in $srcs; do
-      tar --force-local -xf "$archive" -C unpacked usr
+      tar --force-local -xf "$archive" -C unpacked
     done
     mkdir -p "$out"
     cp -a unpacked/usr/. "$out/"
-    # Arch's session launcher and units assume /usr; tsurugi starts deniald
-    # itself (../denial.nix).
-    rm "$out/bin/denial-session"
-    rm -rf "$out/lib/systemd" "$out/lib/elogind"
+    # denial-session resolves its package from its own path and reads
+    # $out/etc/denial/{session,outputs}.conf when /etc has none.
+    cp -a unpacked/etc "$out/etc"
+    rm -rf "$out/lib/elogind" "$out/lib/systemd/system-sleep"
+    substituteInPlace "$out"/lib/systemd/user/*.service \
+      --replace-fail /usr/bin "$out/bin"
     runHook postInstall
   '';
   meta = {

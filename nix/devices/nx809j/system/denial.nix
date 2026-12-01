@@ -1,9 +1,12 @@
 # The shell: Denial (owner, 2026-12-01), replacing Plasma Mobile
 # (plasma.nix, no longer imported).
 #
-# tty1 autologins simon and the login shell starts deniald on the panel,
-# so it runs in simon's own logind session (libseat through logind; the
-# lock screen needs that session to unlock). No display manager.
+# tty1 autologins simon and the login shell runs upstream's denial-session
+# launcher, so Denial runs in simon's own logind session (libseat through
+# logind; the lock screen needs that session to unlock). No display manager.
+# denial-session starts Xwayland (Skate 3, Dread and Odyssey draw through
+# X11), denial-session.target with the portal and polkit agent, and keeps
+# output changes such as rotation in ~/.local/state/denial/outputs.conf.
 #
 # DENIAL_NO_VULKAN=1: with the Vulkan shell, Flutter's Impeller crashes in
 # turnip's tu_AllocateMemory on the Adreno 840 (Mesa 26.2.3, 2026-12-01);
@@ -41,15 +44,16 @@ in
       # the GPU have bound. After 30 s Denial starts anyway.
       for _ in $(seq 1 300); do [ -e /dev/dri/renderD128 ] && break; sleep 0.1; done
       export DENIAL_NO_VULKAN=1 XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=Denial
-      exec ${denial}/bin/deniald \
-        --device /dev/dri/card1 --render-device /dev/dri/renderD128 \
-        --flutter-bundle ${denial}/lib/denial/flutter \
-        --no-xwayland --wayland
+      exec ${denial}/bin/denial-session
     fi
   '';
 
-  environment.systemPackages = [ denial ];
+  environment.systemPackages = [
+    denial
+    pkgs.xwayland
+  ];
   services.dbus.packages = [ denial ];
+  systemd.packages = [ denial ];
   # Portal routing from upstream's denial-portals.conf.
   xdg.portal = {
     enable = true;
