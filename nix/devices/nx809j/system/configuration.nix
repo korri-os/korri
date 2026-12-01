@@ -12,7 +12,7 @@
     ./boot.nix
     ./lifeline.nix
     ./network.nix
-    ./plasma.nix
+    ./denial.nix
     ./device.nix
     ./audio.nix
   ];

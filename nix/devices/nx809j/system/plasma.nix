@@ -1,4 +1,5 @@
-# The GUI: Plasma Mobile on Plasma 6, replacing the sway console
+# Not imported since 2026-12-01 (denial.nix is the shell); kept for a quick
+# fallback. The GUI was: Plasma Mobile on Plasma 6, replacing the sway console
 # (console.nix, kept in the tree for reference).
 #
 # nixpkgs ships plasma-mobile as a package but has no NixOS module for it, so
