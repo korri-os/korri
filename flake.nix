@@ -86,21 +86,9 @@
         inherit nixpkgs tabs6-nixpkgs;
         korri = self;
       };
-      # The Nubia RedMagic 11 Pro (NX809J) console, hostname tsurugi
-      # (nix/devices/nx809j/system/README.md).
-      nx809j = import ./nix/devices/nx809j {
-        inherit nixpkgs;
-        korri = self;
-      };
       op6 = import ./nix/devices/op6 {
         inherit nixpkgs op6-nixpkgs op6-mobile-nixos;
         korri = self;
-      };
-      # The Nubia RedMagic 11 Pro (tsurugi) boot chain; its images are built
-      # from the console system once it exists (nix/devices/nx809j/README.md).
-      nx809jBoot = import ./nix/devices/nx809j/boot.nix {
-        inherit nixpkgs;
-        consoleConfiguration = nx809j.consoleConfiguration;
       };
       nixosModules = {
         korri-product = import ./nix/product/nixos-module.nix { korri = self; };
@@ -316,14 +304,9 @@
         # The Tab S6 kernel cross-builds on x86_64; its firmware, images and
         # deploy tool stay on that host (nix/devices/tabs6/README.md).
         // tabs6.packages
-        # The tsurugi console and its firmware (nix/devices/nx809j/system/README.md).
-        // nx809j.packages
         # The OnePlus 6 kernel is the one already on the phone; its deploy tool
         # signs on this host (nix/devices/op6/README.md).
         // op6.packages
-        # The NX809J boot chain builds on x86_64; the images that carry the
-        # phone's own firmware stay on that host (nix/devices/nx809j/README.md).
-        // nx809jBoot.packages
         // {
           # The NDK's compilers run on x86_64 Linux only.
           korri-viewer-android-apk = viewer.android.apk;
@@ -459,7 +442,6 @@
             rpminiv2-recovery-initrd-modules = rpminiv2.recoveryInitrdModulesCheck pkgs;
             tabs6 = tabs6.moduleCheck pkgs;
             tabs6-systemd-freezer = tabs6.systemdCheck pkgs;
-            nx809j = nx809j.moduleCheck pkgs;
             r36tmax = r36tmax.moduleCheck pkgs;
             r36tmax-registry = r36tmax.registryCheck pkgs;
             r36tmax-mpp-binding = r36tmax.mppBindingCheck pkgs;
@@ -500,7 +482,6 @@
             korri-viewer-android = viewer.android.check;
           }
           // pkgs.lib.optionalAttrs (system == "x86_64-linux") tabs6.checks
-          // pkgs.lib.optionalAttrs (system == "x86_64-linux") nx809jBoot.checks
         );
       }
     );
