@@ -60,6 +60,31 @@ in
     kde.plasma-browser-integration
   ];
 
+  # On-screen keyboard: plasma-mobile's envmanager writes the FHS path
+  # /usr/share/applications/org.kde.plasma.keyboard.desktop into kwinrc as
+  # KWin's input method. Give it that path.
+  systemd.tmpfiles.rules = [
+    "d /usr/share/applications 0755 root root -"
+    "L+ /usr/share/applications/org.kde.plasma.keyboard.desktop - - - - ${kde.plasma-keyboard}/share/applications/org.kde.plasma.keyboard.desktop"
+  ];
+
+  # Power: never suspend on idle (a suspend resumed into an unusable lock
+  # screen and would stop long jobs), no idle dimming (the dimmed OLED looks
+  # black), screen off after 10 minutes idle.
+  environment.etc."xdg/powerdevilrc".text =
+    let
+      profile = name: ''
+        [${name}][Display]
+        DimDisplayWhenIdle=false
+        TurnOffDisplayIdleTimeoutSec=600
+        TurnOffDisplayIdleTimeoutWhenLockedSec=60
+
+        [${name}][SuspendAndShutdown]
+        AutoSuspendAction=0
+      '';
+    in
+    profile "AC" + profile "Battery" + profile "LowBattery";
+
   # simon has no password, so a lock screen could never be unlocked: no lock
   # at login, on idle or on resume.
   environment.etc."xdg/kscreenlockerrc".text = ''
