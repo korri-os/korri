@@ -12,12 +12,15 @@ Korri devices keep that rule.
 ## Case and decision
 
 Simon's Red Magic 11 Pro (`asama`) runs the Denial compositor. Korri gets its
-own workspace there. Connecting a controller switches to that workspace. The
-controller-driven switch is intent, not implemented by this decision.
+own workspace there. Connecting a controller switches to that workspace; the
+last controller disconnecting switches back. Simon confirmed on 2026-11-25
+that he wants this, also when the phone is docked: there Korri is a workspace
+of the desk, not a takeover of its display.
 
 Korri keeps its own Sway compositor, shell and korrid. Sway's wlroots Wayland
 backend makes it a client of the parent compositor. The host names the parent
-socket and grants the Korri runtime user access to it. Korri does not change
+socket and grants access to it to a group that only the compositor service
+holds (see the security boundary below). Korri does not change
 another user's runtime directory or socket. The parent determines the nested
 output's size; readiness still requires Korri's own Wayland socket, Xwayland
 and an active nested output, but not an exact headless mode. Sway chooses a
@@ -33,15 +36,34 @@ output `WL-1`, with 486×1037 logical size. Simon saw the setup screen inside
 Denial's window. The declared backend replaces the spike's runtime drop-in
 and fixed readiness sleep.
 
+On 2026-12-01 a plain Sway with this backend ran on the phone's panel inside
+Denial 0.6.12 (GLES) as one window whose DMA-BUF Denial imported. A client reached
+Denial's socket by its absolute path, and a second UID reached exactly that
+socket through two ACL entries and was refused on Denial's control socket.
+
+## Switching belongs to the host, not to Korri (2026-12-01)
+
+Korri never drives the parent compositor. The host integration, running as
+the parent's own user, watches controllers and asks the parent to show or
+leave Korri's window. On `asama` that is a systemd user service in Simon's
+Denial session, started by udev when a physical controller appears and
+stopped when the last one goes, calling Denial's own control socket. Korri
+needs no access to the parent's control channel, and the parent's control
+socket stays private to its user. The parent's mode rules (which workspace
+is "back") stay in the host, where the other mode triggers live.
+
+The parent session also owns the power key, display idle and power policy
+on these devices. The host keeps its own handling of them; Korri's GPU
+governor loop is off there.
+
 ## Not decided
 
-- How a controller connection switches the parent workspace.
-- Input routing while Korri is hidden.
-- Idle behavior across the parent and Korri.
-- Volume and power key ownership.
-
-These need their own real cases and decisions. This change does not assign
-those policies or claim to implement the workspace switch.
+- Input while Korri's window is hidden. First version: nothing happens;
+  controllers keep reaching Korri through InputPlumber, inputd and korrid,
+  and a running game keeps running (owner, 2026-11-25). Later: freeze the
+  game, then a save state.
+- Whether korrid should learn that its window is hidden.
+- Volume keys while Korri's window is shown.
 
 ## Cost and consequences
 
