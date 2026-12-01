@@ -70,6 +70,9 @@ in
     # arm64 defconfig); the initrd needs none of nixpkgs' default storage
     # modules, which this kernel does not build.
     boot.initrd.includeDefaultModules = false;
+    # The phone has no TPM the kernel drives; the systemd initrd's TPM2 units
+    # would ask for tpm-crb and tpm-tis, which ../kernel does not build.
+    boot.initrd.systemd.tpm2.enable = false;
 
     fileSystems."/" = {
       device = "/dev/disk/by-partlabel/linux";

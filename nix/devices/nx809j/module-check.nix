@@ -44,6 +44,8 @@ assert c.system.stateVersion == "26.11";
 assert c.fileSystems."/".device == "/dev/disk/by-partlabel/linux";
 assert c.fileSystems."/".fsType == "ext4";
 assert c.fileSystems."/".autoResize;
+assert c.boot.initrd.systemd.enable -> lib.elem "x-systemd.growfs" c.fileSystems."/".options;
+assert !c.boot.initrd.systemd.tpm2.enable;
 assert c.fileSystems."/boot".device == "/dev/disk/by-partlabel/esp";
 assert c.fileSystems."/boot".fsType == "vfat";
 assert c.boot.loader.external.enable;

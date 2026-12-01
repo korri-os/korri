@@ -42,7 +42,8 @@ nix build .#nx809j-rootfs-image .#nx809j-esp-image   # the boot worker's images 
 | Rule | Here |
 | --- | --- |
 | Kernel | `boot.kernelPackages = pkgs.linuxPackagesFor nx809jBoot.kernel` (`../boot.nix`, the flake's `nx809jBoot`) |
-| `/` | `/dev/disk/by-partlabel/linux`, ext4, `autoResize` (resize2fs in the initrd on first boot) |
+| `/` | `/dev/disk/by-partlabel/linux`, ext4, `autoResize`: `x-systemd.growfs` in the systemd initrd grows it to the partition on first boot |
+| initrd | no nixpkgs default storage modules and no TPM2 units: UFS, ext4 and vfat are built into the kernel, which has no `tpm-crb`/`tpm-tis` |
 | `/boot` | `/dev/disk/by-partlabel/esp`, vfat, `nofail` |
 | Boot loader | `boot.loader.external` with `nx809j-esp-install`; NixOS's systemd-boot installer is off |
 | Kernel arguments | the port's Fedora entry (`fedora/rpm/nx809j.conf`) without its bring-up initramfs arguments |
