@@ -18,6 +18,10 @@
     wifi.macAddress = "preserve";
     # tsurugi.local on the LAN, answered by resolved.
     connectionConfig."connection.mdns" = 2;
+    # 2 = off. With power save on, ath12k misses the LAN's ARP broadcasts:
+    # the phone reaches the router, but no host can reach the phone
+    # (seen 2026-11-30; `iw dev wlan0 set power_save off` fixed it live).
+    wifi.powersave = false;
   };
   networking.useDHCP = false;
 
@@ -49,8 +53,18 @@
   };
   services.timesyncd.enable = true;
 
+  # The tailnet, so tsurugi is reachable without the USB cable. Logged in
+  # once by hand (`tailscale up`); the node key lives in /var/lib/tailscale.
+  services.tailscale.enable = true;
+  systemd.services.tailscaled.environment.TS_DEBUG_FIREWALL_MODE = "nftables";
+
+  # nftables, not iptables: the kernel has no xt match modules (pkttype), so
+  # the iptables firewall fails to load. It also has no NFT_FIB_*, which the
+  # reverse-path filter needs.
+  networking.nftables.enable = true;
   networking.firewall = {
     enable = true;
+    checkReversePath = false;
     # mDNS queries from the LAN reach resolved's responder.
     interfaces.wlan0.allowedUDPPorts = [ 5353 ];
   };
