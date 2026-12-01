@@ -2,9 +2,10 @@
 # (Reixo0/nx809j-mainline 6a674f0, device/README.md). Each block names the
 # files it comes from. The scripts in ./device are byte-identical copies.
 #
-# Nothing here writes a partition. rmtfs serves copies of the modem's file
-# system from /var/lib/rmtfs; the copies are made once from modemst1,
-# modemst2, fsc and fsg, which are only read. persist is only read
+# No partition is written, with one exception: nx809j-mark-boot-successful
+# sets slot a's "successful" GPT attribute. rmtfs serves copies of the
+# modem's file system from /var/lib/rmtfs; the copies are made once from
+# modemst1, modemst2, fsc and fsg, which are only read. persist is only read
 # (debugfs -c, no mount).
 {
   lib,
@@ -97,6 +98,28 @@ in
     # the same for the ADSP, whose restart takes storage down.
     portFiles
   ];
+
+  # --- Slot a marked successful --------------------------------------------
+  # usr/lib/systemd/system/nx809j-mark-boot-successful.service: Android's boot
+  # control HAL marks the booted slot successful every boot; without it ABL
+  # counts slot a's tries down on every Linux boot and falls back to slot b.
+  # qbootctl 0.2.2 is the version the port packages (fedora/rpm/qbootctl.spec,
+  # the upstream tag, no patches); nixpkgs builds the same tag.
+  #
+  # `-m a` only: mark_boot_successful(0) sets the "successful" bit (and, if
+  # set, clears "unbootable") on the _a partitions' entries in the primary
+  # and backup GPT. It never sets the active slot (-s) and never names slot
+  # b. This is the only GPT attribute write Linux does. qbootctl is not on
+  # PATH, so nothing else runs it by name.
+  systemd.services.nx809j-mark-boot-successful = {
+    description = "Mark boot slot a successful";
+    after = [ "multi-user.target" ];
+    wantedBy = [ "multi-user.target" ];
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${pkgs.qbootctl}/bin/qbootctl -m a";
+    };
+  };
 
   # --- Bluetooth address from persist --------------------------------------
   # usr/libexec/nx809j-bt-addr + nx809j-bt-addr.service

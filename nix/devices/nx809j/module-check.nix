@@ -87,6 +87,17 @@ assert c.networking.networkmanager.wifi.macAddress == "preserve";
 assert svc ? nx809j-wifi-mac;
 assert lib.elem "NetworkManager.service" svc.nx809j-wifi-mac.before;
 
+# Slot a marked successful, and nothing else: qbootctl 0.2.2 (the port's
+# fedora/rpm/qbootctl.spec), only `-m a`, never -s and never slot b, and
+# not on PATH.
+assert cpkgs.qbootctl.version == "0.2.2";
+assert execOf "nx809j-mark-boot-successful" == "${cpkgs.qbootctl}/bin/qbootctl -m a";
+assert lib.elem "multi-user.target" svc.nx809j-mark-boot-successful.wantedBy;
+assert !(lib.elem "qbootctl" (map lib.getName c.environment.systemPackages));
+assert lib.all (
+  name: name == "nx809j-mark-boot-successful" || !(lib.hasInfix "qbootctl" (execOf name))
+) (builtins.attrNames svc);
+
 # BlueZ and the address from persist.
 assert c.hardware.bluetooth.enable;
 assert svc ? nx809j-bt-addr;
@@ -134,6 +145,8 @@ assert lib.all (name: !(svc ? ${name})) [
   "nx809j-sleep"
   "nx809j-triggers"
 ];
+# The phone's own firmware is never substituted (it is not in any cache).
+assert lib.all (p: (p.name or "") != "nx809j-device-firmware" || !p.allowSubstitutes) firmware;
 pkgs.runCommand "nx809j-module-check"
   {
     passthru.placeholderKernel = c.nx809j.placeholderKernel;

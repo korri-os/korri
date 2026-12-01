@@ -56,9 +56,29 @@ nix build .#nx809j-rootfs-image .#nx809j-esp-image   # the boot worker's images 
 `EFI/BOOT/BOOTAA64.EFI` (the Mu-Silicium dispatcher), `nx809j/mu`,
 `EFI/systemd` or `loader/loader.conf`, and refuses an ESP without the
 dispatcher and `canoe.cfg`. Each file is written beside its target and
-renamed over it. There is one entry and no fallback generation: a bad
-kernel is recovered through Canoe's menu (Volume Up, Android) and a new ESP
-image.
+renamed over it.
+
+**One ESP entry, no fallback generation.** This is a deliberate choice for
+the first boot (parent decision, 2026-11-30). A switch replaces the only
+entry, so a kernel or initrd that does not boot is recovered through Canoe's
+menu (Volume Up at power-on, then Android) and a new `esp.img` written from
+the build host. Add a second entry and boot assessment before the console
+is updated routinely.
+
+### Slot a and the GPT
+
+`nx809j-mark-boot-successful` runs `qbootctl -m a` once per boot, after
+`multi-user.target`, as the port's service of the same name does. Without it
+ABL counts slot a's tries down on every Linux boot and falls back to slot b.
+
+**This is the only GPT attribute write Linux does.** qbootctl 0.2.2 (the
+version the port packages in `fedora/rpm/qbootctl.spec`; nixpkgs builds the
+same upstream tag with no patches) sets the "successful" bit, and clears the
+"unbootable" bit if it is set, on the entries of the `_a` partitions in the
+primary and backup GPT of each LUN that holds them. It never sets the active
+slot (`-s`), never names slot b, and is not on `PATH`, so nothing else runs
+it by name. `module-check.nix` fails if any other unit calls qbootctl or if
+the command line is anything but `qbootctl -m a`.
 
 On a tree without `../boot.nix` the system evaluates with
 `pkgs.linuxPackages_latest` as a placeholder (`nx809j.placeholderKernel`);
@@ -70,6 +90,13 @@ The phone's firmware is signed for this phone and proprietary. It never goes
 into git or a binary cache. The console carries it in its closure
 (`hardware.firmware`, uncompressed), so **never push a tsurugi-console
 closure or the images made from it to a cache**.
+
+`nx809j-device-firmware` is `preferLocalBuild = true` and
+`allowSubstitutes = false`, so Nix never looks for it in a cache, and its
+input is a `requireFile` path that exists only in the build host's store.
+These attributes do not stop a push: `nix copy` and cache publishing must
+leave out the firmware, the console closure and the boot worker's
+`nx809j-rootfs-image`, which holds that closure.
 
 | Part | Where it comes from |
 | --- | --- |
@@ -149,6 +176,7 @@ From the port's `device/rootfs`:
 | `modules-load.d/nx809j-audio.conf` | `/etc/modules-load.d`: without it some boots had no sound card |
 | `tmpfiles.d/nx809j-cpuidle.conf`, `system-sleep/nx809j-deep-idle` | tmpfiles package, `/etc/systemd/system-sleep` |
 | `zram-generator.conf.d/60-nx809j.conf` | `zramSwap` (zstd, 50 %) |
+| `nx809j-mark-boot-successful.service`, `fedora/rpm/qbootctl.spec` | `nx809j-mark-boot-successful`: `qbootctl -m a` only (see "Slot a and the GPT") |
 
 Dropped because they serve Denial or Droidloom:
 
@@ -170,7 +198,6 @@ Left out for other reasons:
 
 | File | Why |
 | --- | --- |
-| `nx809j-mark-boot-successful.service` (`qbootctl -m a`) | It writes GPT slot attributes on every boot, beyond this bring-up's partition rule. The boot worker and the parent decide (see the report) |
 | `nx809j-usb-uplink` (+ service) | The tabs6 lifeline replaces the port's NBD/telnet bring-up link |
 | `nx809j-good-modules.service`, `nx809j-mark-good`, `nx809j-keep-pstore`, `systemd-pstore.service.d` | Fedora boot-entry and pstore tooling |
 | `system.conf.d/90-nx809j-watchdog.conf`, `sysctl.d/70-nx809j-hang.conf`, `72-nx809j-linkdown.conf` | Hang and mobile-data policy, not asked for here |
