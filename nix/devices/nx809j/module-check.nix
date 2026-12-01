@@ -1,4 +1,4 @@
-# Assertions on the tsurugi console (nixosConfigurations.tsurugi-console).
+# Assertions on the tsurugi console (nx809j.consoleConfiguration).
 # They read the evaluated system: the services ported from the port's
 # device/rootfs, the partition rules, the console session and the lifeline.
 # Evaluation only; nothing here touches a device.

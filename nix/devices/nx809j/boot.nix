@@ -3,7 +3,7 @@
 # builds on the x86_64 build host. Nothing here writes to a phone.
 #
 # `consoleConfiguration` is the console system (system/, the `userland`
-# worker's `nixosConfigurations.tsurugi-console`). It may be null while that
+# worker's console, `nx809j.consoleConfiguration`). It may be null while that
 # system does not exist on a branch: the images then evaluate to a derivation
 # that fails with that message (the seam), and everything else still builds.
 {

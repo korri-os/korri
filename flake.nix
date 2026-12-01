@@ -100,7 +100,7 @@
       # from the console system once it exists (nix/devices/nx809j/README.md).
       nx809jBoot = import ./nix/devices/nx809j/boot.nix {
         inherit nixpkgs;
-        consoleConfiguration = self.nixosConfigurations.tsurugi-console or null;
+        consoleConfiguration = nx809j.consoleConfiguration;
       };
       nixosModules = {
         korri-product = import ./nix/product/nixos-module.nix { korri = self; };
@@ -137,7 +137,6 @@
         rg35xxpro = rg35xxpro.configuration;
         tabs6 = tabs6.configuration;
         op6 = op6.configuration;
-        tsurugi-console = nx809j.consoleConfiguration;
       };
     }
     // flake-utils.lib.eachDefaultSystem (

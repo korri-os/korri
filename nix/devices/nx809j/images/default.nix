@@ -1,5 +1,5 @@
 # Flashable images for the NX809J's two new LUN 0 partitions, built on the
-# x86_64 host from the console system (`nixosConfigurations.tsurugi-console`,
+# x86_64 host from the console system (`nx809j.consoleConfiguration` in flake.nix,
 # system/, from the `userland` worker).
 #
 #   esp     esp.img: FAT32, 4096-byte logical sectors (UFS LUN 0's sector
@@ -36,7 +36,7 @@ let
       echo ${lib.escapeShellArg reason} >&2
       exit 1
     '';
-  missing = "nixosConfigurations.tsurugi-console (nix/devices/nx809j/system/) does not exist on this branch; the images are built from it.";
+  missing = "the tsurugi console (nix/devices/nx809j/system/) does not exist on this branch; the images are built from it.";
 
   checked =
     let

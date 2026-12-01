@@ -1,6 +1,6 @@
 # Nubia RedMagic 11 Pro (NX809J, SM8850 Kaanapali), hostname tsurugi.
 #
-# consoleConfiguration (nixosConfigurations.tsurugi-console) is the first
+# consoleConfiguration (not in nixosConfigurations, like tabs6; korri-base requires every entry there to use the Korri cache) is the first
 # system: sway + foot on the panel, the USB lifeline, NetworkManager Wi-Fi,
 # BlueZ, PipeWire and the phone's services ported from the port's
 # device/rootfs (Reixo0/nx809j-mainline 6a674f0). No Korri product module.
