@@ -33,9 +33,11 @@
       "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
     ]
     ++ (import ../../../cache/identity.nix).publicKeys;
-    # tsurugi builds its own system (owner decision, 2026-11-30): 8 Oryon
-    # cores beat the 4-core aarch64 builders. Cached paths are fetched.
-    max-jobs = "auto";
+    # The phone does not compile by default: builds run on fuji (driven from
+    # zao) and closures are copied here (owner, 2026-12-01, after on-phone
+    # compiles held the CPU at 102 °C and the charging battery at 50 °C).
+    # A one-off `--option max-jobs auto` still works for root.
+    max-jobs = 0;
   };
   nix.gc = {
     automatic = true;
