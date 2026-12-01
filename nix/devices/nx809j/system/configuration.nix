@@ -12,7 +12,7 @@
     ./boot.nix
     ./lifeline.nix
     ./network.nix
-    ./console.nix
+    ./plasma.nix
     ./device.nix
     ./audio.nix
   ];
@@ -33,8 +33,9 @@
       "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
     ]
     ++ (import ../../../cache/identity.nix).publicKeys;
-    # Never build on the phone: it only receives closures.
-    max-jobs = 0;
+    # tsurugi builds its own system (owner decision, 2026-11-30): 8 Oryon
+    # cores beat the 4-core aarch64 builders. Cached paths are fetched.
+    max-jobs = "auto";
   };
   nix.gc = {
     automatic = true;
@@ -49,11 +50,7 @@
   nixpkgs.flake.setNixPath = false;
   nixpkgs.flake.setFlakeRegistry = false;
 
-  # programs.sway turns on the graphical-desktop defaults: speech synthesis,
-  # GTK portals and the default font set. The console uses none of them.
   services.speechd.enable = lib.mkForce false;
-  xdg.portal.enable = lib.mkForce false;
-  fonts.enableDefaultPackages = lib.mkForce false;
 
   system.stateVersion = "26.11";
 }
