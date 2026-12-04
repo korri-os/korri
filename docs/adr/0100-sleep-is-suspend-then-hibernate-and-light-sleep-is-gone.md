@@ -52,7 +52,6 @@ suspend to RAM, which made the workaround unnecessary.
 - The hibernation image goes in a swap file on the device's root file
   system, sized to its memory (about 14 GB on the Thor). This is a device
   fact, chosen by the agent, not an owner decision.
-
 - A sleeping device just goes offline to its peers, as when it is powered
   off. Peers learn of it only when a call fails (`DeviceUnreachable`). An
   "asleep" presence waits for network wake (#557), the first thing that
