@@ -11,6 +11,10 @@
 let
   requirements = import ./requirements.nix { inherit korri; };
   inherit (requirements) constants;
+  sleeps = {
+    deep = builtins.elem "deep sleep" config.services.korriProduct.sleep.states;
+    hibernation = builtins.elem "hibernation" config.services.korriProduct.sleep.states;
+  };
 in
 {
   imports = [
@@ -45,13 +49,12 @@ in
     sleep.states = lib.mkOption {
       type = lib.types.listOf (
         lib.types.enum [
-          "light sleep"
           "deep sleep"
           "hibernation"
         ]
       );
       default = [ ];
-      description = "Sleep states verified for this device. No state means the power button and lid shut down cleanly.";
+      description = "Sleep states verified for this device (ADR 0100). No state means the power button and lid shut down cleanly.";
     };
     battery.verified = lib.mkOption {
       type = lib.types.listOf (lib.types.enum [ "percent" ]);
@@ -80,10 +83,29 @@ in
     environment.systemPackages = [ korri.packages.${pkgs.stdenv.hostPlatform.system}.korri ];
     assertions = [
       {
-        assertion = config.services.korriProduct.sleep.states == [ ];
-        message = "Sleep states cannot be declared until the exact-session freeze and wake handler is implemented.";
+        assertion = sleeps.hibernation -> sleeps.deep;
+        message = "Hibernation follows deep sleep (ADR 0100); declare deep sleep too.";
+      }
+      {
+        assertion = sleeps.hibernation -> config.boot.resumeDevice != "";
+        message = "A device that hibernates needs boot.resumeDevice for its hibernation image.";
       }
     ];
+
+    # Sleep (ADR 0100): deep sleep, then hibernation after 3 hours or sooner
+    # when systemd sees the battery run low.
+    systemd.sleep.settings.Sleep = lib.mkIf sleeps.deep (
+      {
+        SuspendState = "mem";
+        AllowSuspend = true;
+        AllowHibernation = sleeps.hibernation;
+        AllowSuspendThenHibernate = sleeps.hibernation;
+        AllowHybridSleep = false;
+      }
+      // lib.optionalAttrs sleeps.hibernation {
+        HibernateDelaySec = "3h";
+      }
+    );
     # Load-following CPU governor on every device. A device adds its GPU
     # devfreq nodes and SoC errata as hardware facts.
     services.korri.clockGovernor.enable = true;
@@ -147,19 +169,28 @@ in
       # services/korrid/src/battery.rs reads it.
       KORRID_DEDICATED_TO_PLAY = if config.services.korriProduct.dedicatedToPlay then "1" else "0";
       KORRID_BATTERY_VERIFIED = builtins.toJSON config.services.korriProduct.battery.verified;
+      # services/korrid/src/idle_power.rs reads it (ADR 0100).
+      KORRID_SLEEP_STATES = builtins.toJSON config.services.korriProduct.sleep.states;
     };
 
     # Polkit's rule stays product-owned and identical on every device. Only
     # a dedicated device grants the service this OS authority group.
     users.groups.korri-idle-power = { };
     users.users.korrid.extraGroups = lib.optional config.services.korriProduct.dedicatedToPlay "korri-idle-power";
+    # The sleep actions are granted on every device, but logind refuses them
+    # where sleep.conf disallows the state, which is every device that
+    # declares no sleep state.
     security.polkit.extraConfig = ''
       // Only korrid may perform the dedicated-device inactivity action.
-      // Never bypass an inhibitor, and never grant suspend before verification.
+      // Never bypass an inhibitor.
       polkit.addRule(function(action, subject) {
         if (subject.user == "korrid" && subject.isInGroup("korri-idle-power") &&
             (action.id == "org.freedesktop.login1.power-off" ||
-             action.id == "org.freedesktop.login1.power-off-multiple-sessions")) {
+             action.id == "org.freedesktop.login1.power-off-multiple-sessions" ||
+             action.id == "org.freedesktop.login1.suspend" ||
+             action.id == "org.freedesktop.login1.suspend-multiple-sessions" ||
+             action.id == "org.freedesktop.login1.hibernate" ||
+             action.id == "org.freedesktop.login1.hibernate-multiple-sessions")) {
           return polkit.Result.YES;
         }
       });

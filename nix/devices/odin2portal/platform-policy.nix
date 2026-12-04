@@ -20,6 +20,40 @@
 let
   ucmPackage = pkgs.callPackage odinUcm { };
   ucmPath = "${ucmPackage}/share/alsa/ucm2";
+  sleepStates = config.services.korriProduct.sleep.states;
+  runtimeUid = toString config.services.korriProduct.runtimeAccount.uid;
+  # Runs as root from the sleep unit; talks to the runtime account's
+  # PipeWire through pactl. A missing PipeWire is not a reason to stay awake.
+  sleepAudio = pkgs.writeShellScript "korri-sleep-audio" ''
+    set -u
+    state=/run/korri-sleep-audio-profiles
+    user=$(${pkgs.coreutils}/bin/id -nu ${runtimeUid}) || exit 0
+    pactl() {
+      ${pkgs.util-linux}/bin/runuser -u "$user" -- \
+        ${pkgs.coreutils}/bin/env XDG_RUNTIME_DIR=/run/user/${runtimeUid} \
+        ${pkgs.pulseaudio}/bin/pactl "$@"
+    }
+    case "$1" in
+      close)
+        : >"$state"
+        pactl list cards 2>/dev/null \
+          | ${pkgs.gnused}/bin/sed -n -e 's/^\tName: //p' -e 's/^\tActive Profile: //p' \
+          | while read -r card && read -r profile; do
+              [ "$profile" = off ] && continue
+              printf '%s\t%s\n' "$card" "$profile" >>"$state"
+              pactl set-card-profile "$card" off || true
+            done
+        ;;
+      restore)
+        [ -s "$state" ] || exit 0
+        while IFS="$(printf '\t')" read -r card profile; do
+          pactl set-card-profile "$card" "$profile" || true
+        done <"$state"
+        rm -f "$state"
+        ;;
+    esac
+    exit 0
+  '';
 in
 {
   imports = [
@@ -153,18 +187,34 @@ in
     ucmPackage
   ];
 
-  # Suspend. Real S3 does not work on this SoC under the mainline kernel:
-  # the ROCKNIX host and legacy both implement "fake suspend" (screen off,
-  # radios down, governors to powersave, no real sleep) instead. That is a
-  # product behaviour owned by Korri's session and input layers, not a
-  # substrate fact, so it is deliberately not here. Until it is ported, make
-  # sure nothing can attempt a real suspend, because the wake path is
-  # untested and a failed resume looks like a hang. The product handles a
+  # Sleep. Since Linux 7.3.5 with ROCKNIX's suspend queue (ROCKNIX
+  # a8bb71adcf, 90f1257977) this SoC suspends to RAM. A board that has not
+  # proven it declares no sleep state, and then nothing may attempt a
+  # suspend: an untested wake path looks like a hang. The product handles a
   # power press or lid close as a clean shutdown while no sleep state exists.
-  systemd.targets = {
+  systemd.targets = lib.mkIf (sleepStates == [ ]) {
     sleep.enable = false;
     suspend.enable = false;
     hibernate.enable = false;
     hybrid-sleep.enable = false;
+  };
+
+  # An open playback stream keeps the ADSP awake, so suspend aborts or the
+  # SoC never reaches deep sleep. Close the sound cards before sleep and
+  # restore their profiles after. ROCKNIX does the same in
+  # packages/hardware/quirks/platforms/SM8550/sleep.d/{pre,post}/003-audio
+  # (90f1257977). The unit runs while sleep.target is up: started before
+  # sleep, stopped on wake.
+  systemd.services.korri-sleep-audio = lib.mkIf (sleepStates != [ ]) {
+    description = "Close the sound cards for sleep";
+    before = [ "sleep.target" ];
+    wantedBy = [ "sleep.target" ];
+    unitConfig.StopWhenUnneeded = true;
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = "${sleepAudio} close";
+      ExecStop = "${sleepAudio} restore";
+    };
   };
 }

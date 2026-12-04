@@ -11,6 +11,14 @@
 let
   requirements = import ./requirements.nix { inherit korri; };
   inherit (requirements) constants;
+  states = config.services.korriProduct.sleep.states;
+  sleepAction =
+    if builtins.elem "hibernation" states then
+      "suspend-then-hibernate"
+    else if builtins.elem "deep sleep" states then
+      "suspend"
+    else
+      "poweroff";
 in
 {
   imports = [
@@ -20,13 +28,14 @@ in
   ];
 
   config = {
-    # No device has verified suspend support yet. logind handles the physical
-    # controls, so a device with no declared sleep state shuts down cleanly.
-    services.logind.settings.Login = lib.mkIf (config.services.korriProduct.sleep.states == [ ]) {
-      HandlePowerKey = "poweroff";
-      HandleLidSwitch = "poweroff";
-      HandleLidSwitchExternalPower = "poweroff";
-      HandleLidSwitchDocked = "poweroff";
+    # logind handles the physical controls (ADR 0100). A short press of the
+    # power key and a lid close sleep a device that sleeps, on battery or on
+    # the charger; a device with no declared sleep state shuts down cleanly.
+    services.logind.settings.Login = {
+      HandlePowerKey = sleepAction;
+      HandleLidSwitch = sleepAction;
+      HandleLidSwitchExternalPower = sleepAction;
+      HandleLidSwitchDocked = sleepAction;
     };
 
     # Controllers attached to this device. Streamed controllers reach games

@@ -2,7 +2,10 @@
 //! The surface warns; only korrid's OS adapter may perform the action.
 use korri_surface_treaty::{SurfaceAction, SurfaceStatus};
 use std::{
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
     time::{Duration, Instant},
 };
 
@@ -18,15 +21,50 @@ pub(crate) struct Signals {
     pub stream: bool,
     pub install: bool,
     pub save_sync: bool,
+    /// The device sleeps instead of powering off (ADR 0100). A game survives
+    /// sleep, so only a device that powers off keeps awake for it.
+    pub sleeps: bool,
 }
 impl Signals {
     fn eligible(self) -> bool {
         self.on_battery
             && self.known
-            && !self.game
+            && (self.sleeps || !self.game)
             && !self.stream
             && !self.install
             && !self.save_sync
+    }
+}
+
+/// What the idle action does on this device, from Nix's declared sleep
+/// states (KORRID_SLEEP_STATES, ADR 0100).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Effect {
+    PowerOff,
+    Suspend,
+    SuspendThenHibernate,
+}
+impl Effect {
+    pub(crate) fn from_states(states: &[String]) -> Self {
+        let has = |state: &str| states.iter().any(|declared| declared == state);
+        if has("deep sleep") && has("hibernation") {
+            Self::SuspendThenHibernate
+        } else if has("deep sleep") {
+            Self::Suspend
+        } else {
+            Self::PowerOff
+        }
+    }
+    fn sleeps(self) -> bool {
+        self != Self::PowerOff
+    }
+    #[cfg(target_os = "linux")]
+    fn logind_method(self) -> &'static str {
+        match self {
+            Self::PowerOff => "PowerOff",
+            Self::Suspend => "Suspend",
+            Self::SuspendThenHibernate => "SuspendThenHibernate",
+        }
     }
 }
 
@@ -54,6 +92,7 @@ pub(crate) enum Decision {
 pub(crate) struct IdlePower {
     state: Mutex<State>,
     changes: tokio::sync::watch::Sender<u64>,
+    sleeps: AtomicBool,
 }
 impl Default for IdlePower {
     fn default() -> Self {
@@ -69,7 +108,21 @@ impl IdlePower {
                 generation: 0,
             }),
             changes: tokio::sync::watch::channel(0).0,
+            sleeps: AtomicBool::new(false),
         }
+    }
+    /// The device sleeps instead of powering off; this changes the warning.
+    pub(crate) fn set_sleeps(&self, sleeps: bool) {
+        self.sleeps.store(sleeps, Ordering::Relaxed);
+    }
+    /// The device woke from sleep: the countdown starts again from now, even
+    /// when nothing was pressed (the monotonic clock stood still in sleep).
+    pub(crate) fn woke(&self) {
+        let mut state = self.state.lock().expect("idle power mutex poisoned");
+        state.last_activity = Instant::now();
+        state.phase = Phase::Counting;
+        drop(state);
+        self.changed();
     }
     pub(crate) fn changes(&self) -> tokio::sync::watch::Receiver<u64> {
         self.changes.subscribe()
@@ -154,11 +207,17 @@ impl IdlePower {
     }
     pub(crate) fn status(&self) -> Option<SurfaceStatus> {
         self.warning_token()?;
+        let (kicker, detail) = if self.sleeps.load(Ordering::Relaxed) {
+            ("Sleep soon", "This device is idle and on battery. It will sleep in one minute. Press a button or touch the screen to keep it awake.")
+        } else {
+            ("Power off soon", "This device is idle and on battery. It will power off in one minute. Press a button or touch the screen to keep it on.")
+        };
         Some(SurfaceStatus::Confirm {
-            kicker: "Power off soon".into(),
-            detail: Some("This device is idle and on battery. It will power off in one minute. Press a button or touch the screen to keep it on.".into()),
+            kicker: kicker.into(),
+            detail: Some(detail.into()),
             actions: vec![SurfaceAction::new(CANCEL_ACTION, "Keep on", true)],
-            decline_action_id: Some(CANCEL_ACTION.into()), game_id: None,
+            decline_action_id: Some(CANCEL_ACTION.into()),
+            game_id: None,
         })
     }
 }
@@ -201,6 +260,15 @@ pub(crate) fn start(state: crate::AppState) {
     if cfg!(test) || std::env::var("KORRID_DEDICATED_TO_PLAY").as_deref() != Ok("1") {
         return;
     }
+    let states: Vec<String> = std::env::var("KORRID_SLEEP_STATES")
+        .ok()
+        .and_then(|value| serde_json::from_str(&value).ok())
+        .unwrap_or_default();
+    let effect = Effect::from_states(&states);
+    state.idle_power.set_sleeps(effect.sleeps());
+    if effect.sleeps() {
+        tokio::spawn(watch_wake(state.idle_power.clone()));
+    }
     tokio::spawn(async move {
         let mut power = crate::battery::power();
         let mut interval = tokio::time::interval(Duration::from_secs(1));
@@ -209,7 +277,8 @@ pub(crate) fn start(state: crate::AppState) {
                 _ = interval.tick() => {},
                 changed = power.changed() => if changed.is_err() { return; },
             }
-            let signals = tokio::time::timeout(Duration::from_secs(2), signals(&state)).await;
+            let signals =
+                tokio::time::timeout(Duration::from_secs(2), signals(&state, effect)).await;
             let eligible = signals.is_ok_and(|signals| signals.eligible())
                 && power.borrow().is_some_and(|power| power.discharging);
             let decision = state.idle_power.check(Instant::now(), eligible);
@@ -226,10 +295,10 @@ pub(crate) fn start(state: crate::AppState) {
                 }
             }
             if decision == Decision::Act {
-                // The effect remains separate from policy: a later verified
-                // device suspend changes this adapter, not the warning/timer.
-                if let Err(error) = power_off(&state, &power).await {
-                    eprintln!("korrid idle power-off refused: {error}");
+                // The effect remains separate from policy: the device's
+                // declared sleep states pick it, not the warning or timer.
+                if let Err(error) = act(&state, &power, effect).await {
+                    eprintln!("korrid idle {effect:?} refused: {error}");
                     state.idle_power.activity();
                 }
             }
@@ -238,7 +307,7 @@ pub(crate) fn start(state: crate::AppState) {
 }
 
 #[cfg(target_os = "linux")]
-async fn signals(state: &crate::AppState) -> Signals {
+async fn signals(state: &crate::AppState, effect: Effect) -> Signals {
     use crate::host::control::HostSessionStatus as S;
     let (known, game) = match &state.mode {
         crate::ServerMode::Host(host) => {
@@ -283,13 +352,15 @@ async fn signals(state: &crate::AppState) -> Signals {
             .as_ref()
             .is_some_and(|saves| saves.sync_work.busy())
             || crate::steam_engine::live_sessions().load(std::sync::atomic::Ordering::SeqCst) > 0,
+        sleeps: effect.sleeps(),
     }
 }
 
 #[cfg(target_os = "linux")]
-async fn power_off(
+async fn act(
     state: &crate::AppState,
     power: &tokio::sync::watch::Receiver<Option<crate::battery::Power>>,
+    effect: Effect,
 ) -> Result<(), String> {
     let bus = tokio::time::timeout(Duration::from_secs(2), zbus::Connection::system())
         .await
@@ -297,7 +368,7 @@ async fn power_off(
         .map_err(|error| error.to_string())?;
     // Bus setup may yield. Re-read all inhibitors and the latest input before
     // dispatching: input or work that started during setup cancels the action.
-    let eligible = tokio::time::timeout(Duration::from_secs(2), signals(state))
+    let eligible = tokio::time::timeout(Duration::from_secs(2), signals(state, effect))
         .await
         .is_ok_and(|signals| signals.eligible());
     if !eligible
@@ -307,10 +378,12 @@ async fn power_off(
         state.idle_power.activity();
         return Ok(());
     }
-    power_off_on(&bus).await.map_err(|error| error.to_string())
+    act_on(&bus, effect)
+        .await
+        .map_err(|error| error.to_string())
 }
 #[cfg(target_os = "linux")]
-async fn power_off_on(bus: &zbus::Connection) -> zbus::Result<()> {
+async fn act_on(bus: &zbus::Connection, effect: Effect) -> zbus::Result<()> {
     let manager = zbus::Proxy::new(
         bus,
         "org.freedesktop.login1",
@@ -318,9 +391,44 @@ async fn power_off_on(bus: &zbus::Connection) -> zbus::Result<()> {
         "org.freedesktop.login1.Manager",
     )
     .await?;
-    tokio::time::timeout(Duration::from_secs(5), manager.call("PowerOff", &(false,)))
-        .await
-        .map_err(|_| zbus::Error::Failure("power-off timed out".into()))?
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        manager.call(effect.logind_method(), &(false,)),
+    )
+    .await
+    .map_err(|_| zbus::Error::Failure(format!("{effect:?} timed out")))?
+}
+
+/// Restart the idle countdown after every wake, whatever put the device to
+/// sleep: this timer, the lid, the power key or a Sleep action.
+#[cfg(target_os = "linux")]
+async fn watch_wake(idle: Arc<IdlePower>) {
+    use futures::StreamExt;
+    loop {
+        let result: zbus::Result<()> = async {
+            let bus = zbus::Connection::system().await?;
+            let manager = zbus::Proxy::new(
+                &bus,
+                "org.freedesktop.login1",
+                "/org/freedesktop/login1",
+                "org.freedesktop.login1.Manager",
+            )
+            .await?;
+            let mut signals = manager.receive_signal("PrepareForSleep").await?;
+            while let Some(message) = signals.next().await {
+                let going: bool = message.body().deserialize()?;
+                if !going {
+                    idle.woke();
+                }
+            }
+            Ok(())
+        }
+        .await;
+        if let Err(error) = result {
+            eprintln!("korrid wake watch: {error}");
+        }
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
 }
 
 #[cfg(test)]

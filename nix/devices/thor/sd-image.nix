@@ -30,6 +30,14 @@
 let
   esp = "THOR_ESP";
   root = "THOR_ROOT";
+  # Hibernation image (ADR 0100): a swap file on the root file system, sized
+  # above the Thor's ~14 GB of memory. The kernel finds it by the root
+  # partition and the file's first physical block, resume_offset. That block
+  # is a fact of the file once it exists on the device (filefrag -v), so it is
+  # recorded here after measurement; until then the Thor declares deep sleep
+  # only.
+  swapFile = "/var/lib/swapfile";
+  resumeOffset = null;
 in
 {
   imports = [ ../odin2portal/sd-image.nix ];
@@ -56,4 +64,17 @@ in
   fileSystems."/boot".device = lib.mkForce "/dev/disk/by-label/${esp}";
 
   networking.hostName = lib.mkForce "thor";
+
+  # Sleep (ADR 0100): proven on Linux 7.3.5 with ROCKNIX's suspend queue.
+  services.korriProduct.sleep.states = lib.mkForce (
+    [ "deep sleep" ] ++ lib.optional (resumeOffset != null) "hibernation"
+  );
+  swapDevices = [
+    {
+      device = swapFile;
+      size = 16 * 1024;
+    }
+  ];
+  boot.resumeDevice = lib.mkIf (resumeOffset != null) "/dev/disk/by-label/${root}";
+  boot.kernelParams = lib.optional (resumeOffset != null) "resume_offset=${toString resumeOffset}";
 }

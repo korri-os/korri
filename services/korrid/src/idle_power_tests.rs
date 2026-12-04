@@ -149,22 +149,34 @@ fn observing_the_same_old_input_or_finished_work_does_not_cancel_a_warning() {
 }
 
 #[cfg(target_os = "linux")]
-struct LoginManager(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+struct LoginManager(std::sync::Arc<std::sync::Mutex<Vec<&'static str>>>);
 #[cfg(target_os = "linux")]
-#[zbus::interface(name = "org.freedesktop.login1.Manager")]
 impl LoginManager {
-    fn power_off(&self, interactive: bool) {
+    fn record(&self, method: &'static str, interactive: bool) {
         assert!(
             !interactive,
             "daemon must not open a system authentication prompt"
         );
-        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.0.lock().unwrap().push(method);
+    }
+}
+#[cfg(target_os = "linux")]
+#[zbus::interface(name = "org.freedesktop.login1.Manager")]
+impl LoginManager {
+    fn power_off(&self, interactive: bool) {
+        self.record("PowerOff", interactive);
+    }
+    fn suspend(&self, interactive: bool) {
+        self.record("Suspend", interactive);
+    }
+    fn suspend_then_hibernate(&self, interactive: bool) {
+        self.record("SuspendThenHibernate", interactive);
     }
 }
 
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn os_action_calls_logind_poweroff_noninteractively_on_a_private_bus() {
+async fn os_action_calls_the_declared_logind_method_noninteractively_on_a_private_bus() {
     use std::{
         io::{BufRead, BufReader},
         process::{Command, Stdio},
@@ -186,7 +198,7 @@ async fn os_action_calls_logind_poweroff_noninteractively_on_a_private_bus() {
         .read_line(&mut address)
         .unwrap();
     let _bus = Bus(child);
-    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
     let _server = zbus::connection::Builder::address(address.trim())
         .unwrap()
         .name("org.freedesktop.login1")
@@ -201,8 +213,17 @@ async fn os_action_calls_logind_poweroff_noninteractively_on_a_private_bus() {
         .build()
         .await
         .unwrap();
-    power_off_on(&client).await.unwrap();
-    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    for effect in [
+        Effect::PowerOff,
+        Effect::Suspend,
+        Effect::SuspendThenHibernate,
+    ] {
+        act_on(&client, effect).await.unwrap();
+    }
+    assert_eq!(
+        *calls.lock().unwrap(),
+        ["PowerOff", "Suspend", "SuspendThenHibernate"]
+    );
 }
 
 #[test]
@@ -221,4 +242,115 @@ fn input_after_the_deadline_cancels_an_action_that_has_not_reached_the_os() {
     assert!(policy.action_pending());
     policy.activity_at(start + Duration::from_secs(901));
     assert!(!policy.action_pending());
+}
+
+#[test]
+fn declared_sleep_states_pick_the_idle_effect() {
+    let states = |names: &[&str]| {
+        names
+            .iter()
+            .map(|name| name.to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(Effect::from_states(&states(&[])), Effect::PowerOff);
+    assert_eq!(
+        Effect::from_states(&states(&["deep sleep"])),
+        Effect::Suspend
+    );
+    assert_eq!(
+        Effect::from_states(&states(&["deep sleep", "hibernation"])),
+        Effect::SuspendThenHibernate
+    );
+    // Hibernation alone is refused by Nix; korrid never hibernates without deep sleep.
+    assert_eq!(
+        Effect::from_states(&states(&["hibernation"])),
+        Effect::PowerOff
+    );
+}
+
+#[test]
+fn a_game_keeps_a_device_awake_only_when_it_powers_off() {
+    let game = Signals {
+        on_battery: true,
+        known: true,
+        game: true,
+        ..Default::default()
+    };
+    assert!(!game.eligible());
+    assert!(Signals {
+        sleeps: true,
+        ..game
+    }
+    .eligible());
+    for busy in [
+        Signals {
+            stream: true,
+            ..game
+        },
+        Signals {
+            install: true,
+            ..game
+        },
+        Signals {
+            save_sync: true,
+            ..game
+        },
+        Signals {
+            on_battery: false,
+            ..game
+        },
+    ] {
+        assert!(
+            !Signals {
+                sleeps: true,
+                ..busy
+            }
+            .eligible(),
+            "{busy:?}"
+        );
+    }
+}
+
+#[test]
+fn a_sleeping_device_warns_of_sleep_not_power_off() {
+    let start = Instant::now();
+    let policy = IdlePower::new(start);
+    policy.set_sleeps(true);
+    policy.check(start + Duration::from_secs(840), true);
+    let SurfaceStatus::Confirm { kicker, detail, .. } = policy.status().unwrap() else {
+        panic!("expected confirmation")
+    };
+    assert_eq!(kicker, "Sleep soon");
+    assert!(detail.unwrap().contains("sleep in one minute"));
+}
+
+#[test]
+fn waking_restarts_the_countdown_after_the_action() {
+    let start = Instant::now() - Duration::from_secs(2000);
+    let policy = IdlePower::new(start);
+    assert_eq!(
+        policy.check(start + Duration::from_secs(840), true),
+        Decision::Warn
+    );
+    policy.delivered(
+        policy.warning_token().unwrap(),
+        start + Duration::from_secs(840),
+    );
+    assert_eq!(
+        policy.check(start + Duration::from_secs(900), true),
+        Decision::Act
+    );
+    assert!(policy.action_pending());
+    policy.woke();
+    assert!(!policy.action_pending());
+    assert!(policy.warning_token().is_none());
+    // A fresh fifteen minutes from the wake, not from the old input.
+    assert_eq!(
+        policy.check(Instant::now() + Duration::from_secs(839), true),
+        Decision::Wait
+    );
+    assert_eq!(
+        policy.check(Instant::now() + Duration::from_secs(840), true),
+        Decision::Warn
+    );
 }

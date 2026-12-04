@@ -1,16 +1,14 @@
 # Device sleep state
 
-The approved Nix declaration is `services.korriProduct.sleep.states`. Its only state names are `light sleep`, `deep sleep`, and `hibernation`. A device lists every state that works on its kernel. An empty list records no sleep support.
+The approved Nix declaration is `services.korriProduct.sleep.states`. Its only state names are `deep sleep` and `hibernation` (ADR 0100; light sleep is gone). A device lists every state that works on its kernel. An empty list records no sleep support. Hibernation follows deep sleep, so a device that declares it declares deep sleep too, and sets `boot.resumeDevice` for its image.
 
 | Device | Declared states | Recorded limit |
 |---|---|---|
-| RG353M | None | No suspend or light-sleep path has been verified. |
-| RG DS | None | No suspend or light-sleep path has been verified. |
-| R36T Max | None | No suspend or light-sleep path has been verified. |
-| RP Mini V2 | None | OLED idle blanking is not sleep; suspend is unverified. |
-| Odin 2 Portal | None | Mainline suspend and wake are unverified. |
-| RG35XXSP | None | No suspend or light-sleep path has been verified. |
+| Thor | Deep sleep | Hibernation is declared once the swap file's `resume_offset` is measured on the device. |
+| Every other device | None | Retired on 2026-12-04 (#642). |
 
-While no state is declared, logind shuts down cleanly on a power press or lid close. The Odin no longer ignores these controls. A screen-off idle timer does not make a device sleep.
+What a declared state does:
 
-The owner approved a 900-second product-wide light-sleep shutdown delay. This value has no runtime effect today. Do not declare light or deep sleep before the exact-session freeze, wake, and screen handlers exist. Hibernation remains unimplemented. No device has passed physical suspend acceptance.
+- logind sleeps the device on a short power-key press and a lid close, on battery or on the charger: `suspend`, or `suspend-then-hibernate` when hibernation is declared. With no state, both power the device off cleanly.
+- systemd sleeps to `mem`, and hibernates after 3 hours in deep sleep, or sooner when the battery runs low (`HibernateDelaySec=3h`).
+- korrid's 15-minute battery-idle action sleeps instead of powering off (`KORRID_SLEEP_STATES`). A running game no longer keeps the device awake; a stream, netplay, a download, an install or save sync still does. The countdown starts again after every wake.
