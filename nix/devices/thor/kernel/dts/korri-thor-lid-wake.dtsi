@@ -1,0 +1,23 @@
+// Korri's addition to ROCKNIX's qcs8550-ayn-thor.dts (appended at build time;
+// the ROCKNIX file stays byte-identical).
+//
+// The hall lid sensor on gpio17 has no pinctrl state, so the pad has no
+// bias ("gpio17 : in high func0 2mA no pull"). On 2026-12-04, with the lid
+// open and still, 7 of 10 deep-sleep cycles woke 2-5 s after entry through
+// the lid's rising-edge wake (gpio-keys-lid wakeup source), and 3 of 3 lasted
+// the full 30 s with the lid wake disabled. Hold the line up so a sensor that
+// lets go of it in suspend reads "open", not a fresh edge. A closed lid still
+// pulls it low.
+&tlmm {
+	hall_lid_default: hall-lid-default-state {
+		pins = "gpio17";
+		function = "gpio";
+		bias-pull-up;
+		output-disable;
+	};
+};
+
+&{/gpio-keys-lid} {
+	pinctrl-0 = <&hall_lid_default>;
+	pinctrl-names = "default";
+};

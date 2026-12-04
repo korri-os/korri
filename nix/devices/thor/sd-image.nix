@@ -34,10 +34,12 @@ let
   # above the Thor's ~14 GB of memory. The kernel finds it by the root
   # partition and the file's first physical block, resume_offset. That block
   # is a fact of the file once it exists on the device (filefrag -v), so it is
-  # recorded here after measurement; until then the Thor declares deep sleep
-  # only.
+  # recorded here after measurement. If the file is ever recreated, measure
+  # again: systemd refuses to hibernate into a file the offset does not name.
   swapFile = "/var/lib/swapfile";
-  resumeOffset = null;
+  # Measured 2026-12-04 on THOR_ROOT: filefrag -v /var/lib/swapfile, extent 0,
+  # physical block 1177600 (4096-byte blocks).
+  resumeOffset = 1177600;
 in
 {
   imports = [ ../odin2portal/sd-image.nix ];

@@ -4,7 +4,7 @@ The approved Nix declaration is `services.korriProduct.sleep.states`. Its only s
 
 | Device | Declared states | Recorded limit |
 |---|---|---|
-| Thor | Deep sleep | Hibernation is declared once the swap file's `resume_offset` is measured on the device. |
+| Thor | Deep sleep, hibernation | The hibernation image is /var/lib/swapfile at resume_offset 1177600; recreating the file means measuring again. |
 | Every other device | None | Retired on 2026-12-04 (#642). |
 
 What a declared state does:

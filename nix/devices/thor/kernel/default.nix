@@ -57,6 +57,9 @@ stdenv.mkDerivation {
     patchShebangs scripts
     cp ${../../odin2portal/kernel/dts}/qcs8550-ayn-common.dtsi arch/arm64/boot/dts/qcom/
     cp ${./dts}/${dtbName}.dts arch/arm64/boot/dts/qcom/
+    # Korri's lid-wake pad bias, appended so the ROCKNIX file stays unchanged.
+    chmod u+w arch/arm64/boot/dts/qcom/${dtbName}.dts
+    cat ${./dts}/korri-thor-lid-wake.dtsi >> arch/arm64/boot/dts/qcom/${dtbName}.dts
     echo 'dtb-$(CONFIG_ARCH_QCOM) += ${dtbName}.dtb' >> arch/arm64/boot/dts/qcom/Makefile
   '';
 
