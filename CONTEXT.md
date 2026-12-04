@@ -84,7 +84,7 @@ The person whose save history, profiles and launch settings a session uses: the 
 _Avoid_: player, active user, current user, profile
 
 **Visit**:
-The time a guest spends at a device or on its stream. Anyone at a device can start one. It ends when someone picks another person on the device, when the device sleeps or shuts down, or, on a stream, when the session ends or the guest disconnects. A guest's saves last until the visit ends.
+The time a guest spends at a device or on its stream. Anyone at a device can start one. It ends when someone picks another person on the device, when the device shuts down, or, on a stream, when the session ends or the guest disconnects. A guest's saves last until the visit ends.
 _Avoid_: guest session, stay
 
 **Client part**:
@@ -223,17 +223,21 @@ _Avoid_: module check, lint
 A published installation image and its complete signed-cache closure from the same commit. A supported image needs both.
 _Avoid_: release, artifact
 
+**Sleep**:
+What a device does when the person closes the lid, presses the power key, asks for it, or leaves the device idle: deep sleep first, then hibernation after a time, like a laptop. On wake the person sees exactly what was on screen, the game included. A device with no sleep state powers off instead.
+_Avoid_: suspend, standby, light sleep
+
 **Sleep state**:
-One kind of device sleep a device model can provide: light sleep, deep sleep, or hibernation. A device declares every state it has, and declares none when it has no sleep.
+One kind of device sleep a device model can provide: deep sleep or hibernation. A device declares every state it has, and declares none when it has no sleep.
 _Avoid_: sleep tier, suspend support, power mode
 
-**Light sleep**:
-The screen is off, the live session is frozen, and the device stays awake. A fixed delay then shuts the device down cleanly.
-_Avoid_: standby, fake suspend, idle
-
 **Deep sleep**:
-Suspend to RAM. The frozen live session is still there on wake, with no time limit.
+Suspend to RAM. The live session is frozen in memory and is back within moments of waking.
 _Avoid_: S3, mem, real suspend
+
+**Hibernation**:
+The device writes its memory to storage and powers off. On wake the live session is back as it was, after a slower start.
+_Avoid_: suspend to disk, S4
 
 ### Displays
 
