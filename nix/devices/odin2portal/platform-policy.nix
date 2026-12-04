@@ -26,8 +26,10 @@ in
     ../../base/fan-control.nix
   ];
 
-  # ROCKNIX's EXTRA_CMDLINE for SM8550 (projects/ROCKNIX/devices/SM8550/
-  # options). Each flag fixes a specific thing:
+  # ROCKNIX's EXTRA_CMDLINE for SM8550 at rev 0864f4c8 (projects/ROCKNIX/devices/SM8550/
+  # options), without `quiet rootwait console=tty0`, which the image sets
+  # itself, and `gpt`, which serves ROCKNIX's own boot path. Each flag fixes
+  # a specific thing:
   #
   #   allow_mismatched_32bit_el0   the prime cores are 64-bit-only; without
   #                                this the kernel refuses 32-bit EL0 on the
@@ -35,8 +37,11 @@ in
   #                                32-bit emulator cores) cannot run at all
   #   fw_devlink.strict=1          probe ordering for the display and DSP
   #                                supplier chains
-  #   pcie_ports=compat            the WCN7850 sits on PCIe; the port driver's
-  #                                native service handling misbehaves here
+  #   pcie_port_pm=force           the WCN7850 sits on PCIe; let its root
+  #                                port power down so the SoC reaches deep
+  #                                sleep in suspend. Replaced pcie_ports=compat
+  #                                in ROCKNIX 90f1257977 (2026-11-12), with
+  #                                CONFIG_HOTPLUG_PCI_PCIE=y in the config
   #   irqaffinity=0-2              keep IRQs on the little cluster so the
   #                                prime cores stay free for the foreground
   #   cgroup.memory=nokmem,nosocket
@@ -48,7 +53,7 @@ in
   boot.kernelParams = [
     "allow_mismatched_32bit_el0"
     "fw_devlink.strict=1"
-    "pcie_ports=compat"
+    "pcie_port_pm=force"
     "irqaffinity=0-2"
     "cgroup.memory=nokmem,nosocket"
     "nosoftlockup"
