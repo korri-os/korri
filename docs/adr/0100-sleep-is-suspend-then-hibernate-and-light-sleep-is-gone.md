@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Sleep is suspend to RAM, then hibernation; light sleep is gone
@@ -71,6 +71,7 @@ suspend to RAM, which made the workaround unnecessary.
 - **Running work blocks a lid close.** Rejected: a device that refuses to
   sleep in a bag gets hot and drains its battery.
 
-## Open (next interview round)
-
-- What peers see while a device sleeps.
+- A sleeping device just goes offline to its peers, as when it is powered
+  off. Peers learn of it only when a call fails (`DeviceUnreachable`). An
+  "asleep" presence waits for network wake (#557), the first thing that
+  would act on it; it needs a signed-record schema change and an expiry.
