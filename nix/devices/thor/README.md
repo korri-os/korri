@@ -172,12 +172,17 @@ fixed copy (`./kernel/kernel.nix` records why and where it comes from).
 | Gamepad | `AYN Odin2 Gamepad`, `rsinput-gamepad/input0` | `gamepad-name` in the shared dtsi, not overridden for the Thor; not observed |
 | Volume keys | `gpio-keys` (up), `pmic_resin` (down) | shared dtsi; not observed on the Thor |
 | AYN key / lid | `KEY_F24` on `gpio-keys-ayn`; `SW_LID` on `gpio-keys-lid` | pinned DTS |
-| ADSP, amp firmware | `qcom/sm8550/ayn/thor/*`, `AYN-Thor-tplg.bin` | DTS `firmware-name`; ROCKNIX rev f080b462 (the firmware package's rev) |
+| ADSP, amp firmware | `qcom/sm8550/ayn/thor/*`, `AYN-Thor-tplg.bin` | DTS `firmware-name`; ROCKNIX rev f080b462 (the firmware package's rev), except `adsp.mbn` and `adsp_dtb.mbn` from 47e077d0 |
 | Fan | `pwmfan`, `cpu7-top-thermal`, `thor-whisper` | measured on the Thor by legacy (d0e5804d0) |
 | Kernel command line | ROCKNIX SM8550 `EXTRA_CMDLINE` | `projects/ROCKNIX/devices/SM8550/options` at 1178bc22; the Portal's `platform-policy.nix` carries it |
 
-Firmware notes: the Thor's ADSP images and JSON manifests are byte-identical
-to the Portal's at f080b462; only `aw883xx_acf.bin` differs. The WCN7850
+Firmware notes: at f080b462 the Thor's ADSP images and JSON manifests were
+byte-identical to the Portal's; only `aw883xx_acf.bin` differed. With those
+images the charger firmware held the USB input at 1.256 A at 9 V (11.3 W;
+stock allows 27 W), measured 2026-12-04. ROCKNIX 47e077d0 (2026-08-02,
+"SM8550: fix charging issues on AYN Thor") gave the Thor its own
+`adsp.mbn` and `adsp_dtb.mbn`, and the package takes those two from that
+revision. The WCN7850
 `board-2.bin` is shared by the SM8550 tree, so there is no Thor-specific
 Wi-Fi board file to choose.
 

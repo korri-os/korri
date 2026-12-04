@@ -54,8 +54,10 @@
 
 let
   rev = "f080b462f54b5807bdd16ac7cc2ab64528b038b1";
+  # A file with its own `rev` comes from that ROCKNIX revision instead.
   base =
-    "https://raw.githubusercontent.com/ROCKNIX/distribution/${rev}"
+    fileRev:
+    "https://raw.githubusercontent.com/ROCKNIX/distribution/${fileRev}"
     + "/projects/ROCKNIX/devices/SM8550/filesystem/usr/lib/kernel-overlays/base/lib/firmware";
 
   # Common to the AYN SM8550 boards.
@@ -139,13 +141,20 @@ let
         source = "qcom/sm8550/AYN-Odin2-tplg.bin";
         hash = "sha256-DlMMH+oHZ8IbObsRSfqwHBenxzbnjYSmOAP49Gd4QkE=";
       }
+      # The Thor's own ADSP images. Until ROCKNIX 47e077d0 (2026-08-02,
+      # "SM8550: fix charging issues on AYN Thor") these were copies of the
+      # Portal's, and the charger firmware in them held the Thor's USB input
+      # at 1.256 A (11.3 W at 9 V; stock allows 27 W), measured 2026-12-04.
+      # That commit changes only these two files; the .jsn manifests stay.
       {
         path = "qcom/sm8550/ayn/thor/adsp.mbn";
-        hash = "sha256-IlmhJGg/YK+O1UcsFgY5FgMWSuyrN5si/OUeP+Q0JmE=";
+        rev = "47e077d0bbc714abb05afea6b68144b6f28ee19a";
+        hash = "sha256-53GrlnMQvCEBR9XQ+eRVgCw1VkWE0e0m5koutOnCRww=";
       }
       {
         path = "qcom/sm8550/ayn/thor/adsp_dtb.mbn";
-        hash = "sha256-cYZcm+BYxP6JA5M98Ps86aKr0VVSTDChaRc3QFSAjqM=";
+        rev = "47e077d0bbc714abb05afea6b68144b6f28ee19a";
+        hash = "sha256-Zg/Y8gUb0t2GlNGza3C8M5+vbYaw+ARiOV6NIp83ZHc=";
       }
       {
         path = "qcom/sm8550/ayn/thor/adspr.jsn";
@@ -198,7 +207,7 @@ let
       file
       // {
         src = fetchurl {
-          url = "${base}/${file.source or file.path}";
+          url = "${base (file.rev or rev)}/${file.source or file.path}";
           inherit (file) hash;
         };
       }
