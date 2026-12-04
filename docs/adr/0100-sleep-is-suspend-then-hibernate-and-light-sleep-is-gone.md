@@ -53,6 +53,11 @@ suspend to RAM, which made the workaround unnecessary.
   system, sized to its memory (about 14 GB on the Thor). This is a device
   fact, chosen by the agent, not an owner decision.
 
+- A sleeping device just goes offline to its peers, as when it is powered
+  off. Peers learn of it only when a call fails (`DeviceUnreachable`). An
+  "asleep" presence waits for network wake (#557), the first thing that
+  would act on it; it needs a signed-record schema change and an expiry.
+
 ## Superseded parts of earlier decisions
 
 | ADR | What changes | What stays |
@@ -70,8 +75,3 @@ suspend to RAM, which made the workaround unnecessary.
   stays a plain freeze.
 - **Running work blocks a lid close.** Rejected: a device that refuses to
   sleep in a bag gets hot and drains its battery.
-
-- A sleeping device just goes offline to its peers, as when it is powered
-  off. Peers learn of it only when a call fails (`DeviceUnreachable`). An
-  "asleep" presence waits for network wake (#557), the first thing that
-  would act on it; it needs a signed-record schema change and an expiry.
