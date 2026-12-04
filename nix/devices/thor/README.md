@@ -121,7 +121,7 @@ partition, changes the bootloader state, or writes EFI variables.
 
 | Piece | Source | Thor change |
 |---|---|---|
-| Kernel 7.2 + ROCKNIX SM8550 queue + `.config` | `../odin2portal/kernel` (cross-built) | plus ROCKNIX's fixed DPU resource-cleanup series (`./kernel/kernel.nix`) |
+| Kernel 7.3.5 + ROCKNIX SM8550 queue + `.config` | `../odin2portal/kernel` (cross-built) | plus ROCKNIX's fixed DPU resource-cleanup series (`./kernel/kernel.nix`) |
 | DTB | `./kernel`, built from the Odin kernel's `src`, `patches` and `configfile` | Thor DTS only |
 | Firmware | `../odin2portal/firmware` | `variant = "thor"` |
 | ROCKNIX SM8550 userspace (hwdb, PipeWire quantum) | `../odin2portal/rocknix` | none |
@@ -133,8 +133,10 @@ The Portal's `toplevel` derivation is unchanged by this work except for
 
 ## Kernel
 
-The Thor DTS comes from ROCKNIX rev 1178bc2238de782bf081c558c177d35bb3690021
-(the Odin kernel's rev), path
+The kernel is Linux 7.3.5 with ROCKNIX's 7.3 and SM8550 queues at rev
+0864f4c89ac560d2c8a4d073fc80fe470d0b90ab (2026-12-04); it was 7.2 at rev
+1178bc22 until 2026-12-04. The Thor DTS comes from the same rev (the Odin
+kernel's rev), path
 `projects/ROCKNIX/devices/SM8550/linux/dts/qcom/qcs8550-ayn-thor.dts`,
 unchanged. Its `qcs8550-ayn-common.dtsi` is the Odin tree's copy, which is
 byte-identical to that rev.
@@ -143,7 +145,7 @@ Every Thor DTB compatible has a driver in the shared config:
 
 | DTS node | Compatible | Config |
 |---|---|---|
-| top panel (mdss_dsi1, `display_panel`) | `chipone,icna3520` | `DRM_PANEL_CHIPONE_ICNA35XX=y` |
+| top panel (mdss_dsi1, `display_panel`) | `chipone,icna3520` | `DRM_PANEL_DDIC_ICNA35XX=y` (patch 0057; the config also sets `DRM_PANEL_CHIPONE_ICNA35XX=y`, as ROCKNIX does) |
 | bottom panel (mdss_dsi0) | `ch13726a,thor` | `DRM_PANEL_DDIC_CH13726A=y` |
 | top touch (i2c4 @0x38) | `focaltech,ft5426` | `TOUCHSCREEN_EDT_FT5X06=y` |
 | bottom touch (i2c_hub_3 @0x38) | `focaltech,ft5452` | `TOUCHSCREEN_EDT_FT5X06=y` (+ patch 0053 `no-regmap-bulk-read`) |
@@ -152,9 +154,14 @@ Every Thor DTB compatible has a driver in the shared config:
 | shoulder LEDs | `heroic,htr3212`, `leds-group-multicolor` | `LEDS_HTR3212=y`, `LEDS_GROUP_MULTICOLOR=y` |
 
 Nothing is missing for the first slice. The Portal leaves
-`0000-version-0010-msm-resource-cleanup.patch` out, because the pinned copy
-writes through an uninitialised pointer. The Thor kernel carries ROCKNIX's
-fixed copy (`./kernel/kernel.nix` records why and where it comes from).
+`0000-version-0010-msm-resource-cleanup.patch` out, because the 7.2 copy at
+1178bc22 wrote through an uninitialised pointer and the Portal has not run a
+fixed copy. The Thor kernel carries ROCKNIX's fixed 7.3 copy
+(`./kernel/kernel.nix` records why and where it comes from).
+
+Since 7.3.5 the ICNA35XX driver maps the brightness scale through a
+luminance curve (patch 0480 and 0057), so the same sysfs value can look
+different from 7.2.
 
 ## Hardware facts and where they come from
 

@@ -44,10 +44,17 @@
   # Mainline suspend is unverified; this device declares no sleep state.
   services.korriProduct.sleep.states = [ ];
 
+  services.korriProduct.kernel.overrideReason = ''
+    ROCKNIX moved its SM8550 kernel to 7.3.5 (94dea08b73, 2026-11-17) and
+    builds its SM8550 suspend to RAM on that queue. The owner chose 7.3.5
+    and suspend for the Thor and Portal on 2026-12-04; Korri's 7.2 queue for
+    this board is no longer maintained upstream.
+  '';
+
   boot = {
     consoleLogLevel = 7;
 
-    # Linux 7.2 with the ROCKNIX SM8550 patch queue. Built for aarch64 but
+    # Linux 7.3.5 with the ROCKNIX SM8550 patch queue. Built for aarch64 but
     # compiled on an x86_64 host, because the aarch64 builder cannot spare the
     # ~30 GB a kernel compile needs.
     kernelPackages = pkgs.linuxPackagesFor odinKernel;
@@ -117,7 +124,7 @@
   # normal generation limit removes generation 3.
   specialisation.linux-7_0_2-rescue.configuration = {
     system.nixos.tags = [ "linux-7.0.2-rescue" ];
-    services.korriProduct.kernel.overrideReason = "rescue entry: the last known-good Odin kernel before 7.2";
+    services.korriProduct.kernel.overrideReason = lib.mkForce "rescue entry: the last known-good Odin kernel before 7.2";
     boot.kernelPackages = lib.mkForce (pkgs.linuxPackagesFor odinRescueKernel);
     # The DTB lives under the kernel's dtbs/ directory, which is where the
     # NixOS default for this option points. Forcing the package to the kernel

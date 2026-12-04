@@ -1,9 +1,9 @@
 # Runtime policy ROCKNIX applies to the SM8550 that a bare NixOS boot does
-# not. None of this is a kernel patch; the 58 in kernel/patches are the
+# not. None of this is a kernel patch; the ones in kernel/patches are the
 # ROCKNIX kernel queue and are already in. These are the userspace decisions
-# ROCKNIX makes at boot, ported from the same rev the kernel came from
-# (1178bc22) and from what legacy measured on this hardware. Harvested
-# ROCKNIX userspace patches and data files live in ./rocknix.
+# ROCKNIX makes at boot, ported from ROCKNIX rev 1178bc22 (the kernel moved
+# to rev 0864f4c8 on 2026-12-04) and from what legacy measured on this
+# hardware. Harvested ROCKNIX userspace patches and data files live in ./rocknix.
 #
 # Each entry names its source and what breaks without it, so the next
 # kernel bump can retire the ones that upstream absorbs.
@@ -67,7 +67,7 @@ in
   # cpu-sleep-0-0) it misses the GMU HFI response interrupt, the vote times
   # out (`a6xx_gmu_set_oob GPU_SET timeout`), and the GPU wedges -- a hard
   # display freeze, reproduced by legacy on game launch. Holding cpu0 state1
-  # disabled keeps it responsive. This mirrors ROCKNIX PR #2876. Linux 7.2
+  # disabled keeps it responsive. This mirrors ROCKNIX PR #2876. Linux 7.2 and later
   # includes the GPU power-rail fix from ROCKNIX PR #3044. A GPU load test
   # with deep idle enabled produced no GMU timeout, but glmark2 stopped in
   # its buffer scene after 180 seconds. Keep this guard until a real game

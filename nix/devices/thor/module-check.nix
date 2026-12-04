@@ -16,7 +16,7 @@ in
 # Boot: the Portal kernel, the Thor DTB, the Portal's systemd-boot ESP.
 assert c.nixpkgs.hostPlatform.system == "aarch64-linux";
 assert c.networking.hostName == "thor";
-assert c.boot.kernelPackages.kernel.version == "7.2";
+assert c.boot.kernelPackages.kernel.version == "7.3.5";
 assert c.boot.kernelPackages.kernel.features.efiBootStub;
 # The Thor kernel carries ROCKNIX's fixed DPU resource-cleanup series.
 assert

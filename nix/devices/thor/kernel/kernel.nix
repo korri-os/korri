@@ -9,10 +9,11 @@
 # ("kernel: msm dp resource cleanup patch fix uninit pointer", 2026-10-06);
 # patches 2/7 to 7/7 are unchanged.
 #
-# ./patches/0000-version-0010-msm-resource-cleanup.patch is that fixed file,
-# unchanged, from ROCKNIX distribution origin/next f8c1832749ad (2026-11-18),
-# projects/ROCKNIX/packages/linux/patches/7.2/0010-msm-resource-cleanup.patch
-# (sha256 851e55cd4f59...8de8a). Every ROCKNIX SM8550 kernel, including the
+# ./patches/0000-version-0010-msm-resource-cleanup.patch is the 7.3 copy of
+# that fixed series, unchanged, from ROCKNIX distribution rev
+# 0864f4c89ac560d2c8a4d073fc80fe470d0b90ab (2026-12-04),
+# projects/ROCKNIX/packages/linux/patches/7.3/0010-msm-resource-cleanup.patch
+# (sha256 56cad9f7929b...dd6d2d). Every ROCKNIX SM8550 kernel, including the
 # one that drove both Thor screens for legacy, applies this series.
 #
 # Why the Thor needs it: the series stops the DPU encoder from cleaning up
@@ -40,7 +41,7 @@
 let
   name = "0000-version-0010-msm-resource-cleanup.patch";
   patch = ./patches + "/${name}";
-  sha256 = "851e55cd4f594bee9458c8b395c982fcf458d55bd12020db094cca1bff62de8a";
+  sha256 = "56cad9f7929bd322c8a513607d4850e53ffc75c04b02237b0ffb5a5b7cdd6d2d";
 in
 assert builtins.hashFile "sha256" patch == sha256;
 (odinKernel.override { inherit features; }).overrideAttrs (previous: {

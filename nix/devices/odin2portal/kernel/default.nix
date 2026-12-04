@@ -4,34 +4,44 @@
 # board: the AYN device trees, the ICNA3512 panel, the rsinput gamepad, the
 # HTR3212 LED and aw88166 codec changes, and the haptics driver all live in
 # the ROCKNIX SM8550 patch queue. This package rebuilds that kernel under
-# Nix with the same 7.2 source, patch order, device trees, and .config. It
+# Nix with the same 7.3.5 source, patch order, device trees, and .config. It
 # excludes one hardware-tested DPU patch as documented below. When the AYN
 # series enters the upstream kernel, this package becomes smaller.
 #
-# Provenance: ROCKNIX distribution rev 1178bc2238de782bf081c558c177d35bb3690021
-# (branch next, 2026-09-04).
+# Provenance: ROCKNIX distribution rev 0864f4c89ac560d2c8a4d073fc80fe470d0b90ab
+# (branch next, 2026-12-04). ROCKNIX moved SM8550 to 7.3.5 in 94dea08b73.
+# Every file below is that rev's file, unchanged, except the config.
 #
 #   patches/0000-mainline-*   projects/ROCKNIX/packages/linux/patches/mainline/
-#   patches/0000-version-*    projects/ROCKNIX/packages/linux/patches/7.2/
+#   patches/0000-version-*    projects/ROCKNIX/packages/linux/patches/7.3/
+#   patches/9999-media-*      Korri's own (see pictureTypePatch below)
 #   patches/<rest>            projects/ROCKNIX/devices/SM8550/patches/linux/
 #   dts/                      projects/ROCKNIX/devices/SM8550/linux/dts/qcom/
 #   config                    projects/ROCKNIX/devices/SM8550/linux/linux.aarch64.conf
 #
-# The file 0000-version-0010-msm-resource-cleanup.patch.disabled is the one
-# exception. With this patch, the Portal stops during early DPU startup. The
-# panel stays black, the root journal does not start, and SSH does not start.
-# Linux 7.2 starts with the old or new DTB after this patch is disabled. Keep
-# the source here until ROCKNIX replaces or removes the patch.
+# The queue at this rev carries ROCKNIX's suspend patches (0037, 0123, 0807,
+# 0808, 1006). They do nothing until the system enters a sleep state.
 #
-# ROCKNIX applies patches in this order: mainline, Linux 7.2, and device.
+# The file 0000-version-0010-msm-resource-cleanup.patch.disabled is the one
+# exception. On 7.2 at ROCKNIX 1178bc22 this series stopped the Portal during
+# early DPU startup: an uninitialised pointer in patch 1/7, which ROCKNIX
+# fixed in 9416eec2c2. The Portal has not run the fixed series, so it stays
+# out here; the Thor kernel (../../thor/kernel/kernel.nix) adds it.
+#
+# ROCKNIX applies patches in this order: mainline, Linux 7.3, and device
+# (PKG_PATCH_DIRS in packages/linux/package.mk, then the device directory).
 # It sorts each directory by file name. The two 0000 prefixes keep that order
 # under one sorted glob.
 #
+# Korri's 7.2 key-frame patch is gone: Linux 7.3.5 carries the same feature
+# (REQUEST_SYNC_FRAME for V4L2_CID_MPEG_VIDEO_FORCE_KEY_FRAME in iris).
+#
 # The config differs from ROCKNIX in the ACM gadget function (added
-# 2026-09-30 for the product USB console) and two placeholders:
-# CONFIG_DEFAULT_HOSTNAME (was @DEVICENAME@) and CONFIG_INITRAMFS_SOURCE
-# (was @INITRAMFS_SOURCE@). ROCKNIX puts its initramfs in the kernel. The
-# systemd-boot entry supplies the NixOS initrd.
+# 2026-09-30 for the product USB console), uclamp (CONFIG_UCLAMP_TASK and
+# its group), the nftables and xtables modules the firewall uses, and two
+# placeholders: CONFIG_DEFAULT_HOSTNAME (was @DEVICENAME@) and
+# CONFIG_INITRAMFS_SOURCE (was @INITRAMFS_SOURCE@). ROCKNIX puts its
+# initramfs in the kernel. The systemd-boot entry supplies the NixOS initrd.
 {
   lib,
   fetchurl,
@@ -44,17 +54,13 @@
 }:
 
 let
-  version = "7.2";
+  version = "7.3.5";
   patchDir = ./patches;
   brokenDpuPatchName = "0000-version-0010-msm-resource-cleanup.patch";
-  forceKeyFramePatchName = "9999-media-qcom-iris-add-request-key-frame-support.patch";
-  forceKeyFramePatchSha256 = "c9fdefc00ef27279be44d75cf050ade770e6fdab9f60b2a6c0f9016915102e3b";
   pictureTypePatchName = "9999-media-qcom-iris-subscribe-encoder-picture-type.patch";
   pictureTypePatchSha256 = "de6538370f5f492728f74c56a130620f2f973a807b66c459aef80373106dd82b";
   patchNames =
     assert !builtins.pathExists (patchDir + "/${brokenDpuPatchName}");
-    assert
-      builtins.hashFile "sha256" (patchDir + "/${forceKeyFramePatchName}") == forceKeyFramePatchSha256;
     assert builtins.hashFile "sha256" (patchDir + "/${pictureTypePatchName}") == pictureTypePatchSha256;
     lib.sort lib.lessThan (
       builtins.filter (name: lib.hasSuffix ".patch" name) (builtins.attrNames (builtins.readDir patchDir))
@@ -66,11 +72,11 @@ let
     features =
       assert builtins.elem "CONFIG_EFI_STUB=y" (lib.splitString "\n" (builtins.readFile ./config));
       features // { efiBootStub = true; };
-    modDirVersion = "7.2.0";
+    modDirVersion = "7.3.5";
 
     src = fetchurl {
       url = "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${version}.tar.xz";
-      hash = "sha256-+f7z0UwN9TgZAm9L50RZg1wqCw3L9bW72eoZ8IKUArM=";
+      hash = "sha256-jyk/g9VPC3ub5Whj68Xk6nnXPlMLSuVcVyvpfvOfCZA=";
     };
 
     kernelPatches = map (name: {
@@ -102,11 +108,8 @@ kernel.overrideAttrs (previous: {
   passthru = (previous.passthru or { }) // {
     inherit
       dtbName
-      forceKeyFramePatchName
-      forceKeyFramePatchSha256
       pictureTypePatchName
       pictureTypePatchSha256
       ;
-    forceKeyFrameUpstreamCommit = "6f62dcefd2494aa9ac01538372353bf07755491e";
   };
 })

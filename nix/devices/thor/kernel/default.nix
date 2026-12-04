@@ -9,11 +9,11 @@
 # It compiles no kernel, so it needs neither the Odin kernel build nor the
 # memory a kernel compile takes.
 #
-# Provenance: ROCKNIX distribution rev 1178bc2238de782bf081c558c177d35bb3690021
-# (branch next, 2026-09-04), the Odin kernel's rev.
+# Provenance: ROCKNIX distribution rev 0864f4c89ac560d2c8a4d073fc80fe470d0b90ab
+# (branch next, 2026-12-04), the Odin kernel's rev.
 #
 #   dts/qcs8550-ayn-thor.dts   projects/ROCKNIX/devices/SM8550/linux/dts/qcom/qcs8550-ayn-thor.dts
-#                              (unchanged; sha256 ff97024cd465...591add)
+#                              (unchanged; sha256 609371064ee0...61eb09b)
 #
 # DTC_FLAGS=-@ matches the flag the NixOS kernel builder passes to `dtbs`, so
 # the blob carries symbols for overlays like the Odin DTB.
