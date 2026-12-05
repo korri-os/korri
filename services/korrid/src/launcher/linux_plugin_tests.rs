@@ -238,7 +238,7 @@ fn prepared_plan_environment_never_reads_the_korrid_process_environment() {
     std::env::set_var(sentinel, "never-forward-this");
     let root = tempfile::tempdir().unwrap();
     let input = serde_json::json!({"runnerId":"@korri:test/runner","program":"/bin/true","accountRoot":root.path(),"saveRoot":root.path(),"cacheRoot":root.path(),"files":{},"artifacts":{}});
-    let prepared = serde_json::json!({"plan":{"command":"/bin/true","args":[],"env":{"GAME":"declared"},"envUnset":["REMOVED"]},"runnerArgv":["/bin/true"]});
+    let prepared = serde_json::json!({"plan":{"command":"/bin/true","args":[],"env":{"GAME":"declared"},"envUnset":["REMOVED"]},"runnerArgv":["/bin/true"],"bubblewrap":false});
     let command = vec![
         "korrid".into(),
         "plugin-launch".into(),

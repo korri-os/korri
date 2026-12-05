@@ -74,7 +74,7 @@ fn remote_launch_wakes_watched_output_before_sunshine_and_game() {
         "korrid".into(), "plugin-launch".into(), "unused-source".into(),
         json!({"runnerId":"@test:runner/main","program":"game","accountRoot":root.path().join("users").join("f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9"),"saveRoot":root.path().join("saves"),"cacheRoot":root.path(),"files":{},"artifacts":{}}).to_string(),
         json!({"modifiers":[],"sunshineArgs":["max_bitrate=3000"],"placement":{"layout":null,"global":false,"width":1920,"height":1080,"outputs":["DP-1"]}}).to_string(),
-        json!({"plan":{"command":"game","args":[]},"runnerArgv":["game"]}).to_string(),
+        json!({"plan":{"command":"game","args":[]},"runnerArgv":["game"],"bubblewrap":false}).to_string(),
     ];
     let session = control
         .prepare("game", Some(PERSON), Ok(&command), &BTreeMap::new())

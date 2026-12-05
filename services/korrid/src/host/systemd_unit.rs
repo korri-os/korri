@@ -4649,7 +4649,7 @@ mod plain_exit_channel_tests {
             serde_json::json!({"runnerId":"@test:runner/main", "program":"/bin/true", "accountRoot":account,
                 "saveRoot":account.join("saves/game"), "cacheRoot":root.path().join("cache"), "files":{}, "artifacts":{}}).to_string(),
             serde_json::to_string(&crate::launcher::plugin_launch::LaunchComposition::default()).unwrap(),
-            serde_json::json!({"plan":{"command":"/bin/true", "args":[], "env":{"PATH":"/game/runtime/bin"}, "saveLocations":[]}, "runnerArgv":[], "releaseId":"release"}).to_string(),
+            serde_json::json!({"plan":{"command":"/bin/true", "args":[], "env":{"PATH":"/game/runtime/bin"}, "saveLocations":[]}, "runnerArgv":[], "releaseId":"release", "bubblewrap":false}).to_string(),
         ];
         let baseline = BTreeMap::from([("PATH".into(), "/baseline/bin".into())]);
         let sandbox = LaunchSandbox::new(&command, &baseline);

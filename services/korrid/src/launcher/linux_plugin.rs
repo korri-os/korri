@@ -329,7 +329,7 @@ fn inspect_route(
         env: resolved.env.clone(),
         args: resolved.args.clone(),
         cwd: resolved.cwd.clone(),
-        without_bubblewrap: !super::bubblewrap::wraps(&route.runner_id, resolved.bubblewrap),
+        without_bubblewrap: !super::bubblewrap::wraps(Some(&route.runner_id), resolved.bubblewrap),
         ..Default::default()
     };
     let resolve_modifiers = |records: &mut crate::config::modifiers::ModifierConfigs,

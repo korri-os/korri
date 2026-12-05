@@ -1,6 +1,7 @@
 # Exercise the production PrivatePIDs/KillMode contract, including native
 # one-launch rollback and a server-only holder's game freezer authority.
-# Every plugin launch here runs under bubblewrap (ADR 0015), as on a device.
+# Every plugin and host.toml launch here runs under bubblewrap (ADR 0015), as
+# on a device.
 {
   pkgs,
   korrid,
@@ -24,6 +25,24 @@ let
   plugin = pkgs.runCommand "game-stop-plugin" { } ''
     mkdir -p $out
     cp ${source} $out/plugin.ts
+    echo '{"entry":"plugin.ts","sources":["plugin.ts"]}' > $out/manifest.json
+  '';
+  # A modifier that puts programs before the game and exits 0 whatever the
+  # game does. Its unshare leaves the launch in a user namespace without a
+  # user mapping, where bubblewrap cannot make its own (ADR 0015).
+  modifierSource = pkgs.writeText "game-stop-modifier.ts" ''
+    export const name = "game-stop-modifier"
+    export const modifiers = { main: { id: "@test:game-stop-modifier/main" } }
+    export const handlers = {
+      "launch.compose": input => ({
+        ...input.plan, command: "${pkgs.bash}/bin/sh",
+        args: ["-c", "\"$@\"; exit 0", "modifier", "${pkgs.util-linux}/bin/unshare", "--user", input.plan.command, ...input.plan.args],
+      }),
+    }
+  '';
+  modifier = pkgs.runCommand "game-stop-modifier" { } ''
+    mkdir -p $out
+    cp ${modifierSource} $out/plugin.ts
     echo '{"entry":"plugin.ts","sources":["plugin.ts"]}' > $out/manifest.json
   '';
 in
@@ -92,7 +111,7 @@ pkgs.testers.runNixOSTest {
     # that bubblewrap must start under.
     HARDENED = " -p NotifyAccess=all -p NoNewPrivileges=yes -p CapabilityBoundingSet= -p AmbientCapabilities= -p PrivateTmp=yes -p ProtectKernelModules=yes -p ProtectControlGroups=yes -p ProtectProc=invisible -p RestrictSUIDSGID=yes"
 
-    def start(name, script, native=False, temporary=False, unwrapped=False, extra=HARDENED):
+    def start(name, script, native=False, temporary=False, unwrapped=False, modifier=False, extra=HARDENED, then=""):
         request = {
             "runnerId": "@test:game-stop/sh",
             "program": "${pkgs.bash}/bin/sh", "contentPath": script,
@@ -102,6 +121,8 @@ pkgs.testers.runNixOSTest {
         composition = {"modifiers": []}
         if unwrapped:
             composition["withoutBubblewrap"] = True
+        if modifier:
+            composition["modifiers"] = [{"modifierId": "@test:game-stop-modifier/main", "manifest": "${modifier}/manifest.json", "entry": "plugin.ts", "settings": {}, "config": {}}]
         if native:
             request["files"]["config"] = "/home/korri/Config.toml"
         if temporary:
@@ -109,7 +130,7 @@ pkgs.testers.runNixOSTest {
             composition["persistent"] = {"settings": {}, "modifiers": []}
         args = ["${plugin}/plugin.ts", json.dumps(request), json.dumps(composition)]
         prepared = machine.succeed(shlex.join(["${korrid}/bin/korrid", "plugin-prepare", *args, "fixture"]))
-        machine.succeed(unit(name, extra=extra) + " " + shlex.join(["${korrid}/bin/korrid", "plugin-launch", *args, prepared]))
+        machine.succeed(unit(name, extra=extra) + " " + shlex.join(["${korrid}/bin/korrid", "plugin-launch", *args, prepared]) + then)
         return prepared
 
     def stop_seconds(name):
@@ -178,9 +199,11 @@ pkgs.testers.runNixOSTest {
         processes = [line.split(None, 3) for line in tree.splitlines()]
         children = [p for p in processes if p[1] == main]
         assert "korrid plugin-launch" in machine.succeed(f"cat /proc/{main}/cmdline | tr '\\0' ' '")
-        # korrid, then bubblewrap's parent, then the game.
-        wrappers = [c for c in children if "/bin/bwrap" in c[3]]
-        assert len(wrappers) == 1, children
+        # korrid, then korrid bubblewrap-enter, then bubblewrap's parent, then the game.
+        enters = [c for c in children if "bubblewrap-enter" in c[3]]
+        assert len(enters) == 1, children
+        wrappers = [p for p in processes if p[1] == enters[0][0] and "/bin/bwrap" in p[3]]
+        assert len(wrappers) == 1, processes
         assert [p for p in processes if p[1] == wrappers[0][0] and p[3].endswith("sleep 1000")], processes
         assert not [c for c in children if c[2].startswith("Z")], children
         elapsed = stop_seconds("game")
@@ -262,6 +285,49 @@ pkgs.testers.runNixOSTest {
         assert status.startswith("plugin-launch: bubblewrap cannot start, so Korri did not start the game: bwrap: "), status
         machine.fail("test -e /home/korri/refused-ran")
         machine.succeed("systemctl reset-failed refused")
+
+    with subtest("a stop while bubblewrap starts reaches the game or ends the launch before it"):
+        # systemd sends SIGTERM once, to the processes that exist then. Stop
+        # each launch as soon as korrid bubblewrap-enter exists, before or
+        # while bubblewrap builds the namespace and starts the game.
+        for attempt in range(8):
+            name = f"race{attempt}"
+            started = time.monotonic()
+            start(name, "exec ${pkgs.coreutils}/bin/sleep 1000", then=f" && until ${pkgs.procps}/bin/pgrep -f '^${korrid}/bin/korrid bubblewrap-enter' >/dev/null; do :; done; ${pkgs.coreutils}/bin/sleep 0.00{attempt}; systemctl stop {name}")
+            elapsed = time.monotonic() - started
+            assert elapsed < 4, (attempt, elapsed)
+            assert machine.succeed(f"systemctl show -P ActiveState {name}").strip() in ("inactive", "failed"), attempt
+            machine.succeed(f"systemctl reset-failed {name} || true")
+        machine.fail("pgrep -f '^/nix/store/[^ ]*/bin/sleep 1000$'")
+
+    with subtest("a bubblewrap that cannot start behind a modifier that exits 0 fails the launch with its reason"):
+        start("hidden", "${pkgs.coreutils}/bin/touch /home/korri/hidden-ran", modifier=True)
+        machine.wait_until_succeeds("test \"$(systemctl show hidden -p ActiveState --value)\" = failed", timeout=30)
+        status = machine.succeed("systemctl show hidden -p StatusText --value").strip()
+        print(f"hidden refusal: {status}")
+        assert status.startswith("plugin-launch: bubblewrap cannot start, so Korri did not start the game: bwrap: "), status
+        assert machine.succeed("systemctl show hidden -p ExecMainStatus --value").strip() == "1"
+        machine.fail("test -e /home/korri/hidden-ran")
+        machine.succeed("systemctl reset-failed hidden")
+
+    with subtest("a host.toml game runs under bubblewrap, stops on the first SIGTERM and is refused without it"):
+        # host_game_command's argv, as the unit's own process (PID 1).
+        def host_game(script):
+            return shlex.join(["${korrid}/bin/korrid", "bubblewrap-enter", "${pkgs.bubblewrap}/bin/bwrap", "--dev-bind", "/", "/", "--", "${korrid}/bin/korrid", "bubblewrap-exec", "--", "${pkgs.bash}/bin/sh", "-c", script])
+        script = "${pkgs.coreutils}/bin/readlink /proc/self/ns/mnt > /home/korri/static-mnt; ${pkgs.coreutils}/bin/touch /home/korri/static-ready; exec ${pkgs.coreutils}/bin/sleep 1000"
+        machine.succeed(unit("static", extra=HARDENED) + " " + host_game(script))
+        machine.wait_until_succeeds("test -f /home/korri/static-ready", timeout=30)
+        main = machine.succeed("systemctl show static -p MainPID --value").strip()
+        assert machine.succeed(f"readlink /proc/{main}/ns/mnt").strip() != machine.succeed("cat /home/korri/static-mnt").strip()
+        assert stop_seconds("static") < 4
+        machine.succeed(unit("static-status", extra=HARDENED) + " " + host_game("exit 7"))
+        machine.wait_until_succeeds("test \"$(systemctl show static-status -p ExecMainStatus --value)\" = 7")
+        machine.succeed(unit("static-refused", extra=HARDENED + " -p RestrictNamespaces=yes") + " " + host_game("${pkgs.coreutils}/bin/touch /home/korri/static-refused-ran"))
+        machine.wait_until_succeeds("test \"$(systemctl show static-refused -p ActiveState --value)\" = failed", timeout=30)
+        status = machine.succeed("systemctl show static-refused -p StatusText --value").strip()
+        assert status.startswith("plugin-launch: bubblewrap cannot start, so Korri did not start the game: bwrap: "), status
+        machine.fail("test -e /home/korri/static-refused-ran")
+        machine.succeed("systemctl reset-failed static-refused")
 
     with subtest("the unit keeps the game's exit status"):
         start("status", "exit 7")

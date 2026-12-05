@@ -10601,7 +10601,7 @@ printf '[{{"success":true}}]'
                 ..Default::default()
             };
             let handoff = serde_json::json!({"plan":{"command":"game","args":[],"saveLocations":[]},
-                "runnerArgv":["game"]});
+                "runnerArgv":["game"],"bubblewrap":false});
             let command = vec![
                 "korrid".into(),
                 "plugin-launch".into(),
@@ -10637,7 +10637,7 @@ printf '[{{"success":true}}]'
         let folder = save_root.join("saves");
         fs::create_dir_all(&folder).unwrap();
         let input = serde_json::json!({"runnerId":"mgba","program":"game","accountRoot":root.path().join("users").join(PERSON),"saveRoot":save_root,"cacheRoot":root.path(),"files":{},"artifacts":{}});
-        let handoff = serde_json::json!({"plan":{"command":"game","args":[],"saveLocations":[{"key":"saves","kind":"save","path":folder}]},"runnerArgv":["game"],"releaseId":"gba-release"});
+        let handoff = serde_json::json!({"plan":{"command":"game","args":[],"saveLocations":[{"key":"saves","kind":"save","path":folder}]},"runnerArgv":["game"],"bubblewrap":false,"releaseId":"gba-release"});
         let command = vec![
             "korrid".into(),
             "plugin-launch".into(),
@@ -10674,7 +10674,7 @@ printf '[{{"success":true}}]'
         let folder = save_root.join("saves");
         fs::create_dir_all(&folder).unwrap();
         let input = serde_json::json!({"runnerId":"mgba","program":"game","accountRoot":root.path().join("users").join(PERSON),"saveRoot":save_root,"cacheRoot":root.path(),"files":{},"artifacts":{}});
-        let handoff = serde_json::json!({"plan":{"command":"game","args":[],"saveLocations":[{"key":"saves","kind":"save","path":folder}]},"runnerArgv":["game"],"releaseId":"gba-release"});
+        let handoff = serde_json::json!({"plan":{"command":"game","args":[],"saveLocations":[{"key":"saves","kind":"save","path":folder}]},"runnerArgv":["game"],"bubblewrap":false,"releaseId":"gba-release"});
         let command = vec![
             "korrid".into(),
             "plugin-launch".into(),
@@ -10746,7 +10746,7 @@ printf '[{{"success":true}}]'
         let folder = save_root.join("saves");
         fs::create_dir_all(&folder).unwrap();
         let input = serde_json::json!({"runnerId":"mgba","program":"game","accountRoot":root.path().join("users").join(PERSON),"saveRoot":save_root,"cacheRoot":root.path(),"files":{},"artifacts":{},"netplay":{"role":"client","address":"127.0.0.1","port":12345,"player":2,"passwordConfig":"/tmp/korri-netplay.cfg"}});
-        let handoff = serde_json::json!({"plan":{"command":"game","args":[],"saveLocations":[{"key":"saves","kind":"save","path":folder}]},"runnerArgv":["game"],"releaseId":"gba-release"});
+        let handoff = serde_json::json!({"plan":{"command":"game","args":[],"saveLocations":[{"key":"saves","kind":"save","path":folder}]},"runnerArgv":["game"],"bubblewrap":false,"releaseId":"gba-release"});
         let command = vec![
             "korrid".into(),
             "plugin-launch".into(),
@@ -10819,7 +10819,7 @@ printf '[{{"success":true}}]'
         let folder = save_root.join("saves");
         fs::create_dir_all(&folder).unwrap();
         let input = serde_json::json!({"runnerId":"mgba","program":"game","accountRoot":root.path().join("users").join(PERSON),"saveRoot":save_root,"cacheRoot":root.path(),"files":{},"artifacts":{}});
-        let handoff = serde_json::json!({"plan":{"command":"game","args":[],"saveLocations":[{"key":"saves","kind":"save","path":folder}]},"runnerArgv":["game"],"releaseId":"gba-release"});
+        let handoff = serde_json::json!({"plan":{"command":"game","args":[],"saveLocations":[{"key":"saves","kind":"save","path":folder}]},"runnerArgv":["game"],"bubblewrap":false,"releaseId":"gba-release"});
         let command = vec![
             "korrid".into(),
             "plugin-launch".into(),
@@ -11378,7 +11378,7 @@ mod launch_settings_lifecycle_tests {
             }));
             let control = HostSessionControl::new(root.path(), backend);
             let input = json!({"runnerId":"@test:runner/main","program":"game","accountRoot":root.path().join("users").join("f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9"),"saveRoot":root.path().join("saves"),"cacheRoot":root.path(),"files":{},"artifacts":{}});
-            let handoff = json!({"plan":{"command":"game","args":[]},"runnerArgv":["game"]});
+            let handoff = json!({"plan":{"command":"game","args":[]},"runnerArgv":["game"],"bubblewrap":false});
             let command = vec![
                 "korrid".into(),
                 "plugin-launch".into(),

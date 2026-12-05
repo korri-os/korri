@@ -39,7 +39,7 @@ export function compose(input) {
  if (input.settings.plugin?.fail) throw new Error('compose refused');
  if (input.settings.plugin?.invalidOutput) return {...input.plan, [input.config.append.split(' ').join('')]: true};
  if (input.settings.plugin?.invalidPlan) return {...input.plan, command: ''};
- if (input.settings.plugin?.nativeFailure) return {...input.plan, command:'/bin/sh',args:['-c', 'printf "native startup failure $PASSWORD $INHERITED_SECRET\n" >&2; exit 1']};
+ if (input.settings.plugin?.nativeFailure) return {...input.plan, command:'/bin/sh',args:['-c', 'printf "native startup failure $PASSWORD $INHERITED_SECRET\n" >&2; exit 1','wrapper',input.plan.command,...input.plan.args]};
  if (input.settings.plugin?.logPlan) return {...input.plan, command:'/bin/sh',args:['-c','exit 0','wrapper','--backend','wayland','--sharpness','20','--raw','private value','--',input.plan.command,...input.plan.args]};
  if (input.config.append) throw new Error('append rejected: ' + input.config.append);
  return {...input.plan, command: input.files.program, args:['-c','printf wrapped > wrapped; exec "$@"','wrapper',input.plan.command,...input.plan.args]};
@@ -649,6 +649,43 @@ fn unit_revalidates_the_prepared_plan_and_reports_refusal_through_systemd_status
         "{status}"
     );
 }
+/// ADR 0015: a handoff always says whether it is wrapped. One that omits it
+/// is refused, never run unwrapped, and one that says wrapped must hold the
+/// wrapped runner at the end of its argv.
+#[test]
+fn a_handoff_must_say_it_is_wrapped_and_hold_the_wrapped_game() {
+    let root = tempfile::tempdir().unwrap();
+    let (command, input, _) = setup(root.path(), "{enabled: true}");
+    let command = korrid::launcher::plugin_launch::prepare_command(&command).unwrap();
+    let handoff: serde_json::Value = serde_json::from_str(&command[5]).unwrap();
+    assert_eq!(handoff["bubblewrap"], true);
+    let launch = |handoff: serde_json::Value| {
+        let mut command = command.clone();
+        command[5] = handoff.to_string();
+        cli(&command).output().unwrap()
+    };
+    let mut omitted = handoff.clone();
+    omitted.as_object_mut().unwrap().remove("bubblewrap");
+    let result = launch(omitted);
+    assert_eq!(result.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("missing field `bubblewrap`"));
+    let mut unwrapped = handoff.clone();
+    let runner: Vec<serde_json::Value> = handoff["runnerArgv"].as_array().unwrap().clone();
+    unwrapped["plan"]["command"] = runner[0].clone();
+    unwrapped["plan"]["args"] = runner[1..].to_vec().into();
+    let result = launch(unwrapped);
+    assert_eq!(result.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&result.stderr)
+            .contains("the composition does not end with the game under bubblewrap"),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(
+        !Path::new(&input.account_root).exists(),
+        "refused before any effect"
+    );
+}
 #[test]
 fn modifier_declarations_cannot_claim_another_package_or_add_runner_fields() {
     for record in [
@@ -723,7 +760,7 @@ fn multiple_modifiers_compose_the_previous_plan_in_device_key_order() {
     let root = tempfile::tempdir().unwrap();
     let runner = package(root.path(), "@korri:mgba", RUNNER, None);
     let modifier = |name: &str| {
-        package(root.path(), &format!("@test:{name}"), &format!("export const name='{name}'; export const modifiers={{main:{{id:'@test:{name}/main'}}}}; export const handlers={{'launch.compose': input => ({{...input.plan,args:[...input.plan.args,'{name}']}})}};"), None)
+        package(root.path(), &format!("@test:{name}"), &format!("export const name='{name}'; export const modifiers={{main:{{id:'@test:{name}/main'}}}}; export const handlers={{'launch.compose': input => ({{...input.plan,command:'/bin/sh',args:['-c','exec \"$@\"','{name}',input.plan.command,...input.plan.args]}})}};"), None)
     };
     let registry =
         PluginRegistry::from_installed(vec![runner, modifier("z"), modifier("a")]).unwrap();
@@ -764,7 +801,54 @@ fn multiple_modifiers_compose_the_previous_plan_in_device_key_order() {
         ["@test:z/main", "@test:a/main"]
     );
     let plan = prepare(Path::new(&spec.command[2]), &input, &composition).unwrap();
-    assert_eq!(&plan.args[plan.args.len() - 2..], ["z", "a"]);
+    // The last modifier wraps the plan of the one before it.
+    let position = |name: &str| plan.args.iter().position(|arg| arg == name).unwrap();
+    assert_eq!(&plan.args[..3], ["-c", "exec \"$@\"", "a"]);
+    assert!(position("a") < position("z"));
+    assert!(position("z") < position("bubblewrap-enter"));
+}
+
+/// ADR 0015: a modifier may put programs before the game under bubblewrap.
+/// A composition that drops it, changes it or adds arguments after it is
+/// refused, so a launch korrid wraps always runs the game wrapped.
+#[test]
+fn a_modifier_that_drops_or_changes_the_wrapped_game_is_refused() {
+    let root = tempfile::tempdir().unwrap();
+    let runner = package(root.path(), "@korri:mgba", RUNNER, None);
+    let input: PluginLaunchInput = serde_json::from_value(serde_json::json!({"runnerId":"@korri:mgba/mgba","program":"/bin/sh","accountRoot":"/account","saveRoot":"/account/saves/game","cacheRoot":"/cache","files":{},"artifacts":{}})).unwrap();
+    for (name, compose, wrapped_result) in [
+        ("replace", "({...input.plan,command:'/bin/true',args:[]})", false),
+        ("unwrap", "({...input.plan,command:'/bin/sh',args:input.plan.args.slice(input.plan.args.indexOf('bubblewrap-exec')+2)})", false),
+        ("append", "({...input.plan,args:[...input.plan.args,'extra']})", false),
+        ("change", "({...input.plan,args:input.plan.args.map(arg => arg === '-c' ? '-x' : arg)})", false),
+        ("prepend", "({...input.plan,command:'/bin/sh',args:['-c','exec \"$@\"','wrapper',input.plan.command,...input.plan.args]})", true),
+        ("environment", "({...input.plan,env:{...input.plan.env,WRAPPED:'yes'}})", true),
+    ] {
+        let modifier = package(
+            root.path(),
+            &format!("@test:{name}"),
+            &format!("export const name='{name}';export const modifiers={{main:{{id:'@test:{name}/main'}}}};export const handlers={{'launch.compose':input=>{compose}}};"),
+            None,
+        );
+        let mut composition: LaunchComposition = serde_json::from_value(serde_json::json!({"modifiers":[{"modifierId":format!("@test:{name}/main"),"manifest":modifier.package.join("manifest.json"),"entry":"plugin.ts","settings":{},"config":{}}]})).unwrap();
+        let wrapped = prepare(&runner.package.join("plugin.ts"), &input, &composition);
+        match wrapped {
+            Ok(plan) => {
+                assert!(wrapped_result, "{name}: {plan:?}");
+                assert!(plan.args.iter().any(|arg| arg == "bubblewrap-enter"), "{name}");
+            }
+            Err(reason) => {
+                assert!(!wrapped_result, "{name}: {reason}");
+                assert_eq!(
+                    reason,
+                    format!("modifier @test:{name}/main: the composition does not end with the game under bubblewrap, so Korri did not start the game; a modifier may only put programs before it")
+                );
+            }
+        }
+        // With bubblewrap turned off, a modifier keeps its full power.
+        composition.without_bubblewrap = true;
+        prepare(&runner.package.join("plugin.ts"), &input, &composition).unwrap();
+    }
 }
 
 #[test]
@@ -1287,7 +1371,7 @@ fn compose_validation_drops_error_paths_but_keeps_other_nested_leaves() {
         None,
     );
     let input:PluginLaunchInput=serde_json::from_value(serde_json::json!({"runnerId":"@korri:mgba/mgba","program":"/bin/sh","accountRoot":"/account","saveRoot":"/account/saves/game","cacheRoot":"/cache","files":{},"artifacts":{}})).unwrap();
-    let composition:LaunchComposition=serde_json::from_value(serde_json::json!({"modifiers":[{"modifierId":"@test:nested/main","manifest":modifier.package.join("manifest.json"),"entry":"plugin.ts","settings":{"plugin":{"video":{"fps":999,"codec":"h264"}}},"config":{}}]})).unwrap();
+    let composition:LaunchComposition=serde_json::from_value(serde_json::json!({"modifiers":[{"modifierId":"@test:nested/main","manifest":modifier.package.join("manifest.json"),"entry":"plugin.ts","settings":{"plugin":{"video":{"fps":999,"codec":"h264"}}},"config":{}}],"withoutBubblewrap":true})).unwrap();
     let plan = prepare(&runner.package.join("plugin.ts"), &input, &composition).unwrap();
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&plan.args[0]).unwrap(),

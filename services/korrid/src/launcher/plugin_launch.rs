@@ -536,8 +536,8 @@ pub(crate) struct PreparedLaunch {
     runner_argv: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) release_id: Option<String>,
-    /// ADR 0015: the runner argv inside `plan` runs under bubblewrap.
-    #[serde(default)]
+    /// ADR 0015: the runner argv inside `plan` runs under bubblewrap. Always
+    /// written, so a handoff without it is refused rather than run unwrapped.
     pub(crate) bubblewrap: bool,
 }
 
@@ -676,14 +676,13 @@ fn prepare_with_diagnostics(
     // modifier such as Gamescope stays outside bubblewrap.
     let bubblewrap = !composition.without_bubblewrap;
     if bubblewrap {
-        let korrid = std::env::current_exe()
-            .map_err(|error| format!("cannot name korrid for bubblewrap: {error}"))?;
-        let korrid = korrid
-            .to_str()
-            .ok_or("korrid's path must be UTF-8 for bubblewrap")?;
-        super::bubblewrap::wrap(&mut plan, korrid)?;
+        super::bubblewrap::wrap(&mut plan, &super::bubblewrap::korrid()?)?;
         validate_plan(&plan, &input.account_root)?;
     }
+    // The wrapped runner stays korrid's: every modifier's argv must end with
+    // it unchanged, so a modifier can put programs before it but never drop
+    // or change it.
+    let wrapped_child: Option<Vec<String>> = bubblewrap.then(|| argv(&plan));
     let mut display_change = Vec::new();
     for modifier in &composition.modifiers {
         let mut compose = || -> Result<PluginLaunchOutput, String> {
@@ -736,6 +735,11 @@ fn prepare_with_diagnostics(
             })?;
             validate_plan(&output, &input.account_root)?;
             validate_save_locations(&input.save_root, &output.save_locations)?;
+            if let Some(child) = &wrapped_child {
+                if !argv(&output).ends_with(child) {
+                    return Err(super::bubblewrap::DROPPED.into());
+                }
+            }
             Ok(output)
         };
         plan = compose().map_err(|reason| PrepareFailure {
@@ -785,6 +789,12 @@ fn prepare_with_diagnostics(
         release_id: None,
         bubblewrap,
     })
+}
+
+fn argv(plan: &PluginLaunchOutput) -> Vec<String> {
+    std::iter::once(plan.command.clone())
+        .chain(plan.args.iter().cloned())
+        .collect()
 }
 
 /// The engine host plan of a plugin launch, when its runner is the Steam
@@ -929,6 +939,12 @@ pub fn execute(
     } = serde_json::from_str::<PreparedLaunch>(prepared).map_err(|e| e.to_string())?;
     validate_plan(&output, &input.account_root)?;
     validate_save_locations(&input.save_root, &output.save_locations)?;
+    if bubblewrap {
+        super::bubblewrap::program()?;
+        if !super::bubblewrap::holds(&argv(&output), &runner_argv) {
+            return Err(super::bubblewrap::DROPPED.into());
+        }
+    }
     let mut redaction = LaunchRedaction::from_composition(&composition)?;
     redaction.add_env(output.env.values().cloned());
     let mut environment: std::collections::BTreeMap<_, _> = std::env::vars().collect();
@@ -995,6 +1011,15 @@ pub fn execute(
     if bubblewrap {
         super::bubblewrap::probe()?;
     }
+    // ADR 0015: as the namespace's init, plugin-launch waits for the whole
+    // composed launch. bubblewrap-enter reports its own failure to it here,
+    // so a modifier around it cannot hide the failure behind its own exit
+    // status.
+    let refusal = if bubblewrap && unsafe { libc::getpid() } == 1 {
+        Some(super::bubblewrap::Refusal::new()?)
+    } else {
+        None
+    };
     let native_transaction = super::native_config_transaction::Transaction::begin(
         Path::new(&input.account_root),
         &output.toml_updates,
@@ -1036,6 +1061,7 @@ pub fn execute(
         command.env_remove(key);
     }
     command.envs(output.env);
+    command.env_remove(super::bubblewrap::REFUSAL_ENV);
     if let Some(cwd) = output.cwd {
         command.current_dir(cwd);
     }
@@ -1044,6 +1070,9 @@ pub fn execute(
     // init that has no handler for it, so a game exec'd here without a SIGTERM
     // handler ignores systemd's stop until the stop timeout and SIGKILL.
     if unsafe { libc::getpid() } == 1 {
+        if let Some(refusal) = &refusal {
+            command.env(super::bubblewrap::REFUSAL_ENV, refusal.path());
+        }
         let status = run_as_namespace_init(command)?;
         if !temporary_toml.is_empty() {
             // PID 1's exit would kill these orphans anyway. Reap them before
@@ -1064,6 +1093,12 @@ pub fn execute(
         native_transaction.finish().map_err(|error| {
             format!("game exited with {status}; native configuration recovery pending: {error}")
         })?;
+        if let Some(reason) = refusal
+            .as_ref()
+            .and_then(super::bubblewrap::Refusal::reason)
+        {
+            return Err(reason);
+        }
         if let Err(error) = crate::host::launch_diagnostics::write_exit_status(status) {
             eprintln!("korrid plugin-launch exit diagnostics: {error}");
         }
@@ -1127,7 +1162,7 @@ fn run_as_namespace_init(mut command: Command) -> Result<i32, String> {
     }
 }
 
-fn exit_code(status: libc::c_int) -> i32 {
+pub(crate) fn exit_code(status: libc::c_int) -> i32 {
     if libc::WIFEXITED(status) {
         libc::WEXITSTATUS(status)
     } else if libc::WIFSIGNALED(status) {

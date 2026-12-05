@@ -546,23 +546,25 @@ fn prepare_inherited_listener(listener: &std::os::unix::net::UnixListener) -> Re
         .map_err(|_| "could not configure inherited listener".into())
 }
 
-#[tokio::main]
-async fn main() {
+fn main() {
+    // ADR 0015: the two steps around bubblewrap in a wrapped launch. They run
+    // before the async runtime starts any thread: each one blocks SIGTERM,
+    // and a thread without that block would take a stop as its death.
     let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
-    // ADR 0015: the two steps around bubblewrap in a wrapped launch. Each one
-    // replaces this process and returns only on failure.
-    if let Some(step) = arguments.first().filter(|argument| {
-        *argument == korrid::launcher::bubblewrap::ENTER
-            || *argument == korrid::launcher::bubblewrap::EXEC
-    }) {
-        let error = if step == korrid::launcher::bubblewrap::ENTER {
-            korrid::launcher::bubblewrap::enter(&arguments[1..])
-        } else {
-            korrid::launcher::bubblewrap::exec(&arguments[1..])
-        };
-        eprintln!("korrid {}: {error}", step.to_string_lossy());
-        std::process::exit(127);
+    match arguments.first() {
+        Some(step) if step == korrid::launcher::bubblewrap::ENTER => {
+            std::process::exit(korrid::launcher::bubblewrap::enter(&arguments[1..]))
+        }
+        Some(step) if step == korrid::launcher::bubblewrap::EXEC => {
+            std::process::exit(korrid::launcher::bubblewrap::exec(&arguments[1..]))
+        }
+        _ => run(),
     }
+}
+
+#[tokio::main]
+async fn run() {
+    let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
     if arguments
         .first()
         .is_some_and(|argument| argument == "plugin-prepare")

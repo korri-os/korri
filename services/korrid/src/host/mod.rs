@@ -860,6 +860,29 @@ impl HostRuntime {
         })
     }
 
+    /// ADR 0015: a host.toml game runs under bubblewrap like every launch,
+    /// and is refused when bubblewrap is not available. It has no runner,
+    /// system or library entry, so only the device's own
+    /// `bubblewrap.enabled` can turn it off.
+    fn host_game_command(&self, command: &[String]) -> Result<Vec<String>, RpcFailure> {
+        let setting = match self.route_root() {
+            Ok(root) => crate::config::settings::runner_choice_snapshot(root)
+                .map_err(crate::game_routes::settings_failure)?
+                .0
+                .host
+                .as_ref()
+                .and_then(|device| device.place.values.bubblewrap.as_ref())
+                .and_then(|switch| switch.enabled),
+            Err(_) => None,
+        };
+        if !crate::launcher::bubblewrap::wraps(None, setting) {
+            return Ok(command.to_vec());
+        }
+        crate::launcher::bubblewrap::korrid()
+            .and_then(|korrid| crate::launcher::bubblewrap::wrap_command(command, &korrid))
+            .map_err(|reason| RpcFailure::new("HostLaunchFailed", reason))
+    }
+
     /// Every fresh launch obtains its command through this owner gate. The
     /// executor receives the Result and ignores a refusal only when resuming
     /// the exact existing session. Viewer-dependent composition runs under its
@@ -892,17 +915,17 @@ impl HostRuntime {
             return Ok(HostLaunchCommand {
                 steps: None,
                 hooks: None,
-                command: launcher.command(game_id)?.to_vec(),
+                command: self.host_game_command(launcher.command(game_id)?)?,
                 runner_id: None,
                 limits: None,
                 warnings: Vec::new(),
             });
         }
         if self.dynamic.is_none() {
-            return launcher.command(game_id).map(|command| HostLaunchCommand {
+            return Ok(HostLaunchCommand {
                 steps: None,
                 hooks: None,
-                command: command.to_vec(),
+                command: self.host_game_command(launcher.command(game_id)?)?,
                 runner_id: None,
                 limits: None,
                 warnings: Vec::new(),
@@ -3551,6 +3574,78 @@ esac
         assert!(
             missing_media.is_ok(),
             "configuration opinions do not redeclare plugin runners"
+        );
+    }
+
+    /// ADR 0015: a host.toml game, such as Neverball in host.zao.toml, runs
+    /// under bubblewrap like every launch. Only the device's own
+    /// `bubblewrap.enabled` can turn it off; with no installed library there
+    /// is no setting, and it is wrapped.
+    #[test]
+    fn a_host_toml_game_runs_under_bubblewrap_unless_the_device_turns_it_off() {
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join("host.toml");
+        fs::write(
+            &config,
+            "label = \"zao\"\n[[games]]\nid = \"neverball\"\ntitle = \"Neverball\"\ncommand = [\"/bin/neverball\", \"--level\", \"a b\"]\n",
+        )
+        .unwrap();
+        let storage = root.path().join("storage");
+        fs::create_dir_all(&storage).unwrap();
+        let private = std::sync::atomic::AtomicUsize::new(0);
+        let runtime = |storage: Option<PathBuf>| {
+            let private = private.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let runtime = HostRuntime::from_paths_with_backend(
+                &config,
+                storage,
+                root.path().join(format!("private-{private}")),
+                Arc::new(systemd_unit::InMemoryLaunchUnitBackend::default()),
+            );
+            runtime.claim_save_owner();
+            runtime
+        };
+        let korrid = crate::launcher::bubblewrap::korrid().unwrap();
+        let bwrap = crate::launcher::bubblewrap::program().unwrap();
+        let wrapped = vec![
+            korrid.clone(),
+            "bubblewrap-enter".into(),
+            bwrap.into(),
+            "--dev-bind".into(),
+            "/".into(),
+            "/".into(),
+            "--".into(),
+            korrid,
+            "bubblewrap-exec".into(),
+            "--".into(),
+            "/bin/neverball".into(),
+            "--level".into(),
+            "a b".into(),
+        ];
+        let command = |runtime: &HostRuntime| {
+            runtime
+                .prepare_launch_command("neverball", None, None, None)
+                .unwrap()
+                .command
+        };
+        assert_eq!(command(&runtime(None)), wrapped);
+        fs::write(storage.join("device.yaml"), "{}\n").unwrap();
+        assert_eq!(command(&runtime(Some(storage.clone()))), wrapped);
+        // A runner scope is not the device's own value: a host.toml game has
+        // no runner.
+        fs::write(
+            storage.join("device.yaml"),
+            "host: {runners: {'@korri:mgba/mgba': {bubblewrap: {enabled: false}}}}\n",
+        )
+        .unwrap();
+        assert_eq!(command(&runtime(Some(storage.clone()))), wrapped);
+        fs::write(
+            storage.join("device.yaml"),
+            "host: {bubblewrap: {enabled: false}}\n",
+        )
+        .unwrap();
+        assert_eq!(
+            command(&runtime(Some(storage))),
+            ["/bin/neverball", "--level", "a b"]
         );
     }
 }
