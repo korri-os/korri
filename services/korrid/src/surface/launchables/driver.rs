@@ -134,6 +134,9 @@ struct Inner {
     startup: Option<Startup>,
     next_token: u64,
     dismissed_stream_end: Option<String>,
+    /// The failed session read the person dismissed. Each poll reads it
+    /// again; it stays dismissed until the read recovers or fails otherwise.
+    dismissed_session_problem: Option<SurfaceFailure>,
     discovery_was_active: bool,
 }
 
@@ -286,6 +289,18 @@ impl Inner {
         if let LaunchablesState::Loaded(loaded) = &next {
             self.last_entries = loaded.content.entries.clone();
         }
+        // Every poll rebuilds the failed read; only `dismissed_session_problem`
+        // remembers that the person saw it. A recovered read forgets it.
+        if let LaunchablesState::Loaded(loaded) = &mut next {
+            let shown = loaded.session_problem();
+            if (shown.is_some() && shown != self.dismissed_session_problem)
+                || (shown.is_none() && matches!(loaded.phase, Phase::Ready))
+            {
+                self.dismissed_session_problem = None;
+            }
+            loaded.content.session_problem_dismissed =
+                shown.is_some() && shown == self.dismissed_session_problem;
+        }
         journal_unavailable_status(&self.state, &next);
         self.state = next;
     }
@@ -331,6 +346,7 @@ impl Launchables {
                 startup: None,
                 next_token: 0,
                 dismissed_stream_end: None,
+                dismissed_session_problem: None,
                 discovery_was_active: false,
             }),
             notify,
@@ -1647,25 +1663,34 @@ impl Launchables {
     pub fn dismiss_notice(&self) {
         (self.hooks.dismiss_network_problem)();
         let mut inner = self.lock();
-        let LaunchablesState::Loaded(Loaded {
-            phase: Phase::Ready,
-            content,
-        }) = inner.take_state()
-        else {
+        let LaunchablesState::Loaded(loaded) = inner.take_state() else {
             return;
         };
+        let session_problem = loaded
+            .session_problem()
+            .filter(|_| !loaded.content.session_problem_dismissed);
+        let content = &loaded.content;
         let mut next = content.clone();
-        if let Some(ended) = &content.stream_play_ended {
-            inner.dismissed_stream_end = Some(ended.launch_id.clone());
-            next.stream_play_ended = None;
-            next.notice = None;
-        } else if content.notice.is_some() {
-            next.notice = None;
-        } else {
-            return;
+        match (&loaded.phase, &content.stream_play_ended) {
+            (Phase::Ready, Some(ended)) => {
+                inner.dismissed_stream_end = Some(ended.launch_id.clone());
+                next.stream_play_ended = None;
+                next.notice = None;
+            }
+            // The failed read stays: Recovery's notice is that read, and a
+            // Ready state keeps holding replacement launches. Only the
+            // problem goes, and the notice that waited beside it.
+            (Phase::Ready | Phase::Recovery, _) if session_problem.is_some() => {
+                inner.dismissed_session_problem = session_problem;
+                if matches!(loaded.phase, Phase::Ready) {
+                    next.notice = None;
+                }
+            }
+            (Phase::Ready, None) if content.notice.is_some() => next.notice = None,
+            _ => return,
         }
         inner.publish(LaunchablesState::Loaded(Loaded {
-            phase: Phase::Ready,
+            phase: loaded.phase,
             content: next,
         }));
         drop(inner);

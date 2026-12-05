@@ -19,7 +19,6 @@ use super::{
     },
     shared_play::stream_status_from,
 };
-use crate::SessionStatusOutcome;
 
 /// Section captions. Grouping is Korri's call; the surface only renders it.
 const SECTION_CONTINUE: &str = "Continue";
@@ -632,6 +631,7 @@ pub fn status_from(state: &LaunchablesState) -> SurfaceStatus {
             Some("Waiting for the host to finish".into()),
             None,
         ),
+        Phase::Recovery if loaded.content.session_problem_dismissed => SurfaceStatus::Browsing,
         Phase::Recovery => problem(
             SurfaceAttempt::RecoverSession,
             notice_failure.unwrap_or(SurfaceFailure::Unexpected),
@@ -641,23 +641,13 @@ pub fn status_from(state: &LaunchablesState) -> SurfaceStatus {
             if let Some(shared) = stream_status_from(state) {
                 return shared;
             }
-            let failure = match &loaded.content.unavailable_session_status {
-                Some(SessionStatusOutcome::Err(failure)) => Some(failure),
-                Some(SessionStatusOutcome::Ok(payload)) => payload.observation_failure.as_ref(),
-                None => None,
-            };
-            if let Some(failure) = failure {
+            if let Some(failure) = loaded
+                .session_problem()
+                .filter(|_| !loaded.content.session_problem_dismissed)
+            {
                 // The failed read is the problem now; a notice beside it
                 // waits until the read recovers.
-                return problem(
-                    SurfaceAttempt::RecoverSession,
-                    super::failure::surface_failure(
-                        failure,
-                        super::launchables::state::stream_holder(&loaded.content.entries)
-                            .as_deref(),
-                    ),
-                    true,
-                );
+                return problem(SurfaceAttempt::RecoverSession, failure, true);
             }
             match &loaded.content.notice {
                 None => SurfaceStatus::Browsing,

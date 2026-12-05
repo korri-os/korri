@@ -2539,6 +2539,145 @@ where
     serde_json::from_str(&text).unwrap()
 }
 
+/// The session read's own problem: "the game needs a look", with Try again.
+fn session_read_problem(hub: &Arc<SurfaceHub>) -> Option<SurfaceFailure> {
+    match hub.model("pico").unwrap().status {
+        SurfaceStatus::Problem {
+            attempt: SurfaceAttempt::RecoverSession,
+            failure,
+            can_retry: true,
+            ..
+        } => Some(failure),
+        _ => None,
+    }
+}
+
+/// Every way a poll or a reload reads the session again.
+async fn read_session_again(hub: &Arc<SurfaceHub>) {
+    hub.root().launchables.poll_local_session().await;
+    hub.root().launchables.refresh().await;
+}
+
+#[tokio::test]
+async fn dismiss_acknowledges_a_recovery_read_until_the_read_changes() {
+    use super::launchables::state::{Loaded, Phase};
+    let viewer = json!({"_tag": "Err", "payload": {"code": "ViewerStartFailed",
+        "message": "upstream returned ViewerStartFailed: Viewer start ended before connection"}});
+    let mut outcomes = idle_outcomes(2);
+    outcomes.insert("app.session.status".into(), viewer.clone());
+    let (hub, outcomes, _directory) = hub_with(outcomes);
+    settled(&hub, "pico").await;
+    assert!(matches!(
+        hub.root().launchables.state(),
+        LaunchablesState::Loaded(Loaded {
+            phase: Phase::Recovery,
+            ..
+        })
+    ));
+    assert_eq!(
+        session_read_problem(&hub),
+        Some(SurfaceFailure::ViewerFailed)
+    );
+
+    hub.request("pico", SurfaceRequest::Dismiss).unwrap();
+    assert_eq!(hub.model("pico").unwrap().status, SurfaceStatus::Browsing);
+    for _ in 0..3 {
+        read_session_again(&hub).await;
+        assert_eq!(hub.model("pico").unwrap().status, SurfaceStatus::Browsing);
+    }
+
+    // A different failure is news.
+    outcomes.lock().unwrap().insert(
+        "app.session.status".into(),
+        json!({"_tag": "Err", "payload": {"code": "StatusTimeout", "message": "session status timed out"}}),
+    );
+    read_session_again(&hub).await;
+    assert_eq!(
+        session_read_problem(&hub),
+        Some(SurfaceFailure::KorriNotAnswering)
+    );
+
+    // A read that recovers and then fails the same way again is news too.
+    outcomes
+        .lock()
+        .unwrap()
+        .insert("app.session.status".into(), viewer.clone());
+    read_session_again(&hub).await;
+    hub.request("pico", SurfaceRequest::Dismiss).unwrap();
+    assert_eq!(hub.model("pico").unwrap().status, SurfaceStatus::Browsing);
+    outcomes.lock().unwrap().insert(
+        "app.session.status".into(),
+        json!({"_tag": "Ok", "payload": {}}),
+    );
+    read_session_again(&hub).await;
+    assert_eq!(hub.model("pico").unwrap().status, SurfaceStatus::Browsing);
+    outcomes
+        .lock()
+        .unwrap()
+        .insert("app.session.status".into(), viewer);
+    read_session_again(&hub).await;
+    assert_eq!(
+        session_read_problem(&hub),
+        Some(SurfaceFailure::ViewerFailed)
+    );
+}
+
+#[tokio::test]
+async fn dismiss_acknowledges_an_unavailable_read_beside_a_local_session() {
+    let running = json!({"_tag": "Ok", "payload": {"active":
+        {"launchId": "L1", "gameId": "g00000", "phase": "running"}}});
+    let timeout = json!({"_tag": "Err", "payload": {"code": "StatusTimeout", "message": "session status timed out"}});
+    let mut outcomes = idle_outcomes(2);
+    outcomes.insert("app.session.status".into(), running.clone());
+    let (hub, outcomes, _directory) = hub_with(outcomes);
+    settled(&hub, "pico").await;
+    outcomes
+        .lock()
+        .unwrap()
+        .insert("app.session.status".into(), timeout.clone());
+    read_session_again(&hub).await;
+    let unavailable = |hub: &Arc<SurfaceHub>| {
+        hub.root()
+            .launchables
+            .state()
+            .loaded()
+            .is_some_and(|loaded| loaded.content.unavailable_session_status.is_some())
+    };
+    assert!(hub.root().launchables.state().is_ready());
+    assert!(unavailable(&hub));
+    assert_eq!(
+        session_read_problem(&hub),
+        Some(SurfaceFailure::KorriNotAnswering)
+    );
+
+    hub.request("pico", SurfaceRequest::Dismiss).unwrap();
+    assert_eq!(hub.model("pico").unwrap().status, SurfaceStatus::Browsing);
+    for _ in 0..3 {
+        read_session_again(&hub).await;
+        assert_eq!(hub.model("pico").unwrap().status, SurfaceStatus::Browsing);
+        // Acknowledged is not recovered: replacement launches stay held.
+        assert!(unavailable(&hub));
+    }
+
+    // The read recovers, then fails the same way again.
+    outcomes
+        .lock()
+        .unwrap()
+        .insert("app.session.status".into(), running);
+    read_session_again(&hub).await;
+    assert!(!unavailable(&hub));
+    assert_eq!(hub.model("pico").unwrap().status, SurfaceStatus::Browsing);
+    outcomes
+        .lock()
+        .unwrap()
+        .insert("app.session.status".into(), timeout);
+    read_session_again(&hub).await;
+    assert_eq!(
+        session_read_problem(&hub),
+        Some(SurfaceFailure::KorriNotAnswering)
+    );
+}
+
 mod overlay {
     use super::*;
     use crate::surface::overlay::gameplay_overlay_presentation_from;

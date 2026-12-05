@@ -338,6 +338,9 @@ pub struct Content {
     /// Actual failed daemon observation; entries retain only last-known
     /// identity.
     pub unavailable_session_status: Option<SessionStatusOutcome>,
+    /// The person dismissed the failed session read this content shows
+    /// (`Loaded::session_problem`). The read itself still failed.
+    pub session_problem_dismissed: bool,
 }
 
 impl Content {
@@ -407,6 +410,26 @@ pub struct Loaded {
     pub content: Content,
 }
 
+impl Loaded {
+    /// The failed session read this state shows as its problem: Recovery's
+    /// notice, or the unavailable read of a Ready state.
+    pub fn session_problem(&self) -> Option<SurfaceFailure> {
+        match &self.phase {
+            Phase::Recovery => self
+                .content
+                .notice
+                .as_ref()
+                .map(|notice| notice.failure().clone()),
+            Phase::Ready => {
+                status_failure(self.content.unavailable_session_status.as_ref()?).map(|failure| {
+                    surface_failure(failure, stream_holder(&self.content.entries).as_deref())
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 #[allow(clippy::large_enum_variant)] // Loading is brief; Loaded is the state.
 pub enum LaunchablesState {
@@ -452,6 +475,7 @@ fn ready_from(
         entries: state.content.entries,
         notice: Some(notice),
         unavailable_session_status: state.content.unavailable_session_status,
+        session_problem_dismissed: state.content.session_problem_dismissed,
     })
 }
 
