@@ -31,6 +31,11 @@ export const modifiers = {main: {id:'@test:wrapper/main'}};
 export const handlers = {'launch.compose': compose};
 "#;
 const COMPOSE: &str = r#"
+// Start the composition with an empty environment, except the loader's
+// preload. Once bubblewrap-enter has started bubblewrap (it connected to
+// plugin-launch before that), stop it, exit 0, and let it go on half a
+// second later: it reports after the modifier has ended.
+const DETACHED = '/usr/bin/env -i LD_PRELOAD="$LD_PRELOAD" "$@" & child=$!; while :; do kids=; read -r kids < /proc/$child/task/$child/children; [ -n "$kids" ] && break; read -r _ _ state _ < /proc/$child/stat; [ "$state" = Z ] && break; done; kill -STOP $child; ("$KORRI_TEST_SLEEP" 0.5; kill -CONT $child) & exit 0';
 export function compose(input) {
  if (input.modifierId !== '@test:wrapper/main' || input.runnerId !== '@korri:mgba/mgba') throw new Error('wrong selection');
  if (input.settings.plugin?.requireDisplay && (input.display?.width !== 1240 || input.display?.height !== 1080)) throw Object.assign(new Error('missing logical display'), {code:'display-unavailable',retryable:false});
@@ -40,6 +45,7 @@ export function compose(input) {
  if (input.settings.plugin?.invalidOutput) return {...input.plan, [input.config.append.split(' ').join('')]: true};
  if (input.settings.plugin?.invalidPlan) return {...input.plan, command: ''};
  if (input.settings.plugin?.nativeFailure) return {...input.plan, command:'/bin/sh',args:['-c', 'printf "native startup failure $PASSWORD $INHERITED_SECRET\n" >&2; exit 1','wrapper',input.plan.command,...input.plan.args]};
+ if (input.settings.plugin?.detached) return {...input.plan, env:{...input.plan.env, LD_PRELOAD:'/korri-test-private-preload.so', KORRI_TEST_SLEEP:input.files.sleep}, command:input.files.bwrap, args:['--dev-bind','/','/','--unshare-user','--disable-userns','--','/bin/sh','-c',DETACHED,'wrapper',input.plan.command,...input.plan.args]};
  if (input.settings.plugin?.logPlan) return {...input.plan, command:'/bin/sh',args:['-c','exit 0','wrapper','--backend','wayland','--sharpness','20','--raw','private value','--',input.plan.command,...input.plan.args]};
  if (input.config.append) throw new Error('append rejected: ' + input.config.append);
  return {...input.plan, command: input.files.program, args:['-c','printf wrapped > wrapped; exec "$@"','wrapper',input.plan.command,...input.plan.args]};
@@ -91,12 +97,24 @@ fn package_with_files(
     }
 }
 fn setup(root: &Path, record: &str) -> (Vec<String>, PluginLaunchInput, LaunchComposition) {
+    setup_with(
+        root,
+        record,
+        BTreeMap::from([("program".into(), Path::new("/bin/sh").to_path_buf())]),
+    )
+}
+fn setup_with(
+    root: &Path,
+    record: &str,
+    modifier_files: BTreeMap<String, std::path::PathBuf>,
+) -> (Vec<String>, PluginLaunchInput, LaunchComposition) {
     let runner = package(root, "@korri:mgba", RUNNER, None);
-    let modifier = package(
+    let modifier = package_with_files(
         root,
         "@test:wrapper",
         MODIFIER,
         Some(("compose.ts", COMPOSE)),
+        modifier_files,
     );
     let registry = PluginRegistry::from_installed(vec![runner, modifier]).unwrap();
     // Test callers name native values; the actual record uses the plugin bucket.
@@ -977,6 +995,100 @@ fn plugin_launch_records_native_words_and_final_environment_before_exec() {
         !words.contains(&"must disappear".to_string()),
         "envUnset is not in the final environment"
     );
+}
+
+fn program_on_path(name: &str) -> std::path::PathBuf {
+    std::env::split_paths(&std::env::var_os("PATH").unwrap())
+        .map(|directory| directory.join(name))
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| panic!("{name} is on PATH"))
+}
+
+/// The game unit's PID namespace (PrivatePIDs=yes), with plugin-launch as
+/// its PID 1, from a new PID namespace that bubblewrap makes.
+fn as_namespace_init(launch: &Command) -> Command {
+    let bwrap = option_env!("KORRID_BWRAP").expect("korrid tests need KORRID_BWRAP");
+    let mut command = Command::new(bwrap);
+    command
+        .args([
+            "--unshare-pid",
+            "--as-pid-1",
+            "--dev-bind",
+            "/",
+            "/",
+            "--proc",
+            "/proc",
+            "--",
+        ])
+        .arg(launch.get_program())
+        .args(launch.get_args())
+        .env_clear();
+    for (key, value) in launch.get_envs() {
+        if let Some(value) = value {
+            command.env(key, value);
+        }
+    }
+    command
+}
+
+/// ADR 0015: as the namespace's init, plugin-launch hears bubblewrap-enter
+/// through a channel of the PID namespace, and waits for it. A modifier
+/// that clears the environment and exits 0 before bubblewrap fails cannot
+/// hide the failure, and the reason published in STATUS= has no launch
+/// value in it.
+#[test]
+fn a_refusal_behind_a_modifier_that_exits_first_without_the_environment_fails_the_unit() {
+    let Some(bwrap) = option_env!("KORRID_BWRAP") else {
+        panic!("korrid tests need KORRID_BWRAP (nix run .#korrid-test)");
+    };
+    let root = tempfile::tempdir().unwrap();
+    let files = BTreeMap::from([
+        ("program".into(), Path::new("/bin/sh").to_path_buf()),
+        ("bwrap".into(), Path::new(bwrap).to_path_buf()),
+        ("sleep".into(), program_on_path("sleep")),
+    ]);
+    // A wrapped launch with plugin-launch as PID 1 still runs and keeps the
+    // game's status.
+    let (command, input, _) = setup_with(root.path(), "{enabled: true}", files.clone());
+    let result = as_namespace_init(&cli(&command)).output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(Path::new(&input.account_root).join("game-ran").exists());
+
+    let root = tempfile::tempdir().unwrap();
+    let (command, input, _) = setup_with(
+        root.path(),
+        "{enabled: true, settings: {detached: true}}",
+        files,
+    );
+    let socket = root.path().join("notify.sock");
+    let notify = UnixDatagram::bind(&socket).unwrap();
+    notify
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut launch = cli(&command);
+    launch.env("NOTIFY_SOCKET", &socket);
+    let started = std::time::Instant::now();
+    let result = as_namespace_init(&launch).output().unwrap();
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    // plugin-launch waited for the stopped bubblewrap-enter.
+    assert!(started.elapsed() >= Duration::from_millis(500), "{stderr}");
+    assert_eq!(result.status.code(), Some(1), "{stderr}");
+    let mut bytes = [0; 4096];
+    let len = notify.recv(&mut bytes).unwrap();
+    let status = std::str::from_utf8(&bytes[..len]).unwrap();
+    assert!(
+        status.starts_with(
+            "STATUS=plugin-launch: bubblewrap cannot start, so Korri did not start the game: "
+        ),
+        "{status}\n{stderr}"
+    );
+    assert!(status.contains("from LD_PRELOAD"), "{status}");
+    assert!(!status.contains("korri-test-private"), "{status}");
+    assert!(!Path::new(&input.account_root).join("game-ran").exists());
 }
 
 #[test]

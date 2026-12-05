@@ -10,7 +10,6 @@ use std::{
 
 const KORRID: &str = env!("CARGO_BIN_EXE_korrid");
 const BWRAP: Option<&str> = option_env!("KORRID_BWRAP");
-const REFUSAL_ENV: &str = "KORRI_BUBBLEWRAP_REFUSAL_FILE";
 
 /// The wrapped argv korrid builds, with extra bubblewrap arguments.
 fn wrapped(bwrap: &str, extra: &[&str], program: &[&str]) -> Vec<String> {
@@ -21,14 +20,32 @@ fn wrapped(bwrap: &str, extra: &[&str], program: &[&str]) -> Vec<String> {
     argv.into_iter().map(String::from).collect()
 }
 
+/// The launch's environment is PATH only: every environment value is a word
+/// that korrid redacts from a published reason.
 fn command(argv: &[String]) -> Command {
     let mut command = Command::new(&argv[0]);
     command
         .args(&argv[1..])
-        .env_remove("NOTIFY_SOCKET")
-        .env_remove(REFUSAL_ENV)
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap())
         .stdin(Stdio::null());
     command
+}
+
+/// systemd's notification socket, which keeps the unit's STATUS=.
+fn notify_socket(root: &Path) -> (std::path::PathBuf, UnixDatagram) {
+    let path = root.join("notify");
+    let socket = UnixDatagram::bind(&path).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    (path, socket)
+}
+
+fn status_text(socket: &UnixDatagram) -> String {
+    let mut status = [0u8; 2048];
+    let length = socket.recv(&mut status).unwrap();
+    std::str::from_utf8(&status[..length]).unwrap().to_owned()
 }
 
 fn wait(child: &mut Child, timeout: Duration) -> Option<ExitStatus> {
@@ -123,7 +140,6 @@ fn the_game_starts_with_default_signals_and_no_korrid_channel() {
         report.display()
     );
     let status = command(&wrapped(bwrap, &[], &[&shell(), "-c", &script]))
-        .env(REFUSAL_ENV, root.path().join("refusal"))
         .status()
         .unwrap();
     // The game's own exit status.
@@ -141,11 +157,12 @@ fn the_game_starts_with_default_signals_and_no_korrid_channel() {
         .collect();
     assert!(fds.len() <= 4, "{report}");
     assert!(!report.contains("KORRI_BUBBLEWRAP_"), "{report}");
-    assert!(!root.path().join("refusal").exists());
 }
 
 /// A bubblewrap that cannot build the namespace fails the launch with its
-/// own reason, through a modifier that exits 0 whatever its child does.
+/// own reason, through a modifier that exits 0 whatever its child does. The
+/// published reason carries no value of the launch's environment: here
+/// bubblewrap's loader prints the LD_PRELOAD path.
 #[test]
 fn a_bubblewrap_that_cannot_start_fails_the_launch_behind_any_modifier() {
     let Some(bwrap) = BWRAP else {
@@ -153,12 +170,7 @@ fn a_bubblewrap_that_cannot_start_fails_the_launch_behind_any_modifier() {
     };
     let root = tempfile::tempdir().unwrap();
     let ran = root.path().join("ran");
-    let refusal = root.path().join("refusal");
-    let notify = root.path().join("notify");
-    let socket = UnixDatagram::bind(&notify).unwrap();
-    socket
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
+    let (notify, socket) = notify_socket(root.path());
     let game = format!("touch {}", ran.display());
     let child = wrapped(
         bwrap,
@@ -177,24 +189,23 @@ fn a_bubblewrap_that_cannot_start_fails_the_launch_behind_any_modifier() {
     ];
     modifier.extend(child);
     let output = command(&modifier)
-        .env(REFUSAL_ENV, &refusal)
         .env("NOTIFY_SOCKET", &notify)
+        .env("LD_PRELOAD", "/korri-test-private-preload.so")
         .output()
         .unwrap();
     assert!(output.status.success(), "the modifier hides the status");
     assert!(!ran.exists(), "the game never started");
-    let reason = fs::read_to_string(&refusal).unwrap();
+    let status = status_text(&socket);
     assert!(
-        reason.starts_with("bubblewrap cannot start, so Korri did not start the game: bwrap: ")
-            && reason.contains("/korri-test-missing-source"),
-        "{reason}"
+        status.starts_with(
+            "STATUS=plugin-launch: bubblewrap cannot start, so Korri did not start the game: "
+        ) && status.contains("bwrap: Can't find source path /korri-test-missing-source"),
+        "{status}"
     );
-    let mut status = [0u8; 2048];
-    let length = socket.recv(&mut status).unwrap();
-    assert_eq!(
-        std::str::from_utf8(&status[..length]).unwrap(),
-        format!("STATUS=plugin-launch: {reason}")
-    );
+    // The loader's line is part of the reason, without the private path.
+    assert!(status.contains("from LD_PRELOAD"), "{status}");
+    assert!(!status.contains("korri-test-private"), "{status}");
+    assert!(status.contains("[redacted]"), "{status}");
     // Without a modifier, the launch's own status is a failure too.
     let direct = command(&wrapped(
         bwrap,
@@ -219,15 +230,143 @@ fn a_program_that_cannot_start_inside_fails_the_launch() {
         panic!("korrid tests need KORRID_BWRAP (nix run .#korrid-test)");
     };
     let root = tempfile::tempdir().unwrap();
-    let refusal = root.path().join("refusal");
+    let (notify, socket) = notify_socket(root.path());
     let status = command(&wrapped(bwrap, &[], &["/korri-test-missing/game"]))
-        .env(REFUSAL_ENV, &refusal)
+        .env("NOTIFY_SOCKET", &notify)
         .stderr(Stdio::null())
         .status()
         .unwrap();
     assert_eq!(status.code(), Some(1));
     assert_eq!(
-        fs::read_to_string(&refusal).unwrap(),
-        "cannot start /korri-test-missing/game: No such file or directory (os error 2)"
+        status_text(&socket),
+        "STATUS=plugin-launch: cannot start /korri-test-missing/game: No such file or directory (os error 2)"
     );
+}
+
+/// An inherited SIGCHLD=SIG_IGN makes the kernel reap bubblewrap by itself.
+/// korrid puts the default back before it starts bubblewrap, so it still
+/// sees bubblewrap end and keeps the game's status. Before, it waited
+/// forever.
+#[test]
+fn an_inherited_ignored_sigchld_does_not_hang_the_launch() {
+    let Some(bwrap) = BWRAP else {
+        panic!("korrid tests need KORRID_BWRAP (nix run .#korrid-test)");
+    };
+    let sleep = which("sleep");
+    let script = format!("{sleep} 0.2; exit 7");
+    let mut launch = command(&wrapped(bwrap, &[], &[&shell(), "-c", &script]));
+    unsafe {
+        launch.pre_exec(|| {
+            if libc::signal(libc::SIGCHLD, libc::SIG_IGN) == libc::SIG_ERR {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut child = launch.process_group(0).spawn().unwrap();
+    let group = child.id() as libc::pid_t;
+    let Some(status) = wait(&mut child, Duration::from_secs(10)) else {
+        unsafe { libc::kill(-group, libc::SIGKILL) };
+        let _ = child.wait();
+        panic!("bubblewrap-enter waited forever for a bubblewrap the kernel had reaped");
+    };
+    assert_eq!(status.code(), Some(7));
+}
+
+/// The pid of `parent`'s only child, once it is `korrid bubblewrap-enter`
+/// with SIGTERM blocked.
+fn blocked_enter(parent: u32) -> libc::pid_t {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline {
+        let children = fs::read_to_string(format!("/proc/{parent}/task/{parent}/children"))
+            .unwrap_or_default();
+        if let Some(pid) = children.split_whitespace().next() {
+            let cmdline = fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+            let status = fs::read_to_string(format!("/proc/{pid}/status")).unwrap_or_default();
+            let blocked = status
+                .lines()
+                .find_map(|line| line.strip_prefix("SigBlk:\t"))
+                .and_then(|mask| u64::from_str_radix(mask, 16).ok())
+                .is_some_and(|mask| mask & (1 << (libc::SIGTERM - 1)) != 0);
+            let enter = cmdline
+                .split(|byte| *byte == 0)
+                .nth(1)
+                .is_some_and(|argument| argument == b"bubblewrap-enter");
+            if enter && blocked {
+                return pid.parse().unwrap();
+            }
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    panic!("korrid bubblewrap-enter did not start under {parent}");
+}
+
+/// A host.toml game's `bubblewrap-enter` is PID 1 of the unit's PID
+/// namespace, where the kernel drops a default, unblocked SIGTERM. A stop
+/// that comes before bubblewrap-exec asks is kept and ends the launch before
+/// the game starts. bubblewrap holds the namespace's program until the test
+/// writes to `--block-fd`, so the stop comes first every time.
+#[test]
+fn a_stop_before_readiness_ends_a_pid_1_launch_before_the_game_starts() {
+    let Some(bwrap) = BWRAP else {
+        panic!("korrid tests need KORRID_BWRAP (nix run .#korrid-test)");
+    };
+    let root = tempfile::tempdir().unwrap();
+    let ran = root.path().join("ran");
+    let mut pipe = [0; 2];
+    assert_eq!(
+        unsafe { libc::pipe2(pipe.as_mut_ptr(), libc::O_CLOEXEC) },
+        0
+    );
+    let [hold, release] = pipe;
+    let game = format!("touch {}; exec {} 1000", ran.display(), which("sleep"));
+    let hold_fd = hold.to_string();
+    let launch = wrapped(bwrap, &["--block-fd", &hold_fd], &[&shell(), "-c", &game]);
+    // A new PID namespace with korrid bubblewrap-enter as its PID 1, as in
+    // the game unit (PrivatePIDs=yes).
+    let mut namespace = vec![
+        bwrap.to_owned(),
+        "--unshare-pid".into(),
+        "--as-pid-1".into(),
+        "--dev-bind".into(),
+        "/".into(),
+        "/".into(),
+        "--".into(),
+    ];
+    namespace.extend(launch);
+    let mut child = command(&namespace);
+    // Only this launch inherits the hold, not the launches of other tests;
+    // the release stays in this process.
+    unsafe {
+        child.pre_exec(move || {
+            if libc::fcntl(hold, libc::F_SETFD, 0) < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut child = child
+        .process_group(0)
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    unsafe { libc::close(hold) };
+    let group = child.id() as libc::pid_t;
+    let enter = blocked_enter(child.id());
+    // The stop systemd sends, from outside the namespace.
+    assert_eq!(unsafe { libc::kill(enter, libc::SIGTERM) }, 0);
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "the launch waits for its program"
+    );
+    assert_eq!(unsafe { libc::write(release, b"x".as_ptr().cast(), 1) }, 1);
+    unsafe { libc::close(release) };
+    let Some(status) = wait(&mut child, Duration::from_secs(10)) else {
+        unsafe { libc::kill(-group, libc::SIGKILL) };
+        let _ = child.wait();
+        panic!("the stop was lost and the game kept running");
+    };
+    assert_eq!(status.code(), Some(143));
+    assert!(!ran.exists(), "the game never started");
 }

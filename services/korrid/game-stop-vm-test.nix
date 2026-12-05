@@ -28,15 +28,17 @@ let
     echo '{"entry":"plugin.ts","sources":["plugin.ts"]}' > $out/manifest.json
   '';
   # A modifier that puts programs before the game and exits 0 whatever the
-  # game does. Its unshare leaves the launch in a user namespace without a
-  # user mapping, where bubblewrap cannot make its own (ADR 0015).
+  # game does. It passes on an empty environment, except a loader preload
+  # whose path must not reach the unit's status. Its unshare leaves the
+  # launch in a user namespace without a user mapping, where bubblewrap
+  # cannot make its own (ADR 0015).
   modifierSource = pkgs.writeText "game-stop-modifier.ts" ''
     export const name = "game-stop-modifier"
     export const modifiers = { main: { id: "@test:game-stop-modifier/main" } }
     export const handlers = {
       "launch.compose": input => ({
         ...input.plan, command: "${pkgs.bash}/bin/sh",
-        args: ["-c", "\"$@\"; exit 0", "modifier", "${pkgs.util-linux}/bin/unshare", "--user", input.plan.command, ...input.plan.args],
+        args: ["-c", "\"$@\"; exit 0", "modifier", "${pkgs.coreutils}/bin/env", "-i", "LD_PRELOAD=/korri-private-preload.so", "${pkgs.util-linux}/bin/unshare", "--user", input.plan.command, ...input.plan.args],
       }),
     }
   '';
@@ -305,7 +307,8 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds("test \"$(systemctl show hidden -p ActiveState --value)\" = failed", timeout=30)
         status = machine.succeed("systemctl show hidden -p StatusText --value").strip()
         print(f"hidden refusal: {status}")
-        assert status.startswith("plugin-launch: bubblewrap cannot start, so Korri did not start the game: bwrap: "), status
+        assert status.startswith("plugin-launch: bubblewrap cannot start, so Korri did not start the game: "), status
+        assert "bwrap: " in status and "korri-private-preload" not in status, status
         assert machine.succeed("systemctl show hidden -p ExecMainStatus --value").strip() == "1"
         machine.fail("test -e /home/korri/hidden-ran")
         machine.succeed("systemctl reset-failed hidden")

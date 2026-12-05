@@ -36,7 +36,9 @@ record, which is how the person turns Gamescope on and off (ADR 0008:
 not a plugin, so it has its own field and no contribution ID. When no place
 sets it, korrid wraps every runner except the Steam plugin's runners; a place
 that sets `enabled: true` overrides that default. Korri writes no initial
-value into `device.yaml` and migrates nothing.
+value into `device.yaml` and migrates nothing. korrid's check that a
+composed argv ends with the wrapped game catches a modifier that drops the
+wrap by accident, not a modifier that bypasses it on purpose.
 
 ## Considered Options
 

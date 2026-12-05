@@ -1011,12 +1011,12 @@ pub fn execute(
     if bubblewrap {
         super::bubblewrap::probe()?;
     }
-    // ADR 0015: as the namespace's init, plugin-launch waits for the whole
-    // composed launch. bubblewrap-enter reports its own failure to it here,
-    // so a modifier around it cannot hide the failure behind its own exit
-    // status.
-    let refusal = if bubblewrap && unsafe { libc::getpid() } == 1 {
-        Some(super::bubblewrap::Refusal::new()?)
+    // ADR 0015: as the namespace's init, plugin-launch hears every
+    // bubblewrap-enter of this launch and waits for it, so a modifier around
+    // it cannot hide its failure behind its own exit status, its early exit
+    // or the environment it passes on.
+    let refusals = if bubblewrap && unsafe { libc::getpid() } == 1 {
+        Some(super::bubblewrap::Refusals::listen()?)
     } else {
         None
     };
@@ -1061,7 +1061,6 @@ pub fn execute(
         command.env_remove(key);
     }
     command.envs(output.env);
-    command.env_remove(super::bubblewrap::REFUSAL_ENV);
     if let Some(cwd) = output.cwd {
         command.current_dir(cwd);
     }
@@ -1070,10 +1069,14 @@ pub fn execute(
     // init that has no handler for it, so a game exec'd here without a SIGTERM
     // handler ignores systemd's stop until the stop timeout and SIGKILL.
     if unsafe { libc::getpid() } == 1 {
-        if let Some(refusal) = &refusal {
-            command.env(super::bubblewrap::REFUSAL_ENV, refusal.path());
-        }
-        let status = run_as_namespace_init(command)?;
+        let (status, refusal) = match refusals {
+            Some(refusals) => {
+                let launch = command.spawn().map_err(|e| e.to_string())?.id() as libc::pid_t;
+                let ended = refusals.wait(launch)?;
+                (ended.status, ended.refusal)
+            }
+            None => (run_as_namespace_init(command)?, None),
+        };
         if !temporary_toml.is_empty() {
             // PID 1's exit would kill these orphans anyway. Reap them before
             // restoring files so no surviving game worker can rewrite them.
@@ -1093,11 +1096,10 @@ pub fn execute(
         native_transaction.finish().map_err(|error| {
             format!("game exited with {status}; native configuration recovery pending: {error}")
         })?;
-        if let Some(reason) = refusal
-            .as_ref()
-            .and_then(super::bubblewrap::Refusal::reason)
-        {
-            return Err(reason);
+        if let Some(reason) = refusal {
+            // bubblewrap-enter redacted its own environment's values; these
+            // are the composition's words and the launch's environment.
+            return Err(status_text(&redaction.text(&reason), 1024));
         }
         if let Err(error) = crate::host::launch_diagnostics::write_exit_status(status) {
             eprintln!("korrid plugin-launch exit diagnostics: {error}");

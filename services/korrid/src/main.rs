@@ -550,6 +550,11 @@ fn main() {
     // ADR 0015: the two steps around bubblewrap in a wrapped launch. They run
     // before the async runtime starts any thread: each one blocks SIGTERM,
     // and a thread without that block would take a stop as its death.
+    // SIGTERM is blocked first, before korrid reads its arguments: a host.toml
+    // game's bubblewrap-enter is PID 1 of the unit's PID namespace, and the
+    // kernel drops a default, unblocked SIGTERM sent to it. Every other
+    // subcommand gets the mask it inherited back.
+    let inherited = korrid::launcher::bubblewrap::block_stop();
     let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
     match arguments.first() {
         Some(step) if step == korrid::launcher::bubblewrap::ENTER => {
@@ -558,7 +563,15 @@ fn main() {
         Some(step) if step == korrid::launcher::bubblewrap::EXEC => {
             std::process::exit(korrid::launcher::bubblewrap::exec(&arguments[1..]))
         }
-        _ => run(),
+        _ => {
+            if let Ok(inherited) = inherited {
+                if let Err(error) = korrid::launcher::bubblewrap::restore_mask(&inherited) {
+                    eprintln!("korrid: cannot restore the signal mask: {error}");
+                    std::process::exit(1);
+                }
+            }
+            run()
+        }
     }
 }
 

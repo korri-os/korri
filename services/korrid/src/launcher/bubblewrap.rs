@@ -21,7 +21,9 @@
 //!   once on SIGTERM, while the program may still be writing its save (a stop
 //!   gives every process in the unit SIGTERM). Its death would end korrid's
 //!   wait, or a modifier's wait, early. So bubblewrap and its parent run with
-//!   SIGTERM blocked.
+//!   SIGTERM blocked. korrid's main blocks it before it reads its arguments:
+//!   a host.toml game's `bubblewrap-enter` is PID 1 of the unit's PID
+//!   namespace, and the kernel drops a default, unblocked SIGTERM sent to it.
 //! - A stop can arrive before the program exists. systemd signals only the
 //!   processes that exist at that moment, so a program started later would
 //!   never see it. `bubblewrap-exec`, inside the namespace, asks
@@ -32,17 +34,31 @@
 //!   the program gets it. The program starts with the default SIGTERM and an
 //!   empty signal mask, as an unwrapped program does.
 //! - When bubblewrap cannot build the namespace, or the program cannot start
-//!   inside it, the launch fails with that reason. `bubblewrap-enter` reports
-//!   it to systemd (`STATUS=plugin-launch: ...`), to plugin-launch through
-//!   the refusal file, and on stderr, and exits 1. Neither the reason nor the
-//!   failure depends on the exit status of a modifier around it.
+//!   inside it, the launch fails with that reason, on stderr and with exit
+//!   status 1. Under plugin-launch, the namespace's init, `bubblewrap-enter`
+//!   connects to plugin-launch before it starts bubblewrap and sends the
+//!   reason there (`Refusals`). plugin-launch waits for every connected
+//!   `bubblewrap-enter` after the composed launch ends, and fails the unit
+//!   with the reason. The channel is named after the PID namespace, so it
+//!   depends on neither the exit status nor the environment of a modifier
+//!   around it. Without plugin-launch (a host.toml game), `bubblewrap-enter`
+//!   reports to systemd itself (`STATUS=plugin-launch: ...`). Each side
+//!   applies korrid's launch redaction before it publishes the reason.
 use super::plugin_launch::PluginLaunchOutput;
+#[cfg(target_os = "android")]
+use std::os::android::net::SocketAddrExt;
+#[cfg(target_os = "linux")]
+use std::os::linux::net::SocketAddrExt;
 use std::{
     ffi::{OsStr, OsString},
-    io::{Read, Write},
+    io::Write,
     os::{
         fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
-        unix::{ffi::OsStrExt, net::UnixStream, process::CommandExt},
+        unix::{
+            ffi::OsStrExt,
+            net::{SocketAddr, UnixListener, UnixStream},
+            process::CommandExt,
+        },
     },
     path::Path,
     process::{Command, Stdio},
@@ -60,11 +76,10 @@ pub const EXEC: &str = "bubblewrap-exec";
 /// `SOCKET_FD,STDERR_FD` from `bubblewrap-enter` to `bubblewrap-exec`.
 /// `bubblewrap-exec` removes it before the program starts.
 const CHANNEL_ENV: &str = "KORRI_BUBBLEWRAP_CHANNEL";
-/// The file in which `bubblewrap-enter` writes the reason a wrapped launch
-/// failed, for plugin-launch, which waits for the whole composed launch.
-pub(crate) const REFUSAL_ENV: &str = "KORRI_BUBBLEWRAP_REFUSAL_FILE";
 /// Bytes of bubblewrap's own stderr kept for the reason.
 const REASON_BYTES: usize = 4096;
+/// Characters of a published refusal, as systemd's STATUS= keeps them.
+const REFUSAL_CHARS: usize = 1024;
 const STOP_STATUS: i32 = 128 + libc::SIGTERM;
 
 /// Whether this launch runs under bubblewrap. This is the one place that
@@ -213,65 +228,280 @@ fn cannot_start(reason: &str) -> String {
 /// `korrid bubblewrap-enter BWRAP ARGS...`: start the compiled bubblewrap,
 /// and only it, wait for it, and return the exit status for this process.
 /// It must run before any other thread starts: SIGTERM is blocked in this
-/// thread only.
+/// thread only. korrid's main blocks it before it reads its arguments.
 pub fn enter(arguments: &[OsString]) -> i32 {
+    // Connected before bubblewrap starts, and open until this process ends:
+    // plugin-launch waits for this connection after the composed launch ends.
+    let report = Report::connect();
     match supervise(arguments) {
         Ok(status) => status,
         Err(reason) => {
-            refuse(&reason);
+            report.refuse(&reason);
             1
         }
     }
 }
 
-fn refuse(reason: &str) {
-    eprintln!("korrid {ENTER}: {reason}");
-    super::plugin_launch::notify_failure(reason);
-    if let Some(path) = std::env::var_os(REFUSAL_ENV) {
-        if let Err(error) = write_refusal(Path::new(&path), reason) {
-            eprintln!("korrid {ENTER}: cannot record the refusal: {error}");
+/// Where `bubblewrap-enter` sends the reason a wrapped launch failed.
+struct Report(Option<UnixStream>);
+
+impl Report {
+    /// plugin-launch's channel, when plugin-launch is the init of this PID
+    /// namespace. The listener must be PID 1 here and run as this user.
+    fn connect() -> Self {
+        if unsafe { libc::getpid() } == 1 {
+            return Self(None);
+        }
+        let stream = channel_address()
+            .and_then(|address| UnixStream::connect_addr(&address))
+            .ok()
+            .filter(|stream| {
+                peer(stream)
+                    .is_ok_and(|peer| peer.pid == 1 && peer.uid == unsafe { libc::geteuid() })
+            });
+        Self(stream)
+    }
+
+    fn refuse(self, reason: &str) {
+        // The launch's environment values: what bubblewrap and the program
+        // print can contain them (an LD_PRELOAD path, a token). plugin-launch
+        // redacts again with the composition's words before it publishes.
+        let mut redaction = super::redaction::LaunchRedaction::default();
+        redaction
+            .add_env(std::env::vars_os().map(|(_, value)| value.to_string_lossy().into_owned()));
+        let reason = super::redaction::status_text(&redaction.text(reason), REFUSAL_CHARS);
+        eprintln!("korrid {ENTER}: {reason}");
+        let sent = self
+            .0
+            .is_some_and(|mut stream| stream.write_all(reason.as_bytes()).is_ok());
+        if !sent {
+            super::plugin_launch::notify_failure(&reason);
         }
     }
 }
 
-fn write_refusal(path: &Path, reason: &str) -> std::io::Result<()> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW)
-        .open(path)?;
-    file.write_all(super::redaction::status_text(reason, 1024).as_bytes())
+/// The abstract socket of this PID namespace's plugin-launch. Every process
+/// of one launch shares the namespace, whatever a modifier does to the
+/// environment, and no other launch does.
+fn channel_address() -> std::io::Result<SocketAddr> {
+    use std::os::unix::fs::MetadataExt;
+    let namespace = std::fs::metadata("/proc/self/ns/pid")?.ino();
+    SocketAddr::from_abstract_name(format!("korri-bubblewrap-{namespace}"))
 }
 
-/// plugin-launch's side of the refusal file: a private folder for one launch.
-pub(crate) struct Refusal(tempfile::TempDir);
+/// The process and user at the other end, as this process's namespaces see
+/// them. A process outside this PID namespace has pid 0.
+fn peer(socket: &impl AsRawFd) -> std::io::Result<libc::ucred> {
+    let mut credentials = libc::ucred {
+        pid: 0,
+        uid: 0,
+        gid: 0,
+    };
+    let mut length = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    let result = unsafe {
+        libc::getsockopt(
+            socket.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&mut credentials as *mut libc::ucred).cast(),
+            &mut length,
+        )
+    };
+    if result < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(credentials)
+}
 
-impl Refusal {
-    pub(crate) fn new() -> Result<Self, String> {
-        tempfile::Builder::new()
-            .prefix("korri-bubblewrap-")
-            .tempdir()
+/// plugin-launch's side, as the init of the game's PID namespace: hear the
+/// reason a wrapped launch failed, and wait for every `bubblewrap-enter`
+/// that connected, so the composed launch's end, or a modifier that exits
+/// first, cannot end the unit before the wrapped game has.
+pub(crate) struct Refusals(UnixListener);
+
+/// What the init saw when the launch ended.
+pub(crate) struct Ended {
+    /// The composed launch's exit status.
+    pub status: i32,
+    /// The reason a wrapped launch failed, as `bubblewrap-enter` sent it.
+    pub refusal: Option<String>,
+}
+
+impl Refusals {
+    /// Listen before the composed launch starts.
+    pub(crate) fn listen() -> Result<Self, String> {
+        let listen = || -> std::io::Result<UnixListener> {
+            let listener = UnixListener::bind_addr(&channel_address()?)?;
+            listener.set_nonblocking(true)?;
+            Ok(listener)
+        };
+        listen()
             .map(Self)
-            .map_err(|error| format!("cannot prepare the bubblewrap refusal file: {error}"))
+            .map_err(|error| format!("cannot prepare the bubblewrap refusal channel: {error}"))
     }
 
-    pub(crate) fn path(&self) -> std::path::PathBuf {
-        self.0.path().join("refusal")
+    /// Wait for the composed launch, which runs as `launch`, and then for
+    /// every `bubblewrap-enter` that connected before it ended. Orphans of
+    /// the namespace are reaped as they end.
+    pub(crate) fn wait(self, launch: libc::pid_t) -> Result<Ended, String> {
+        let exits = reap_in_background()?;
+        let mut pending = Vec::new();
+        let mut exits_open = true;
+        let mut status = None;
+        let mut connections: Vec<(UnixStream, Vec<u8>)> = Vec::new();
+        let mut refusal = None;
+        loop {
+            if status.is_some() {
+                // Everything that connected before the composed launch
+                // ended. A later `bubblewrap-enter` ends with the namespace
+                // before it starts anything.
+                self.accept(&mut connections)?;
+                if connections.is_empty() {
+                    break;
+                }
+            } else if !exits_open {
+                return Err("the composed launch's exit status was lost".into());
+            }
+            let mut fds = Vec::new();
+            if exits_open {
+                fds.push(pollin(exits.as_raw_fd()));
+            }
+            fds.push(pollin(self.0.as_raw_fd()));
+            fds.extend(
+                connections
+                    .iter()
+                    .map(|(stream, _)| pollin(stream.as_raw_fd())),
+            );
+            if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, -1) } < 0 {
+                let error = std::io::Error::last_os_error();
+                if error.kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(format!("waiting for the game failed: {error}"));
+            }
+            if exits_open {
+                let mut buffer = [0u8; 512];
+                loop {
+                    match read_now(exits.as_raw_fd(), &mut buffer).map_err(|e| e.to_string())? {
+                        None => {
+                            exits_open = false;
+                            break;
+                        }
+                        Some(0) => break,
+                        Some(read) => pending.extend_from_slice(&buffer[..read]),
+                    }
+                }
+                while pending.len() >= 8 {
+                    let record: Vec<u8> = pending.drain(..8).collect();
+                    let pid = libc::pid_t::from_ne_bytes(record[..4].try_into().unwrap());
+                    let code = libc::c_int::from_ne_bytes(record[4..].try_into().unwrap());
+                    if pid == launch {
+                        status = Some(super::plugin_launch::exit_code(code));
+                    }
+                }
+            }
+            self.accept(&mut connections)?;
+            let mut index = 0;
+            while index < connections.len() {
+                let (stream, text) = &mut connections[index];
+                let mut buffer = [0u8; 1024];
+                let open = loop {
+                    match read_now(stream.as_raw_fd(), &mut buffer) {
+                        Ok(None) | Err(_) => break false,
+                        Ok(Some(0)) => break true,
+                        Ok(Some(read)) => {
+                            let room = (4 * REFUSAL_CHARS).saturating_sub(text.len());
+                            text.extend_from_slice(&buffer[..read.min(room)]);
+                        }
+                    }
+                };
+                if open {
+                    index += 1;
+                    continue;
+                }
+                let (_, text) = connections.swap_remove(index);
+                let text = String::from_utf8_lossy(&text).trim().to_owned();
+                if refusal.is_none() && !text.is_empty() {
+                    refusal = Some(text);
+                }
+            }
+        }
+        Ok(Ended {
+            status: status.expect("the loop ends only after the composed launch"),
+            refusal,
+        })
     }
 
-    /// The reason a wrapped launch failed, if `bubblewrap-enter` wrote one.
-    pub(crate) fn reason(&self) -> Option<String> {
-        let mut text = String::new();
-        std::fs::File::open(self.path())
-            .ok()?
-            .take(4096)
-            .read_to_string(&mut text)
-            .ok()?;
-        let text = text.trim();
-        (!text.is_empty()).then(|| text.to_owned())
+    /// Take every waiting connection from a process of this launch.
+    fn accept(&self, connections: &mut Vec<(UnixStream, Vec<u8>)>) -> Result<(), String> {
+        loop {
+            match self.0.accept() {
+                Ok((stream, _)) => {
+                    // A process outside this PID namespace has pid 0 here.
+                    let ours = peer(&stream)
+                        .is_ok_and(|peer| peer.pid > 0 && peer.uid == unsafe { libc::geteuid() });
+                    if ours && stream.set_nonblocking(true).is_ok() {
+                        connections.push((stream, Vec::new()));
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return Ok(()),
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::Interrupted | std::io::ErrorKind::ConnectionAborted
+                    ) => {}
+                Err(error) => return Err(format!("waiting for bubblewrap failed: {error}")),
+            }
+        }
     }
+}
+
+fn pollin(fd: RawFd) -> libc::pollfd {
+    libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    }
+}
+
+/// A thread that reaps every child of this process as it ends and writes
+/// `pid, status` to the returned pipe. The pipe ends when no child is left.
+/// A thread and not a SIGCHLD signalfd: the async runtime's threads do not
+/// block SIGCHLD, so one of them could take the signal.
+fn reap_in_background() -> Result<OwnedFd, String> {
+    let failed = |error: std::io::Error| format!("cannot wait for the game: {error}");
+    let mut pipe = [0; 2];
+    if unsafe { libc::pipe2(pipe.as_mut_ptr(), libc::O_CLOEXEC) } < 0 {
+        return Err(failed(std::io::Error::last_os_error()));
+    }
+    let (read, write) = unsafe { (OwnedFd::from_raw_fd(pipe[0]), OwnedFd::from_raw_fd(pipe[1])) };
+    // Only the reader does not block. A record must never be dropped.
+    set_nonblocking(read.as_raw_fd()).map_err(failed)?;
+    std::thread::Builder::new()
+        .name("namespace-reaper".into())
+        .spawn(move || {
+            let mut write = std::fs::File::from(write);
+            loop {
+                let mut status = 0;
+                let pid = unsafe { libc::waitpid(-1, &mut status, 0) };
+                if pid < 0 {
+                    if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                        continue;
+                    }
+                    // ECHILD: nothing is left in the namespace.
+                    return;
+                }
+                let mut record = [0u8; 8];
+                record[..4].copy_from_slice(&pid.to_ne_bytes());
+                record[4..].copy_from_slice(&status.to_ne_bytes());
+                // The reader is gone once the launch has ended.
+                if write.write_all(&record).is_err() {
+                    return;
+                }
+            }
+        })
+        .map_err(failed)?;
+    Ok(read)
 }
 
 fn sigset(signals: &[libc::c_int]) -> libc::sigset_t {
@@ -295,6 +525,27 @@ fn mask(how: libc::c_int, signals: &[libc::c_int]) -> std::io::Result<()> {
 
 fn block(signals: &[libc::c_int]) -> std::io::Result<()> {
     mask(libc::SIG_BLOCK, signals)
+}
+
+/// The first step of korrid's main, before it reads its arguments: block
+/// SIGTERM, so a stop that reaches `bubblewrap-enter` or `bubblewrap-exec`
+/// stays pending until they take it. Returns the mask from before, for
+/// every other subcommand.
+pub fn block_stop() -> std::io::Result<libc::sigset_t> {
+    let set = sigset(&[libc::SIGTERM]);
+    let mut previous: libc::sigset_t = unsafe { std::mem::zeroed() };
+    match unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, &set, &mut previous) } {
+        0 => Ok(previous),
+        error => Err(std::io::Error::from_raw_os_error(error)),
+    }
+}
+
+/// Put back the mask that `block_stop` returned.
+pub fn restore_mask(previous: &libc::sigset_t) -> std::io::Result<()> {
+    match unsafe { libc::pthread_sigmask(libc::SIG_SETMASK, previous, std::ptr::null_mut()) } {
+        0 => Ok(()),
+        error => Err(std::io::Error::from_raw_os_error(error)),
+    }
 }
 
 /// Block exactly these signals. A signal mask survives fork and exec.
@@ -365,7 +616,14 @@ fn supervise(arguments: &[OsString]) -> Result<i32, String> {
         return Err(format!("{ENTER} starts only {expected}"));
     }
     // Block before anything starts, so no stop is lost or kills this process.
+    // korrid's main blocked SIGTERM already; this keeps the step whole.
     block(&[libc::SIGTERM, libc::SIGCHLD]).map_err(|e| cannot_start(&e.to_string()))?;
+    // An inherited SIGCHLD=SIG_IGN makes the kernel reap bubblewrap itself:
+    // no SIGCHLD comes and waitpid has no status to give. A default SIGCHLD
+    // also reaches bubblewrap, whose own wait needs it.
+    if unsafe { libc::signal(libc::SIGCHLD, libc::SIG_DFL) } == libc::SIG_ERR {
+        return Err(cannot_start(&std::io::Error::last_os_error().to_string()));
+    }
     let signals = {
         let set = sigset(&[libc::SIGTERM, libc::SIGCHLD]);
         let fd = unsafe { libc::signalfd(-1, &set, libc::SFD_CLOEXEC | libc::SFD_NONBLOCK) };
@@ -388,14 +646,10 @@ fn supervise(arguments: &[OsString]) -> Result<i32, String> {
     let stderr = unsafe { OwnedFd::from_raw_fd(stderr) };
     let bwrap_pid = {
         let mut command = Command::new(bwrap);
-        command
-            .args(rest)
-            .stderr(Stdio::from(capture_write))
-            .env(
-                CHANNEL_ENV,
-                format!("{},{}", theirs.as_raw_fd(), stderr.as_raw_fd()),
-            )
-            .env_remove(REFUSAL_ENV);
+        command.args(rest).stderr(Stdio::from(capture_write)).env(
+            CHANNEL_ENV,
+            format!("{},{}", theirs.as_raw_fd(), stderr.as_raw_fd()),
+        );
         let keep = [theirs.as_raw_fd(), stderr.as_raw_fd()];
         // bubblewrap, its parent process and bubblewrap-exec keep SIGTERM
         // blocked; SIGCHLD is bubblewrap's own again.
@@ -414,60 +668,84 @@ fn supervise(arguments: &[OsString]) -> Result<i32, String> {
     };
     drop(theirs);
     drop(stderr);
-    let mut ours = ours;
-    set_nonblocking(ours.as_raw_fd()).map_err(|e| e.to_string())?;
-    set_nonblocking(capture.as_raw_fd()).map_err(|e| e.to_string())?;
     let mut watch = Watch::default();
-    let mut channel_open = true;
-    let mut capture_open = true;
-    while watch.status.is_none() {
-        let mut fds = vec![libc::pollfd {
-            fd: signals.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        }];
-        if channel_open {
-            fds.push(libc::pollfd {
-                fd: ours.as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            });
+    if let Err(error) = watch.run(bwrap_pid, ours, capture, &signals) {
+        // This process stays bubblewrap's parent until bubblewrap ends. The
+        // channel is closed now, so a program that has not started ends
+        // before exec; one that has runs until it ends.
+        if watch.status.is_none() {
+            reap(bwrap_pid);
         }
-        if capture_open {
-            fds.push(libc::pollfd {
-                fd: capture.as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            });
-        }
-        if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, -1) } < 0 {
-            let error = std::io::Error::last_os_error();
-            if error.kind() == std::io::ErrorKind::Interrupted {
-                continue;
-            }
-            return Err(format!("waiting for bubblewrap failed: {error}"));
-        }
-        // Signals first: a stop and the program's question can arrive in
-        // the same wake-up, and the answer must see the stop.
-        watch.signals(signals.as_raw_fd(), bwrap_pid)?;
-        if capture_open {
-            capture_open = watch.capture(capture.as_raw_fd())?;
-        }
-        if channel_open {
-            channel_open = watch.channel(&mut ours, signals.as_raw_fd(), bwrap_pid)?;
-        }
-    }
-    // bubblewrap has exited; take what it wrote last.
-    if capture_open {
-        watch.capture(capture.as_raw_fd())?;
-    }
-    if channel_open {
-        watch.channel(&mut ours, signals.as_raw_fd(), bwrap_pid)?;
+        return Err(error);
     }
     watch.outcome()
 }
 
+/// Wait for bubblewrap after an error, without a time limit. Orphans that
+/// end meanwhile are reaped too: a host.toml game's `bubblewrap-enter` is
+/// its PID namespace's init.
+fn reap(bwrap: libc::pid_t) {
+    loop {
+        let pid = unsafe { libc::waitpid(-1, std::ptr::null_mut(), 0) };
+        if pid == bwrap {
+            return;
+        }
+        if pid < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+            // ECHILD: bubblewrap has ended already.
+            return;
+        }
+    }
+}
+
 impl Watch {
+    /// Watch bubblewrap until it exits. The channel and the capture close
+    /// when this returns, also on an error.
+    fn run(
+        &mut self,
+        bwrap_pid: libc::pid_t,
+        mut ours: UnixStream,
+        capture: OwnedFd,
+        signals: &OwnedFd,
+    ) -> Result<(), String> {
+        set_nonblocking(ours.as_raw_fd()).map_err(|e| e.to_string())?;
+        set_nonblocking(capture.as_raw_fd()).map_err(|e| e.to_string())?;
+        let mut channel_open = true;
+        let mut capture_open = true;
+        while self.status.is_none() {
+            let mut fds = vec![pollin(signals.as_raw_fd())];
+            if channel_open {
+                fds.push(pollin(ours.as_raw_fd()));
+            }
+            if capture_open {
+                fds.push(pollin(capture.as_raw_fd()));
+            }
+            if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, -1) } < 0 {
+                let error = std::io::Error::last_os_error();
+                if error.kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(format!("waiting for bubblewrap failed: {error}"));
+            }
+            // Signals first: a stop and the program's question can arrive in
+            // the same wake-up, and the answer must see the stop.
+            self.signals(signals.as_raw_fd(), bwrap_pid)?;
+            if capture_open {
+                capture_open = self.capture(capture.as_raw_fd())?;
+            }
+            if channel_open {
+                channel_open = self.channel(&mut ours, signals.as_raw_fd(), bwrap_pid)?;
+            }
+        }
+        // bubblewrap has exited; take what it wrote last.
+        if capture_open {
+            self.capture(capture.as_raw_fd())?;
+        }
+        if channel_open {
+            self.channel(&mut ours, signals.as_raw_fd(), bwrap_pid)?;
+        }
+        Ok(())
+    }
+
     fn signals(&mut self, fd: RawFd, bwrap: libc::pid_t) -> Result<(), String> {
         let mut info = [0u8; std::mem::size_of::<libc::signalfd_siginfo>()];
         loop {
@@ -489,8 +767,21 @@ impl Watch {
         loop {
             let mut status = 0;
             let pid = unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) };
-            if pid <= 0 {
+            if pid == 0 {
                 break;
+            }
+            if pid < 0 {
+                let error = std::io::Error::last_os_error();
+                match error.raw_os_error() {
+                    Some(libc::EINTR) => continue,
+                    // No child is left. bubblewrap was reaped here, unless
+                    // something reaped it behind this process's back.
+                    Some(libc::ECHILD) if self.status.is_some() => break,
+                    Some(libc::ECHILD) => {
+                        return Err("bubblewrap ended, and its exit status is lost".into())
+                    }
+                    _ => return Err(format!("waiting for bubblewrap failed: {error}")),
+                }
             }
             if pid == bwrap {
                 self.status = Some(super::plugin_launch::exit_code(status));
