@@ -1262,25 +1262,24 @@ impl HostSessionControl {
     pub(super) fn placement_displays(
         &self,
     ) -> Result<Vec<super::display_placement::Display>, String> {
-        use super::display_placement::{configured_displays, thor_pair};
+        use super::display_placement::{configured_displays, watched_stack};
         let displays = configured_displays()?;
-        if !thor_pair(&displays) {
+        if watched_stack(&displays).is_none() {
             return Ok(displays);
         }
         let outputs = self
             .compositor
             .as_ref()
             .and_then(|control| control.outputs().ok());
-        Ok(self
-            .display_order
+        self.display_order
             .lock()
             .expect("display order mutex poisoned")
-            .displays(displays, outputs.as_deref()))
+            .displays(displays, outputs.as_deref())
     }
 
     pub(crate) fn swap_displays(&self) -> Result<(), String> {
         use super::display_placement::{
-            configured_displays, thor_pair, DisplayOrder, SurfaceDisplaysRequest,
+            configured_displays, watched_stack, DisplayOrder, SurfaceDisplaysRequest,
         };
         let mut state = self.lock_state_named("swap_displays");
         // The peer viewer has its own window lifecycle. Do not mistake a
@@ -1290,11 +1289,11 @@ impl HostSessionControl {
         }
         self.refresh_native_state_locked(&mut state);
         let displays = configured_displays()?;
-        if !thor_pair(&displays) {
+        let Some(pair) = watched_stack(&displays) else {
             return Ok(());
-        }
+        };
         let control = self.compositor.as_ref().ok_or("compositor unavailable")?;
-        if !super::display_placement::both_active(&displays, &control.outputs()?) {
+        if !super::display_placement::both_active(&displays, pair, &control.outputs()?) {
             return Ok(());
         }
         let previous = self
@@ -1516,16 +1515,17 @@ impl HostSessionControl {
         launch_id: &str,
         displays: &[super::display_placement::Display],
     ) -> Result<super::display_placement::Placement, String> {
-        if let Some(plan) = self.backend.placement(launch_id).map_err(|e| e.message)? {
-            let mut plan = plan;
-            if super::display_placement::thor_pair(&super::display_placement::configured_displays()?)
-            {
-                super::display_placement::assign_game(&mut plan, displays)?;
+        use super::display_placement::{
+            assign_game, configured_displays, watched_stack, Placement,
+        };
+        if let Some(mut plan) = self.backend.placement(launch_id).map_err(|e| e.message)? {
+            if watched_stack(&configured_displays()?).is_some() {
+                assign_game(&mut plan, displays)?;
             }
             return Ok(plan);
         }
         let main = displays.iter().find(|d| d.main).ok_or("no main display")?;
-        Ok(super::display_placement::Placement {
+        Ok(Placement {
             layout: None,
             global: false,
             width: main.width,
@@ -6119,6 +6119,7 @@ printf '[{{"success":true}}]'
 cd '{}' || exit 1
 for argument do command="$argument"; done
 case "$command" in get_tree) cat tree; exit;; esac
+case "$command" in get_outputs) printf '[{{"name":"DSI-2","active":true}},{{"name":"DSI-1","active":true}}]'; exit;; esac
 printf '%s\n' "$command" >> commands
 case "$command" in *'[con_id=3] focus'*) cp focused-tree tree;; esac
 printf '[{{"success":true}}]'
@@ -6228,6 +6229,7 @@ esac
 cd '{}' || exit 1
 for argument do command="$argument"; done
 case "$command" in get_tree) cat tree; exit;; esac
+case "$command" in get_outputs) printf '[{{"name":"DSI-2","active":true}},{{"name":"DSI-1","active":true}}]'; exit;; esac
 printf '%s\n' "$command" >> commands
 printf '[{{"success":true}}]'
 "#,
@@ -6346,6 +6348,7 @@ printf '[{{"success":true}}]'
 cd '{}' || exit 1
 for argument do command="$argument"; done
 case "$command" in get_tree) cat tree; exit;; esac
+case "$command" in get_outputs) printf '[{{"name":"DSI-2","active":true}},{{"name":"DSI-1","active":true}}]'; exit;; esac
 printf '%s\n' "$command" >> commands
 printf '[{{"success":true}}]'
 "#,

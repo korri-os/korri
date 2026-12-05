@@ -325,6 +325,7 @@ this image (commit f950545cc), Linux 7.2.
   90: ROCKNIX PR #3507 found that Sway did not apply a transform to an
   output that started powered off, and powered it on, turned and off once at
   start. The AYN key swaps content instead of toggling panel power (ADR 0086).
+  A stacked game stays on one panel because the panels have different widths.
 - **USB unplug.** Legacy once saw an unplug reset the USB controller and
   drop DRM master, leaving both panels black with
   `Atomic commit failed: Permission denied` (legacy work/task-001, task-002).

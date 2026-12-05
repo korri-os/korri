@@ -132,40 +132,48 @@ impl DisplayOrder {
         }
     }
 
-    pub fn displays(self, mut displays: Vec<Display>, outputs: Option<&str>) -> Vec<Display> {
-        if !thor_pair(&displays) {
-            return displays;
-        }
+    pub fn displays(
+        self,
+        mut ds: Vec<Display>,
+        outputs: Option<&str>,
+    ) -> Result<Vec<Display>, String> {
+        let Some([top, bottom]) = watched_stack(&ds) else {
+            return Ok(ds);
+        };
         let names = outputs.and_then(active_outputs).unwrap_or_default();
-        if displays.iter().any(|d| names.contains(&d.name)) {
-            displays.retain(|d| names.contains(&d.name));
-        } else {
-            displays.retain(|d| d.main);
+        let mut active = [top, bottom]
+            .into_iter()
+            .filter(|&i| names.contains(&ds[i].name));
+        match (active.next(), active.next()) {
+            (Some(_), Some(_)) if matches!(self, Self::Swapped) => {
+                // Anchor the reversed stack at the same top edge, even if heights differ.
+                let y = ds[top].y;
+                ds[top].y = i32::try_from(i64::from(y) + i64::from(ds[bottom].height))
+                    .map_err(|_| "display position overflow")?;
+                ds[bottom].y = y;
+                (ds[top].main, ds[bottom].main) = (ds[bottom].main, ds[top].main);
+            }
+            (Some(i), None) => {
+                let mut only = ds.swap_remove(i);
+                only.main = true;
+                return Ok(vec![only]);
+            }
+            (None, _) => ds.retain(|d| d.main),
+            _ => {}
         }
-        if displays.len() == 1 {
-            displays[0].main = true;
-        } else if matches!(self, Self::Swapped) {
-            // A stacked game is one window. Reverse the logical stack so its
-            // top half moves to the other panel without flipping either image.
-            let [first, second] = displays.as_mut_slice() else {
-                unreachable!()
-            };
-            std::mem::swap(&mut first.y, &mut second.y);
-            std::mem::swap(&mut first.main, &mut second.main);
-        }
-        displays
+        Ok(ds)
     }
 }
 
-// The Thor's two watched, unequal-width DSI panels, from hardware.nix.
-pub(crate) fn thor_pair(displays: &[Display]) -> bool {
-    displays.len() == 2
-        && displays
-            .iter()
-            .any(|d| d.name == "DSI-2" && !d.unwatched && d.width == 1920 && d.height == 1080)
-        && displays
-            .iter()
-            .any(|d| d.name == "DSI-1" && !d.unwatched && d.width == 1240 && d.height == 1080)
+pub(crate) fn watched_stack(displays: &[Display]) -> Option<[usize; 2]> {
+    let mut watched = displays.iter().enumerate().filter(|(_, d)| !d.unwatched);
+    let (a, first) = watched.next()?;
+    let (b, second) = watched.next()?;
+    match watched.next() {
+        None if stack(first, second) => Some([a, b]),
+        None if stack(second, first) => Some([b, a]),
+        _ => None,
+    }
 }
 
 fn stack(main: &Display, other: &Display) -> bool {
@@ -184,11 +192,9 @@ pub(crate) fn assign_game(plan: &mut Placement, displays: &[Display]) -> Result<
         let other = if first.main { second } else { first };
         if plan.layout.is_some()
             && stack(main, other)
-            && ((main.x == other.x && main.width == other.width && main.height == other.height)
-                || thor_pair(displays))
+            && (main.x, main.width, main.height) == (other.x, other.width, other.height)
         {
             plan.global = true;
-            plan.width = main.width.max(other.width);
             plan.height = main
                 .height
                 .checked_add(other.height)
@@ -425,10 +431,8 @@ fn restore_commands(
 }
 
 /// The configured displays Sway reports active now, and always the main one.
-/// A configured display can be absent: the Thor boots with its bottom panel
-/// unplugged (`video=DSI-1:d`) until the compositor runs. A surface placed on
-/// an absent output would hold focus where nobody can see it. When Sway's
-/// outputs cannot be read, only the main display counts.
+/// A surface placed on an absent output would hold focus where nobody can
+/// see it. When Sway's outputs cannot be read, only the main display counts.
 pub(crate) fn present_displays(displays: &[Display], outputs: Option<&str>) -> Vec<Display> {
     let active = outputs.and_then(active_outputs).unwrap_or_default();
     displays
@@ -455,16 +459,18 @@ fn active_outputs(outputs: &str) -> Option<Vec<String>> {
     )
 }
 
-pub(crate) fn both_active(displays: &[Display], outputs: &str) -> bool {
-    active_outputs(outputs).is_some_and(|names| displays.iter().all(|d| names.contains(&d.name)))
+pub(crate) fn both_active(displays: &[Display], pair: [usize; 2], outputs: &str) -> bool {
+    active_outputs(outputs)
+        .is_some_and(|names| pair.iter().all(|&i| names.contains(&displays[i].name)))
 }
 
 fn position_commands(displays: &[Display]) -> Vec<String> {
-    if !thor_pair(displays) {
+    if watched_stack(displays).is_none() {
         return Vec::new();
     }
     displays
         .iter()
+        .filter(|d| !d.unwatched)
         .map(|d| format!("output {} position {} {}", d.name, d.x, d.y))
         .collect()
 }
@@ -725,6 +731,7 @@ pub(crate) fn pane_window_commands(
     for (pane, node) in windows {
         if panes.panes.iter().skip(1).any(|p| *p == pane) {
             commands.extend([
+                format!("[con_id={node}] move container to workspace current"),
                 format!("[con_id={node}] fullscreen disable"),
                 format!("[con_id={node}] floating disable"),
                 format!("[con_id={node}] move container to output {lower}"),
@@ -836,19 +843,14 @@ pub(crate) fn place_surface_timed(
         None => Vec::new(),
     };
     let mut commands = restore;
-    if let Some(game) = game.filter(|p| p.global || thor_pair(displays)) {
+    if let Some(game) = game.filter(|p| p.global || watched_stack(displays).is_some()) {
         let candidate = match select_focus_target(&tree, pids, shell_pids) {
             FocusTarget::Window(c) => c,
             _ => return Err("no unique game window for overlay".into()),
         };
         let main = displays.iter().find(|d| d.main).ok_or("no main display")?;
-        let x = if game.global {
-            displays.iter().map(|d| d.x).min().unwrap_or(main.x)
-        } else {
-            main.x
-        };
-        // A global fullscreen container hides all other containers. Preserve
-        // the same game rectangle while allowing an overlay above its upper pane.
+        // Keep the game at its assigned size and position without fullscreen
+        // covering an overlay (or holding the game on its previous output).
         commands.extend([
             format!("[con_id={}] fullscreen disable", candidate.node_id),
             format!("[con_id={}] floating enable", candidate.node_id),
@@ -858,7 +860,7 @@ pub(crate) fn place_surface_timed(
             ),
             format!(
                 "[con_id={}] move absolute position {} px {} px",
-                candidate.node_id, x, main.y
+                candidate.node_id, main.x, main.y
             ),
         ]);
     }
@@ -876,18 +878,13 @@ pub(crate) fn place_surface_timed(
             format!("[con_id={shell}] move container to workspace current"),
             format!("[con_id={shell}] fullscreen disable"),
             format!("[con_id={shell}] floating disable"),
+        ]);
+        // Release the pane's fullscreen before Stage moves into its workspace.
+        commands.extend(pane_commands);
+        commands.extend([
             format!("[con_id={shell}] move container to output {}", origin.name),
             format!("[con_id={shell}] fullscreen enable"),
         ]);
-        // The lower pane's window, then focus back on the shell's own window:
-        // the shell takes controller input while one of its windows has focus.
-        // Release the pane's fullscreen before Stage moves into its workspace.
-        let end = commands.len() - 2;
-        let (release, move_panes): (Vec<_>, Vec<_>) = pane_commands
-            .into_iter()
-            .partition(|c| c.ends_with(" disable"));
-        commands.splice(end..end, release);
-        commands.extend(move_panes);
         commands.push(format!("[con_id={shell}] focus"));
         commands.extend(
             power
@@ -1534,9 +1531,9 @@ fi
         let batches = std::fs::read_to_string(dir.path().join("batches")).unwrap();
         assert_eq!(
             batches.lines().next().unwrap(),
-            "output DSI-2 power on; output DSI-1 power on"
+            "output DSI-2 position 0 0; output DSI-1 position 0 480; output DSI-2 power on; output DSI-1 power on"
         );
-        assert_eq!(batches.lines().nth(1).unwrap(), "[con_id=10] move container to workspace current; [con_id=10] fullscreen disable; [con_id=10] floating disable; [con_id=11] fullscreen disable; [con_id=11] floating disable; [con_id=10] move container to output DSI-2; [con_id=10] fullscreen enable; [con_id=11] move container to output DSI-1; [con_id=11] fullscreen enable; [con_id=10] focus");
+        assert_eq!(batches.lines().nth(1).unwrap(), "[con_id=10] move container to workspace current; [con_id=10] fullscreen disable; [con_id=10] floating disable; [con_id=11] move container to workspace current; [con_id=11] fullscreen disable; [con_id=11] floating disable; [con_id=11] move container to output DSI-1; [con_id=11] fullscreen enable; [con_id=10] move container to output DSI-2; [con_id=10] fullscreen enable; [con_id=10] focus");
         assert!(!batches.contains("power off"), "{batches}");
         // The pane window does not count as the shell's own window.
         assert_eq!(
@@ -1567,7 +1564,10 @@ fi
         assert_eq!(facts[0].id, "DSI-2");
         let batches = std::fs::read_to_string(dir.path().join("batches")).unwrap();
         assert_eq!(batches.lines().count(), 2, "{batches}");
-        assert_eq!(batches.lines().next().unwrap(), "output DSI-2 power on");
+        assert_eq!(
+            batches.lines().next().unwrap(),
+            "output DSI-2 position 0 0; output DSI-1 position 0 480; output DSI-2 power on"
+        );
         assert_eq!(batches.lines().nth(1).unwrap(), "[con_id=10] move container to workspace current; [con_id=10] fullscreen disable; [con_id=10] floating disable; [con_id=10] move container to output DSI-2; [con_id=10] fullscreen enable; [con_id=10] focus; output DSI-1 power off");
         assert!(!batches.contains(" global"), "{batches}");
         assert!(!batches.contains("resize set"), "{batches}");
@@ -1675,7 +1675,7 @@ fi
         )
         .unwrap();
         assert_eq!(std::fs::read_to_string(dir.path().join("batches")).unwrap(),
-            "output DSI-2 power on; [con_id=20] move container to workspace current; [con_id=20] fullscreen disable; [con_id=20] floating disable; [con_id=20] move container to output DSI-2; [con_id=20] fullscreen enable; [con_id=20] opacity 1; [con_id=20] focus; output DSI-1 power off\n");
+            "output DSI-2 position 0 0; output DSI-1 position 0 480; output DSI-2 power on; [con_id=20] move container to workspace current; [con_id=20] fullscreen disable; [con_id=20] floating disable; [con_id=20] move container to output DSI-2; [con_id=20] fullscreen enable; [con_id=20] opacity 1; [con_id=20] focus; output DSI-1 power off\n");
     }
 
     #[test]
@@ -1829,6 +1829,8 @@ fi
         assert_eq!(
             commands.lines().collect::<Vec<_>>(),
             vec![
+                "output DSI-2 position 0 0",
+                "output DSI-1 position 0 480",
                 "output DSI-2 power on",
                 "output DSI-1 power on",
                 "[con_id=20] move container to workspace current",
@@ -1838,6 +1840,8 @@ fi
                 "[con_id=20] fullscreen enable global",
                 "[con_id=20] opacity 1",
                 "[con_id=20] focus",
+                "output DSI-2 position 0 0",
+                "output DSI-1 position 0 480",
                 "output DSI-2 power on",
                 "[con_id=20] move container to workspace current",
                 "[con_id=20] fullscreen disable",
@@ -1898,37 +1902,91 @@ fi
     }
 
     #[test]
-    fn thor_roles_swap_catalog_stacked_game_single_game_and_overlay() {
-        let ds = parse_displays(&thor_facts("1080x1920@120Hz")).unwrap();
-        let active = outputs(&["DSI-2", "DSI-1"]);
-        for (order, main, other, width) in [
-            (DisplayOrder::Configured, "DSI-2", "DSI-1", 1920),
-            (DisplayOrder::Swapped, "DSI-1", "DSI-2", 1240),
-        ] {
-            let effective = order.displays(ds.clone(), Some(&active));
-            assert_eq!(surface_rectangles(&effective, None)[0].id, main);
-            assert_eq!(lower_output(&effective, &active).as_deref(), Some(other));
-            let stacked = choose(Some(&system()), &runner(), &effective).unwrap();
-            assert!(stacked.global);
-            assert_eq!((stacked.width, stacked.height), (1920, 2160));
-            assert_eq!(stacked.outputs, [main, other]);
-            assert_eq!(effective.iter().find(|d| d.main).unwrap().y, 0);
-            assert_eq!(overlay_display(&effective, &stacked).unwrap().name, main);
-            let single = choose(None, &runner(), &effective).unwrap();
-            assert_eq!(single.outputs, [main]);
-            assert_eq!(single.width, width);
-            assert_eq!(overlay_display(&effective, &single).unwrap().name, other);
+    fn watched_stack_swaps_surface_and_game_placement() {
+        let mut ds = displays();
+        ds[0].name = "DP-1".into();
+        ds[1].name = "HDMI-A-1".into();
+        let active = r#"[{"name":"DP-1","active":true},{"name":"HDMI-A-1","active":true}]"#;
+        for equal in [true, false] {
+            if !equal {
+                (ds[1].x, ds[1].width, ds[1].height) = (40, 560, 360);
+                ds[1].mode = "560x360@60Hz".into();
+            }
+            for (order, main, other, lower_y) in [
+                (DisplayOrder::Configured, &ds[0], &ds[1], 480),
+                (DisplayOrder::Swapped, &ds[1], &ds[0], ds[1].height as i32),
+            ] {
+                let effective = order.displays(ds.clone(), Some(active)).unwrap();
+                assert_eq!(surface_rectangles(&effective, None)[0].id, main.name);
+                assert_eq!(
+                    lower_output(&effective, active).as_deref(),
+                    Some(other.name.as_str())
+                );
+                let single = choose(None, &runner(), &effective).unwrap();
+                assert_eq!(single.outputs, [main.name.clone()]);
+                assert_eq!(
+                    surface_rectangles(&effective, Some(&single))[0].id,
+                    other.name
+                );
+                let stacked = choose(Some(&system()), &runner(), &effective).unwrap();
+                assert_eq!(stacked.layout.as_deref(), Some("Top/Bottom"));
+                if equal {
+                    assert!(stacked.global);
+                    assert_eq!((stacked.width, stacked.height), (640, 960));
+                    assert_eq!(stacked.outputs, [main.name.clone(), other.name.clone()]);
+                    assert_eq!(
+                        surface_rectangles(&effective, Some(&stacked))[0].id,
+                        main.name
+                    );
+                } else {
+                    assert_eq!(
+                        stacked,
+                        Placement {
+                            layout: stacked.layout.clone(),
+                            ..single
+                        }
+                    );
+                }
+                let commands = game_commands(&effective, &stacked, 20, true).unwrap();
+                assert!(commands.contains(&format!("output {} position {} 0", main.name, main.x)));
+                assert!(commands.contains(&format!(
+                    "output {} position {} {lower_y}",
+                    other.name, other.x
+                )));
+                assert!(commands.contains(&format!(
+                    "[con_id=20] move container to output {}",
+                    main.name
+                )));
+            }
         }
-        for name in ["DSI-2", "DSI-1"] {
-            let effective = DisplayOrder::Swapped.displays(ds.clone(), Some(&outputs(&[name])));
-            assert_eq!(surface_rectangles(&effective, None)[0].id, name);
-            assert_eq!(lower_output(&effective, &outputs(&[name])), None);
-            assert!(
-                !choose(Some(&system()), &runner(), &effective)
-                    .unwrap()
-                    .global
-            );
+        for d in &ds {
+            let active = serde_json::json!([{ "name": d.name, "active": true }]).to_string();
+            assert!(!both_active(&ds, watched_stack(&ds).unwrap(), &active));
+            let configured = DisplayOrder::Configured
+                .displays(ds.clone(), Some(&active))
+                .unwrap();
+            let swapped = DisplayOrder::Swapped
+                .displays(ds.clone(), Some(&active))
+                .unwrap();
+            assert_eq!(swapped, configured);
+            assert_eq!(surface_rectangles(&swapped, None)[0].id, d.name);
+            assert_eq!(lower_output(&swapped, &active), None);
+            assert!(!choose(Some(&system()), &runner(), &swapped).unwrap().global);
         }
+        let mut extra = ds[1].clone();
+        extra.name = "VIRTUAL-1".into();
+        ds.push(extra);
+        assert!(watched_stack(&ds).is_none());
+        ds[2].unwatched = true;
+        assert!(both_active(&ds, watched_stack(&ds).unwrap(), active));
+        assert_eq!(
+            DisplayOrder::Swapped
+                .displays(ds.clone(), Some(active))
+                .unwrap()[2],
+            ds[2]
+        );
+        ds[1].unwatched = true;
+        assert!(watched_stack(&ds).is_none());
     }
 
     #[test]
@@ -1939,10 +1997,13 @@ fi
             dir.path().join("tree"),
             r#"{"nodes":[{"id":10,"pid":100,"name":"Velvet"},{"id":11,"pid":100,"name":"korri-pane:floor"},{"id":20,"pid":200,"app_id":"game"}]}"#,
         ).unwrap();
-        let ds = DisplayOrder::Configured.toggled().displays(
-            parse_displays(&thor_facts("1080x1920@120Hz")).unwrap(),
-            Some(&outputs(&["DSI-2", "DSI-1"])),
-        );
+        let ds = DisplayOrder::Configured
+            .toggled()
+            .displays(
+                parse_displays(&thor_facts("1080x1920@120Hz")).unwrap(),
+                Some(&outputs(&["DSI-2", "DSI-1"])),
+            )
+            .unwrap();
         let shell = [100].into_iter().collect();
         let game = [200].into_iter().collect();
         let batches = || std::fs::read_to_string(dir.path().join("batches")).unwrap();
@@ -1966,14 +2027,15 @@ fi
             let last = placed.lines().last().unwrap();
             assert!(last.contains("output DSI-2 position 0 1080; output DSI-1 position 340 0"));
             assert!(last.contains("[con_id=20] move container to output DSI-1"));
-            assert_eq!(last.contains("fullscreen enable global"), system.is_some());
+            assert!(!last.contains("fullscreen enable global"));
             assert!(last.contains("[con_id=20] focus"));
             let overlay = place_surface(&control, &ds, Some(&p), &game, &shell, None).unwrap();
-            assert_eq!(
-                overlay[0].id,
-                if system.is_some() { "DSI-1" } else { "DSI-2" }
-            );
-            assert!(batches().ends_with("[con_id=10] focus\n"));
+            assert_eq!(overlay[0].id, "DSI-2");
+            let presented = batches();
+            let last = presented.lines().last().unwrap();
+            assert!(last.contains("[con_id=20] resize set width 1240 px height 1080 px"));
+            assert!(last.contains("[con_id=20] move absolute position 340 px 0 px"));
+            assert!(last.ends_with("[con_id=10] focus"));
         }
     }
 
