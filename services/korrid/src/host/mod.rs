@@ -1706,6 +1706,13 @@ impl HostRuntime {
         .map_err(|e| e.to_string())?
     }
 
+    /// The input-seat link was lost; only a korrid restart reconnects it.
+    pub(crate) fn input_coordination_lost(&self) -> bool {
+        self.input_coordinator
+            .as_ref()
+            .is_some_and(|coordinator| coordinator.is_fenced())
+    }
+
     pub(crate) async fn wake_displays(&self) -> Result<(), String> {
         let runtime = self.clone();
         tokio::task::spawn_blocking(move || {

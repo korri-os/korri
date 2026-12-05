@@ -101,6 +101,9 @@ impl SeatCoordinator {
                         Ok(reply)
                     });
                     let failed = result.is_err();
+                    if let Err(error) = &result {
+                        eprintln!("korrid: input coordinator exchange failed: {error}");
+                    }
                     if let Some((_, response)) = command {
                         let _ = response.send(result);
                     }
@@ -156,6 +159,9 @@ impl SeatCoordinator {
     }
     pub(crate) fn fence(&self) {
         self.fenced.store(true, Ordering::SeqCst);
+    }
+    pub(crate) fn is_fenced(&self) -> bool {
+        self.fenced.load(Ordering::SeqCst)
     }
     pub(crate) fn subscribe(&self) -> Result<(SeatReply, broadcast::Receiver<SeatReply>), String> {
         self.ready()?;
