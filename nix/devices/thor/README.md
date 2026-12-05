@@ -67,10 +67,9 @@ switch still work.
 
 ## Manually update the internal system
 
-**Every write to internal UFS needs explicit owner approval for that run.
-The 2026-11-18 approval covered that one install only. Never turn this into
-an automated internal-storage update path.** Coordinate with other workers
-before any write.
+An update of the internal system needs no per-run owner approval (owner
+decision, 2026-12-05). **Never turn this into an automated internal-storage
+update path.** Coordinate with other workers before any write.
 
 Build and sign on Zao or the configured builders, never on the handheld.
 Before copying or changing anything, check on the device, read-only:
