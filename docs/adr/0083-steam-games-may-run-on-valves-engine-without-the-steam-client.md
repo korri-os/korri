@@ -280,7 +280,8 @@ The owner chose to stop fixing the FHS one library at a time.
   one more artifact, and the runner must pick it by the chosen Proton. That
   choice is not built while there is one Proton.
 
-Built in plugins `71c7e9e` (release `build-71c7e9e72c70-steam-engine-18`);
+Built in plugins `71c7e9e` and `dbf18a2` (release
+`build-dbf18a249f78-steam-engine-18`);
 `plugins/steam/engine/RUNTIME-SPIKE.md` holds the evidence. Measured on
 Thor, 2026-12-05, before the change shipped: pressure-vessel
 starts inside the FHS's bubblewrap; GL (Mesa 26.2.3, Adreno 740) and Vulkan
