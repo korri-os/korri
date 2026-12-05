@@ -1032,6 +1032,38 @@ esac
     }
 }
 
+/// #644: on a device with one display, the launch's display fact is the live
+/// output that korrid read from Sway (`compositor_focus::launch_display`),
+/// not the configured KORRID_DISPLAYS mode. aka's output kept a stream's
+/// 2448x1848 while its configuration said 1920x1080.
+#[test]
+fn a_one_display_launch_takes_the_live_output_not_the_configured_mode() {
+    let game = DiscoveredGame::new();
+    let configured = crate::host::display_placement::parse_displays(
+        r#"[{"name":"HDMI-A-1","main":true,"unwatched":true,"mode":"1920x1080@60Hz","x":0,"y":0,"width":1920,"height":1080,"touch":null,"transform":"normal"}]"#,
+    )
+    .unwrap();
+    let live = PluginDisplay {
+        width: 2448,
+        height: 1848,
+    };
+    let launch = launch_route_on(
+        game.root.path(),
+        &game.snapshot,
+        &game.registry,
+        &game.route,
+        None,
+        Some(live.clone()),
+        None,
+        "f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9",
+        Some(configured),
+    )
+    .unwrap();
+    let composition: LaunchComposition = serde_json::from_str(&launch.command[4]).unwrap();
+    let display = composition.display.unwrap();
+    assert_eq!((display.width, display.height), (live.width, live.height));
+}
+
 /// A launch option (a modifier) the person turned on but no plugin here
 /// provides is one to set up, not a missing runner.
 #[test]
