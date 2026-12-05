@@ -200,6 +200,7 @@ assert c.boot.resumeDevice == "/dev/disk/by-label/THOR_ROOT";
 assert builtins.elem "resume_offset=1177600" c.boot.kernelParams;
 assert c.systemd.sleep.settings.Sleep.SuspendState == "mem";
 assert c.systemd.services ? korri-sleep-audio;
+assert c.systemd.services.systemd-suspend-then-hibernate.environment.SYSTEMD_SLEEP_FREEZE_USER_SESSIONS == "false";
 assert c.systemd.services.korrid.environment.KORRID_SLEEP_STATES == ''["deep sleep","hibernation"]'';
 assert builtins.any (s: s.device == "/var/lib/swapfile") c.swapDevices;
 # ADR 0094: the battery driver's capacity events are verified.

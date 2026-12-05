@@ -267,7 +267,7 @@ pub(crate) fn start(state: crate::AppState) {
     let effect = Effect::from_states(&states);
     state.idle_power.set_sleeps(effect.sleeps());
     if effect.sleeps() {
-        tokio::spawn(watch_wake(state.idle_power.clone()));
+        tokio::spawn(watch_wake(state.clone()));
     }
     tokio::spawn(async move {
         let mut power = crate::battery::power();
@@ -399,10 +399,12 @@ async fn act_on(bus: &zbus::Connection, effect: Effect) -> zbus::Result<()> {
     .map_err(|_| zbus::Error::Failure(format!("{effect:?} timed out")))?
 }
 
-/// Restart the idle countdown after every wake, whatever put the device to
-/// sleep: this timer, the lid, the power key or a Sleep action.
+/// After every wake, whatever put the device to sleep (this timer, the lid,
+/// the power key or a Sleep action): restart the idle countdown and light the
+/// displays. logind takes the power key, so no input reaches the compositor
+/// to end display idle, and the person sees what was on screen (ADR 0100).
 #[cfg(target_os = "linux")]
-async fn watch_wake(idle: Arc<IdlePower>) {
+async fn watch_wake(state: crate::AppState) {
     use futures::StreamExt;
     loop {
         let result: zbus::Result<()> = async {
@@ -418,7 +420,12 @@ async fn watch_wake(idle: Arc<IdlePower>) {
             while let Some(message) = signals.next().await {
                 let going: bool = message.body().deserialize()?;
                 if !going {
-                    idle.woke();
+                    state.idle_power.woke();
+                    if let crate::ServerMode::Host(host) = &state.mode {
+                        if let Err(error) = host.wake_displays().await {
+                            eprintln!("korrid wake: display wake failed: {error}");
+                        }
+                    }
                 }
             }
             Ok(())

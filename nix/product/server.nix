@@ -92,6 +92,19 @@ in
       }
     ];
 
+    # systemd-sleep freezes user.slice through the cgroup freezer before
+    # sleeping and thaws it after. On the Thor (2026-12-04) the thaw also
+    # thawed korri-shell, which korrid had frozen behind a running game;
+    # korrid then fenced input coordination and the controller stopped
+    # reaching the game. The kernel freezes every task for sleep anyway, so
+    # skip systemd's extra freeze.
+    systemd.services.systemd-suspend.environment.SYSTEMD_SLEEP_FREEZE_USER_SESSIONS =
+      lib.mkIf sleeps.deep "false";
+    systemd.services.systemd-suspend-then-hibernate.environment.SYSTEMD_SLEEP_FREEZE_USER_SESSIONS =
+      lib.mkIf sleeps.deep "false";
+    systemd.services.systemd-hibernate.environment.SYSTEMD_SLEEP_FREEZE_USER_SESSIONS =
+      lib.mkIf sleeps.deep "false";
+
     # Sleep (ADR 0100): deep sleep, then hibernation after 3 hours or sooner
     # when systemd sees the battery run low.
     systemd.sleep.settings.Sleep = lib.mkIf sleeps.deep (
