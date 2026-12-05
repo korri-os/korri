@@ -209,6 +209,12 @@ pub struct PluginLaunchOutput {
     /// adapter (ADR 0102) knows only at compose whether it can translate.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diagnostics: Vec<PluginSettingsDiagnostic>,
+    /// ADR 0102: the shared setting paths, from `PluginComposeInput.
+    /// sharedSettings`, that this modifier translated into the plan. korrid
+    /// then drops the runner's "not supported" warning for them; it counts
+    /// only paths the modifier was given.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub applied_settings: Vec<String>,
 }
 
 /// The compositor's logical output size, after transform and scaling.
@@ -670,6 +676,10 @@ pub struct LaunchComposition {
     /// `PluginComposeInput.game`, computed by korrid before preparation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game: Option<PluginGameFacts>,
+    /// The runner's "not supported" warnings for `shared_settings`, shown
+    /// after composition for each path no modifier applied.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending_warnings: Vec<super::typed_settings::LaunchWarning>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -774,6 +784,7 @@ fn default_launch(input: &PluginLaunchInput) -> Result<PluginLaunchOutput, Strin
         ini_updates: Vec::new(),
         save_locations: Vec::new(),
         diagnostics: Vec::new(),
+        applied_settings: Vec::new(),
     })
 }
 
@@ -1047,6 +1058,15 @@ fn prepare_with_diagnostics(
         &package.display().to_string(),
         &redaction,
     );
+    // Only a modifier reports what it applied of the shared settings.
+    plan.applied_settings.clear();
+    let given: std::collections::BTreeSet<String> =
+        crate::config::cascade::leaves(&composition.shared_settings)
+            .0
+            .into_iter()
+            .map(|(path, _)| path)
+            .collect();
+    let mut applied = std::collections::BTreeSet::new();
     merge_place_values(&mut plan, composition);
     validate_plan(&plan, &input.account_root, &input.save_root)?;
     redaction.add_env(plan.env.values().cloned());
@@ -1136,6 +1156,11 @@ fn prepare_with_diagnostics(
             ),
             cause: Some(crate::FailureCause::LaunchOptionNeedsSetup),
         })?;
+        applied.extend(
+            std::mem::take(&mut plan.applied_settings)
+                .into_iter()
+                .filter(|path| given.contains(path)),
+        );
         warnings.extend(diagnostics_warnings(
             std::mem::take(&mut plan.diagnostics),
             &modifier.modifier_id,
@@ -1153,6 +1178,15 @@ fn prepare_with_diagnostics(
             &mut plan.save_locations,
         );
     }
+    // ADR 0057 and 0102: the runner's "not supported" warning stands only
+    // for a value no modifier applied.
+    warnings.extend(
+        composition
+            .pending_warnings
+            .iter()
+            .filter(|warning| !applied.contains(&warning.setting))
+            .cloned(),
+    );
     redaction.add_env(plan.env.values().cloned());
     let (temporary_toml, temporary_ini) = if let Some(persistent) = composition.persistent.as_ref()
     {
@@ -1811,7 +1845,8 @@ mod modifier_ini_tests {
           return { ...input.plan,
             iniUpdates: [...(input.plan.iniUpdates ?? []), { path: input.game.files[0].path,
               content: "[/Script/Engine.GameUserSettings]\nbUseVSync=" + (vsync ? "True" : "False") + "\n" }],
-            diagnostics: [{ code: "rounded", severity: "warning", message: "applying 50%", path: ["video", "render-scale"] }] }
+            diagnostics: [{ code: "rounded", severity: "warning", message: "applying 50%", path: ["video", "render-scale"] }],
+            appliedSettings: ["video.vsync", "video.render-scale"] }
         },
       }
     "#;
@@ -1978,6 +2013,40 @@ mod modifier_ini_tests {
         );
     }
 
+    /// ADR 0057: the runner's "not supported" warning stands only for a
+    /// shared value no modifier applied. A path the modifier was not given
+    /// does not count.
+    #[test]
+    fn a_shared_value_an_adapter_applied_has_no_runner_warning() {
+        let game = fixture(RUNNER);
+        let mut composition =
+            game.composition(json!({"video": {"vsync": true, "fps-limit": 30}}), None);
+        let pending = |setting: &str| super::super::typed_settings::LaunchWarning {
+            setting: setting.into(),
+            runner_id: "@test:runner/runner".into(),
+            build: "runner".into(),
+            message: "not supported by @test:runner/runner".into(),
+        };
+        composition.pending_warnings = vec![pending("video.vsync"), pending("video.fps-limit")];
+        let prepared = game.prepare(&composition).unwrap();
+        let mut shown: Vec<_> = prepared
+            .warnings
+            .iter()
+            .map(|w| (w.setting.as_str(), w.runner_id.as_str()))
+            .collect();
+        shown.sort();
+        // vsync was applied; fps-limit was not; render-scale was claimed but
+        // never given, and only the adapter's own warning names it.
+        assert_eq!(
+            shown,
+            [
+                ("video.fps-limit", "@test:runner/runner"),
+                ("video.render-scale", "@test:engine/engine"),
+            ]
+        );
+        assert!(prepared.plan.applied_settings.is_empty());
+    }
+
     #[test]
     fn modifier_ini_updates_meet_the_runner_rules() {
         let game = fixture(RUNNER);
@@ -2077,6 +2146,19 @@ mod modifier_ini_tests {
         assert_eq!(
             serde_json::to_value(&check.untranslated).unwrap(),
             json!({"video": {"vsync": true, "fps-limit": 30}})
+        );
+        let mut deferred: Vec<_> = check
+            .untranslated_warnings
+            .iter()
+            .map(|w| (w.setting.as_str(), w.message.as_str()))
+            .collect();
+        deferred.sort();
+        assert_eq!(
+            deferred,
+            [
+                ("video.fps-limit", "not supported by @test:runner/runner"),
+                ("video.vsync", "not supported by @test:runner/runner"),
+            ]
         );
     }
 

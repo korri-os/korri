@@ -960,6 +960,7 @@ mod tests {
             ini_updates: vec![],
             save_locations: vec![],
             diagnostics: vec![],
+            applied_settings: vec![],
         }
     }
 

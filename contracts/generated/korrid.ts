@@ -1617,6 +1617,13 @@ export interface PluginLaunchOutput {
 	 * adapter (ADR 0102) knows only at compose whether it can translate.
 	 */
 	diagnostics?: PluginSettingsDiagnostic[];
+	/**
+	 * ADR 0102: the shared setting paths, from `PluginComposeInput.
+	 * sharedSettings`, that this modifier translated into the plan. korrid
+	 * then drops the runner's "not supported" warning for them; it counts
+	 * only paths the modifier was given.
+	 */
+	appliedSettings?: string[];
 }
 
 export interface PluginIniSection {

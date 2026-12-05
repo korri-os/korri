@@ -423,6 +423,22 @@ fn inspect_route(
     let Some(person) = person else {
         return Ok(RouteInspection::Unowned(warnings));
     };
+    // ADR 0102: an engine adapter among the modifiers may apply a shared
+    // value the runner does not support. Preparation shows the runner's
+    // warning for it only when no modifier applied it.
+    if !composition.modifiers.is_empty() {
+        let deferred: std::collections::BTreeSet<&str> = runner_check
+            .untranslated_warnings
+            .iter()
+            .map(|warning| warning.setting.as_str())
+            .collect();
+        warnings.retain(|warning| {
+            !(warning.runner_id == route.runner_id
+                && deferred.contains(warning.setting.as_str())
+                && warning.message == format!("not supported by {}", route.runner_id))
+        });
+        composition.pending_warnings = runner_check.untranslated_warnings;
+    }
     let account_root = crate::saves::account_root(root, person).map_err(error)?;
     let settings = folded.settings.clone();
     let input = PluginLaunchInput {

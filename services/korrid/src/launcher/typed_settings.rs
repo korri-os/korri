@@ -30,6 +30,10 @@ pub struct SettingsCheck {
     /// They reach the launch's engine adapters (ADR 0102); only a runner
     /// check fills this.
     pub untranslated: HashMap<String, LaunchSettingValue>,
+    /// The "not supported by" warnings of `untranslated`, also in
+    /// `warnings`. An engine adapter may still apply these values, so a
+    /// launch with modifiers shows them only when none did.
+    pub untranslated_warnings: Vec<LaunchWarning>,
 }
 
 /// Validate the resolved nested tree and remove only error paths. Warnings do
@@ -124,6 +128,12 @@ fn validate_with_description(
                             &path,
                             Some(value.clone()),
                         );
+                        check.untranslated_warnings.push(LaunchWarning {
+                            setting: path.clone(),
+                            runner_id: id.into(),
+                            build: build.into(),
+                            message: format!("not supported by {id}"),
+                        });
                     }
                     Some(format!("not supported by {id}"))
                 }
