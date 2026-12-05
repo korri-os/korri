@@ -313,7 +313,7 @@ fn manifest_unavailable() -> RpcFailure {
 fn manifest_unreadable() -> RpcFailure {
     RpcFailure::new(
         "LudusaviManifestUnreadable",
-        "Korri cannot read its copy of the Ludusavi manifest. Rescan the library to download it again.",
+        "Korri cannot read its copy of the Ludusavi manifest.",
     )
 }
 
