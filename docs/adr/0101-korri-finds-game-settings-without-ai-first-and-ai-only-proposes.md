@@ -14,12 +14,21 @@ library, so Korri uses three routes that need no AI:
   registry locations and tags each one `save` or `config`.
 - Engine adapters, such as Unreal's `GameUserSettings.ini` or Unity's
   preferences, cover every game on one engine at once.
-- Diff watching compares a game's config locations before and after a person
-  changes a setting in the game's own menu.
+- Diff watching compares a game's config locations before and after every
+  session. It asks the person about changed keys that are not mapped yet.
+  There is no separate learning mode.
+
+korrid downloads the Ludusavi manifest and checks for updates with its ETag.
 
 An AI "auto configure" action reads what these routes found, the device's
-hardware and the web. It proposes changes, and the person accepts or rejects
-them. It never applies a change by itself.
+hardware and the web. It may propose settings maps, values for this device,
+fixes to the save/config split, and launch options (arguments, environment
+variables, Proton version). The person accepts or rejects each proposal. It
+never applies a change by itself.
+
+An accepted settings map describes the game, not the device. It applies on
+every device of the owner and for every person on them. Values stay per
+device (ADR 0056).
 
 To restore one-launch values (ADR 0056), Korri overlays or snapshots only the
 config locations that a manifest names. ADR 0015 stays as it is: a mount

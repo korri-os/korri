@@ -27,5 +27,7 @@ approval digest or the root-owned plugin registry for that file.
 
 - The plugin signature and permission checks stay in force for plugins.
   This decision adds a second way in; it does not weaken plugins.
-- The file's format, location, and who may write it are not decided yet.
-  They need real cases (AGENTS.md, schema guard).
+- The owner and family members may add a loose file, as they may install
+  plugins (ADR 0077).
+- The file's format and location are not decided yet. They need real cases
+  (AGENTS.md, schema guard).
