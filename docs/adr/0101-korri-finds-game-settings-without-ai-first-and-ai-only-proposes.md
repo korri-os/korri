@@ -30,6 +30,12 @@ An accepted settings map describes the game, not the device. It applies on
 every device of the owner and for every person on them. Values stay per
 device (ADR 0056).
 
+**Owner decision, 2026-12-04:** settings maps wait for library sync. A map
+lives in the game's entry in `catalog/library.yaml` (ADR 0100), which does
+not sync between devices yet (ADR 0018). Until library sync exists, a map
+applies only on the device where it was accepted. Korri adds no second,
+synced place for maps.
+
 To restore one-launch values (ADR 0056), Korri overlays or snapshots only the
 config locations that a manifest names. ADR 0015 stays as it is: a mount
 view, not a private home.
