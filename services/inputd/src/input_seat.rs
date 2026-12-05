@@ -601,6 +601,13 @@ impl<B: SeatBackend> SeatRuntime<B> {
             self.feedback.push(event);
         }
     }
+    /// The receiver itself stood still (the kernel froze it for sleep), so no
+    /// source could report: every source's silence starts again at `now_ms`.
+    pub fn restart_source_silence(&mut self, now_ms: u64) {
+        for source in self.sources.values_mut() {
+            source.last_event_ms = now_ms;
+        }
+    }
     pub fn expire_stale(&mut self, now_ms: u64) -> Result<usize, String> {
         let keys: Vec<_> = self
             .sources

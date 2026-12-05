@@ -1153,3 +1153,30 @@ fn viewer_session_keeps_attached_local_seats_for_forwarding() {
         vec![std::path::PathBuf::from("/dev/input/event1")]
     );
 }
+
+#[test]
+fn a_receiver_stall_restarts_source_silence_instead_of_expiring_sources() {
+    let (mut runtime, probe) = runtime(4);
+    begin(&mut runtime);
+    runtime.accept(
+        &envelope(&frame_state(0, GamepadState::neutral()), TOKEN),
+        0,
+    );
+    runtime.accept(&envelope(&frame_state(0, HELD), TOKEN), 0);
+    // Frozen for sleep: the next turn comes long after the source's timeout.
+    runtime.restart_source_silence(STALE_SOURCE_TIMEOUT_MS + 1_850);
+    assert_eq!(
+        runtime
+            .expire_stale(STALE_SOURCE_TIMEOUT_MS + 1_850)
+            .unwrap(),
+        0
+    );
+    assert_ne!(probe.state(1), GamepadState::neutral());
+    // A source that then stays silent still expires.
+    assert_eq!(
+        runtime
+            .expire_stale(2 * STALE_SOURCE_TIMEOUT_MS + 1_850)
+            .unwrap(),
+        1
+    );
+}

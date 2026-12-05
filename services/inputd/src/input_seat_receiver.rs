@@ -245,8 +245,13 @@ fn run(options: Options) -> Result<(), String> {
                 return Err(last("poll"));
             }
             let now = monotonic_ms();
-            if let Some(value) = coordinator.as_mut() {
-                value.last_request_ms = forgive_stall(last_turn_ms, now, value.last_request_ms);
+            // The coordinator and the sources could not reach a receiver the
+            // kernel had frozen; their silence starts again now.
+            if stalled(last_turn_ms, now) {
+                if let Some(value) = coordinator.as_mut() {
+                    value.last_request_ms = now;
+                }
+                runtime.restart_source_silence(now);
             }
             last_turn_ms = now;
             // A failed coordinator retires every producer, but NOT the session.
@@ -770,17 +775,13 @@ fn chgrp(path: &Path, gid: u32) -> Result<(), String> {
     }
 }
 
-/// A turn of this loop takes about 20 ms. A gap of a whole coordinator
-/// timeout means this process stood still, as it does while the kernel
-/// freezes tasks for sleep (CLOCK_MONOTONIC keeps counting through device
-/// suspend and resume). The coordinator could not ask during that time, so
-/// its silence starts again now instead of counting as a lost coordinator.
-fn forgive_stall(last_turn_ms: u64, now_ms: u64, last_request_ms: u64) -> u64 {
-    if now_ms.saturating_sub(last_turn_ms) >= COORDINATOR_TIMEOUT_MS {
-        now_ms
-    } else {
-        last_request_ms
-    }
+/// A turn of this loop takes about 20 ms. A turn of half a second or more
+/// means this process stood still, as it does while the kernel freezes tasks
+/// for sleep (CLOCK_MONOTONIC keeps counting through device suspend and
+/// resume, 1.85 s on the Thor). Shorter than any peer timeout here.
+const STALL_MS: u64 = 500;
+fn stalled(last_turn_ms: u64, now_ms: u64) -> bool {
+    now_ms.saturating_sub(last_turn_ms) >= STALL_MS
 }
 
 #[cfg(test)]
@@ -788,19 +789,11 @@ mod stall_tests {
     use super::*;
 
     #[test]
-    fn a_stalled_receiver_forgives_the_coordinator_silence() {
-        // The receiver itself stood still past a whole timeout: start again.
-        assert_eq!(
-            forgive_stall(1_000, 1_000 + COORDINATOR_TIMEOUT_MS, 900),
-            1_000 + COORDINATOR_TIMEOUT_MS
-        );
-        // Ordinary turns keep the coordinator's own clock, so a silent
-        // coordinator still times out.
-        assert_eq!(forgive_stall(1_000, 1_020, 900), 900);
-        assert_eq!(
-            forgive_stall(1_000, 1_000 + COORDINATOR_TIMEOUT_MS - 1, 0),
-            0
-        );
+    fn only_a_turn_longer_than_any_normal_one_is_a_stall() {
+        assert!(!stalled(1_000, 1_020));
+        assert!(!stalled(1_000, 1_000 + STALL_MS - 1));
+        assert!(stalled(1_000, 1_000 + 1_850));
+        const { assert!(STALL_MS < COORDINATOR_TIMEOUT_MS) };
     }
 }
 
