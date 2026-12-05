@@ -38,8 +38,8 @@ Read on main at `bd53e732d`.
   caches the image on the device, keyed by content hash.
 - Later views read the local copy. The copy still shows when the peer is
   offline.
-- The cache is bounded by a size cap, 512 MB by default on each device. When
-  the cap is reached, korrid removes the image that was shown least recently.
+- The cache is bounded by a fixed cap of 512 MiB on each device. When the
+  cap is reached, korrid removes the image that was shown least recently.
   The number is a starting value. No measurement backs it.
 - The surface still talks only to its own korrid. That korrid fetches from
   the peer over peer RPC (AGENTS.md).
@@ -73,16 +73,59 @@ Read on main at `bd53e732d`.
 
 ## Unresolved
 
-Do not invent these shapes. Extract them from a real producer or consumer, or
-ask the owner.
+**Resolved 2026-12-05** (issue #584). Each answer is extracted from an
+existing producer, consumer or treaty where one exists. Three names are new:
+the route `/peer-game-assets-object`, the folder `peer-blobs/` and the
+constant `PEER_ART_CACHE_CAP_BYTES`. The owner chose the folder
+`game-assets/peer-blobs/` on 2026-12-05. The route and constant names are
+modelled on `/peer-saves-object` and `blobs/`.
 
-- The peer RPC operation that lists a peer's facts and media for a game, and
-  its wire names.
-- The cache's location, its index format, and how it reports its size.
-- How a device notices that a peer's art changed: by content hash on each
-  list, or by some other signal.
-- How the cap is set on a device. It may be a setting, or a fixed value for
-  the first version.
+- **The operation that lists a peer's facts and media.** No new operation.
+  The existing `app.catalog.snapshot` already reaches every peer. Its `Game`
+  gains four optional fields, copied with the names, serde attributes and
+  types of `LocalGame` (`services/korrid/src/launcher/types.rs`): `system`,
+  `systemId`, `coverAssetId` and `media` (`LocalGameMedia`). A holder fills
+  them from the same producers as its own library, in both modes: a brain in
+  `brain_local_catalog` from `local_games_with_cover_assets`, and a host from
+  the routes its catalog already resolved and, by playable id, from the
+  stored art (`launcher::stored_art`). A caller that is not the holder's owner
+  (a pass holder with the stream scope) gets no `coverAssetId` and no
+  `media`, as it gets no play statistics. Public ids (ADR 0090) are not
+  added: `SurfaceGame` has no field for them, and nothing on a device that
+  does not hold the game reads them.
+- **How the bytes move.** The existing request `app.game-assets.object`
+  (`GameAssetObjectRequest { assetId }`) on a new peer object route,
+  `POST /peer-game-assets-object`. It is the twin of `/peer-saves-object`: the
+  same signed envelope, authentication, nonce and replay guard. It accepts a
+  device of the holder's owner only, it is refused on `/peer-rpc`, and it
+  refuses every other request. The holder answers only an image that one of
+  its asset assignments names. The surface still names every image
+  `/game-assets/<asset id>` and reads it from its own korrid on
+  `/game-assets-object`, so the surface treaty does not change.
+- **The cache's location, index and size.** The cache keeps each image at
+  `<private state>/game-assets/peer-blobs/<sha256>.<png|jpg|webp>`, the
+  naming of `blobs/`. There is no index file: the modification time of a
+  blob is the time it was last shown, and each read updates it. A scan when
+  korrid opens the cache gives its size, and korrid then keeps the size in
+  memory (`PeerArtCache::size_bytes`).
+- **How a device notices that a peer's art changed.** By content hash, on
+  each list. An asset id is the image's SHA-256, so a changed image has a
+  new id. korrid keeps, in memory only, which peers listed which asset id in
+  their latest catalog. On a cache miss it reads the image from a reachable
+  peer in that list, and the cache checks the bytes against the id before
+  it keeps them. A peer with a live connection is asked first. A peer that
+  failed to give an image is not asked for it again for a short time.
+- **How the cap is set.** A fixed value in the first version:
+  `PEER_ART_CACHE_CAP_BYTES`, 512 MiB. There is no setting.
+- **How the device's own facts and the peers' facts combine on one card.**
+  Fact by fact, as ADR 0067 says. When the device holds the game, each fact
+  that its own copy has wins. The single-value facts that a held copy lacks
+  (system, cover) come from one peer copy: the first, in the card's order of
+  copies, that has any of them. Facts of different peers are not mixed. The
+  images are pooled from all peers, only when the device has no image of its
+  own. When only peers hold the game, the system and the cover come from the
+  copy that the card launches, and the images are pooled from every peer
+  copy.
 
 ## Considered options
 
