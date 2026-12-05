@@ -127,9 +127,15 @@ impl SeatCoordinator {
             .map_err(|_| "input coordinator is busy or unavailable")?;
         // A wait frozen for sleep can time out the moment it thaws; give the
         // coordinator thread one short awake window before fencing.
+        let clocks = super::input_seat::sleep_clocks();
         let reply = match recv
             .recv_timeout(REQUEST_TIMEOUT)
             .or_else(|error| match error {
+                // The system slept during this wait: the coordinator thread
+                // needs its whole exchange time again after thaw.
+                mpsc::RecvTimeoutError::Timeout if super::input_seat::slept_since(clocks) => {
+                    recv.recv_timeout(REQUEST_TIMEOUT)
+                }
                 mpsc::RecvTimeoutError::Timeout => recv.recv_timeout(Duration::from_millis(
                     super::input_seat::STALL_GRACE_MS as u64,
                 )),
@@ -137,10 +143,12 @@ impl SeatCoordinator {
             }) {
             Ok(Ok(reply)) => reply,
             Ok(Err(error)) => {
+                eprintln!("korrid: input coordinator request failed: {error}");
                 self.fence();
                 return Err(error);
             }
             Err(_) => {
+                eprintln!("korrid: input coordinator acknowledgement timed out");
                 self.fence();
                 return Err("input coordinator acknowledgement timed out".into());
             }

@@ -389,6 +389,23 @@ fn receive_success(fd: RawFd) -> Result<(), String> {
 /// The extra wait after a timeout; see `wait_ready`.
 pub(super) const STALL_GRACE_MS: i32 = 250;
 
+/// CLOCK_BOOTTIME and CLOCK_MONOTONIC now, in milliseconds. Only the first
+/// counts the time the system spent in sleep.
+pub(super) fn sleep_clocks() -> (i64, i64) {
+    let read = |clock| {
+        let mut time: libc::timespec = unsafe { std::mem::zeroed() };
+        unsafe { libc::clock_gettime(clock, &mut time) };
+        time.tv_sec * 1000 + time.tv_nsec / 1_000_000
+    };
+    (read(libc::CLOCK_BOOTTIME), read(libc::CLOCK_MONOTONIC))
+}
+
+/// The system slept since `start` (at least half a second of it).
+pub(super) fn slept_since(start: (i64, i64)) -> bool {
+    let now = sleep_clocks();
+    (now.0 - start.0) - (now.1 - start.1) >= 500
+}
+
 pub(super) fn wait_ready(fd: RawFd, events: i16, timeout_ms: i32) -> Result<(), String> {
     let mut descriptor = libc::pollfd {
         fd,
@@ -397,6 +414,7 @@ pub(super) fn wait_ready(fd: RawFd, events: i16, timeout_ms: i32) -> Result<(), 
     };
     let mut timeout = timeout_ms;
     let mut after_stall = false;
+    let clocks = sleep_clocks();
     loop {
         let result = unsafe { libc::poll(&mut descriptor, 1, timeout) };
         if result > 0 {
@@ -415,7 +433,13 @@ pub(super) fn wait_ready(fd: RawFd, events: i16, timeout_ms: i32) -> Result<(), 
                 // suspend and resume (1.85 s on the Thor). Give the peer a
                 // short awake window before calling the socket dead.
                 after_stall = true;
-                timeout = STALL_GRACE_MS;
+                // After a real sleep the peer thaws on its own schedule: give
+                // it the whole timeout again.
+                timeout = if slept_since(clocks) {
+                    timeout_ms
+                } else {
+                    STALL_GRACE_MS
+                };
                 continue;
             }
             return Err("input-seat socket operation timed out".into());
