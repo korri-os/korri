@@ -48,6 +48,12 @@ waits for korrid, as `cloud_pending` already does, and an upload that is
 separate from `exited`. The implied exit that the host adds when the shim is
 killed must then restore before it uploads.
 
+Saves follow the same routes. A Steam game without Steam Cloud uses the
+Ludusavi manifest's save paths as its save locations (ADR 0014); Steam
+Cloud games keep Steam Cloud alone, so two syncs never share files. A game
+added from the library uses Ludusavi's save paths when Ludusavi knows the
+game. Otherwise diff watching suggests paths and the person confirms them.
+
 A person adds a non-Steam game by picking its program file in Korri's UI.
 AI help with this may come later.
 
