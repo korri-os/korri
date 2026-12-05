@@ -40,8 +40,13 @@ config file.
 
 When Steam Cloud syncs a config file, Korri writes its values after Steam
 downloads the cloud copy and restores one-launch values before Steam uploads
-it. Whether the Steam engine (ADR 0083) exposes those two moments is not
-checked yet.
+it. The Steam engine host (ADR 0083) does not expose those two moments
+today: the game unit's shim sends `launched`, the host downloads, and the
+shim starts the game; on `exited` the host uploads at once. This needs two
+changes in the engine host and shim: a pause after the launch download that
+waits for korrid, as `cloud_pending` already does, and an upload that is
+separate from `exited`. The implied exit that the host adds when the shim is
+killed must then restore before it uploads.
 
 A person adds a non-Steam game by picking its program file in Korri's UI.
 AI help with this may come later.
