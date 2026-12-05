@@ -554,6 +554,9 @@ fn main() {
     // game's bubblewrap-enter is PID 1 of the unit's PID namespace, and the
     // kernel drops a default, unblocked SIGTERM sent to it. Every other
     // subcommand gets the mask it inherited back.
+    // plugin-launch is PID 1 of the game unit's PID namespace too (#648). It
+    // keeps SIGTERM blocked, so a stop that comes before the composed launch
+    // starts stays pending, and it runs without the async runtime.
     let inherited = korrid::launcher::bubblewrap::block_stop();
     let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
     match arguments.first() {
@@ -563,6 +566,7 @@ fn main() {
         Some(step) if step == korrid::launcher::bubblewrap::EXEC => {
             std::process::exit(korrid::launcher::bubblewrap::exec(&arguments[1..]))
         }
+        Some(step) if step == "plugin-launch" => plugin_launch(&arguments, inherited.ok()),
         _ => {
             if let Ok(inherited) = inherited {
                 if let Err(error) = korrid::launcher::bubblewrap::restore_mask(&inherited) {
@@ -573,6 +577,37 @@ fn main() {
             run()
         }
     }
+}
+
+/// `korrid plugin-launch SOURCE INPUT_JSON COMPOSITION_JSON PREPARED_JSON`,
+/// the game unit's main process. `launch_mask` is the signal mask korrid
+/// inherited, for the composed launch; SIGTERM stays blocked here.
+fn plugin_launch(arguments: &[OsString], launch_mask: Option<libc::sigset_t>) -> ! {
+    let result = match arguments {
+        [_, source, input, composition, prepared] => input
+            .to_str()
+            .ok_or_else(|| "launch input must be UTF-8".to_owned())
+            .and_then(|input| {
+                korrid::launcher::plugin_launch::execute(
+                    std::path::Path::new(source),
+                    input,
+                    composition
+                        .to_str()
+                        .ok_or("launch composition must be UTF-8")?,
+                    prepared.to_str().ok_or("prepared launch must be UTF-8")?,
+                    launch_mask.as_ref(),
+                )
+            }),
+        _ => Err(
+            "usage: korrid plugin-launch SOURCE INPUT_JSON COMPOSITION_JSON PREPARED_JSON".into(),
+        ),
+    };
+    if let Err(error) = result {
+        korrid::launcher::plugin_launch::notify_failure(&error);
+        eprintln!("korrid plugin-launch: {error}");
+        std::process::exit(1);
+    }
+    std::process::exit(0)
 }
 
 #[tokio::main]
@@ -645,41 +680,12 @@ async fn run() {
                 &command[3],
                 &command[4],
                 &command[5],
+                None,
             )
         })();
         if let Err(error) = result {
             korrid::launcher::plugin_launch::notify_failure(&error);
             eprintln!("korrid plugin-run: {error}");
-            std::process::exit(1);
-        }
-        return;
-    }
-    if arguments
-        .first()
-        .is_some_and(|argument| argument == "plugin-launch")
-    {
-        let result = match arguments.as_slice() {
-            [_, source, input, composition, prepared] => input
-                .to_str()
-                .ok_or_else(|| "launch input must be UTF-8".to_owned())
-                .and_then(|input| {
-                    korrid::launcher::plugin_launch::execute(
-                        std::path::Path::new(source),
-                        input,
-                        composition
-                            .to_str()
-                            .ok_or("launch composition must be UTF-8")?,
-                        prepared.to_str().ok_or("prepared launch must be UTF-8")?,
-                    )
-                }),
-            _ => Err(
-                "usage: korrid plugin-launch SOURCE INPUT_JSON COMPOSITION_JSON PREPARED_JSON"
-                    .into(),
-            ),
-        };
-        if let Err(error) = result {
-            korrid::launcher::plugin_launch::notify_failure(&error);
-            eprintln!("korrid plugin-launch: {error}");
             std::process::exit(1);
         }
         return;

@@ -11,7 +11,11 @@ use korrid::{
     plugin_installation::EnabledPackage,
 };
 use std::{
-    collections::BTreeMap, fs, os::unix::net::UnixDatagram, path::Path, process::Command,
+    collections::BTreeMap,
+    fs,
+    os::unix::{net::UnixDatagram, process::CommandExt},
+    path::Path,
+    process::Command,
     time::Duration,
 };
 
@@ -46,6 +50,7 @@ export function compose(input) {
  if (input.settings.plugin?.invalidPlan) return {...input.plan, command: ''};
  if (input.settings.plugin?.nativeFailure) return {...input.plan, command:'/bin/sh',args:['-c', 'printf "native startup failure $PASSWORD $INHERITED_SECRET\n" >&2; exit 1','wrapper',input.plan.command,...input.plan.args]};
  if (input.settings.plugin?.detached) return {...input.plan, env:{...input.plan.env, LD_PRELOAD:'/korri-test-private-preload.so', KORRI_TEST_SLEEP:input.files.sleep}, command:input.files.bwrap, args:['--dev-bind','/','/','--unshare-user','--disable-userns','--','/bin/sh','-c',DETACHED,'wrapper',input.plan.command,...input.plan.args]};
+ if (input.settings.plugin?.signalMask) return {...input.plan, command: input.files.program, args:['-c','while read -r line; do case "$line" in SigBlk:*) printf "%s\\n" "$line" > signal-mask;; esac; done < /proc/self/status; exec "$@"','wrapper',input.plan.command,...input.plan.args]};
  if (input.settings.plugin?.logPlan) return {...input.plan, command:'/bin/sh',args:['-c','exit 0','wrapper','--backend','wayland','--sharpness','20','--raw','private value','--',input.plan.command,...input.plan.args]};
  if (input.config.append) throw new Error('append rejected: ' + input.config.append);
  return {...input.plan, command: input.files.program, args:['-c','printf wrapped > wrapped; exec "$@"','wrapper',input.plan.command,...input.plan.args]};
@@ -1089,6 +1094,74 @@ fn a_refusal_behind_a_modifier_that_exits_first_without_the_environment_fails_th
     assert!(status.contains("from LD_PRELOAD"), "{status}");
     assert!(!status.contains("korri-test-private"), "{status}");
     assert!(!Path::new(&input.account_root).join("game-ran").exists());
+}
+
+/// #648: plugin-launch is PID 1 of the game's PID namespace, where the
+/// kernel drops a default, unblocked SIGTERM. korrid's main blocks SIGTERM
+/// first, so a stop that comes before the composed launch starts stays
+/// pending, and plugin-launch then starts nothing. Here PID 1 takes the stop
+/// with SIGTERM blocked before it execs plugin-launch (a pending signal
+/// survives exec), so the stop always comes first. Before, plugin-launch
+/// started the game anyway.
+#[test]
+fn a_stop_before_the_composed_launch_starts_ends_a_pid_1_launch_without_the_game() {
+    let root = tempfile::tempdir().unwrap();
+    let (command, input, _) = setup(root.path(), "{enabled: true}");
+    let launch = cli(&command);
+    let mut namespace = as_namespace_init(&Command::new("/bin/sh"));
+    namespace
+        .args(["-c", "kill -TERM $$; exec \"$@\"", "stop-first"])
+        .arg(launch.get_program())
+        .args(launch.get_args());
+    // systemd starts the unit with SIGTERM unblocked; blocking it here only
+    // keeps this test's stop until plugin-launch looks.
+    unsafe {
+        namespace.pre_exec(|| {
+            let mut set: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&mut set);
+            libc::sigaddset(&mut set, libc::SIGTERM);
+            match libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut()) {
+                0 => Ok(()),
+                error => Err(std::io::Error::from_raw_os_error(error)),
+            }
+        });
+    }
+    let result = namespace.output().unwrap();
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert_eq!(result.status.code(), Some(143), "{stderr}");
+    assert!(
+        stderr.contains("a stop arrived before the game started"),
+        "{stderr}"
+    );
+    let account = Path::new(&input.account_root);
+    assert!(!account.join("game-ran").exists(), "the game never started");
+    assert!(!account.join("wrapped").exists(), "no modifier started");
+    assert!(
+        !account.join("provisioned").exists(),
+        "no launch effect ran"
+    );
+}
+
+/// #648: plugin-launch keeps SIGTERM blocked for itself only. The composed
+/// launch starts with the mask korrid inherited, so a stop reaches it.
+#[test]
+fn the_composed_launch_starts_without_plugin_launchs_blocked_stop() {
+    let root = tempfile::tempdir().unwrap();
+    let (command, input, _) = setup(root.path(), "{enabled: true, settings: {signalMask: true}}");
+    let result = as_namespace_init(&cli(&command)).output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let account = Path::new(&input.account_root);
+    assert_eq!(
+        fs::read_to_string(account.join("signal-mask"))
+            .unwrap()
+            .trim(),
+        "SigBlk:\t0000000000000000"
+    );
+    assert!(account.join("game-ran").exists());
 }
 
 #[test]

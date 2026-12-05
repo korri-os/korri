@@ -1352,11 +1352,17 @@ pub(crate) fn has_modifiers(command: &[String]) -> bool {
 }
 
 /// CLI-only entrypoint. Refuse root even when invoked outside the unit.
+///
+/// `launch_mask` is the signal mask korrid inherited, for the composed
+/// launch, when korrid's main has blocked SIGTERM for plugin-launch (#648).
+/// A stop that arrives before the composed launch starts then stays pending
+/// here, and the game does not start.
 pub fn execute(
     _source: &Path,
     input: &str,
     composition: &str,
     prepared: &str,
+    launch_mask: Option<&libc::sigset_t>,
 ) -> Result<(), String> {
     if unsafe { libc::geteuid() } == 0 {
         return Err("plugin launch effects require an unprivileged runtime user".into());
@@ -1467,6 +1473,9 @@ pub fn execute(
     } else {
         None
     };
+    if stop_arrived() {
+        stopped_before_start();
+    }
     // ADR 0101: a Steam engine launch makes its native writes at the engine
     // host's launch hold, after Steam Cloud's download; every other launch
     // makes them now. The game never starts before them. The hold gets its
@@ -1530,6 +1539,24 @@ pub fn execute(
     if let Some(cwd) = output.cwd {
         command.current_dir(cwd);
     }
+    if let Some(&mask) = launch_mask {
+        // The composed launch gets the mask korrid inherited, not the
+        // blocked SIGTERM. A stop pending in the child ends it before exec.
+        unsafe {
+            command.pre_exec(move || {
+                match libc::pthread_sigmask(libc::SIG_SETMASK, &mask, std::ptr::null_mut()) {
+                    0 => Ok(()),
+                    error => Err(std::io::Error::from_raw_os_error(error)),
+                }
+            });
+        }
+    }
+    if stop_arrived() {
+        if let Some(native_transaction) = native_writes.made()? {
+            native_transaction.finish()?;
+        }
+        stopped_before_start();
+    }
     // The game unit sets PrivatePIDs=yes, so this process is PID 1 of the
     // game's PID namespace. The kernel drops every signal sent to a namespace
     // init that has no handler for it, so a game exec'd here without a SIGTERM
@@ -1538,6 +1565,7 @@ pub fn execute(
         let (status, refusal) = match refusals {
             Some(refusals) => {
                 let launch = command.spawn().map_err(|e| e.to_string())?.id() as libc::pid_t;
+                pass_on_an_early_stop(launch);
                 let ended = refusals.wait(launch)?;
                 (ended.status, ended.refusal)
             }
@@ -1600,6 +1628,42 @@ impl NativeWrites {
     }
 }
 
+/// Whether a stop (SIGTERM) is pending in this process. korrid's main blocks
+/// SIGTERM for plugin-launch, so a stop stays pending instead of being lost:
+/// as PID 1 of the game's PID namespace, the kernel drops a default,
+/// unblocked SIGTERM (#648).
+fn stop_arrived() -> bool {
+    let mut pending: libc::sigset_t = unsafe { std::mem::zeroed() };
+    unsafe {
+        libc::sigpending(&mut pending) == 0 && libc::sigismember(&pending, libc::SIGTERM) == 1
+    }
+}
+
+/// A stop came before the composed launch started: end with the status of a
+/// program that SIGTERM ended, as `bubblewrap-exec` does, and start nothing.
+fn stopped_before_start() -> ! {
+    eprintln!(
+        "korrid plugin-launch: a stop arrived before the game started; Korri did not start it"
+    );
+    if let Err(error) = crate::host::launch_diagnostics::write_exit_status(128 + libc::SIGTERM) {
+        eprintln!("korrid plugin-launch exit diagnostics: {error}");
+    }
+    std::process::exit(128 + libc::SIGTERM)
+}
+
+/// systemd sends a stop once, to the processes that exist at that moment. A
+/// stop that reached plugin-launch between its last check and the fork never
+/// reached `launch`, so plugin-launch passes it on. A stop that came after
+/// the fork reached `launch` as well; it gets a second SIGTERM only when the
+/// stop came in the instant between its exec and this check.
+fn pass_on_an_early_stop(launch: libc::pid_t) {
+    if stop_arrived() {
+        unsafe {
+            libc::kill(launch, libc::SIGTERM);
+        }
+    }
+}
+
 /// Native systemd status survives this process's early exit. It is then read
 /// by the same UnitFailed path as ExecMainStatus, without reading the journal.
 pub fn notify_failure(reason: &str) {
@@ -1638,6 +1702,7 @@ pub fn notify_failure(reason: &str) {
 /// Returns the game's exit status in the shell's encoding.
 fn run_as_namespace_init(mut command: Command) -> Result<i32, String> {
     let game = command.spawn().map_err(|e| e.to_string())?.id() as libc::pid_t;
+    pass_on_an_early_stop(game);
     loop {
         let mut status = 0;
         let pid = unsafe { libc::waitpid(-1, &mut status, 0) };
