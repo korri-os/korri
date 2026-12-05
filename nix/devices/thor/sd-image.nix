@@ -40,6 +40,13 @@ let
   # Measured 2026-12-04 on THOR_ROOT: filefrag -v /var/lib/swapfile, extent 0,
   # physical block 1177600 (4096-byte blocks).
   resumeOffset = 1177600;
+  # Hibernation is not declared: on 2026-12-05 the Thor wrote its image
+  # (4.99 GB) and the next boot refused it, "PM: hibernation: Image
+  # mismatch: memory size". The boot chain hands Linux a few pages more or
+  # less on every boot (15142856K, 15142884K, 15142860K total in three
+  # boots), and the kernel restores only into the same memory size. Until
+  # that is stable, a hibernation would lose the session it meant to keep.
+  hibernates = false;
 in
 {
   imports = [ ../odin2portal/sd-image.nix ];
@@ -69,7 +76,7 @@ in
 
   # Sleep (ADR 0103): proven on Linux 7.3.5 with ROCKNIX's suspend queue.
   services.korriProduct.sleep.states = lib.mkForce (
-    [ "deep sleep" ] ++ lib.optional (resumeOffset != null) "hibernation"
+    [ "deep sleep" ] ++ lib.optional hibernates "hibernation"
   );
   swapDevices = [
     {
@@ -77,6 +84,6 @@ in
       size = 16 * 1024;
     }
   ];
-  boot.resumeDevice = lib.mkIf (resumeOffset != null) "/dev/disk/by-label/${root}";
-  boot.kernelParams = lib.optional (resumeOffset != null) "resume_offset=${toString resumeOffset}";
+  boot.resumeDevice = lib.mkIf hibernates "/dev/disk/by-label/${root}";
+  boot.kernelParams = lib.optional hibernates "resume_offset=${toString resumeOffset}";
 }

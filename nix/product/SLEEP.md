@@ -4,7 +4,7 @@ The approved Nix declaration is `services.korriProduct.sleep.states`. Its only s
 
 | Device | Declared states | Recorded limit |
 |---|---|---|
-| Thor | Deep sleep, hibernation | The hibernation image is /var/lib/swapfile at resume_offset 1177600; recreating the file means measuring again. |
+| Thor | Deep sleep | Hibernation writes its image to /var/lib/swapfile (resume_offset 1177600) but the next boot refuses it: the boot chain hands Linux a few pages more or less each boot ("Image mismatch: memory size", 2026-12-05). Not declared until that is stable. |
 | Every other device | None | Retired on 2026-12-04 (#642). |
 
 What a declared state does:

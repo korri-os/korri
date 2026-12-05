@@ -74,3 +74,12 @@ suspend to RAM, which made the workaround unnecessary.
   stays a plain freeze.
 - **Running work blocks a lid close.** Rejected: a device that refuses to
   sleep in a bag gets hot and drains its battery.
+
+## Status on the Thor (2026-12-05)
+
+Deep sleep works: lid, power key and idle sleep; the screens and the
+controller come back on wake. Hibernation does not yet: the image is
+written, but the next boot refuses it ("PM: hibernation: Image mismatch:
+memory size"), because the boot chain hands Linux a slightly different
+amount of memory on every boot. The Thor declares deep sleep only, so it
+stays in deep sleep without the 3-hour hibernation until that is solved.

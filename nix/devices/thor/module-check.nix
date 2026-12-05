@@ -191,18 +191,15 @@ assert !builtins.elem "inputplumber-ayn-sm8550-data" inputDataNames;
 assert c.services.korri.clockGovernor.cpuIdleDisable == [ "cpu0/cpuidle/state1" ];
 assert c.services.korri.fanControl.hwmonName == "pwmfan";
 # ADR 0103: the Thor sleeps. Lid and power key suspend; the sound cards close.
-assert c.services.korriProduct.sleep.states == [ "deep sleep" "hibernation" ];
+assert c.services.korriProduct.sleep.states == [ "deep sleep" ];
 assert !(c.systemd.targets ? suspend) || c.systemd.targets.suspend.enable;
-assert c.services.logind.settings.Login.HandleLidSwitch == "suspend-then-hibernate";
-assert c.services.logind.settings.Login.HandlePowerKey == "suspend-then-hibernate";
+assert c.services.logind.settings.Login.HandleLidSwitch == "suspend";
+assert c.services.logind.settings.Login.HandlePowerKey == "suspend";
 assert c.services.logind.settings.Login.HoldoffTimeoutSec == "3s";
-assert c.systemd.sleep.settings.Sleep.HibernateDelaySec == "3h";
-assert c.boot.resumeDevice == "/dev/disk/by-label/THOR_ROOT";
-assert builtins.elem "resume_offset=1177600" c.boot.kernelParams;
 assert c.systemd.sleep.settings.Sleep.SuspendState == "mem";
 assert c.systemd.services ? korri-sleep-audio;
-assert c.systemd.services.systemd-suspend-then-hibernate.environment.SYSTEMD_SLEEP_FREEZE_USER_SESSIONS == "false";
-assert c.systemd.services.korrid.environment.KORRID_SLEEP_STATES == ''["deep sleep","hibernation"]'';
+assert c.systemd.services.systemd-suspend.environment.SYSTEMD_SLEEP_FREEZE_USER_SESSIONS == "false";
+assert c.systemd.services.korrid.environment.KORRID_SLEEP_STATES == ''["deep sleep"]'';
 assert builtins.any (s: s.device == "/var/lib/swapfile") c.swapDevices;
 # ADR 0094: the battery driver's capacity events are verified.
 assert c.services.korriProduct.battery.verified == [ "percent" ];
