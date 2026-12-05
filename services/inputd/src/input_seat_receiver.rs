@@ -221,6 +221,7 @@ fn run(options: Options) -> Result<(), String> {
     let mut coordinator: Option<Coordinator> = None;
     let mut lease: Option<Lease> = None;
     let mut generation = 0u64;
+    let mut last_turn_ms = monotonic_ms();
     let result = (|| {
         while !STOPPING.load(Ordering::Relaxed) {
             let mut fds = [
@@ -244,6 +245,10 @@ fn run(options: Options) -> Result<(), String> {
                 return Err(last("poll"));
             }
             let now = monotonic_ms();
+            if let Some(value) = coordinator.as_mut() {
+                value.last_request_ms = forgive_stall(last_turn_ms, now, value.last_request_ms);
+            }
+            last_turn_ms = now;
             // A failed coordinator retires every producer, but NOT the session.
             let mut lost = coordinator.as_ref().is_some_and(|value| {
                 now.saturating_sub(value.last_request_ms) >= COORDINATOR_TIMEOUT_MS
@@ -762,6 +767,40 @@ fn chgrp(path: &Path, gid: u32) -> Result<(), String> {
         Ok(())
     } else {
         Err(last("chown"))
+    }
+}
+
+/// A turn of this loop takes about 20 ms. A gap of a whole coordinator
+/// timeout means this process stood still, as it does while the kernel
+/// freezes tasks for sleep (CLOCK_MONOTONIC keeps counting through device
+/// suspend and resume). The coordinator could not ask during that time, so
+/// its silence starts again now instead of counting as a lost coordinator.
+fn forgive_stall(last_turn_ms: u64, now_ms: u64, last_request_ms: u64) -> u64 {
+    if now_ms.saturating_sub(last_turn_ms) >= COORDINATOR_TIMEOUT_MS {
+        now_ms
+    } else {
+        last_request_ms
+    }
+}
+
+#[cfg(test)]
+mod stall_tests {
+    use super::*;
+
+    #[test]
+    fn a_stalled_receiver_forgives_the_coordinator_silence() {
+        // The receiver itself stood still past a whole timeout: start again.
+        assert_eq!(
+            forgive_stall(1_000, 1_000 + COORDINATOR_TIMEOUT_MS, 900),
+            1_000 + COORDINATOR_TIMEOUT_MS
+        );
+        // Ordinary turns keep the coordinator's own clock, so a silent
+        // coordinator still times out.
+        assert_eq!(forgive_stall(1_000, 1_020, 900), 900);
+        assert_eq!(
+            forgive_stall(1_000, 1_000 + COORDINATOR_TIMEOUT_MS - 1, 0),
+            0
+        );
     }
 }
 
