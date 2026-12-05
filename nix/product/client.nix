@@ -36,6 +36,14 @@ in
       HandleLidSwitch = sleepAction;
       HandleLidSwitchExternalPower = sleepAction;
       HandleLidSwitchDocked = sleepAction;
+    }
+    # logind ignores the lid and power key for HoldoffTimeoutSec after boot
+    # and after every wake, 30 s by default, so docks and monitors can
+    # settle. A handheld has neither: on the Thor (2026-12-04) a lid closed 3 s
+    # after a wake slept only 25 s later. A short holdoff still absorbs the
+    # events the wake itself produces.
+    // lib.optionalAttrs (states != [ ]) {
+      HoldoffTimeoutSec = "3s";
     };
 
     # Controllers attached to this device. Streamed controllers reach games

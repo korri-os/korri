@@ -195,6 +195,7 @@ assert c.services.korriProduct.sleep.states == [ "deep sleep" "hibernation" ];
 assert !(c.systemd.targets ? suspend) || c.systemd.targets.suspend.enable;
 assert c.services.logind.settings.Login.HandleLidSwitch == "suspend-then-hibernate";
 assert c.services.logind.settings.Login.HandlePowerKey == "suspend-then-hibernate";
+assert c.services.logind.settings.Login.HoldoffTimeoutSec == "3s";
 assert c.systemd.sleep.settings.Sleep.HibernateDelaySec == "3h";
 assert c.boot.resumeDevice == "/dev/disk/by-label/THOR_ROOT";
 assert builtins.elem "resume_offset=1177600" c.boot.kernelParams;
