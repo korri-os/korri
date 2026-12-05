@@ -386,14 +386,19 @@ fn receive_success(fd: RawFd) -> Result<(), String> {
     Ok(())
 }
 
+/// The extra wait after a timeout; see `wait_ready`.
+pub(super) const STALL_GRACE_MS: i32 = 250;
+
 pub(super) fn wait_ready(fd: RawFd, events: i16, timeout_ms: i32) -> Result<(), String> {
     let mut descriptor = libc::pollfd {
         fd,
         events,
         revents: 0,
     };
+    let mut timeout = timeout_ms;
+    let mut after_stall = false;
     loop {
-        let result = unsafe { libc::poll(&mut descriptor, 1, timeout_ms) };
+        let result = unsafe { libc::poll(&mut descriptor, 1, timeout) };
         if result > 0 {
             if descriptor.revents & events != 0 {
                 return Ok(());
@@ -404,6 +409,15 @@ pub(super) fn wait_ready(fd: RawFd, events: i16, timeout_ms: i32) -> Result<(), 
             return Err("input-seat socket reported an unexpected event".into());
         }
         if result == 0 {
+            if !after_stall {
+                // A poll the kernel froze for sleep resumes with its old
+                // deadline, which CLOCK_MONOTONIC moved on through device
+                // suspend and resume (1.85 s on the Thor). Give the peer a
+                // short awake window before calling the socket dead.
+                after_stall = true;
+                timeout = STALL_GRACE_MS;
+                continue;
+            }
             return Err("input-seat socket operation timed out".into());
         }
         if std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
@@ -758,5 +772,29 @@ mod tests {
             "input-seat receiver rejected the request"
         );
         receiver.join().unwrap();
+    }
+
+    #[test]
+    fn a_reply_just_after_the_deadline_still_arrives_but_silence_fails() {
+        // Stands in for a poll the kernel froze for sleep: its deadline has
+        // passed by the time the peer can answer.
+        let (ours, theirs) = socket_pair();
+        let peer = thread::spawn(move || {
+            thread::sleep(std::time::Duration::from_millis(120));
+            let byte = [1u8];
+            unsafe { libc::send(theirs.as_raw_fd(), byte.as_ptr().cast(), 1, 0) };
+            theirs
+        });
+        assert!(wait_ready(ours.as_raw_fd(), libc::POLLIN, 50).is_ok());
+        let theirs = peer.join().unwrap();
+
+        let (silent, _keep) = socket_pair();
+        let started = std::time::Instant::now();
+        assert_eq!(
+            wait_ready(silent.as_raw_fd(), libc::POLLIN, 50),
+            Err("input-seat socket operation timed out".into())
+        );
+        assert!(started.elapsed() >= std::time::Duration::from_millis(50 + STALL_GRACE_MS as u64));
+        drop(theirs);
     }
 }

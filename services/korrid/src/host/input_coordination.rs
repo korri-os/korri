@@ -122,7 +122,16 @@ impl SeatCoordinator {
         self.commands
             .try_send((request, send))
             .map_err(|_| "input coordinator is busy or unavailable")?;
-        let reply = match recv.recv_timeout(REQUEST_TIMEOUT) {
+        // A wait frozen for sleep can time out the moment it thaws; give the
+        // coordinator thread one short awake window before fencing.
+        let reply = match recv
+            .recv_timeout(REQUEST_TIMEOUT)
+            .or_else(|error| match error {
+                mpsc::RecvTimeoutError::Timeout => recv.recv_timeout(Duration::from_millis(
+                    super::input_seat::STALL_GRACE_MS as u64,
+                )),
+                disconnected => Err(disconnected),
+            }) {
             Ok(Ok(reply)) => reply,
             Ok(Err(error)) => {
                 self.fence();
