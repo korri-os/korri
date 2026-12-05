@@ -330,6 +330,11 @@ assert builtins.elem "audio" withAudio.config.users.users.korri.extraGroups;
 assert lib.hasInfix ''PULSE_SERVER = "unix:/run/korri-game-audio/native"'' (
   builtins.readFile withAudio.config.services.korridLinuxDevice.deviceConfig
 );
+# #646: games get the device's full locale data through the game unit.
+assert builtins.elem "all" valid.config.i18n.supportedLocales;
+assert lib.hasInfix ''LOCALE_ARCHIVE = "${builtins.unsafeDiscardStringContext "${valid.config.i18n.glibcLocales}"}/lib/locale/locale-archive"'' (
+  builtins.readFile valid.config.services.korridLinuxDevice.deviceConfig
+);
 assert
   !(lib.hasInfix "PULSE_SERVER" (
     builtins.readFile valid.config.services.korridLinuxDevice.deviceConfig

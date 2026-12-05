@@ -81,6 +81,9 @@ let
     [environment]
     DISPLAY = "${xwaylandDisplay}"
     XDG_SESSION_TYPE = "x11"
+    # A game unit is transient, so NixOS's own LOCALE_ARCHIVE never reaches
+    # it, and glibc then refuses every locale but C (#646).
+    LOCALE_ARCHIVE = "${config.i18n.glibcLocales}/lib/locale/locale-archive"
     ${lib.optionalString cfg.audio.enable ''
       # korrid binds only the Pulse directory into owned game units at this path.
       PULSE_SERVER = "unix:/run/korri-game-audio/native"
@@ -585,6 +588,10 @@ in
     security.rtkit.enable = lib.mkIf cfg.audio.enable true;
     hardware.graphics.enable = true;
     services.seatd.enable = cfg.compositor.backend == "drm";
+    # #646: a game follows `locale.language` through LANG and LC_ALL, and
+    # glibc needs that locale's data. Korri accepts any BCP 47 tag and lists
+    # none (contracts/settings), so a device carries every glibc locale.
+    i18n.supportedLocales = [ "all" ];
 
     users.users.${cfg.runtimeUser} = {
       uid = lib.mkDefault cfg.runtimeUid;
