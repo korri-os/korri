@@ -1709,6 +1709,9 @@ pub enum PluginArchiveBeginOutcome {
 pub enum RpcRequest {
     #[serde(rename = "app.displays.idle")]
     DisplayIdle(host::display_placement::DisplayIdleRequest),
+    #[typeshare(skip)]
+    #[serde(rename = "app.displays.swap")]
+    DisplaySwap(host::display_placement::DisplaySwapRequest),
     #[serde(rename = "app.displays.wake")]
     DisplayWake(host::display_placement::DisplayWakeRequest),
     #[serde(rename = "app.surface.displays")]
@@ -1950,6 +1953,9 @@ pub enum RpcRequest {
 pub enum RpcResponse {
     #[serde(rename = "app.displays.idle")]
     DisplayIdle(host::display_placement::DisplayIdleOutcome),
+    #[typeshare(skip)]
+    #[serde(rename = "app.displays.swap")]
+    DisplaySwap(host::display_placement::DisplaySwapOutcome),
     #[serde(rename = "app.displays.wake")]
     DisplayWake(host::display_placement::DisplayWakeOutcome),
     #[serde(rename = "app.surface.displays")]
@@ -4563,6 +4569,19 @@ async fn dispatch(
                     .unwrap_or_else(LocalGamesListOutcome::Err),
             ),
         },
+        RpcRequest::DisplaySwap(_) => {
+            use host::display_placement::DisplaySwapOutcome;
+            let result = match (&state.mode, state.rpc_surface) {
+                (ServerMode::Host(host), RpcSurface::LocalControl) => host.swap_displays().await,
+                _ => Err("display swap requires the machine-local control socket".into()),
+            };
+            RpcResponse::DisplaySwap(match result {
+                Ok(()) => DisplaySwapOutcome::Ok,
+                Err(message) => {
+                    DisplaySwapOutcome::Err(RpcFailure::new("PlacementFailed", message))
+                }
+            })
+        }
         RpcRequest::DisplayIdle(_) => {
             use host::display_placement::DisplayIdleOutcome;
             let result = match &state.mode {

@@ -87,3 +87,19 @@ model for game panes to surfaces.
   open: where touch on the companion's display goes while the game holds the
   controller, and how the companion respects ADR 0053, which says the overlay
   never freezes the game.
+
+## Amended 2026-12-05 — the Thor's AYN key swaps display roles
+
+**Owner instruction, 2026-12-05.** This replaces the bottom-display toggle
+above. Press the AYN key to exchange the display roles: Velvet's Stage and
+Floor trade panels, as do a stacked game's upper and lower panes. A
+single-pane game moves to the other panel and its overlay moves to the free
+panel. An overlay over a stacked game follows the upper pane. Press again
+to restore the configured roles. With one usable panel, the key does nothing.
+The separate peer-stream viewer does not participate in the swap.
+
+korrid holds the order in memory, not in settings. The input service sends
+a local swap intent; the surface never sees the key. Touch stays on its
+physical panel. Placement still controls power for unused displays. The
+Thor's stacked-game window spans equal-height panels of different widths:
+the narrower panel cannot show the full width of that window.

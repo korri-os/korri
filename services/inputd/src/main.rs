@@ -128,6 +128,15 @@ async fn run(services: ConfiguredServices, health: &mut impl HealthPublisher) {
                         dispatch_actions(runtime.handle_system_key(&id, 1, code, value), &services);
                     }
                     SystemKeyEvent::Lost { id } => runtime.clear_system_key_source(&id),
+                    SystemKeyEvent::SwapDisplays => {
+                        if let Some(client) = services.korrid.clone() {
+                            tokio::spawn(async move {
+                                if let Err(error) = client.swap_displays().await {
+                                    tracing::warn!(event = "inputd_display_swap_failed", %error);
+                                }
+                            });
+                        }
+                    }
                 }
             }
             _ = reconcile.tick(), if services.physical_input => {

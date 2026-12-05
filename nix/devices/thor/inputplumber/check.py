@@ -24,7 +24,7 @@ assert [s["evdev"]["phys_path"] for s in sources] == [
     "gpio-keys/input0",
     "pmic_resin/input0",
 ]
-# The AYN key (KEY_F24, gpio-keys-ayn) stays unbound in the first slice.
+# The AYN key (KEY_F24, gpio-keys-ayn) is read directly by inputd.
 assert all("gpio-keys-ayn" not in str(s) for s in sources)
 maps = {p.stem: yaml.safe_load(p.read_text()) for p in (root / "capability_maps").glob("*.yaml")}
 ids = {m["id"] for m in maps.values()}

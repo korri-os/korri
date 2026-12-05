@@ -941,7 +941,7 @@ impl HostRuntime {
             .map_err(crate::game_routes::settings_failure)
         })?;
         let launch = measure(game_id, LaunchStage::PluginLaunch, || {
-            let mut launch = linux_plugin::launch_route(
+            let mut launch = linux_plugin::launch_route_on(
                 root,
                 &snapshot,
                 &registry,
@@ -950,6 +950,12 @@ impl HostRuntime {
                 compositor_focus::launch_display(),
                 viewer_display,
                 &owner,
+                Some(
+                    launcher
+                        .control()
+                        .placement_displays()
+                        .map_err(dynamic_failure)?,
+                ),
             )
             .map_err(crate::game_routes::launch_failure)?;
             self.netplay_launch_input(&mut launch.command, None)?;
@@ -1634,6 +1640,15 @@ impl HostRuntime {
         })
         .await
         .map_err(host_worker_failure)?
+    }
+
+    pub(crate) async fn swap_displays(&self) -> Result<(), String> {
+        let runtime = self.clone();
+        tokio::task::spawn_blocking(move || {
+            runtime.control().map_err(|e| e.message)?.swap_displays()
+        })
+        .await
+        .map_err(|e| e.to_string())?
     }
 
     pub(crate) async fn idle_displays(&self) -> Result<(), String> {

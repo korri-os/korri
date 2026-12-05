@@ -278,7 +278,7 @@ pub fn policy_for(request: &RpcRequest) -> PeerPolicy {
         | RpcRequest::LaunchProfileSelect(_)
         | RpcRequest::SelectedGameLaunch(_) => PeerPolicy::OwnerDeviceOnly,
         RpcRequest::LocalGamesList(_) => PeerPolicy::OwnerDeviceOnly,
-        RpcRequest::DisplayWake(_) | RpcRequest::DisplayIdle(_) => PeerPolicy::LocalOnly,
+        RpcRequest::DisplayWake(_) | RpcRequest::DisplayIdle(_) | RpcRequest::DisplaySwap(_) => PeerPolicy::LocalOnly,
         RpcRequest::SurfaceDisplays(_)
         | RpcRequest::SurfaceModel(_)
         | RpcRequest::SurfaceRequest(_)

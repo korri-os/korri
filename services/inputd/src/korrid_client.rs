@@ -152,6 +152,23 @@ impl KorridClient {
         parse_panel_change(&response, expected_tag, operation)
     }
 
+    pub async fn swap_displays(&self) -> Result<(), LocalControlError> {
+        // A timeout cannot prove that a toggle did not happen. Never retry it.
+        let response = self
+            .request_with_timeout(
+                br#"{"_tag":"app.displays.swap","payload":{}}"#,
+                PANEL_TRANSACTION_TIMEOUT,
+            )
+            .await?;
+        match parse_envelope::<SwapOutcome>(&response, "app.displays.swap")? {
+            SwapOutcome::Ok => Ok(()),
+            SwapOutcome::Err(failure) => Err(LocalControlError::Rejected {
+                code: failure.code,
+                message: failure.message,
+            }),
+        }
+    }
+
     pub async fn stop_active_exact(&self) -> Result<ExactStopOutcome, LocalControlError> {
         let launch_id = match self.status().await? {
             SessionStatus::Running { launch_id }
@@ -379,16 +396,23 @@ fn parse_http_response(
 }
 
 #[derive(Deserialize)]
-struct ResponseEnvelope {
+struct ResponseEnvelope<T> {
     #[serde(rename = "_tag")]
     tag: String,
-    outcome: Outcome,
+    outcome: T,
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "_tag", content = "payload")]
 enum Outcome {
     Ok(serde_json::Value),
+    Err(Failure),
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "_tag", content = "payload")]
+enum SwapOutcome {
+    Ok,
     Err(Failure),
 }
 
@@ -530,8 +554,11 @@ fn parse_stop(body: &[u8]) -> Result<ExactStopOutcome, LocalControlError> {
     }
 }
 
-fn parse_envelope(body: &[u8], expected_tag: &str) -> Result<Outcome, LocalControlError> {
-    let response: ResponseEnvelope = serde_json::from_slice(body)
+fn parse_envelope<T: serde::de::DeserializeOwned>(
+    body: &[u8],
+    expected_tag: &str,
+) -> Result<T, LocalControlError> {
+    let response: ResponseEnvelope<T> = serde_json::from_slice(body)
         .map_err(|error| LocalControlError::InvalidTreaty(error.to_string()))?;
     if response.tag != expected_tag {
         return Err(LocalControlError::InvalidTreaty(format!(

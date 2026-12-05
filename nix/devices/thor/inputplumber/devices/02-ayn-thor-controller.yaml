@@ -3,8 +3,7 @@
 # adapted the way the Portal's composite is (../../odin2portal/rocknix/
 # inputplumber/devices/02-ayn-controller.yaml):
 # - one XB360 target for inputd, no DualSense and no keyboard target;
-# - the AYN key source (gpio-keys-ayn, KEY_F24) is left out, so the bottom
-#   screen key stays unbound in this slice;
+# - inputd reads the AYN key (gpio-keys-ayn, KEY_F24) directly as a system key;
 # - both volume keys go through DBus, as on the Portal.
 # Source names come from the pinned DTS, not from a live Thor: the rsinput
 # node in qcs8550-ayn-common.dtsi sets gamepad-name "AYN Odin2 Gamepad" and

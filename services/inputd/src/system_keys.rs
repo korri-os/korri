@@ -1,4 +1,4 @@
-//! Narrow, ungrabbed access to physical volume-key nodes, independent of InputPlumber.
+//! Narrow, ungrabbed access to physical system-key nodes, independent of InputPlumber.
 use std::{
     collections::BTreeMap,
     fs::{self, OpenOptions},
@@ -25,6 +25,18 @@ pub const TYPING_KEYS: &[u16] = &[
 pub fn eligible_keys(keys: &[u16]) -> bool {
     keys.iter().any(|key| matches!(key, 114 | 115))
         && !keys.iter().any(|key| TYPING_KEYS.contains(key))
+}
+
+const KEY_F24: u16 = 194;
+
+fn ayn_node(sysfs: &Path) -> bool {
+    sysfs
+        .components()
+        .any(|part| part.as_os_str() == "gpio-keys-ayn")
+}
+
+fn thor_ayn(keys: &[u16], sysfs: &Path) -> bool {
+    keys == [KEY_F24] && ayn_node(sysfs)
 }
 
 pub fn is_uinput(sys_root: &Path, path: &Path) -> bool {
@@ -69,7 +81,7 @@ pub fn discover(sys_root: &Path, device_root: &Path) -> io::Result<Vec<SystemKey
             let keys = (0..=0x2ff)
                 .filter(|key| crate::source_topology::bitmap_has(&bitmap, usize::from(*key)))
                 .collect::<Vec<u16>>();
-            if !eligible_keys(&keys) {
+            if !eligible_keys(&keys) && !thor_ayn(&keys, &sysfs) {
                 return None;
             }
             let dev = fs::read_to_string(entry.path().join("dev")).ok()?;
@@ -116,16 +128,19 @@ fn open(expected: &SystemKeyDevice, sys_root: &Path) -> io::Result<InputEventStr
         .supported_keys()
         .map(|keys| keys.iter().map(|k| k.0).collect::<Vec<_>>())
         .unwrap_or_default();
-    if !device.supported_events().contains(EventType::KEY) || !eligible_keys(&keys) {
+    let ayn = thor_ayn(&keys, &sysfs);
+    if !device.supported_events().contains(EventType::KEY) || !(eligible_keys(&keys) || ayn) {
         return Err(io::Error::other(
             "system key descriptor capabilities changed",
         ));
     }
     // EV_SYN's mask is the event-type mask, not the SYN code mask (evdev ABI).
     set_mask(device.as_raw_fd(), 0, &[0b11])?;
-    let mut keys = [0u8; 15];
-    keys[114 / 8] |= 1 << (114 % 8);
-    keys[115 / 8] |= 1 << (115 % 8);
+    let mut keys = [0u8; KEY_F24 as usize / 8 + 1];
+    let allowed: &[u16] = if ayn { &[KEY_F24] } else { &[114, 115] };
+    for &key in allowed {
+        keys[usize::from(key / 8)] |= 1 << (key % 8);
+    }
     set_mask(device.as_raw_fd(), 1, &keys)?;
     Ok(Box::pin(device.into_event_stream()?))
 }
@@ -162,6 +177,17 @@ pub struct SystemKeys {
 pub enum SystemKeyEvent {
     Key { id: String, code: u16, value: i32 },
     Lost { id: String },
+    SwapDisplays,
+}
+
+impl SystemKeyEvent {
+    pub fn from_key(id: String, ayn: bool, code: u16, value: i32) -> Option<Self> {
+        match code {
+            KEY_F24 if ayn && value == 1 => Some(Self::SwapDisplays),
+            114 | 115 if !ayn => Some(Self::Key { id, code, value }),
+            _ => None,
+        }
+    }
 }
 
 impl SystemKeys {
@@ -225,10 +251,11 @@ impl SystemKeys {
             match event {
                 Some(Ok(event)) if event.event_type().0 == 0 && event.code() != 3 => {}
                 Some(Ok(event)) if event.event_type().0 == 1 => {
-                    return SystemKeyEvent::Key {
-                        id,
-                        code: event.code(),
-                        value: event.value(),
+                    let ayn = ayn_node(&self.opened[&id].descriptor.sysfs);
+                    if let Some(event) =
+                        SystemKeyEvent::from_key(id, ayn, event.code(), event.value())
+                    {
+                        return event;
                     }
                 }
                 _ => {
@@ -310,10 +337,13 @@ mod tests {
             (3, "platform/keyboard", vec![115, 16], "3"),
             (4, "virtual/input/pad", vec![115], "3"),
             (5, "platform/no-ev-key", vec![115], "1"),
+            (6, "platform/gpio-keys-ayn", vec![194], "3"),
+            (7, "platform/keyboard-f24", vec![194], "3"),
+            (8, "virtual/input/gpio-keys-ayn", vec![194], "3"),
         ] {
             let event = sys.join(format!("devices/{device}/input/input{index}/event{index}"));
             fs::create_dir_all(event.join("device/capabilities")).unwrap();
-            let mut bitmap = [0u64; 3];
+            let mut bitmap = [0u64; 4];
             for key in keys {
                 bitmap[key / 64] |= 1 << (key % 64);
             }
@@ -332,7 +362,10 @@ mod tests {
             symlink(&event, sys.join(format!("class/input/event{index}"))).unwrap();
         }
         let found = discover(sys, Path::new("/dev/input")).unwrap();
-        assert_eq!(found.len(), 3);
+        assert_eq!(found.len(), 4);
+        assert!(found
+            .iter()
+            .any(|d| d.path == Path::new("/dev/input/event6")));
         assert!(found
             .iter()
             .any(|d| d.path == Path::new("/dev/input/event2")));

@@ -197,7 +197,7 @@ impl HostSessionControl {
 
     fn place_frame_window(&self, launch_id: &str, node: i64) -> Result<(), String> {
         let compositor = self.compositor.as_ref().ok_or("compositor unavailable")?;
-        let displays = super::super::display_placement::configured_displays()?;
+        let displays = self.placement_displays()?;
         if displays.is_empty() {
             // Moving out of scratchpad shows the window but leaves it floating.
             // Tiling it removes scratchpad membership before fullscreen sizing.

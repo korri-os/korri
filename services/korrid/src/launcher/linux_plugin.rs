@@ -35,7 +35,9 @@ pub fn preflight_route(
     route: &ResolvedRoute,
     person: Option<&str>,
 ) -> Result<Vec<super::typed_settings::LaunchWarning>, LaunchError> {
-    match inspect_route(root, snapshot, registry, route, None, None, None, person)? {
+    match inspect_route(
+        root, snapshot, registry, route, None, None, None, person, None,
+    )? {
         RouteInspection::Unowned(warnings) => Ok(warnings),
         RouteInspection::Owned(launch) => Ok(launch.warnings),
     }
@@ -54,6 +56,31 @@ pub fn launch_route(
     viewer_display: Option<PluginDisplay>,
     person: &str,
 ) -> Result<LinuxLaunchSpec, LaunchError> {
+    launch_route_on(
+        root,
+        snapshot,
+        registry,
+        route,
+        launch,
+        display,
+        viewer_display,
+        person,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn launch_route_on(
+    root: &Path,
+    snapshot: &ConfigSnapshot,
+    registry: &PluginRegistry,
+    route: &ResolvedRoute,
+    launch: Option<crate::launch_settings::LaunchOverride>,
+    display: Option<PluginDisplay>,
+    viewer_display: Option<PluginDisplay>,
+    person: &str,
+    displays: Option<Vec<crate::host::display_placement::Display>>,
+) -> Result<LinuxLaunchSpec, LaunchError> {
     match inspect_route(
         root,
         snapshot,
@@ -63,6 +90,7 @@ pub fn launch_route(
         display,
         viewer_display,
         Some(person),
+        displays,
     )? {
         RouteInspection::Owned(launch) => Ok(launch),
         RouteInspection::Unowned(_) => unreachable!("launch_route supplied an owner"),
@@ -79,6 +107,7 @@ fn inspect_route(
     display: Option<PluginDisplay>,
     viewer_display: Option<PluginDisplay>,
     person: Option<&str>,
+    displays: Option<Vec<crate::host::display_placement::Display>>,
 ) -> Result<RouteInspection, LaunchError> {
     use crate::FailureCause::{
         LaunchOptionNeedsSetup, LaunchSettingsInvalid, RunnerNotInstalled, RunnerRefused,
@@ -220,7 +249,9 @@ fn inspect_route(
         }
         _ => None,
     }));
-    let displays = crate::host::display_placement::configured_displays()
+    let displays = displays
+        .map(Ok)
+        .unwrap_or_else(crate::host::display_placement::configured_displays)
         .map_err(because(LaunchSettingsInvalid))?;
     let mut placement = if displays.is_empty() {
         None

@@ -859,3 +859,37 @@ async fn only_panel_mutations_get_three_seconds_and_timed_out_mutations_never_re
     }
     clock_guard.abort();
 }
+
+#[tokio::test]
+async fn only_the_thor_ayn_press_sends_one_local_swap_intent() {
+    use korri_inputd::system_keys::SystemKeyEvent;
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("control.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let peer = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        assert_eq!(
+            request_body(&mut stream).await,
+            serde_json::json!({"_tag":"app.displays.swap","payload":{}})
+        );
+        reply(
+            &mut stream,
+            r#"{"_tag":"app.displays.swap","outcome":{"_tag":"Ok"}}"#,
+        )
+        .await;
+        assert!(
+            tokio::time::timeout(Duration::from_millis(30), listener.accept())
+                .await
+                .is_err()
+        );
+    });
+    let client = KorridClient::with_limits(socket, limits(3));
+    for (thor_ayn, value) in [(false, 1), (true, 1), (true, 2), (true, 0)] {
+        if let Some(SystemKeyEvent::SwapDisplays) =
+            SystemKeyEvent::from_key("source".to_owned(), thor_ayn, 194, value)
+        {
+            client.swap_displays().await.unwrap();
+        }
+    }
+    peer.await.unwrap();
+}

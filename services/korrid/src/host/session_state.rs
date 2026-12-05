@@ -388,6 +388,7 @@ impl Drop for SessionStateGuard<'_> {
 #[derive(Clone)]
 enum AppliedDisplayPlacement {
     Catalog {
+        panes: Option<korri_surface_treaty::SurfacePackagePanes>,
         instance: super::compositor_focus::FocusCandidate,
         rectangles: Vec<super::display_placement::SurfaceDisplay>,
     },
@@ -469,6 +470,7 @@ pub struct HostSessionControl {
     /// return. Absence is a product-path focus failure, never implicit success.
     compositor: Option<Arc<dyn CompositorControl>>,
     placement_applied: Arc<Mutex<Option<AppliedDisplayPlacement>>>,
+    display_order: Arc<Mutex<super::display_placement::DisplayOrder>>,
     live_shape: Arc<Mutex<Option<(String, super::live_shape::LiveShape)>>>,
     display_content: Arc<Mutex<Vec<String>>>,
     /// Frozen only while a running exact launch has observed compositor focus.
@@ -541,6 +543,7 @@ impl HostSessionControl {
             session_changes: tokio::sync::watch::channel(()).0,
             compositor: None,
             placement_applied: Arc::new(Mutex::new(None)),
+            display_order: Arc::new(Mutex::new(Default::default())),
             live_shape: Arc::new(Mutex::new(None)),
             display_content: Arc::new(Mutex::new(Vec::new())),
             shell: None,
@@ -907,7 +910,7 @@ impl HostSessionControl {
             .as_ref()
             .ok_or("shell compositor unavailable")?;
         let shell_pids = trace.time("shell_identity", || self.shell_pids())?;
-        let displays = super::display_placement::configured_displays()?;
+        let displays = self.placement_displays()?;
         if displays.len() > 1 {
             let mut placement_timings =
                 super::display_placement::SurfacePlacementTimings::default();
@@ -1256,6 +1259,116 @@ impl HostSessionControl {
         observe(status, ownership, handoff, recovered)
     }
 
+    pub(super) fn placement_displays(
+        &self,
+    ) -> Result<Vec<super::display_placement::Display>, String> {
+        use super::display_placement::{configured_displays, thor_pair};
+        let displays = configured_displays()?;
+        if !thor_pair(&displays) {
+            return Ok(displays);
+        }
+        let outputs = self
+            .compositor
+            .as_ref()
+            .and_then(|control| control.outputs().ok());
+        Ok(self
+            .display_order
+            .lock()
+            .expect("display order mutex poisoned")
+            .displays(displays, outputs.as_deref()))
+    }
+
+    pub(crate) fn swap_displays(&self) -> Result<(), String> {
+        use super::display_placement::{
+            configured_displays, thor_pair, DisplayOrder, SurfaceDisplaysRequest,
+        };
+        let mut state = self.lock_state_named("swap_displays");
+        // The peer viewer has its own window lifecycle. Do not mistake a
+        // locally idle session for permission to take focus from that viewer.
+        if self.peer_selection.active() {
+            return Ok(());
+        }
+        self.refresh_native_state_locked(&mut state);
+        let displays = configured_displays()?;
+        if !thor_pair(&displays) {
+            return Ok(());
+        }
+        let control = self.compositor.as_ref().ok_or("compositor unavailable")?;
+        if !super::display_placement::both_active(&displays, &control.outputs()?) {
+            return Ok(());
+        }
+        let previous = self
+            .placement_applied
+            .lock()
+            .expect("placement mutex poisoned")
+            .clone();
+        let present = |state: &mut SessionStateGuard<'_>| -> Result<(), String> {
+            match &**state {
+                ActiveState::NoActive
+                | ActiveState::Completed { .. }
+                | ActiveState::Failed { .. } => {
+                    let panes = match &previous {
+                        Some(AppliedDisplayPlacement::Catalog { panes, .. }) => panes.clone(),
+                        _ => None,
+                    };
+                    self.surface_displays_locked(
+                        state,
+                        SurfaceDisplaysRequest {
+                            panes,
+                            overlay: false,
+                            launch_id: None,
+                            check: false,
+                        },
+                    )?;
+                }
+                ActiveState::Frozen { launch_id, .. } => {
+                    self.place_overlay(launch_id, &mut TransitionTrace::default())?;
+                }
+                ActiveState::Running { launch_id, .. } => {
+                    let pids = self.backend.window_pids(launch_id).map_err(|e| e.message)?;
+                    self.ensure_display_placement(launch_id, true, &pids, &self.shell_pids()?)?;
+                }
+                _ => {}
+            }
+            Ok(())
+        };
+        if !matches!(
+            &*state,
+            ActiveState::NoActive
+                | ActiveState::Completed { .. }
+                | ActiveState::Failed { .. }
+                | ActiveState::Frozen { .. }
+                | ActiveState::Running { .. }
+        ) {
+            return Ok(());
+        }
+        let set_order = |order: DisplayOrder| {
+            *self
+                .display_order
+                .lock()
+                .expect("display order mutex poisoned") = order;
+            *self
+                .placement_applied
+                .lock()
+                .expect("placement mutex poisoned") = None;
+        };
+        let order = *self
+            .display_order
+            .lock()
+            .expect("display order mutex poisoned");
+        set_order(order.toggled());
+        if let Err(error) = present(&mut state) {
+            set_order(order);
+            if let Err(rollback) = present(&mut state) {
+                return Err(format!(
+                    "{error}; restoring display order failed: {rollback}"
+                ));
+            }
+            return Err(error);
+        }
+        Ok(())
+    }
+
     pub(crate) fn idle_displays(&self) -> Result<(), String> {
         // Use the same transition lock as launch and stream registration. An idle
         // timeout cannot race the wake-before-capture handoff.
@@ -1267,9 +1380,15 @@ impl HostSessionControl {
         if displays.is_empty() {
             return Err("display facts unavailable".into());
         }
+        let placement_displays = self.placement_displays()?;
         let mut protected = Vec::new();
         if self.peer_selection.active() {
-            protected.extend(displays.iter().filter(|d| d.main).map(|d| d.name.clone()));
+            protected.extend(
+                placement_displays
+                    .iter()
+                    .filter(|d| d.main)
+                    .map(|d| d.name.clone()),
+            );
         }
         if let Some(ActiveSession::Running {
             launch_id,
@@ -1281,7 +1400,10 @@ impl HostSessionControl {
             // Both facts already belong to the exact session journal. Do not
             // keep a second stream-lifetime flag or infer streaming from input.
             if starter_device_public_key.is_some() || !stream_players.is_empty() {
-                protected.extend(self.launch_placement(&launch_id, &displays)?.outputs);
+                protected.extend(
+                    self.launch_placement(&launch_id, &placement_displays)?
+                        .outputs,
+                );
             }
         }
         let mut commands: Vec<_> = displays
@@ -1355,7 +1477,7 @@ impl HostSessionControl {
 
     // Caller holds the session transition lock, including during registration.
     fn wake_launch_displays(&self, launch_id: &str) -> Result<(), String> {
-        let displays = super::display_placement::configured_displays()?;
+        let displays = self.placement_displays()?;
         if displays.is_empty() {
             return Ok(());
         }
@@ -1375,7 +1497,7 @@ impl HostSessionControl {
         &self,
         placement: Option<&super::display_placement::Placement>,
     ) -> Result<(), String> {
-        let displays = super::display_placement::configured_displays()?;
+        let displays = self.placement_displays()?;
         if displays.is_empty() {
             return Ok(());
         }
@@ -1395,6 +1517,11 @@ impl HostSessionControl {
         displays: &[super::display_placement::Display],
     ) -> Result<super::display_placement::Placement, String> {
         if let Some(plan) = self.backend.placement(launch_id).map_err(|e| e.message)? {
+            let mut plan = plan;
+            if super::display_placement::thor_pair(&super::display_placement::configured_displays()?)
+            {
+                super::display_placement::assign_game(&mut plan, displays)?;
+            }
             return Ok(plan);
         }
         let main = displays.iter().find(|d| d.main).ok_or("no main display")?;
@@ -1433,7 +1560,7 @@ impl HostSessionControl {
             *applied = None;
         }
         let result: Result<GamePlacementStatus, String> = (|| {
-            let displays = super::display_placement::configured_displays()?;
+            let displays = self.placement_displays()?;
             if displays.len() <= 1 {
                 return Ok(GamePlacementStatus::AwaitingWindow);
             }
@@ -1502,6 +1629,7 @@ impl HostSessionControl {
             Some(AppliedDisplayPlacement::Catalog {
                 instance,
                 rectangles,
+                ..
             }) if pids.contains(&instance.pid) => (instance.clone(), rectangles.clone()),
             _ => return None,
         };
@@ -1520,6 +1648,7 @@ impl HostSessionControl {
 
     fn record_catalog_placement(
         &self,
+        panes: Option<korri_surface_treaty::SurfacePackagePanes>,
         instance: super::compositor_focus::FocusCandidate,
         rectangles: Vec<super::display_placement::SurfaceDisplay>,
     ) {
@@ -1527,6 +1656,7 @@ impl HostSessionControl {
             .placement_applied
             .lock()
             .expect("placement mutex poisoned") = Some(AppliedDisplayPlacement::Catalog {
+            panes,
             instance,
             rectangles,
         });
@@ -1538,11 +1668,19 @@ impl HostSessionControl {
     ) -> Result<super::display_placement::SurfacePlaced, String> {
         let mut state = self.lock_state_named("surface_displays");
         self.refresh_native_state_locked(&mut state);
+        self.surface_displays_locked(&mut state, request)
+    }
+
+    fn surface_displays_locked(
+        &self,
+        state: &mut SessionStateGuard<'_>,
+        request: super::display_placement::SurfaceDisplaysRequest,
+    ) -> Result<super::display_placement::SurfacePlaced, String> {
         let catalog_idle = matches!(
-            &*state,
+            &**state,
             ActiveState::NoActive | ActiveState::Completed { .. } | ActiveState::Failed { .. }
         );
-        let mut displays = super::display_placement::configured_displays()?;
+        let mut displays = self.placement_displays()?;
         // ADR 0086: a package's lower pane gets its own window only in the
         // catalog, and only while a display sits under the main one.
         let lower = match (&request.panes, self.compositor.as_ref()) {
@@ -1577,7 +1715,7 @@ impl HostSessionControl {
                         &Default::default(),
                         None,
                     )?;
-                } else if matches!(&*state, ActiveState::Frozen { launch_id, .. }
+                } else if matches!(&**state, ActiveState::Frozen { launch_id, .. }
                     if !request.overlay || request.launch_id.as_deref() == Some(launch_id.as_str()))
                 {
                     // After Leave the shell owns the one screen. A window it maps
@@ -1623,7 +1761,7 @@ impl HostSessionControl {
         } else {
             None
         };
-        let launch_id = match &*state {
+        let launch_id = match &**state {
             ActiveState::Running { launch_id, .. }
             | ActiveState::Frozen { launch_id, .. }
             | ActiveState::FocusFailed { launch_id, .. } => Some(launch_id.as_str()),
@@ -1637,7 +1775,7 @@ impl HostSessionControl {
         } else {
             None
         };
-        if request.overlay && matches!(&*state, ActiveState::Frozen { .. }) {
+        if request.overlay && matches!(&**state, ActiveState::Frozen { .. }) {
             let receipt = match self
                 .placement_applied
                 .lock()
@@ -1715,7 +1853,7 @@ impl HostSessionControl {
             {
                 return Err("shell instance changed during catalog placement".into());
             }
-            self.record_catalog_placement(instance, rectangles.clone());
+            self.record_catalog_placement(request.panes, instance, rectangles.clone());
         } else {
             *self
                 .placement_applied
@@ -1729,7 +1867,7 @@ impl HostSessionControl {
     /// Do not append a focus command when seat recovery may have failed.
     fn restore_game_presentation(&self, launch_id: &str) -> Result<(), String> {
         self.invalidate_catalog_placement();
-        let displays = super::display_placement::configured_displays()?;
+        let displays = self.placement_displays()?;
         if displays.len() <= 1 {
             return self.game_opacity(launch_id, false).map(|_| ());
         }
@@ -1795,7 +1933,8 @@ impl HostSessionControl {
             },
             // One display: the game takes the screen back from the shell.
             Ok(None)
-                if super::display_placement::configured_displays()
+                if self
+                    .placement_displays()
                     .is_ok_and(|displays| displays.len() <= 1) =>
             {
                 super::compositor_focus::cover_with_launch_window(
