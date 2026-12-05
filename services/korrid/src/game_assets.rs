@@ -11,6 +11,8 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+pub(crate) mod cache;
+
 const SUPPORTED_ASSET_EXTENSIONS: &[&str] = &["png", "jpg", "webp"];
 
 const STATE_DIR: &str = "game-assets";
