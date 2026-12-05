@@ -1022,9 +1022,13 @@ esac
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
-        assert!(std::fs::read_to_string(directory.path().join("events"))
-            .unwrap()
-            .starts_with("output HDMI-A-1 mode --custom 2176x1808@60Hz\n"));
+        // korrid reads the output's listed modes first (7cc6a0f84). This
+        // output lists none, so the viewer's size is asked as a custom mode.
+        let events = std::fs::read_to_string(directory.path().join("events")).unwrap();
+        assert!(
+            events.starts_with("get_outputs\noutput HDMI-A-1 mode --custom 2176x1808@60Hz\n"),
+            "{behavior}: {events}"
+        );
     }
 }
 
