@@ -62,3 +62,37 @@ product module on every device. NixOS allows unprivileged user namespaces by
 default (`security.allowUserNamespaces`), and nixpkgs' bubblewrap is not
 setuid. A runner that breaks under bubblewrap fails at launch until the person
 turns it off for that runner.
+
+## Deploy prerequisite: FEX under bubblewrap, 2026-12-05 (Thor)
+
+**Pass, with one gap.** Run by hand on the AYN Thor (aarch64, Adreno 740) as
+the game user `korri`, inside korrid's mount view: the bubblewrap in korrid's
+closure (`bubblewrap-0.12.0`) with `--dev-bind / / --`. No game unit ran.
+The namespace was real: its mount and user namespaces differed from the
+host's.
+
+- x86_64 Linux programs from the FEX rootfs
+  (`cache/fex/rootfs/archlinux-2026-01-08-mesa-26.1.2`) through FEX 2608:
+  `uname -m` printed `x86_64`; an x86 bash started x86 children; FEX
+  started `FEXServer` inside the namespace, with its socket in
+  `/run/user/1000`; x86 `vulkaninfo` found Turnip Adreno 740, the same as
+  outside; x86 `vkcube` rendered on the korri compositor (grim capture).
+  x86 `eglinfo` fails, outside bubblewrap too, so the namespace is not the
+  cause.
+- The Steam engine runner's Proton route, with the env and argv of
+  `steam-engine-session` and of the earlier Balatro launch in the journal,
+  without the Steam engine host: the FHS wrapper's own bubblewrap starts
+  inside korrid's; Proton-CachyOS `11.0-20260601-slr-arm64` built a prefix;
+  `Balatro.exe` (x86_64) ran through `libarm64ecfex.dll` until
+  `SteamAPI_Init` failed for want of the host, and exited 0. A 32-bit x86
+  program (`syswow64/clock.exe`) ran through `libwow64fex.dll` and rendered
+  through Xwayland (grim capture). Balatro itself showed no frame.
+- `binfmt_misc` is not mounted on the Thor and no x86 handler is
+  registered, outside or inside the namespace. Korri's routes start FEX
+  explicitly, or load it into Wine, so nothing here needs a handler. A
+  device that does register one is not tested.
+
+Not tested: the Odin 2 Portal and the Retroid Pocket Mini V2, a launch
+through korrid with bubblewrap on for the Steam engine runner, and Balatro to
+its first frame.
+
