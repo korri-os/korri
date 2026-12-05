@@ -1691,7 +1691,7 @@ fn a_launch_without_bubblewrap_gets_no_binds_and_says_its_saves_are_not_synced()
     assert_eq!(handoff["warnings"][0]["setting"], "bubblewrap.enabled");
     assert_eq!(
         handoff["warnings"][0]["message"],
-        "bubblewrap is off for this launch, so Korri did not bind the runner's save folders; this game's saves are not synced"
+        "bubblewrap is off for this launch, so Korri did not bind the runner's folders; this game's save locations are not synced, and the game may not start"
     );
     let result = cli(&prepared).output().unwrap();
     assert!(

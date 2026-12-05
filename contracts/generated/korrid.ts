@@ -1580,7 +1580,7 @@ export interface ProvisionedFile {
 export interface SaveBind {
 	/** The key of one of this plan's `saveLocations`. */
 	key: string;
-	/** The program's own save folder, as the program sees it. */
+	/** Where the program expects this save location, as the program sees it. */
 	path: string;
 }
 

@@ -40,7 +40,7 @@ use typeshare::typeshare;
 pub struct SaveBind {
     /// The key of one of this plan's `saveLocations`.
     pub key: String,
-    /// The program's own save folder, as the program sees it.
+    /// Where the program expects this save location, as the program sees it.
     pub path: String,
 }
 
@@ -56,6 +56,9 @@ pub struct RuntimeBind {
 }
 
 const STORE: &str = "/nix/store";
+/// No bind target may sit under these: korrid's helpers run from the store
+/// inside the namespace, and the namespace depends on the kernel's views.
+const RESERVED: [&str; 4] = [STORE, "/proc", "/dev", "/sys"];
 
 /// A path whose existing part has its symlinks resolved, as
 /// `validate_save_locations` resolves save paths: launch declarations come
@@ -102,7 +105,7 @@ pub fn validate(
         return Ok(());
     }
     let root = resolve(Path::new(save_root))?;
-    let mut targets = std::collections::BTreeSet::new();
+    let mut targets: Vec<std::path::PathBuf> = Vec::new();
     let mut target = |path: &str, what: &str| -> Result<(), String> {
         normal(path, what)?;
         let resolved = resolve(Path::new(path))?;
@@ -111,12 +114,23 @@ pub fn validate(
         if resolved.starts_with(&root) || root.starts_with(&resolved) {
             return Err(format!("{what} must be outside saveRoot"));
         }
+        // A bind there would hide korrid's own helpers in the store, or the
+        // kernel's views the namespace depends on.
+        if RESERVED.iter().any(|reserved| resolved.starts_with(reserved)) {
+            return Err(format!("{what} must not be under /nix/store, /proc, /dev or /sys"));
+        }
         if resolved.exists() && !resolved.is_dir() {
             return Err(format!("{what} must be a whole folder"));
         }
-        if !targets.insert(resolved) {
-            return Err("two binds must not share a path".into());
+        // bubblewrap would create a mount point for the inner bind inside the
+        // outer bind's source on the host, or hide the outer one.
+        if targets
+            .iter()
+            .any(|other| other.starts_with(&resolved) || resolved.starts_with(other))
+        {
+            return Err("two binds must not share or nest their paths".into());
         }
+        targets.push(resolved);
         Ok(())
     };
     let mut keys = std::collections::BTreeSet::new();
@@ -183,13 +197,19 @@ pub fn drop_unwrapped(
         return None;
     }
     let bound: Vec<String> = save_binds.drain(..).map(|bind| bind.key).collect();
+    let had_runtime = !runtime_binds.is_empty();
     runtime_binds.clear();
     save_locations.retain(|location| !bound.contains(&location.key));
-    Some(if bound.is_empty() {
-        "bubblewrap is off for this launch, so Korri did not bind the runner's runtime folders; the game may not start".into()
-    } else {
-        "bubblewrap is off for this launch, so Korri did not bind the runner's save folders; this game's saves are not synced".into()
-    })
+    let saves = "this game's save locations are not synced";
+    let runtime = "the game may not start";
+    Some(format!(
+        "bubblewrap is off for this launch, so Korri did not bind the runner's folders; {}",
+        match (bound.is_empty(), had_runtime) {
+            (false, true) => format!("{saves}, and {runtime}"),
+            (false, false) => saves.to_owned(),
+            (true, _) => runtime.to_owned(),
+        }
+    ))
 }
 
 #[cfg(test)]
@@ -330,8 +350,47 @@ mod tests {
                 &[bind(&source, "/lib64"), bind(&source, "/lib64")]
             )
             .unwrap_err(),
-            "two binds must not share a path"
+            "two binds must not share or nest their paths"
         );
+        // Under the store, /proc, /dev or /sys: korrid's helpers and the
+        // namespace's kernel views must stay visible.
+        for path in [format!("{source}/bin"), "/proc/korri".into(), "/dev/korri".into(), "/sys/korri".into()] {
+            assert_eq!(
+                validate(saves_text, &[], &[], &[bind(&source, &path)]).unwrap_err(),
+                "a runtime bind's path must not be under /nix/store, /proc, /dev or /sys"
+            );
+        }
+    }
+
+    #[test]
+    fn binds_must_not_nest_inside_each_other() {
+        let root = tempfile::tempdir().unwrap();
+        let saves = root.path().join("saves/md");
+        let saves_text = saves.to_str().unwrap();
+        let locations = [location("save", &saves.join("save"))];
+        let game = root.path().join("games/save");
+        let runtime = |path: &Path| RuntimeBind {
+            source: store_path(),
+            path: path.to_str().unwrap().into(),
+        };
+        // A runtime bind inside a save bind would make bubblewrap create its
+        // mount point in the person's save location on the host; one above a
+        // save bind would hide it.
+        for path in [game.join("rt"), root.path().join("games")] {
+            assert_eq!(
+                validate(saves_text, &locations, &[save("save", &game)], &[runtime(&path)])
+                    .unwrap_err(),
+                "two binds must not share or nest their paths"
+            );
+        }
+        // Side by side is fine.
+        validate(
+            saves_text,
+            &locations,
+            &[save("save", &game)],
+            &[runtime(&root.path().join("lib"))],
+        )
+        .unwrap();
     }
 
     #[test]
@@ -348,7 +407,7 @@ mod tests {
         }];
         let warning = drop_unwrapped(&mut locations, &mut saves, &mut runtime).unwrap();
         assert!(
-            warning.ends_with("this game's saves are not synced"),
+            warning.ends_with("this game's save locations are not synced, and the game may not start"),
             "{warning}"
         );
         assert!(saves.is_empty() && runtime.is_empty());

@@ -259,10 +259,13 @@ Not decided yet, and not to be assumed by an implementation:
 - The shape of the overlay declaration in the plugin contract (ADR 0015).
 - Strict Steam credential isolation from korrid (#139).
 
-Binds were decided on 2026-12-05: `saveBinds` (a save location's key and
-the program's own save folder) and `runtimeBinds` (a Nix store path, bound
-read-only), in `PluginLaunchOutput`. `services/korrid/src/launcher/binds.rs`
-records their grounding in the Metroid Dread and MKW plugins' own mounts.
+Binds were extracted on 2026-12-05, not chosen by the owner, and await the
+owner's confirmation: `saveBinds` (a save location's key and the path where
+the program expects that location) and `runtimeBinds` (a Nix store path,
+bound read-only), in `PluginLaunchOutput`. Their only grounding is the
+Metroid Dread and MKW plugins' own mounts, which
+`services/korrid/src/launcher/binds.rs` lists. No target may nest inside
+another or sit under `/nix/store`, `/proc`, `/dev` or `/sys`.
 
 ## One-off deployment cut
 
