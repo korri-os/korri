@@ -116,8 +116,13 @@ pub fn validate(
         }
         // A bind there would hide korrid's own helpers in the store, or the
         // kernel's views the namespace depends on.
-        if RESERVED.iter().any(|reserved| resolved.starts_with(reserved)) {
-            return Err(format!("{what} must not be under /nix/store, /proc, /dev or /sys"));
+        if RESERVED
+            .iter()
+            .any(|reserved| resolved.starts_with(reserved))
+        {
+            return Err(format!(
+                "{what} must not be under /nix/store, /proc, /dev or /sys"
+            ));
         }
         if resolved.exists() && !resolved.is_dir() {
             return Err(format!("{what} must be a whole folder"));
@@ -354,7 +359,12 @@ mod tests {
         );
         // Under the store, /proc, /dev or /sys: korrid's helpers and the
         // namespace's kernel views must stay visible.
-        for path in [format!("{source}/bin"), "/proc/korri".into(), "/dev/korri".into(), "/sys/korri".into()] {
+        for path in [
+            format!("{source}/bin"),
+            "/proc/korri".into(),
+            "/dev/korri".into(),
+            "/sys/korri".into(),
+        ] {
             assert_eq!(
                 validate(saves_text, &[], &[], &[bind(&source, &path)]).unwrap_err(),
                 "a runtime bind's path must not be under /nix/store, /proc, /dev or /sys"
@@ -378,8 +388,13 @@ mod tests {
         // save bind would hide it.
         for path in [game.join("rt"), root.path().join("games")] {
             assert_eq!(
-                validate(saves_text, &locations, &[save("save", &game)], &[runtime(&path)])
-                    .unwrap_err(),
+                validate(
+                    saves_text,
+                    &locations,
+                    &[save("save", &game)],
+                    &[runtime(&path)]
+                )
+                .unwrap_err(),
                 "two binds must not share or nest their paths"
             );
         }
@@ -407,7 +422,8 @@ mod tests {
         }];
         let warning = drop_unwrapped(&mut locations, &mut saves, &mut runtime).unwrap();
         assert!(
-            warning.ends_with("this game's save locations are not synced, and the game may not start"),
+            warning
+                .ends_with("this game's save locations are not synced, and the game may not start"),
             "{warning}"
         );
         assert!(saves.is_empty() && runtime.is_empty());
