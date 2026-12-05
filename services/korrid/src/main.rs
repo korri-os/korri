@@ -770,7 +770,12 @@ async fn run() {
             std::env::var("KORRID_RELAYS").ok().as_deref(),
         )
         .unwrap_or_else(|error| panic!("invalid relay configuration: {error}"));
-        let initial_inputs = DiscoveryInputs { relays };
+        let initial_inputs = DiscoveryInputs {
+            relays,
+            // A device without a name setting is named by its host name, as
+            // before ADR 0095 (#599).
+            label: std::env::var("HOSTNAME").ok(),
+        };
         let config = korrid::config::snapshot::ConfigSnapshotCoordinator::new(config_root);
         Discovery::new(
             resources.directory.clone(),
@@ -778,6 +783,7 @@ async fn run() {
             Arc::new(move || {
                 let mut inputs = DiscoveryInputs::query_only(&config)?;
                 inputs.relays = initial_inputs.relays.clone();
+                inputs.label = inputs.label.or_else(|| initial_inputs.label.clone());
                 Ok(inputs)
             }),
             Arc::new(korrid::relay::WebSocketRelayTransport::new()),
@@ -1052,6 +1058,7 @@ mod tests {
                 Arc::new(move || {
                     Ok(DiscoveryInputs {
                         relays: Some(relays.clone()),
+                        label: None,
                     })
                 }),
                 transport,

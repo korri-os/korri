@@ -536,17 +536,21 @@ impl HostRuntime {
         .await
         .map_err(host_worker_failure)?
     }
-    /// This device's name for its own saves. korrid names no other device
-    /// here yet.
+    /// This device's name for its own saves; a peer's name from its signed
+    /// endpoint record (#599).
     fn save_device_label(
         &self,
         device: &str,
         peers: &[crate::federation::PeerSnapshot],
     ) -> Option<String> {
-        let _ = peers;
-        (self.device_public_key.as_deref() == Some(device))
-            .then(|| self.config.as_ref().ok().map(|config| config.label.clone()))
-            .flatten()
+        if self.device_public_key.as_deref() == Some(device) {
+            return self.config.as_ref().ok().map(|config| config.label.clone());
+        }
+        peers
+            .iter()
+            .find(|peer| peer.device_public_key == device)
+            .and_then(|peer| peer.remembered_endpoint.as_ref())
+            .and_then(|endpoint| endpoint.label.clone())
     }
 
     fn save_check_preparation(&self, request: &SaveCheckRequest) -> SaveCheckPreparation {
@@ -1490,6 +1494,7 @@ mod tests {
                 generation: 1,
                 endpoint_id: other.endpoint.id().to_string(),
                 issued_at: now,
+                label: None,
             };
             let event = identity
                 .encrypt_tagged_event(

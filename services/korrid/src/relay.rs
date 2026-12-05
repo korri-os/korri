@@ -128,12 +128,23 @@ pub struct EndpointRecord {
     /// Name and encoding come from the former reach Offer.
     pub endpoint_id: String,
     pub issued_at: u64,
+    /// The device's name for its peers. Same field and bound as the record
+    /// carried before ADR 0095 (#599).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 impl EndpointRecord {
     pub fn validate(&self, now: u64) -> Result<(), RelayError> {
         validate_public_key(&self.device_public_key)?;
         validate_public_key(&self.owner_public_key)?;
+        if let Some(label) = &self.label {
+            if label.trim().is_empty() || label.len() > 256 || label.chars().any(char::is_control) {
+                return Err(RelayError::InvalidEvent(
+                    "endpoint metadata is invalid".into(),
+                ));
+            }
+        }
         if self.generation == 0 {
             return Err(RelayError::InvalidEvent(
                 "endpoint generation must be positive".into(),
@@ -2460,6 +2471,7 @@ mod tests {
             generation,
             endpoint_id: iroh::SecretKey::generate().public().to_string(),
             issued_at: now,
+            label: None,
         }
     }
 

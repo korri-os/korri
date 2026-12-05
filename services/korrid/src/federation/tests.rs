@@ -98,6 +98,7 @@ impl Fixture {
             generation,
             endpoint_id: iroh::SecretKey::generate().public().to_string(),
             issued_at: at,
+            label: None,
         }
     }
     fn event(&self, endpoint: &EndpointRecord) -> String {
@@ -299,6 +300,31 @@ fn membership_reverifies_sources_and_strictly_binds_private_identity() {
         Arc::new(|| 1000)
     )
     .is_err());
+}
+
+/// #599: the device's name reaches peers in its own endpoint record, and a
+/// rename reserves a newer generation so peers replace the old name.
+#[test]
+fn own_endpoint_record_carries_the_device_name_and_a_rename_supersedes_it() {
+    let f = Fixture::new();
+    let d = f.directory().unwrap();
+    let endpoint_id = iroh::SecretKey::generate().public();
+    let unnamed = d.own_endpoint_record(endpoint_id).unwrap();
+    assert_eq!(unnamed.label, None);
+    d.set_own_label(Some("ibuki".into())).unwrap();
+    let named = d.own_endpoint_record(endpoint_id).unwrap();
+    assert_eq!(named.label.as_deref(), Some("ibuki"));
+    assert!(named.generation > unnamed.generation);
+    assert_eq!(d.own_endpoint_record(endpoint_id).unwrap(), named);
+    named.validate(1000).unwrap();
+    let json = serde_json::to_value(&named).unwrap();
+    assert_eq!(json["label"], "ibuki");
+    assert!(serde_json::to_value(&unnamed).unwrap().get("label").is_none());
+    for invalid in [" ", "a\nb"] {
+        let mut record = named.clone();
+        record.label = Some(invalid.into());
+        assert!(record.validate(1000).is_err());
+    }
 }
 
 #[test]

@@ -130,6 +130,8 @@ struct DerivedPeer {
 pub struct FederationDirectory {
     reach: reach::Routes,
     publication: Arc<Mutex<Option<EndpointRecord>>>,
+    /// This device's name for its own endpoint record; discovery keeps it current.
+    label: Arc<Mutex<Option<String>>>,
     contacts: tokio::sync::broadcast::Sender<String>,
     state: Arc<Mutex<DirectoryState>>,
     credentials: PeerCredentials,
@@ -256,6 +258,7 @@ impl FederationDirectory {
         Ok(Self {
             reach: reach::Routes::default(),
             publication: Arc::default(),
+            label: Arc::default(),
             contacts: tokio::sync::broadcast::channel(64).0,
             state: Arc::new(Mutex::new(state)),
             credentials,
@@ -602,8 +605,15 @@ impl FederationDirectory {
         })
     }
 
+    /// The name the next endpoint record carries. A changed name makes
+    /// `own_endpoint_record` reserve a new generation.
+    pub(crate) fn set_own_label(&self, label: Option<String>) -> Result<(), FederationError> {
+        *self.label.lock().map_err(|_| FederationError::Storage)? = label;
+        Ok(())
+    }
+
     /// One record for relay publication and in-band proof. Reserve once per
-    /// identity/transport key, not once per RPC or recipient.
+    /// identity/transport key and name, not once per RPC or recipient.
     pub(crate) fn own_endpoint_record(
         &self,
         endpoint_id: iroh::EndpointId,
@@ -617,6 +627,11 @@ impl FederationDirectory {
         else {
             return Err(FederationError::Identity);
         };
+        let label = self
+            .label
+            .lock()
+            .map_err(|_| FederationError::Storage)?
+            .clone();
         let mut publication = self
             .publication
             .lock()
@@ -625,6 +640,7 @@ impl FederationDirectory {
             record.device_public_key == *device_public_key
                 && record.owner_public_key == *owner_public_key
                 && record.endpoint_id == endpoint_id.to_string()
+                && record.label == label
         }) {
             return Ok(record.clone());
         }
@@ -635,6 +651,7 @@ impl FederationDirectory {
             endpoint_id: endpoint_id.to_string(),
             generation: reserved.generation,
             issued_at: reserved.created_at,
+            label,
         };
         *publication = Some(record.clone());
         Ok(record)

@@ -3071,6 +3071,11 @@ fn peer_list(state: &AppState) -> PeerListOutcome {
                 let label = labels
                     .get(&peer.device_public_key)
                     .cloned()
+                    .or_else(|| {
+                        peer.remembered_endpoint
+                            .as_ref()
+                            .and_then(|endpoint| endpoint.label.clone())
+                    })
                     .unwrap_or_else(|| peer.device_public_key.clone());
                 let (state, last_error) = match peer.state {
                     federation::PeerState::Loading => (PeerListState::Loading, None),

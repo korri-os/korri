@@ -71,6 +71,7 @@ fn launch_process(
             generation: 1,
             endpoint_id: identity.transport_key().to_string(),
             issued_at: now,
+            label: None,
         };
         let event = identity
             .encrypt_tagged_event(

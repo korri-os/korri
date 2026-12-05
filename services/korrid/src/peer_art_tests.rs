@@ -569,6 +569,7 @@ fn remember(
         generation: 1,
         endpoint_id: peer_endpoint.id().to_string(),
         issued_at: now,
+        label: None,
     };
     let event = identity
         .encrypt_tagged_event(

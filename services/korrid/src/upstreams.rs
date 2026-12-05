@@ -744,7 +744,11 @@ impl UpstreamRegistry {
                 .credentials
                 .clone()
                 .ok_or_else(|| UpstreamError::Wire("peer credentials unavailable".into()))?;
-            let label = peer.device_public_key.clone();
+            let label = peer
+                .remembered_endpoint
+                .as_ref()
+                .and_then(|endpoint| endpoint.label.clone())
+                .unwrap_or_else(|| peer.device_public_key.clone());
             let moonlight_address = None;
             let client = NativeClient::new_secure_candidates(
                 Vec::new(),

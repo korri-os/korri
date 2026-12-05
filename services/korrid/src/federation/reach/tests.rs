@@ -868,6 +868,7 @@ fn remember_endpoint(devices: &Devices, id: iroh::EndpointId) {
         generation: 1,
         issued_at: unix_time(),
         endpoint_id: id.to_string(),
+        label: None,
     };
     let event = devices
         .cb

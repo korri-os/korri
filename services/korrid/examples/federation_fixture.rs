@@ -120,6 +120,7 @@ fn bind_to_fixture_owner(private: &Path) -> Result<String, Failure> {
 fn holder_inputs(relays: RelayList) -> DiscoveryInputs {
     DiscoveryInputs {
         relays: Some(relays),
+        label: None,
     }
 }
 
@@ -314,7 +315,8 @@ mod tests {
         assert_eq!(
             holder_inputs(relays.clone()),
             DiscoveryInputs {
-                relays: Some(relays)
+                relays: Some(relays),
+                label: None,
             }
         );
     }

@@ -6,6 +6,7 @@ use std::time::Duration;
 pub(super) fn inputs(relays: &RelayList, _publish: bool) -> DiscoveryInputs {
     DiscoveryInputs {
         relays: Some(relays.clone()),
+        label: None,
     }
 }
 pub(super) fn timing() -> DiscoveryTiming {

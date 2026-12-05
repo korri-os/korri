@@ -35,7 +35,8 @@ impl FederationResources {
     }
 }
 
-/// The device name used by authenticated stream registration.
+/// The device name used by endpoint publication and authenticated stream
+/// registration.
 pub(crate) fn device_label(
     snapshot: &crate::config::ConfigSnapshot,
     fallback: Option<String>,
@@ -51,6 +52,8 @@ pub(crate) fn device_label(
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DiscoveryInputs {
     pub relays: Option<RelayList>,
+    /// The name this device's endpoint record carries to its peers.
+    pub label: Option<String>,
 }
 impl DiscoveryInputs {
     /// Never consume the coordinator's initially empty or retained unauthorized
@@ -63,6 +66,7 @@ impl DiscoveryInputs {
         Ok(Self {
             relays: RelayList::from_device_settings(&state.snapshot)
                 .map_err(|_| FederationError::Bounds)?,
+            label: device_label(&state.snapshot, None),
         })
     }
 }
@@ -215,6 +219,7 @@ impl<T: RelayTransport + 'static> Discovery<T> {
     }
     async fn cycle(&mut self) -> Result<(), FederationError> {
         let inputs = (self.inputs)()?;
+        self.directory.set_own_label(inputs.label.clone())?;
         if self.previous_inputs.as_ref() != Some(&inputs) {
             self.directory.invalidate_work()?;
             self.delivered.clear();

@@ -99,7 +99,7 @@ impl PeerListFixture {
         self.endpoint_at(index, label, &self.peers[index].identity_snapshot().unwrap().transport_key().to_string());
     }
 
-    fn endpoint_at(&self, index: usize, _label: &str, endpoint_id: &str) {
+    fn endpoint_at(&self, index: usize, label: &str, endpoint_id: &str) {
         let recipient = self.resources.credentials.public_key().unwrap();
         let record = relay::EndpointRecord {
             device_public_key: self.peers[index].public_key().unwrap(),
@@ -107,9 +107,7 @@ impl PeerListFixture {
             generation: 1,
             endpoint_id: endpoint_id.into(),
             issued_at: NOW,
-
-
-
+            label: Some(label.into()),
         };
         let event = self.peers[index]
             .identity_snapshot()
@@ -209,7 +207,8 @@ async fn peer_list_projects_one_sorted_snapshot_without_network_or_static_livene
     let (status, value) = list_local(app.clone(), Some(CAPABILITY)).await;
     assert_eq!(status, StatusCode::OK);
     let mut expected = vec![
-        serde_json::json!({"devicePublicKey":f.peers[0].public_key().unwrap(),"label":f.peers[0].public_key().unwrap(),"state":"loading","updatedAt":NOW}),
+        // #599: a name known only from the peer's signed endpoint record.
+        serde_json::json!({"devicePublicKey":f.peers[0].public_key().unwrap(),"label":"Authenticated label","state":"loading","updatedAt":NOW}),
         serde_json::json!({"devicePublicKey":f.peers[1].public_key().unwrap(),"label":"Static label","state":"ready","updatedAt":NOW+2}),
         serde_json::json!({"devicePublicKey":f.peers[2].public_key().unwrap(),"label":f.peers[2].public_key().unwrap(),"state":"failed","updatedAt":NOW+2,"lastError":"Authenticated peer operation failed"}),
     ];
@@ -768,4 +767,22 @@ async fn invites_poll_does_not_write_peer_state_or_supersede_federation_work() {
     directory
         .set_peer_state(&pending, &key, PeerState::Ready)
         .unwrap();
+}
+
+/// #599: a peer known only from the directory is named by its signed
+/// endpoint record, so its games and streams carry that name, not its key.
+#[test]
+fn directory_peer_takes_its_name_from_its_endpoint_record() {
+    let f = PeerListFixture::new();
+    f.roster();
+    f.endpoint(0, "Living room");
+    let peers =
+        upstreams::UpstreamRegistry::new_secure(Vec::new(), f.resources.credentials.clone())
+            .with_federation(f.resources.directory.clone());
+    assert!(peers.has_peer_label("Living room").unwrap());
+    let unnamed = f.peers[1].public_key().unwrap();
+    assert!(peers.has_peer_label(&unnamed).unwrap());
+    assert!(!peers
+        .has_peer_label(&f.peers[0].public_key().unwrap())
+        .unwrap());
 }
