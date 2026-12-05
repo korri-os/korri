@@ -50,6 +50,9 @@ cd "$CRATE"
 # builds and runs on every push.
 cargo build --bin korrid --bin korri-local-signer
 export KORRID_MODE="brain"
+# The check daemon stays offline: it never fetches the Ludusavi manifest
+# (ADR 0101). The loopback fixtures in korrid's tests cover the fetch.
+export KORRID_LUDUSAVI_REFRESH=false
 export KORRID_RPC_CAPABILITY="check-capability"
 export KORRID_SHELL_ORIGIN="http://127.0.0.1:8099"
 export KORRID_ADDRESS="127.0.0.1:49117"

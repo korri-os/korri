@@ -662,11 +662,11 @@ impl DiscoveryLifecycleCoordinator {
         }
         let report = self.artwork.run();
         // ADR 0101: the manifest is remote data about the library's games,
-        // so it is checked when art is, and only once a day. A failed check
+        // so its check starts after the artwork pass, and only once a day.
+        // It runs in the background, one at a time, with its own deadline:
+        // discovery reaches Idle without waiting for it. A failed check
         // keeps the last good copy; the next pass tries again.
-        if let Err(error) = self.ludusavi.refresh_if_due(std::time::SystemTime::now()) {
-            eprintln!("korrid ludusavi: the manifest was not refreshed: {error}");
-        }
+        self.ludusavi.start_refresh(std::time::SystemTime::now());
         let diagnostics = report.diagnostics;
         let mut state = self
             .state
@@ -1072,6 +1072,59 @@ mod tests {
 
     /// ADR 0032, section 2: the artwork pass runs after each successful
     /// discovery pass, with the plugins that carry the handler.
+    #[test]
+    fn discovery_reaches_idle_while_the_manifest_check_still_runs() {
+        // A manifest server that accepts and never answers.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/manifest.yaml", listener.local_addr().unwrap());
+        let accepted = Arc::new(Mutex::new(0usize));
+        let counted = accepted.clone();
+        thread::spawn(move || {
+            let mut held = Vec::new();
+            for stream in listener.incoming().flatten() {
+                *counted.lock().unwrap() += 1;
+                held.push(stream);
+            }
+        });
+        let readable = tempfile::tempdir().unwrap();
+        let private = tempfile::tempdir().unwrap();
+        let lock = Arc::new(Mutex::new(()));
+        let source = crate::plugin_policy::RegistrySource::Selected(Arc::new(
+            crate::plugin_test_fixtures::installed(readable.path()),
+        ));
+        let ludusavi =
+            crate::ludusavi::ManifestStore::at(readable.path().join("cache/.ludusavi"), Some(url))
+                .with_deadline(Duration::from_secs(60));
+        let reconciler =
+            ReconcileCoordinator::with_write_lock(readable.path(), private.path(), lock.clone())
+                .with_registry_source(source.clone());
+        let lifecycle = DiscoveryLifecycleCoordinator {
+            attention_lock: reconciler.write_lock(),
+            reconciler,
+            artwork: ArtworkPass::new(readable.path(), private.path(), lock, source.clone()),
+            ludusavi,
+            readable_root: readable.path().into(),
+            private_root: private.path().into(),
+            snapshot_reader: ConfigSnapshotCoordinator::new(readable.path()),
+            grants: FolderSelectionGrantStore::default(),
+            options: DiscoveryOptions::default(),
+            state: Arc::new(Mutex::new(LifecycleState::default())),
+            snapshot_cache: Arc::new(Mutex::new(LifecycleSnapshotCache::default())),
+            registry_source: source,
+        };
+        lifecycle.refresh_snapshot_cache();
+        lifecycle.start_work(WorkRequest::Rescan);
+        let snapshot = lifecycle.wait_until_idle(Duration::from_secs(5));
+        assert_eq!(snapshot.state, DiscoveryPhase::Idle, "{snapshot:?}");
+        assert!(lifecycle.ludusavi().refreshing());
+        // A queued rescan also reaches Idle, and starts no second check.
+        lifecycle.rescan();
+        let snapshot = lifecycle.wait_until_idle(Duration::from_secs(5));
+        assert_eq!(snapshot.state, DiscoveryPhase::Idle, "{snapshot:?}");
+        assert!(lifecycle.ludusavi().refreshing());
+        assert_eq!(*accepted.lock().unwrap(), 1);
+    }
+
     #[test]
     fn a_discovery_pass_is_followed_by_the_artwork_pass_of_the_installed_plugin() {
         const PLUGIN: &str = crate::plugin_test_fixtures::ART_PLUGIN_ID;

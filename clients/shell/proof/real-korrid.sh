@@ -46,6 +46,7 @@ KORRID_MODE=host \
   KORRID_PRIVATE_STATE_ROOT="$root/state" \
   KORRID_LOCAL_SIGNER_SOCKET="$signer_socket" \
   KORRID_SHELL_ORIGIN="$origin" \
+  KORRID_LUDUSAVI_REFRESH=false \
   CREDENTIALS_DIRECTORY="$root/shell-credentials" \
   "$bin/korrid" &
 children+=("$!")

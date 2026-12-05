@@ -7,8 +7,10 @@
 //!
 //! An entry starts at each line that begins in the first column: in a
 //! block mapping at the top level, such a line can only be the next key.
-//! Every entry is parsed once while the index is built, so a file that is
-//! not a manifest, or that ended early, builds no index.
+//! Every entry is parsed once while the index is built, into the same
+//! [`Entry`] a lookup reads, one entry at a time. So a file that is not a
+//! manifest, that ended early, or that has one entry a lookup could not
+//! read builds no index.
 use std::{
     collections::BTreeMap,
     fs::File,
@@ -16,7 +18,7 @@ use std::{
     os::unix::fs::{FileExt, MetadataExt},
 };
 
-use serde::{de::IgnoredAny, Deserialize};
+use serde::Deserialize;
 
 /// More than this is not the manifest.
 pub(super) const MAX_MANIFEST_BYTES: u64 = 256 * 1024 * 1024;
@@ -55,20 +57,24 @@ pub(super) struct Found {
     pub matched_by: super::LudusaviMatch,
 }
 
-/// The fields of an entry that this route reads. Other fields are skipped,
-/// as the manifest's `schema.yaml` asks of tools.
+/// Every field of an entry that this route reads. Other fields are
+/// skipped, as the manifest's `schema.yaml` asks of tools. The index is
+/// built only when every entry parses into this, so a lookup never meets
+/// an entry it cannot read.
 #[derive(Debug, Default, Deserialize)]
 pub(super) struct Entry {
     #[serde(default)]
     pub files: BTreeMap<String, Option<Rule>>,
     #[serde(default)]
     pub registry: BTreeMap<String, Option<Rule>>,
-    #[serde(default, rename = "installDir")]
-    pub install_dir: BTreeMap<String, IgnoredAny>,
     #[serde(default)]
     pub cloud: BTreeMap<String, bool>,
     #[serde(default)]
     pub alias: Option<String>,
+    #[serde(default)]
+    steam: Option<SteamKey>,
+    #[serde(default)]
+    id: Option<IdKeys>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -79,22 +85,13 @@ pub(super) struct Rule {
     pub when: Option<Vec<super::LudusaviConstraint>>,
 }
 
-/// What the index keeps of an entry while it is built.
-#[derive(Deserialize)]
-struct Keys {
-    #[serde(default)]
-    steam: Option<SteamKey>,
-    #[serde(default)]
-    id: Option<IdKeys>,
-}
-
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 struct SteamKey {
     #[serde(default)]
     id: Option<u64>,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 struct IdKeys {
     #[serde(default, rename = "steamExtra")]
     steam_extra: Option<Vec<u64>>,
@@ -186,22 +183,23 @@ impl Index {
         block: &mut Vec<u8>,
     ) -> Result<(), BuildError> {
         if let Some((start, line)) = open.take() {
-            let keys = parse_keys(block, line)?;
-            self.add(start, block, keys);
+            let entry =
+                parse_entry(block).map_err(|message| BuildError::Entry { line, message })?;
+            self.add(start, block, entry);
             block.clear();
         }
         Ok(())
     }
 
-    fn add(&mut self, start: u64, block: &[u8], keys: (String, Keys)) {
+    fn add(&mut self, start: u64, block: &[u8], entry: (String, Entry)) {
         let number = self.entries.len() as u32;
         // MAX_MANIFEST_BYTES keeps both within u32.
         self.entries.push((start as u32, block.len() as u32));
-        let (title, keys) = keys;
-        if let Some(id) = keys.steam.and_then(|steam| steam.id).and_then(to_u32) {
+        let (title, entry) = entry;
+        if let Some(id) = entry.steam.and_then(|steam| steam.id).and_then(to_u32) {
             self.steam.push((id, number));
         }
-        for id in keys
+        for id in entry
             .id
             .and_then(|ids| ids.steam_extra)
             .into_iter()
@@ -268,12 +266,7 @@ impl Index {
         let (start, len) = self.entries[number as usize];
         let mut block = vec![0; len as usize];
         self.file.read_exact_at(&mut block, start.into())?;
-        let text = std::str::from_utf8(&block).map_err(std::io::Error::other)?;
-        let mut parsed: BTreeMap<String, Entry> =
-            serde_yaml::from_str(text).map_err(std::io::Error::other)?;
-        let (title, entry) = parsed
-            .pop_first()
-            .ok_or_else(|| std::io::Error::other("empty manifest entry"))?;
+        let (title, entry) = parse_entry(&block).map_err(std::io::Error::other)?;
         Ok(Found {
             title,
             entry,
@@ -291,15 +284,16 @@ fn matching(list: &[(u32, u32)], id: &u32) -> Vec<u32> {
         .collect()
 }
 
-fn parse_keys(block: &[u8], line: usize) -> Result<(String, Keys), BuildError> {
-    let invalid = |message: String| BuildError::Entry { line, message };
-    let text = std::str::from_utf8(block).map_err(|error| invalid(error.to_string()))?;
-    let parsed: BTreeMap<String, Keys> =
-        serde_yaml::from_str(text).map_err(|error| invalid(error.to_string()))?;
+/// One entry's text: exactly one title and its [`Entry`]. The index and
+/// a lookup both read an entry through this.
+fn parse_entry(block: &[u8]) -> Result<(String, Entry), String> {
+    let text = std::str::from_utf8(block).map_err(|error| error.to_string())?;
+    let parsed: BTreeMap<String, Entry> =
+        serde_yaml::from_str(text).map_err(|error| error.to_string())?;
     let mut parsed = parsed.into_iter();
     match (parsed.next(), parsed.next()) {
         (Some(entry), None) => Ok(entry),
-        _ => Err(invalid("not exactly one title".into())),
+        _ => Err("not exactly one title".into()),
     }
 }
 

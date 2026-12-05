@@ -723,8 +723,12 @@ async fn run() {
     let mode_value = std::env::var("KORRID_MODE").ok();
     let mode = Mode::parse(mode_value.as_deref()).unwrap_or_else(|error| panic!("{error}"));
     // ADR 0101: the daemon, and only the daemon, keeps the Ludusavi
-    // manifest current. Set before any library is built.
-    korrid::ludusavi::enable_refresh();
+    // manifest current, unless KORRID_LUDUSAVI_REFRESH=false keeps it
+    // offline (the real-daemon checks). Set before any library is built.
+    korrid::ludusavi::configure_refresh(
+        std::env::var(korrid::ludusavi::REFRESH_ENV).ok().as_deref(),
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
 
     use korrid::federation::coordinator::{
         Discovery, DiscoveryInputs, DiscoveryTiming, FederationResources,

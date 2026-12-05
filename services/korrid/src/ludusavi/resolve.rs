@@ -1,21 +1,22 @@
 //! The manifest's placeholders on a Korri device.
 //!
-//! The layout is the person's Steam engine folder (ADR 0083,
-//! `steam_engine::folder`): `<account root>/steam-engine/steam` is the Steam
-//! root and `<account root>/steam-engine/home` is HOME for the game. A
-//! Windows game runs under Proton in
-//! `<Steam root>/steamapps/compatdata/<app id>/pfx`, whose Windows user is
+//! Paths resolve only in the game's Steam install that discovery found
+//! ([`super::install`]): `<root>` is the Steam root that holds its
+//! appmanifest, `<game>` the appmanifest's `installdir`, and `<base>`
+//! `<root>/steamapps/common/<game>`. A Windows game runs under Proton in
+//! `<root>/steamapps/compatdata/<app id>/pfx`, whose Windows user is
 //! `steamuser` (the layout recorded on aka in
 //! `docs/briefs/2026-12-04-settings-map-pilot.md`).
 //!
 //! What korrid does not know, it does not guess: each such placeholder is
 //! returned with its reason.
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
 use super::{
     index::{Found, Rule},
+    install::SteamInstall,
     LudusaviEntry, LudusaviLocation, LudusaviLocationKind, LudusaviResolution, LudusaviUnresolved,
 };
 
@@ -37,35 +38,26 @@ impl Os {
     }
 }
 
-/// A Steam game in one person's Steam engine folder.
+/// A Steam game: its app id, which matched the manifest's entry, and its
+/// install on this device, or why korrid knows none.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SteamGame {
-    steam_root: PathBuf,
-    home: PathBuf,
-    app_id: u32,
+    pub(super) app_id: u32,
+    pub(super) install: Result<SteamInstall, String>,
 }
 
-impl SteamGame {
-    pub fn in_account(account_root: &Path, app_id: u32) -> Self {
-        let folder = crate::steam_engine::folder::EngineFolder::for_account(account_root);
-        Self {
-            steam_root: folder.root().join("steam"),
-            home: folder.home(),
-            app_id,
-        }
-    }
-
+impl SteamInstall {
     /// The game's Proton prefix.
-    fn prefix(&self) -> PathBuf {
+    fn prefix(&self, app_id: u32) -> PathBuf {
         self.steam_root
             .join("steamapps/compatdata")
-            .join(self.app_id.to_string())
+            .join(app_id.to_string())
             .join("pfx")
     }
 
     /// `C:\users\steamuser` in the prefix.
-    fn windows_home(&self) -> PathBuf {
-        self.prefix().join("drive_c/users/steamuser")
+    fn windows_home(&self, app_id: u32) -> PathBuf {
+        self.prefix(app_id).join("drive_c/users/steamuser")
     }
 }
 
@@ -78,15 +70,7 @@ pub(super) fn entry(found: Found, steam: Option<&SteamGame>) -> LudusaviEntry {
         entry,
         matched_by,
     } = found;
-    let game_folder = match entry.install_dir.len() {
-        0 => Ok(title.clone()),
-        1 => Ok(entry.install_dir.keys().next().cloned().unwrap_or_default()),
-        _ => Err(()),
-    };
-    let context = Context {
-        steam,
-        game_folder: game_folder.as_deref().ok(),
-    };
+    let context = Context { steam };
     let mut locations: Vec<LudusaviLocation> = entry
         .files
         .into_iter()
@@ -156,7 +140,6 @@ fn applies(when: &[super::LudusaviConstraint], os: Os, steam: Option<&SteamGame>
 
 struct Context<'a> {
     steam: Option<&'a SteamGame>,
-    game_folder: Option<&'a str>,
 }
 
 type Value = Result<String, String>;
@@ -212,29 +195,40 @@ impl Context<'_> {
                     .to_owned()
             })
         };
+        let install = || {
+            let steam = steam()?;
+            steam
+                .install
+                .as_ref()
+                .map(|install| (install, steam.app_id))
+                .map_err(Clone::clone)
+        };
         let windows = || match os {
-            Os::Windows => steam(),
+            Os::Windows => install(),
             Os::Linux => Err("a Windows folder; this is the native Linux resolution".to_owned()),
         };
         let linux = || match os {
             Os::Linux => steam(),
             Os::Windows => Err("a Linux folder; this is the Proton resolution".to_owned()),
         };
-        let game = || {
-            self.game_folder.map(str::to_owned).ok_or_else(|| {
-                "the manifest names several installDir folders for the game".to_owned()
-            })
-        };
         match name {
-            "root" => text(steam()?.steam_root.clone()),
-            "game" => {
-                steam()?;
-                game()
+            "root" => text(install()?.0.steam_root.clone()),
+            "game" => Ok(install()?.0.install_dir.clone()),
+            "base" => {
+                let (install, _) = install()?;
+                text(
+                    install
+                        .steam_root
+                        .join("steamapps/common")
+                        .join(&install.install_dir),
+                )
             }
-            "base" => text(steam()?.steam_root.join("steamapps/common").join(game()?)),
             "home" => match os {
-                Os::Windows => text(steam()?.windows_home()),
-                Os::Linux => text(steam()?.home.clone()),
+                Os::Windows => {
+                    let (install, app_id) = install()?;
+                    text(install.windows_home(app_id))
+                }
+                Os::Linux => text(install()?.0.home.clone()?),
             },
             "storeGameId" => Ok(steam()?.app_id.to_string()),
             "storeUserId" => {
@@ -248,13 +242,25 @@ impl Context<'_> {
                 }
                 Os::Linux => Err("korrid does not know the user name the game runs as".into()),
             },
-            "winAppData" => text(windows()?.windows_home().join("AppData/Roaming")),
-            "winLocalAppData" => text(windows()?.windows_home().join("AppData/Local")),
-            "winLocalAppDataLow" => text(windows()?.windows_home().join("AppData/LocalLow")),
-            "winDocuments" => text(windows()?.windows_home().join("Documents")),
-            "winPublic" => text(windows()?.prefix().join("drive_c/users/Public")),
-            "winProgramData" => text(windows()?.prefix().join("drive_c/ProgramData")),
-            "winDir" => text(windows()?.prefix().join("drive_c/windows")),
+            "winAppData" | "winLocalAppData" | "winLocalAppDataLow" | "winDocuments" => {
+                let (install, app_id) = windows()?;
+                let folder = match name {
+                    "winAppData" => "AppData/Roaming",
+                    "winLocalAppData" => "AppData/Local",
+                    "winLocalAppDataLow" => "AppData/LocalLow",
+                    _ => "Documents",
+                };
+                text(install.windows_home(app_id).join(folder))
+            }
+            "winPublic" | "winProgramData" | "winDir" => {
+                let (install, app_id) = windows()?;
+                let folder = match name {
+                    "winPublic" => "drive_c/users/Public",
+                    "winProgramData" => "drive_c/ProgramData",
+                    _ => "drive_c/windows",
+                };
+                text(install.prefix(app_id).join(folder))
+            }
             "xdgData" | "xdgConfig" => {
                 linux()?;
                 Err("korrid does not know whether the game's environment sets XDG_DATA_HOME or XDG_CONFIG_HOME".into())
@@ -282,6 +288,10 @@ impl Context<'_> {
                 "the game has no Steam identity, so korrid knows no Proton prefix for it",
             );
         };
+        let install = match &steam.install {
+            Ok(install) => install,
+            Err(reason) => return unresolved(key, reason),
+        };
         let (hive, rest) = key.split_once('/').unwrap_or((key, ""));
         let file = match hive.to_ascii_uppercase().as_str() {
             "HKEY_CURRENT_USER" => "user.reg",
@@ -296,7 +306,11 @@ impl Context<'_> {
         LudusaviResolution::Registry {
             os: Os::Windows,
             applies,
-            file: steam.prefix().join(file).display().to_string(),
+            file: install
+                .prefix(steam.app_id)
+                .join(file)
+                .display()
+                .to_string(),
             key: rest.replace('/', "\\"),
         }
     }

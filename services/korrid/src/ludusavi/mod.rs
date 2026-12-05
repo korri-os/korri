@@ -7,25 +7,33 @@
 //!
 //! - [`fetch`] checks for a new copy with the manifest's `ETag`
 //!   (`If-None-Match`, as the manifest's README asks) and publishes it
-//!   atomically. A failed check keeps the last good copy.
+//!   atomically. A failed check keeps the last good copy. Discovery starts
+//!   it in the background ([`ManifestStore::start_refresh`]) and never
+//!   waits for it.
 //! - [`index`] keeps a small in-memory index of byte offsets into that
 //!   copy, by Steam app id and by title, and parses one game's entry only
 //!   when it is asked for.
-//! - [`resolve`] turns the manifest's placeholders into paths in the
-//!   person's Steam engine folder and the game's Proton prefix, and says
-//!   which placeholders it cannot resolve.
+//! - [`install`] finds the game's Steam install that discovery found in
+//!   the person's Steam folders, from its appmanifest.
+//! - [`resolve`] turns the manifest's placeholders into paths in that
+//!   install and its Proton prefix, and says which placeholders it cannot
+//!   resolve, and why.
 //!
 //! This is a read. It writes no library field and keeps no correction
 //! (ADRs 0100 and 0101 leave both open).
 mod fetch;
 mod index;
+mod install;
 mod resolve;
 
 use std::{
     fs::File,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, OnceLock},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex, OnceLock,
+    },
     time::{Duration, SystemTime},
 };
 
@@ -55,10 +63,26 @@ const FOLDER: &str = ".ludusavi";
 /// and tools that build korrid's state reach no outside service.
 static REFRESH_URL: OnceLock<String> = OnceLock::new();
 
-/// The production daemon calls this once at start, before it builds its
-/// library (`main.rs`).
-pub fn enable_refresh() {
-    let _ = REFRESH_URL.set(MANIFEST_URL.to_owned());
+/// The daemon's switch for the refresh. `false` keeps a daemon offline by
+/// construction: the real-daemon checks set it. Unset or `true`, the daemon
+/// keeps the manifest current.
+pub const REFRESH_ENV: &str = "KORRID_LUDUSAVI_REFRESH";
+
+/// The daemon calls this once at start, before it builds its library
+/// (`main.rs`), with the value of [`REFRESH_ENV`].
+pub fn configure_refresh(value: Option<&str>) -> Result<(), String> {
+    if refresh_enabled(value)? {
+        let _ = REFRESH_URL.set(MANIFEST_URL.to_owned());
+    }
+    Ok(())
+}
+
+fn refresh_enabled(value: Option<&str>) -> Result<bool, String> {
+    match value {
+        None | Some("true") => Ok(true),
+        Some("false") => Ok(false),
+        Some(_) => Err(format!("{REFRESH_ENV} must be true or false")),
+    }
 }
 
 /// `app.ludusavi.locations`: the manifest's locations for one library game.
@@ -145,8 +169,10 @@ pub struct LudusaviConstraint {
 
 /// A location on one OS. `windows` is the game under Proton, in its
 /// prefix; `linux` is a native Linux game. `applies` is false when the
-/// location's `when` names another store or OS than this game's: the
-/// manifest may know the location only from another store's copy.
+/// location's `when` names another store than this game's, or another OS
+/// than this resolution's: the manifest may know the location only from
+/// another store's copy. `applies` describes this candidate OS, not the OS
+/// the game launches as here, so it does not choose where to write.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(tag = "_tag", rename_all = "camelCase")]
 pub enum LudusaviResolution {
@@ -180,23 +206,39 @@ pub struct LudusaviUnresolved {
     pub reason: String,
 }
 
-/// korrid's copy of the manifest, its refresh and its index.
+/// korrid's copy of the manifest, its refresh and its index. Clones share
+/// the index and the refresh: at most one check runs at a time.
 #[derive(Clone)]
 pub struct ManifestStore {
     folder: PathBuf,
     refresh_url: Option<String>,
+    deadline: Duration,
     index: Arc<Mutex<Option<Arc<Index>>>>,
+    refreshing: Arc<AtomicBool>,
+}
+
+/// The claim of the one running check. Dropped, it lets the next start.
+struct Refreshing(Arc<AtomicBool>);
+
+impl Refreshing {
+    fn claim(flag: &Arc<AtomicBool>) -> Option<Self> {
+        flag.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .ok()
+            .map(|_| Self(flag.clone()))
+    }
+}
+
+impl Drop for Refreshing {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
 }
 
 impl ManifestStore {
     /// The store in this storage root's cache, refreshed only when the
     /// daemon enabled it.
     pub fn for_storage_root(root: &Path) -> Self {
-        Self {
-            folder: root.join("cache").join(FOLDER),
-            refresh_url: REFRESH_URL.get().cloned(),
-            index: Arc::default(),
-        }
+        Self::at(root.join("cache").join(FOLDER), REFRESH_URL.get().cloned())
     }
 
     /// A store in `folder` that checks `url`, for tests and probes.
@@ -204,8 +246,16 @@ impl ManifestStore {
         Self {
             folder,
             refresh_url: url,
+            deadline: fetch::DEADLINE,
             index: Arc::default(),
+            refreshing: Arc::default(),
         }
+    }
+
+    /// The same store with another deadline for one check.
+    pub fn with_deadline(mut self, deadline: Duration) -> Self {
+        self.deadline = deadline;
+        self
     }
 
     pub fn manifest_path(&self) -> PathBuf {
@@ -213,8 +263,9 @@ impl ManifestStore {
     }
 
     /// Check for a new manifest when the copy is missing or `CHECK_AFTER`
-    /// old. `Ok(None)`: no check was due, or this store never fetches. The
-    /// caller's thread must not be a Tokio runtime thread.
+    /// old, and wait for the check. `Ok(None)`: no check was due, another
+    /// check is running, or this store never fetches. The caller's thread
+    /// must not be a Tokio runtime thread.
     pub fn refresh_if_due(&self, now: SystemTime) -> Result<Option<Checked>, FetchError> {
         let Some(url) = &self.refresh_url else {
             return Ok(None);
@@ -222,7 +273,51 @@ impl ManifestStore {
         if !fetch::due(&self.folder, now, CHECK_AFTER) {
             return Ok(None);
         }
-        fetch::check(&self.folder, url, now).map(Some)
+        let Some(_running) = Refreshing::claim(&self.refreshing) else {
+            return Ok(None);
+        };
+        fetch::check(&self.folder, url, now, self.deadline).map(Some)
+    }
+
+    /// Start a check in the background when one is due and none is
+    /// running, and return at once. True when a check started. A failed
+    /// check is logged and keeps the last good copy; the next discovery
+    /// pass tries again.
+    pub fn start_refresh(&self, now: SystemTime) -> bool {
+        let Some(url) = self.refresh_url.clone() else {
+            return false;
+        };
+        if !fetch::due(&self.folder, now, CHECK_AFTER) {
+            return false;
+        }
+        let Some(running) = Refreshing::claim(&self.refreshing) else {
+            return false;
+        };
+        let (folder, deadline) = (self.folder.clone(), self.deadline);
+        let started = std::thread::Builder::new()
+            .name("korrid-ludusavi".into())
+            .spawn(move || {
+                let _running = running;
+                match fetch::check(&folder, &url, now, deadline) {
+                    Ok(Checked::Updated) => {
+                        eprintln!("korrid ludusavi: a new copy of the manifest is in place")
+                    }
+                    Ok(Checked::Current) => {}
+                    Err(error) => {
+                        eprintln!("korrid ludusavi: the manifest was not refreshed: {error}")
+                    }
+                }
+            });
+        // A thread that did not start dropped its claim with its closure.
+        if let Err(error) = &started {
+            eprintln!("korrid ludusavi: the manifest check could not start: {error}");
+        }
+        started.is_ok()
+    }
+
+    /// True while a check runs.
+    pub fn refreshing(&self) -> bool {
+        self.refreshing.load(Ordering::Acquire)
     }
 
     /// The index of the current copy. It is built on the first read after
@@ -250,8 +345,9 @@ impl ManifestStore {
     }
 }
 
-/// The manifest's locations for `game_id` in this library snapshot, with
-/// the person's Steam engine folder under `account_root`.
+/// The manifest's locations for `game_id` in this library snapshot. Paths
+/// resolve only in the game's Steam install that discovery found in the
+/// person's Steam folders under `account_root`.
 pub fn locations(
     index: &Index,
     library: &crate::config::ConfigSnapshot,
@@ -264,13 +360,17 @@ pub fn locations(
             "This game is not in the library. Check the game ID with `korri library games list`.",
         )
     })?;
-    let app_id = item
+    let steam = item
         .releases
         .iter()
         .find_map(|release| match release.identity.as_ref()? {
-            LibraryIdentity::Provider { value } => steam_app_id(value),
+            LibraryIdentity::Provider { value } => {
+                let (plugin, _) = value.split_once('/')?;
+                Some((value.as_str(), plugin, steam_app_id(value)?))
+            }
             _ => None,
         });
+    let app_id = steam.map(|(_, _, app_id)| app_id);
     let found = match app_id {
         Some(app_id) => index
             .by_steam_app(app_id)
@@ -285,7 +385,10 @@ pub fn locations(
         },
     };
     let entry = found.map(|found| {
-        let steam = app_id.map(|app_id| SteamGame::in_account(account_root, app_id));
+        let steam = steam.map(|(identity, plugin, app_id)| SteamGame {
+            app_id,
+            install: install::find(library, account_root, identity, plugin, app_id),
+        });
         resolve::entry(found, steam.as_ref())
     });
     Ok(LudusaviLocations {

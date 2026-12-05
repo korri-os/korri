@@ -549,6 +549,27 @@ fn manifest_names(directory: &File) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
+/// The appmanifest of `app` in the manifest folder of `glob` below
+/// `account`, opened and read as discovery reads it. `Ok(None)`: the folder
+/// or the file does not exist.
+pub(crate) fn read_app_manifest(
+    account: &Path,
+    glob: &str,
+    app: u32,
+) -> Result<Option<String>, String> {
+    let directory = match manifest_directory(account, glob) {
+        Ok(directory) => directory,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.to_string()),
+    };
+    let name = format!("appmanifest_{app}.acf");
+    match child(&directory, &name, Open::Read) {
+        Ok(_) => read_manifest(&directory, &name).map(Some),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
 fn read_manifest(directory: &File, name: &str) -> Result<String, String> {
     let mut file = child(directory, name, Open::Read).map_err(|e| e.to_string())?;
     let meta = file.metadata().map_err(|e| e.to_string())?;

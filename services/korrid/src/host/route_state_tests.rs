@@ -1001,8 +1001,9 @@ async fn a_missing_engine_package_or_host_holds_the_engine_runner_back() {
 }
 
 /// ADR 0101: the Ludusavi read over the real host `/rpc`. A Steam game's
-/// locations resolve in the owner's Steam engine folder; with no copy of the
-/// manifest yet, the read says so and fetches nothing.
+/// locations resolve in the owner's Steam engine folder once discovery's
+/// install is there; with no copy of the manifest yet, the read says so and
+/// fetches nothing.
 #[tokio::test]
 async fn ludusavi_locations_resolve_a_steam_game_in_the_owners_proton_prefix() {
     let root = tempfile::tempdir().unwrap();
@@ -1013,6 +1014,11 @@ async fn ludusavi_locations_resolve_a_steam_game_in_the_owners_proton_prefix() {
         "  alpha-racer:\n    title: Alpha Racer\n    releases:\n      - id: steam\n        system: steam\n        identity: {kind: provider, value: '@korri:steam/100'}\n",
     );
     fs::write(&path, games).unwrap();
+    // The location discovery publishes for the game.
+    let device = root.path().join("device.yaml");
+    let mut locations = fs::read_to_string(&device).unwrap();
+    locations.push_str("  '@korri:steam/100': [{provider: '@korri:steam', ref: '100'}]\n");
+    fs::write(&device, locations).unwrap();
     let app = library_router(
         root.path(),
         crate::plugin_test_fixtures::installed(root.path()),
@@ -1030,14 +1036,42 @@ async fn ludusavi_locations_resolve_a_steam_game_in_the_owners_proton_prefix() {
         "Alpha Racer:\n  files:\n    \"<winLocalAppData>/alpha/Saved\":\n      tags: [config]\n      when: [{os: windows}]\n  steam:\n    id: 100\n",
     )
     .unwrap();
-    let found = rpc(&app, "app.ludusavi.locations", request).await;
+    // No appmanifest in the owner's folders yet: the id matches, and the
+    // path stays unresolved with the reason.
+    let found = rpc(&app, "app.ludusavi.locations", request.clone()).await;
     assert_eq!(found["_tag"], "Ok", "{found}");
     let entry = &found["payload"]["entry"];
     assert_eq!(
         entry["matchedBy"],
         json!({"_tag": "steamApp", "appId": 100})
     );
-    let resolved = entry["locations"][0]["resolved"][0]["path"]
+    let resolved = &entry["locations"][0]["resolved"][0];
+    assert_eq!(resolved["_tag"], "unresolved", "{resolved}");
+    assert_eq!(
+        resolved["placeholders"][0]["reason"],
+        "the game's appmanifest is not in this person's Steam folders"
+    );
+
+    let owner = match crate::identity::DeviceIdentity::load_or_create(&root.path().join("private"))
+        .unwrap()
+        .state()
+    {
+        crate::identity::IdentityState::Owned {
+            owner_public_key, ..
+        } => owner_public_key.clone(),
+        _ => panic!("the test device has an owner"),
+    };
+    let steamapps = crate::saves::account_root(root.path(), &owner)
+        .unwrap()
+        .join("steam-engine/steam/steamapps");
+    fs::create_dir_all(&steamapps).unwrap();
+    fs::write(
+        steamapps.join("appmanifest_100.acf"),
+        "\"AppState\" { \"appid\" \"100\" \"StateFlags\" \"4\" \"installdir\" \"Alpha\" }",
+    )
+    .unwrap();
+    let found = rpc(&app, "app.ludusavi.locations", request).await;
+    let resolved = found["payload"]["entry"]["locations"][0]["resolved"][0]["path"]
         .as_str()
         .unwrap();
     let users = root.path().join("users").display().to_string();

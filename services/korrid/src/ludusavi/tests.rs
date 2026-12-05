@@ -28,6 +28,14 @@ const FIXTURE: &str = r#"---
         - save
       when:
         - os: windows
+    "<base>/<game>.cfg":
+      tags:
+        - config
+    "<home>/.alpha":
+      tags:
+        - config
+      when:
+        - os: linux
   installDir:
     ALPHA RACER: {}
   launch:
@@ -75,6 +83,17 @@ Gamma Quest:
     GammaQuest: {}
 Gamma Quest GOTY:
   alias: Gamma Quest
+Delta Drive:
+  files:
+    "<base>/saves":
+      tags:
+        - save
+  registry:
+    HKEY_CURRENT_USER/Software/Delta:
+      tags:
+        - config
+  steam:
+    id: 400
 Twin One:
   steam:
     id: 300
@@ -83,7 +102,52 @@ Twin Two:
     id: 300
 "#;
 
-const ACCOUNT: &str = "/var/lib/korri/users/owner";
+/// A person's account root with Alpha Racer installed by the engine and
+/// Beta Skate by the Steam client, each in a folder whose name is neither
+/// the manifest's title nor its `installDir`.
+struct Account {
+    _dir: tempfile::TempDir,
+    root: PathBuf,
+}
+
+impl Account {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("owner");
+        let account = Self { _dir: dir, root };
+        account.app_manifest("steam-engine/steam", 100, "4", "AlphaRacerLocal");
+        account.app_manifest("steam", 200, "4", "beta_skate_dir");
+        account
+    }
+
+    fn app_manifest(&self, steam_root: &str, app_id: u32, state: &str, install_dir: &str) {
+        let folder = self.root.join(steam_root).join("steamapps");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(
+            folder.join(format!("appmanifest_{app_id}.acf")),
+            format!(
+                "\"AppState\"\n{{\n\t\"appid\"\t\t\"{app_id}\"\n\t// comment\n\t\"StateFlags\"\t\t\"{state}\"\n\t\"installdir\"\t\t\"{install_dir}\"\n\t\"InstalledDepots\"\n\t{{\n\t\t\"1\" {{ \"manifest\" \"2\" }}\n\t}}\n}}\n"
+            ),
+        )
+        .unwrap();
+    }
+
+    fn path(&self, relative: &str) -> String {
+        format!("{}/{relative}", self.root.display())
+    }
+
+    /// A path in an app's Proton prefix under the engine's Steam root.
+    fn engine_prefix(&self, relative: &str) -> String {
+        self.path(&format!(
+            "steam-engine/steam/steamapps/compatdata/{relative}"
+        ))
+    }
+
+    /// The same under the Steam client's root.
+    fn client_prefix(&self, relative: &str) -> String {
+        self.path(&format!("steam/steamapps/compatdata/{relative}"))
+    }
+}
 
 fn fixture_index(text: &str) -> (tempfile::TempDir, Result<Index, BuildError>) {
     let folder = tempfile::tempdir().unwrap();
@@ -93,9 +157,17 @@ fn fixture_index(text: &str) -> (tempfile::TempDir, Result<Index, BuildError>) {
     (folder, index)
 }
 
-fn library(yaml: &str) -> crate::config::ConfigSnapshot {
-    crate::config::decode_config_documents("{}", yaml).unwrap()
+fn library(device: &str, yaml: &str) -> crate::config::ConfigSnapshot {
+    crate::config::decode_config_documents(device, yaml).unwrap()
 }
+
+/// What discovery published: the Steam locations of Alpha Racer, Beta
+/// Skate and Delta Drive. Delta Drive has no appmanifest in the account.
+const DEVICE: &str = r#"locations:
+  '@korri:steam/100': [{provider: '@korri:steam', ref: '100'}]
+  '@korri:steam/200': [{provider: '@korri:steam', ref: '200'}]
+  '@korri:steam/400': [{provider: '@korri:steam', ref: '400'}]
+"#;
 
 const LIBRARY: &str = r#"library:
   alpha-racer:
@@ -121,6 +193,14 @@ const LIBRARY: &str = r#"library:
         identity:
           kind: hash
           value: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  delta-drive:
+    title: Delta Drive
+    releases:
+      - id: steam
+        system: steam
+        identity:
+          kind: provider
+          value: '@korri:steam/400'
   unknown:
     title: Not In The Manifest
     releases:
@@ -130,20 +210,53 @@ const LIBRARY: &str = r#"library:
           value: sha256:1111111111111111111111111111111111111111111111111111111111111111
 "#;
 
-fn locations_of(game: &str) -> Result<LudusaviLocations, RpcFailure> {
+fn locations_in(
+    account: &Account,
+    device: &str,
+    game: &str,
+) -> Result<LudusaviLocations, RpcFailure> {
     let (_folder, index) = fixture_index(FIXTURE);
-    locations(&index.unwrap(), &library(LIBRARY), Path::new(ACCOUNT), game)
+    locations(
+        &index.unwrap(),
+        &library(device, LIBRARY),
+        &account.root,
+        game,
+    )
 }
 
-fn proton(path: &str) -> String {
-    format!("{ACCOUNT}/steam-engine/steam/steamapps/compatdata/{path}")
+fn locations_of(account: &Account, game: &str) -> Result<LudusaviLocations, RpcFailure> {
+    locations_in(account, DEVICE, game)
+}
+
+fn resolved_by_entry(entry: &LudusaviEntry, key: &str) -> Vec<LudusaviResolution> {
+    entry
+        .locations
+        .iter()
+        .find(|l| l.entry == key)
+        .unwrap_or_else(|| panic!("{key}"))
+        .resolved
+        .clone()
+}
+
+/// The one unresolved placeholder of each resolution, with its reason.
+fn unresolved(resolutions: &[LudusaviResolution]) -> Vec<(String, String)> {
+    resolutions
+        .iter()
+        .map(|resolution| match resolution {
+            LudusaviResolution::Unresolved { placeholders, .. } => (
+                placeholders[0].placeholder.clone(),
+                placeholders[0].reason.clone(),
+            ),
+            other => panic!("{other:?}"),
+        })
+        .collect()
 }
 
 #[test]
 fn an_index_holds_every_entry_and_finds_them_by_steam_id_and_title() {
     let (_folder, index) = fixture_index(FIXTURE);
     let index = index.unwrap();
-    assert_eq!(index.entry_count(), 6);
+    assert_eq!(index.entry_count(), 7);
     let found = index.by_steam_app(100).unwrap().unwrap();
     assert_eq!(found.title, "Alpha Racer");
     assert_eq!(found.matched_by, LudusaviMatch::SteamApp { app_id: 100 });
@@ -187,6 +300,26 @@ fn a_file_that_is_not_a_whole_manifest_builds_no_index() {
             "text after the document's end",
         ),
         ("A: {}\n---\nB: {}\n", "a second document"),
+        // Every field a lookup reads must parse, in every entry.
+        ("A: {}\nB:\n  files: 23\n", "files that are not a mapping"),
+        ("A:\n  registry: [1]\n", "registry that is not a mapping"),
+        (
+            "A:\n  cloud:\n    steam: maybe\n",
+            "a cloud flag that is not a bool",
+        ),
+        ("A:\n  alias: [B]\n", "an alias that is not a title"),
+        (
+            "A:\n  files:\n    x:\n      tags: save\n",
+            "tags that are not a list",
+        ),
+        (
+            "A:\n  files:\n    x:\n      when:\n        - os: [linux]\n",
+            "a when that is not a constraint",
+        ),
+        (
+            "A:\n  id:\n    steamExtra: 5\n",
+            "steamExtra that is not a list",
+        ),
     ] {
         let (_folder, index) = fixture_index(text);
         assert!(index.is_err(), "{why}");
@@ -194,61 +327,81 @@ fn a_file_that_is_not_a_whole_manifest_builds_no_index() {
 }
 
 #[test]
-fn a_steam_game_resolves_in_its_proton_prefix() {
-    let result = locations_of("alpha-racer").unwrap();
+fn a_steam_game_resolves_in_the_install_discovery_found() {
+    let account = Account::new();
+    let result = locations_of(&account, "alpha-racer").unwrap();
     let entry = result.entry.unwrap();
     assert_eq!(entry.title, "Alpha Racer");
     assert_eq!(entry.matched_by, LudusaviMatch::SteamApp { app_id: 100 });
     assert_eq!(entry.cloud.get("steam"), Some(&true));
-    let found: Vec<_> = entry
-        .locations
-        .iter()
-        .map(|l| (l.tags.clone(), l.resolved.clone()))
-        .collect();
+    // The install folder is the appmanifest's `installdir`, in the engine's
+    // Steam root where discovery found it; not the manifest's title or
+    // `installDir`.
+    let base = account.path("steam-engine/steam/steamapps/common/AlphaRacerLocal");
     assert_eq!(
-        found,
+        resolved_by_entry(&entry, "<base>/<game>.cfg"),
         vec![
-            (
-                vec!["config".to_owned()],
-                vec![LudusaviResolution::Path {
-                    os: Os::Windows,
-                    applies: true,
-                    path: proton(
-                        "100/pfx/drive_c/users/steamuser/AppData/Local/alpha/Saved/Config/WindowsNoEditor"
-                    ),
-                }]
-            ),
-            (
-                vec!["save".to_owned()],
-                vec![LudusaviResolution::Path {
-                    os: Os::Windows,
-                    applies: true,
-                    path: proton("100/pfx/drive_c/users/steamuser/AppData/Local/alpha/Saved/SaveGames"),
-                }]
-            ),
+            LudusaviResolution::Path {
+                os: Os::Windows,
+                applies: true,
+                path: format!("{base}/AlphaRacerLocal.cfg"),
+            },
+            LudusaviResolution::Path {
+                os: Os::Linux,
+                applies: true,
+                path: format!("{base}/AlphaRacerLocal.cfg"),
+            },
         ]
+    );
+    assert_eq!(
+        resolved_by_entry(
+            &entry,
+            "<winLocalAppData>/alpha/Saved/Config/WindowsNoEditor"
+        ),
+        vec![LudusaviResolution::Path {
+            os: Os::Windows,
+            applies: true,
+            path: account.engine_prefix(
+                "100/pfx/drive_c/users/steamuser/AppData/Local/alpha/Saved/Config/WindowsNoEditor"
+            ),
+        }]
+    );
+    assert_eq!(
+        resolved_by_entry(&entry, "<winLocalAppData>/alpha/Saved/SaveGames"),
+        vec![LudusaviResolution::Path {
+            os: Os::Windows,
+            applies: true,
+            path: account.engine_prefix(
+                "100/pfx/drive_c/users/steamuser/AppData/Local/alpha/Saved/SaveGames"
+            ),
+        }]
+    );
+    // The engine gives the game its own HOME.
+    assert_eq!(
+        resolved_by_entry(&entry, "<home>/.alpha"),
+        vec![LudusaviResolution::Path {
+            os: Os::Linux,
+            applies: true,
+            path: account.path("steam-engine/home/.alpha"),
+        }]
     );
 }
 
 #[test]
 fn what_korrid_cannot_resolve_is_named_with_its_reason() {
-    let entry = locations_of("beta-skate").unwrap().entry.unwrap();
-    let by_entry = |key: &str| {
-        entry
-            .locations
-            .iter()
-            .find(|l| l.entry == key)
-            .unwrap_or_else(|| panic!("{key}"))
-            .resolved
-            .clone()
-    };
-    // Known only from another store: resolved, and marked as not applying.
+    let account = Account::new();
+    let entry = locations_of(&account, "beta-skate").unwrap().entry.unwrap();
+    let by_entry = |key: &str| resolved_by_entry(&entry, key);
+    // Known only from another store: resolved in the Steam client's prefix,
+    // where discovery found the game, and marked as not applying.
     assert_eq!(
         by_entry("<home>/AppData/LocalLow/Beta Team/Beta Skate"),
         vec![LudusaviResolution::Path {
             os: Os::Windows,
             applies: false,
-            path: proton("200/pfx/drive_c/users/steamuser/AppData/LocalLow/Beta Team/Beta Skate"),
+            path: account.client_prefix(
+                "200/pfx/drive_c/users/steamuser/AppData/LocalLow/Beta Team/Beta Skate"
+            ),
         }]
     );
     // No OS: both resolutions; neither knows the Steam account id.
@@ -267,7 +420,7 @@ fn what_korrid_cannot_resolve_is_named_with_its_reason() {
         assert!(applies);
         assert_eq!(
             path,
-            format!("{ACCOUNT}/steam-engine/steam/userdata/<storeUserId>/200/remote/Progress*.bin")
+            account.path("steam/userdata/<storeUserId>/200/remote/Progress*.bin")
         );
         assert_eq!(placeholders.len(), 1);
         assert_eq!(placeholders[0].placeholder, "<storeUserId>");
@@ -287,15 +440,119 @@ fn what_korrid_cannot_resolve_is_named_with_its_reason() {
         vec![LudusaviResolution::Registry {
             os: Os::Windows,
             applies: true,
-            file: proton("200/pfx/user.reg"),
+            file: account.client_prefix("200/pfx/user.reg"),
             key: "Software\\Beta Team\\Beta Skate".into(),
         }]
     );
 }
 
 #[test]
+fn a_steam_game_without_a_confirmed_install_resolves_no_folder() {
+    let account = Account::new();
+    // Discovery published Delta Drive, but this person has no appmanifest
+    // for it: its id still matches, and no folder is guessed.
+    let entry = locations_of(&account, "delta-drive")
+        .unwrap()
+        .entry
+        .unwrap();
+    assert_eq!(entry.matched_by, LudusaviMatch::SteamApp { app_id: 400 });
+    let not_here = "the game's appmanifest is not in this person's Steam folders";
+    assert_eq!(
+        unresolved(&resolved_by_entry(&entry, "<base>/saves")),
+        vec![("<base>".to_owned(), not_here.to_owned()); 2]
+    );
+    assert_eq!(
+        unresolved(&resolved_by_entry(
+            &entry,
+            "HKEY_CURRENT_USER/Software/Delta"
+        )),
+        vec![(
+            "HKEY_CURRENT_USER/Software/Delta".to_owned(),
+            not_here.to_owned()
+        )]
+    );
+
+    // An appmanifest that discovery has not published names no install.
+    let undiscovered = "discovery has not found this game installed on this device";
+    let entry = locations_in(&account, "{}", "alpha-racer")
+        .unwrap()
+        .entry
+        .unwrap();
+    // Its id still matches the manifest.
+    assert_eq!(entry.matched_by, LudusaviMatch::SteamApp { app_id: 100 });
+    let resolutions = resolved_by_entry(&entry, "<winLocalAppData>/alpha/Saved/SaveGames");
+    assert_eq!(
+        unresolved(&resolutions),
+        vec![("<winLocalAppData>".to_owned(), undiscovered.to_owned())]
+    );
+}
+
+#[test]
+fn an_install_is_confirmed_only_from_one_installed_appmanifest() {
+    let account = Account::new();
+    let device = |app: u32| {
+        format!(
+            "locations:\n  '@korri:steam/{app}': [{{provider: '@korri:steam', ref: '{app}'}}]\n"
+        )
+    };
+    let find = |app: u32| {
+        install::find(
+            &library(&device(app), "{}"),
+            &account.root,
+            &format!("@korri:steam/{app}"),
+            "@korri:steam",
+            app,
+        )
+    };
+    let engine = find(100).unwrap();
+    assert_eq!(engine.steam_root, account.root.join("steam-engine/steam"));
+    assert_eq!(engine.install_dir, "AlphaRacerLocal");
+    // The Steam client's HOME for the game is not known.
+    let client = find(200).unwrap();
+    assert_eq!(client.steam_root, account.root.join("steam"));
+    assert!(client.home.unwrap_err().contains("HOME"));
+    // Another provider's location is not this plugin's discovery.
+    assert!(install::find(
+        &library(&device(100), "{}"),
+        &account.root,
+        "@korri:steam/100",
+        "@other:steam",
+        100,
+    )
+    .unwrap_err()
+    .contains("discovery has not found"));
+    // In both folders: korrid does not pick one.
+    account.app_manifest("steam", 100, "4", "AlphaRacerLocal");
+    assert!(find(100).unwrap_err().contains("both"));
+    // Not fully installed, or a folder that is not one name.
+    for (state, dir, why) in [
+        ("1026", "Epsilon", "fully installed"),
+        ("4", "../escape", "not one folder name"),
+        ("4", "", "not one folder name"),
+    ] {
+        account.app_manifest("steam", 500, state, dir);
+        let error = find(500).unwrap_err();
+        assert!(error.contains(why), "{state} {dir}: {error}");
+    }
+    let folder = account.root.join("steam/steamapps");
+    std::fs::write(
+        folder.join("appmanifest_600.acf"),
+        "\"AppState\" { \"appid\" ",
+    )
+    .unwrap();
+    assert!(find(600).unwrap_err().contains("not valid"));
+    std::fs::write(
+        folder.join("appmanifest_700.acf"),
+        "\"AppState\" { \"appid\" \"701\" \"StateFlags\" \"4\" \"installdir\" \"X\" }",
+    )
+    .unwrap();
+    assert!(find(700).unwrap_err().contains("another app"));
+}
+
+#[test]
 fn a_game_without_a_steam_identity_matches_by_title_and_resolves_no_store_folder() {
-    let entry = locations_of("gamma-goty").unwrap().entry.unwrap();
+    let account = Account::new();
+    let entry = locations_of(&account, "gamma-goty").unwrap().entry.unwrap();
     assert_eq!(entry.title, "Gamma Quest");
     assert_eq!(entry.matched_by, LudusaviMatch::Title);
     for resolution in &entry.locations[0].resolved {
@@ -304,8 +561,11 @@ fn a_game_without_a_steam_identity_matches_by_title_and_resolves_no_store_folder
         };
         assert_eq!(placeholders[0].placeholder, "<base>");
     }
-    assert_eq!(locations_of("unknown").unwrap().entry, None);
-    assert_eq!(locations_of("missing").unwrap_err().code, "GameNotFound");
+    assert_eq!(locations_of(&account, "unknown").unwrap().entry, None);
+    assert_eq!(
+        locations_of(&account, "missing").unwrap_err().code,
+        "GameNotFound"
+    );
 }
 
 #[test]
@@ -328,6 +588,15 @@ struct Answer {
     status: u16,
     headers: Vec<(&'static str, String)>,
     body: Vec<u8>,
+    /// Send the head and the body, promise one byte more, and hold the
+    /// connection this long.
+    stall: Option<Duration>,
+}
+
+fn gzip_member(text: &str) -> Vec<u8> {
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(text.as_bytes()).unwrap();
+    encoder.finish().unwrap()
 }
 
 impl Answer {
@@ -339,19 +608,23 @@ impl Answer {
                 .into_iter()
                 .collect(),
             body: body.to_vec(),
+            stall: None,
         }
     }
 
     fn gzip(etag: &str, body: &str) -> Self {
-        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
-        encoder.write_all(body.as_bytes()).unwrap();
+        Self::gzip_bytes(etag, gzip_member(body))
+    }
+
+    fn gzip_bytes(etag: &str, body: Vec<u8>) -> Self {
         Self {
             status: 200,
             headers: vec![
                 ("ETag", etag.to_owned()),
                 ("Content-Encoding", "gzip".to_owned()),
             ],
-            body: encoder.finish().unwrap(),
+            body,
+            stall: None,
         }
     }
 
@@ -360,6 +633,14 @@ impl Answer {
             status,
             headers: Vec::new(),
             body: Vec::new(),
+            stall: None,
+        }
+    }
+
+    fn stalled(hold: Duration) -> Self {
+        Self {
+            stall: Some(hold),
+            ..Self::ok(Some("\"slow\""), b"Slow:\n")
         }
     }
 }
@@ -387,17 +668,25 @@ impl Server {
                 let Some(answer) = answers.pop_front() else {
                     return;
                 };
-                let mut response = format!(
-                    "HTTP/1.1 {} X\r\nContent-Length: {}\r\nConnection: close\r\n",
-                    answer.status,
-                    answer.body.len()
-                );
-                for (name, value) in &answer.headers {
-                    response.push_str(&format!("{name}: {value}\r\n"));
-                }
-                response.push_str("\r\n");
-                let _ = stream.write_all(response.as_bytes());
-                let _ = stream.write_all(&answer.body);
+                // Each answer on its own thread: a stalled one holds only
+                // its own connection.
+                std::thread::spawn(move || {
+                    let promised = answer.body.len() + usize::from(answer.stall.is_some());
+                    let mut response = format!(
+                        "HTTP/1.1 {} X\r\nContent-Length: {promised}\r\nConnection: close\r\n",
+                        answer.status,
+                    );
+                    for (name, value) in &answer.headers {
+                        response.push_str(&format!("{name}: {value}\r\n"));
+                    }
+                    response.push_str("\r\n");
+                    let _ = stream.write_all(response.as_bytes());
+                    let _ = stream.write_all(&answer.body);
+                    if let Some(hold) = answer.stall {
+                        let _ = stream.flush();
+                        std::thread::sleep(hold);
+                    }
+                });
             }
         });
         Self { url, requests }
@@ -471,6 +760,7 @@ fn a_failed_or_invalid_download_keeps_the_last_good_copy() {
             status: 200,
             headers: vec![("Content-Encoding", "br".into())],
             body: b"x".to_vec(),
+            stall: None,
         },
     ]);
     let store = store(&folder, &server);
@@ -496,6 +786,173 @@ fn a_failed_or_invalid_download_keeps_the_last_good_copy() {
     assert_eq!(read(store.manifest_path()), FIXTURE);
 }
 
+/// The folder's file names, sorted.
+fn names(folder: &Path) -> Vec<String> {
+    let mut names: Vec<_> = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_body_a_lookup_cannot_read_never_replaces_the_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join(".ludusavi");
+    let mut trailing = gzip_member(FIXTURE);
+    trailing.extend_from_slice(b"not gzip");
+    let whole = gzip_member(FIXTURE);
+    let truncated = whole[..whole.len() - 12].to_vec();
+    let server = Server::start(vec![
+        Answer::ok(Some("\"one\""), FIXTURE.as_bytes()),
+        // The index fields are fine; `files` is not what a lookup reads.
+        Answer::ok(
+            Some("\"two\""),
+            b"A:\n  steam:\n    id: 23\nB:\n  files: 23\n",
+        ),
+        Answer::gzip_bytes("\"three\"", trailing),
+        Answer::gzip_bytes("\"four\"", truncated),
+    ]);
+    let store = store(&folder, &server);
+    let mut now = SystemTime::now();
+    assert_eq!(store.refresh_if_due(now).unwrap(), Some(Checked::Updated));
+    let index = store.index().unwrap();
+    for expected in ["Invalid", "Gzip", "Gzip"] {
+        now += CHECK_AFTER;
+        let error = store.refresh_if_due(now).unwrap_err();
+        assert!(format!("{error:?}").contains(expected), "{error:?}");
+        assert_eq!(read(store.manifest_path()), FIXTURE);
+        assert_eq!(read(folder.join("manifest.etag")), "\"one\"");
+        assert!(Arc::ptr_eq(&index, &store.index().unwrap()));
+        assert_eq!(names(&folder), ["manifest.etag", "manifest.yaml"]);
+    }
+    // The kept copy still answers the lookup the bad copy would have broken.
+    assert_eq!(
+        index.by_steam_app(100).unwrap().unwrap().title,
+        "Alpha Racer"
+    );
+}
+
+#[test]
+fn every_member_of_a_gzip_stream_is_published() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join(".ludusavi");
+    let split = FIXTURE.find("Beta Skate:").unwrap();
+    let mut body = gzip_member(&FIXTURE[..split]);
+    body.extend(gzip_member(&FIXTURE[split..]));
+    let server = Server::start(vec![Answer::gzip_bytes("\"one\"", body)]);
+    let store = store(&folder, &server);
+    assert_eq!(
+        store.refresh_if_due(SystemTime::now()).unwrap(),
+        Some(Checked::Updated)
+    );
+    assert_eq!(read(store.manifest_path()), FIXTURE);
+    let index = store.index().unwrap();
+    assert_eq!(index.entry_count(), 7);
+    assert_eq!(
+        index.by_steam_app(400).unwrap().unwrap().title,
+        "Delta Drive"
+    );
+}
+
+#[test]
+fn a_publish_stopped_at_the_tag_leaves_a_copy_with_no_tag_that_is_due() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join(".ludusavi");
+    let second = "Only Game:\n  steam:\n    id: 7\n";
+    let server = Server::start(vec![
+        Answer::ok(Some("\"one\""), FIXTURE.as_bytes()),
+        Answer::ok(Some("\"two\""), second.as_bytes()),
+        Answer::ok(Some("\"three\""), second.as_bytes()),
+    ]);
+    let store = store(&folder, &server);
+    let start = SystemTime::now();
+    store.refresh_if_due(start).unwrap();
+
+    let later = start + CHECK_AFTER;
+    fetch::FAIL_TAG_RENAME.set(true);
+    let error = store.refresh_if_due(later).unwrap_err();
+    fetch::FAIL_TAG_RENAME.set(false);
+    assert!(matches!(error, FetchError::Storage(_)), "{error:?}");
+    // The new body is in place with no tag, and it is not marked current:
+    // the next check is due at once.
+    assert_eq!(read(store.manifest_path()), second);
+    assert_eq!(names(&folder), ["manifest.yaml"]);
+    assert!(fetch::due(&folder, later, CHECK_AFTER));
+
+    // So the next check asks without a tag and completes the publish.
+    let next = later + Duration::from_secs(1);
+    assert_eq!(store.refresh_if_due(next).unwrap(), Some(Checked::Updated));
+    assert!(!server.requests()[2].contains("if-none-match"));
+    assert_eq!(read(folder.join("manifest.etag")), "\"three\"");
+    let modified = std::fs::metadata(store.manifest_path())
+        .unwrap()
+        .modified()
+        .unwrap();
+    assert_eq!(modified, next);
+    assert!(!fetch::due(&folder, next, CHECK_AFTER));
+}
+
+#[test]
+fn a_check_ends_at_its_deadline_even_when_the_body_stalls() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join(".ludusavi");
+    let server = Server::start(vec![Answer::stalled(Duration::from_secs(30))]);
+    let store = store(&folder, &server).with_deadline(Duration::from_secs(1));
+    let started = std::time::Instant::now();
+    let error = store.refresh_if_due(SystemTime::now()).unwrap_err();
+    assert!(matches!(error, FetchError::Deadline(_)), "{error:?}");
+    assert!(started.elapsed() < Duration::from_secs(10));
+    // Nothing was published and nothing is left behind.
+    assert!(names(&folder).is_empty());
+    assert!(!store.refreshing());
+}
+
+#[test]
+fn a_background_refresh_runs_once_at_a_time_and_returns_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join(".ludusavi");
+    let server = Server::start(vec![
+        Answer::stalled(Duration::from_secs(30)),
+        Answer::ok(Some("\"one\""), FIXTURE.as_bytes()),
+    ]);
+    let store = store(&folder, &server).with_deadline(Duration::from_secs(2));
+    let now = SystemTime::now();
+    let started = std::time::Instant::now();
+    assert!(store.start_refresh(now));
+    assert!(started.elapsed() < Duration::from_secs(1));
+    assert!(store.refreshing());
+    // While it runs, neither a second start nor a clone starts another.
+    assert!(!store.start_refresh(now));
+    assert!(!store.clone().start_refresh(now));
+    assert_eq!(store.refresh_if_due(now).unwrap(), None);
+    let waited = std::time::Instant::now();
+    while store.refreshing() {
+        assert!(waited.elapsed() < Duration::from_secs(10), "no deadline");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(server.requests().len(), 1);
+    assert!(!store.manifest_path().exists());
+    // After the deadline, the next start runs.
+    assert!(store.start_refresh(now));
+    while store.refreshing() {
+        assert!(waited.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(read(store.manifest_path()), FIXTURE);
+}
+
+#[test]
+fn the_daemon_setting_turns_the_refresh_off_only_when_asked() {
+    assert_eq!(refresh_enabled(None), Ok(true));
+    assert_eq!(refresh_enabled(Some("true")), Ok(true));
+    assert_eq!(refresh_enabled(Some("false")), Ok(false));
+    for other in ["", "0", "off", "False"] {
+        assert!(refresh_enabled(Some(other)).is_err(), "{other}");
+    }
+}
+
 #[test]
 fn a_new_copy_gets_a_new_index_and_a_copy_without_a_tag_forgets_the_old_tag() {
     let dir = tempfile::tempdir().unwrap();
@@ -508,7 +965,7 @@ fn a_new_copy_gets_a_new_index_and_a_copy_without_a_tag_forgets_the_old_tag() {
     let store = store(&folder, &server);
     let now = SystemTime::now();
     store.refresh_if_due(now).unwrap();
-    assert_eq!(store.index().unwrap().entry_count(), 6);
+    assert_eq!(store.index().unwrap().entry_count(), 7);
     assert_eq!(
         store.refresh_if_due(now + CHECK_AFTER).unwrap(),
         Some(Checked::Updated)
@@ -564,7 +1021,8 @@ fn the_request_and_answer_keep_their_wire_names() {
     }))
     .unwrap();
     assert!(matches!(request, crate::RpcRequest::LudusaviLocations(_)));
-    let answer = serde_json::to_value(locations_of("beta-skate").unwrap()).unwrap();
+    let answer =
+        serde_json::to_value(locations_of(&Account::new(), "beta-skate").unwrap()).unwrap();
     assert_eq!(answer["gameId"], "beta-skate");
     assert_eq!(answer["entry"]["matchedBy"]["_tag"], "steamApp");
     assert_eq!(answer["entry"]["matchedBy"]["appId"], 200);

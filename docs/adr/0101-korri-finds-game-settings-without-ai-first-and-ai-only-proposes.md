@@ -94,17 +94,26 @@ field and no correction store.
   `<storage root>/cache/.ludusavi/manifest.yaml`, and the server's `ETag`,
   byte for byte, in `manifest.etag` beside it. The leading dot keeps the
   folder apart from plugin cache folders (ADR 0012) and install folders
-  (ADR 0092). A new copy is written to a temporary file, indexed, and only
-  then renamed into place. A failed or invalid download keeps the last good
-  copy. korrid asks for gzip: about 2.4 MB instead of 18 MB.
-- **Refresh.** The check runs in discovery's `Enriching` phase, after the
-  artwork pass (ADR 0032, section 2), so it follows each discovery pass: at
-  start and on each rescan. Like the artwork pass's staleness rule
+  (ADR 0092). korrid asks for gzip: about 2.4 MB instead of 18 MB, and
+  decodes every member of the gzip stream. A new copy and its tag are both
+  staged in temporary files first, and the copy is indexed, which parses
+  every field a lookup reads in every entry. A failed or invalid download
+  keeps the last good copy. Then the old tag goes, the copy is renamed into
+  place with a time that makes it due, the tag follows, and only then is
+  the copy's time set to now. A publish that stops between those steps
+  leaves a copy with no tag that is due, so the next check asks without
+  `If-None-Match`.
+- **Refresh.** The check starts in discovery's `Enriching` phase, after
+  the artwork pass (ADR 0032, section 2), so it follows each discovery
+  pass: at start and on each rescan. It runs in the background, at most one
+  at a time, with an overall deadline of 300 s; discovery reaches `Idle`
+  without waiting for it. Like the artwork pass's staleness rule
   (ADR 0091), it asks again only when the copy is a day old, or when its
   time is after the clock. The request sends `If-None-Match`; a `304` only
   moves the copy's time forward. Only the daemon checks
-  (`ludusavi::enable_refresh` in `main.rs`); tests and tools never reach the
-  server.
+  (`ludusavi::configure_refresh` in `main.rs`); tests and tools never reach
+  the server. `KORRID_LUDUSAVI_REFRESH=false` keeps a daemon offline; the
+  real-daemon checks set it.
 - **Index.** korrid keeps byte offsets of each entry, sorted Steam app ids
   (`steam.id`, then `id.steamExtra`) and normalized titles. It parses one
   entry when it is asked for. The index is built on the first read after
@@ -114,14 +123,24 @@ field and no correction store.
 - **Matching.** A game's `@<namespace>:steam/<id>` provider identity
   first, then its library title with letters and digits only, case-folded.
   Two entries with the same id or title match neither.
-- **Placeholders.** The layout is the person's Steam engine folder
-  (`steam_engine::folder`). Under Proton, `<home>` is
-  `compatdata/<id>/pfx/drive_c/users/steamuser`. A registry key resolves to
-  the prefix's `user.reg` or `system.reg` and a section. Not resolved:
-  `<storeUserId>` (korrid never reads the engine's sign-in stores),
-  `<xdgData>` and `<xdgConfig>` (the game's environment is not known), and
-  `<osUserName>` on native Linux. A game with no Steam identity has no
-  store folders. A location whose `when` names another store is still
-  resolved, with `applies: false`.
+- **Placeholders.** Paths resolve only in a Steam install that discovery
+  found: the game's provider-ref location is in the library, and its
+  appmanifest is in exactly one of the person's two Steam folders (the
+  client's `steam/` or the engine's `steam-engine/steam/`), with
+  `StateFlags` 4. `<root>` is that Steam root, `<game>` the appmanifest's
+  `installdir`, and `<base>` `<root>/steamapps/common/<game>`. The
+  manifest's title and `installDir` are never used as this device's
+  folder. Under Proton, `<home>` is
+  `<root>/steamapps/compatdata/<id>/pfx/drive_c/users/steamuser`; on
+  Linux it is the engine's `home/`, and unknown for the client. A registry
+  key resolves to the prefix's `user.reg` or `system.reg` and a section.
+  Without a confirmed install, each path is unresolved with the reason;
+  the Steam id still matches the entry. Also not resolved: `<storeUserId>`
+  (korrid never reads the engine's sign-in stores), `<xdgData>` and
+  `<xdgConfig>` (the game's environment is not known), and `<osUserName>`
+  on native Linux. A game with no Steam identity has no store folders. A
+  location whose `when` names another store is still resolved, with
+  `applies: false`. `applies` describes the resolution's OS, not the OS the
+  game launches as, so it does not choose where to write.
 - **Read.** `app.ludusavi.locations` (local only, like `app.saves.history`)
   and `korri library games locations <GAME_ID>`.
