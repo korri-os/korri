@@ -319,9 +319,14 @@ fn ensure_fixed_files(root: &Path) -> Result<(), SettingsError> {
         if path.exists() {
             continue;
         }
+        // The same bytes the snapshot writes: startup reads the seat count
+        // here before any snapshot, and a device.yaml made here without the
+        // product's initial modifier records would never get them.
+        let document = super::snapshot::initial_document_from_environment(name)
+            .map_err(SettingsError::Invalid)?;
         match OpenOptions::new().write(true).create_new(true).open(path) {
             Ok(mut file) => file
-                .write_all(b"{}\n")
+                .write_all(document.as_bytes())
                 .map_err(|error| SettingsError::Storage(error.to_string()))?,
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(SettingsError::Storage(error.to_string())),
@@ -439,6 +444,46 @@ mod tests {
         assert_eq!(
             fs::read(root.path().join(LIBRARY_FILE_NAME)).unwrap(),
             b"{}\n"
+        );
+    }
+
+    /// Startup reads the seat count from device.yaml before any snapshot
+    /// reload. The device.yaml that read creates carries the product's
+    /// initial modifier records (ADR 0008). Before, it was `{}` and every
+    /// launch on a new device ran without Gamescope (`modifiers: []`).
+    #[test]
+    fn the_seat_count_read_creates_device_yaml_with_the_initial_modifiers() {
+        const CHILD: &str = "KORRI_INITIAL_MODIFIERS_TEST_ROOT";
+        const GAMESCOPE: &str = r#"{"@korri:gamescope/gamescope":{"enabled":true}}"#;
+        if let Some(root) = std::env::var_os(CHILD) {
+            read_player_count(Path::new(&root)).unwrap();
+            return;
+        }
+        let root = tempfile::tempdir().unwrap();
+        // A child process: the environment is process-wide.
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "config::settings::tests::the_seat_count_read_creates_device_yaml_with_the_initial_modifiers",
+                "--nocapture",
+            ])
+            .env(CHILD, root.path())
+            .env(super::super::snapshot::INITIAL_MODIFIERS_ENV, GAMESCOPE)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let state = super::super::snapshot::ConfigSnapshotCoordinator::new(root.path()).reload();
+        let host = state.snapshot.host.as_ref();
+        assert_eq!(
+            host.and_then(|host| host.place.modifiers.get("@korri:gamescope/gamescope"))
+                .and_then(|record| record.enabled),
+            Some(true),
+            "{}",
+            fs::read_to_string(root.path().join(DEVICE_FILE_NAME)).unwrap()
         );
     }
 

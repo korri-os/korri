@@ -313,8 +313,7 @@ fn ensure_fixed_file(
     {
         return Ok(());
     }
-    let initial = std::env::var(INITIAL_MODIFIERS_ENV).ok();
-    let document = initial_document(file_name, initial.as_deref())
+    let document = initial_document_from_environment(file_name)
         .map_err(|message| CandidateLoadError::Content { message })?;
     storage
         .write(&path, &document)
@@ -325,6 +324,16 @@ fn ensure_fixed_file(
 /// into a device.yaml it creates. A device.yaml that already exists is never
 /// changed, so the person's own choice always stands.
 pub const INITIAL_MODIFIERS_ENV: &str = "KORRID_INITIAL_MODIFIERS";
+
+/// The bytes of a fixed document korrid creates, with this process's
+/// initial modifier records. Every path that creates a fixed document uses
+/// it, so device.yaml carries them whichever reader comes first.
+pub(crate) fn initial_document_from_environment(file_name: &str) -> Result<String, String> {
+    initial_document(
+        file_name,
+        std::env::var(INITIAL_MODIFIERS_ENV).ok().as_deref(),
+    )
+}
 
 /// The bytes of a fixed document korrid creates. Only device.yaml can carry
 /// initial modifier records, given as a JSON object in `initial_modifiers`.
