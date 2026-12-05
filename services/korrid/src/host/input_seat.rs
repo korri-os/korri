@@ -386,9 +386,6 @@ fn receive_success(fd: RawFd) -> Result<(), String> {
     Ok(())
 }
 
-/// The extra wait after a timeout; see `wait_ready`.
-pub(super) const STALL_GRACE_MS: i32 = 250;
-
 /// CLOCK_BOOTTIME and CLOCK_MONOTONIC now, in milliseconds. Only the first
 /// counts the time the system spent in sleep.
 pub(super) fn sleep_clocks() -> (i64, i64) {
@@ -402,7 +399,9 @@ pub(super) fn sleep_clocks() -> (i64, i64) {
 
 /// The system slept since `start` (at least half a second of it).
 pub(super) fn slept_since(start: (i64, i64)) -> bool {
-    let now = sleep_clocks();
+    slept_between(start, sleep_clocks())
+}
+fn slept_between(start: (i64, i64), now: (i64, i64)) -> bool {
     (now.0 - start.0) - (now.1 - start.1) >= 500
 }
 
@@ -413,7 +412,7 @@ pub(super) fn wait_ready(fd: RawFd, events: i16, timeout_ms: i32) -> Result<(), 
         revents: 0,
     };
     let mut timeout = timeout_ms;
-    let mut after_stall = false;
+    let mut extended = false;
     let clocks = sleep_clocks();
     loop {
         let result = unsafe { libc::poll(&mut descriptor, 1, timeout) };
@@ -427,19 +426,12 @@ pub(super) fn wait_ready(fd: RawFd, events: i16, timeout_ms: i32) -> Result<(), 
             return Err("input-seat socket reported an unexpected event".into());
         }
         if result == 0 {
-            if !after_stall {
-                // A poll the kernel froze for sleep resumes with its old
-                // deadline, which CLOCK_MONOTONIC moved on through device
-                // suspend and resume (1.85 s on the Thor). Give the peer a
-                // short awake window before calling the socket dead.
-                after_stall = true;
-                // After a real sleep the peer thaws on its own schedule: give
-                // it the whole timeout again.
-                timeout = if slept_since(clocks) {
-                    timeout_ms
-                } else {
-                    STALL_GRACE_MS
-                };
+            // A poll the kernel froze for sleep resumes with its old deadline,
+            // which CLOCK_MONOTONIC moved on through device suspend and
+            // resume. When the system slept during this wait, the peer gets
+            // its whole timeout again after wake.
+            if !extended && slept_since(clocks) {
+                extended = true;
                 continue;
             }
             return Err("input-seat socket operation timed out".into());
@@ -799,26 +791,10 @@ mod tests {
     }
 
     #[test]
-    fn a_reply_just_after_the_deadline_still_arrives_but_silence_fails() {
-        // Stands in for a poll the kernel froze for sleep: its deadline has
-        // passed by the time the peer can answer.
-        let (ours, theirs) = socket_pair();
-        let peer = thread::spawn(move || {
-            thread::sleep(std::time::Duration::from_millis(120));
-            let byte = [1u8];
-            unsafe { libc::send(theirs.as_raw_fd(), byte.as_ptr().cast(), 1, 0) };
-            theirs
-        });
-        assert!(wait_ready(ours.as_raw_fd(), libc::POLLIN, 50).is_ok());
-        let theirs = peer.join().unwrap();
-
-        let (silent, _keep) = socket_pair();
-        let started = std::time::Instant::now();
-        assert_eq!(
-            wait_ready(silent.as_raw_fd(), libc::POLLIN, 50),
-            Err("input-seat socket operation timed out".into())
-        );
-        assert!(started.elapsed() >= std::time::Duration::from_millis(50 + STALL_GRACE_MS as u64));
-        drop(theirs);
+    fn only_time_spent_asleep_counts_as_sleep() {
+        // Both clocks moved 3 s: awake, however long the wait took.
+        assert!(!slept_between((10_000, 5_000), (13_000, 8_000)));
+        // CLOCK_BOOTTIME moved 20 s further than CLOCK_MONOTONIC: it slept.
+        assert!(slept_between((10_000, 5_000), (33_000, 8_000)));
     }
 }

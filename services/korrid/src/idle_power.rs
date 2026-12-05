@@ -425,13 +425,8 @@ async fn watch_wake(state: crate::AppState) {
                         if let Err(error) = host.wake_displays().await {
                             eprintln!("korrid wake: display wake failed: {error}");
                         }
-                        // Give the seat link a moment after thaw, then use the
-                        // documented recovery for a lost link: restart korrid
-                        // (systemd starts it again) so the controller works.
-                        tokio::time::sleep(Duration::from_secs(2)).await;
                         if host.input_coordination_lost() {
-                            eprintln!("korrid wake: input link lost across sleep; restarting korrid");
-                            std::process::exit(75);
+                            eprintln!("korrid wake: input link was lost across sleep");
                         }
                     }
                 }
