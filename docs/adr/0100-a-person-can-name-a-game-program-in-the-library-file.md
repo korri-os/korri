@@ -1,0 +1,42 @@
+---
+status: accepted
+---
+
+# A person can name a game's program in the library file
+
+**Owner decision, 2026-12-04.** "This is an entertainment device. And we need
+to prioritize convenience over perceived security risk. Loose user files are
+completely acceptable."
+
+Korri must scale to a whole Steam library and to any native program, not
+only to games that have their own plugin. A signed plugin for every game does
+not scale: each one needs a build, a signature and an install. So a person
+may name a game's program and how its settings translate in that game's
+entry in `catalog/library.yaml`, the library file that discovery and the
+store already write and that korrid reads at every launch (ADR 0017). The
+entry already holds the game's runner and launch settings. Korri does not
+require a publisher signature, the approval digest or the root-owned plugin
+registry for it. A game that a runner already starts, such as a Steam game,
+needs no program in its entry.
+
+**Owner decision, 2026-12-04:** no new file. "Why can't it just be part of
+the game library file?"
+
+## Considered options
+
+- Keep "what runs" in signed runners and let loose files only translate
+  settings. This keeps signing intact, but the owner judged the risk too
+  small for the cost.
+- Generate a signed plugin for every game. No new trust surface, but one
+  sign-and-install cycle per game.
+
+## Consequences
+
+- The plugin signature and permission checks stay in force for plugins.
+  This decision adds a second way in; it does not weaken plugins.
+- The owner and family members may edit these entries, as they may install
+  plugins (ADR 0077).
+- The fields for the program and the settings translation are not decided
+  yet. The pilot games must ground them (AGENTS.md, schema guard).
+- `catalog/library.yaml` does not sync between devices yet (ADR 0018), so an
+  entry made on one device stays there until library sync exists.
