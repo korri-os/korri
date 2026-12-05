@@ -1627,7 +1627,7 @@ export interface PluginIniSection {
 /**
  * The structure of an INI file: section names and the key names in each,
  * never a value. ADR 0102 consumer: the Unreal adapter chooses the section
- * that already carries its keys, since korri never adds a section. Names
+ * that already carries its keys, since Korri never adds a section. Names
  * are printable text of at most `INI_NAME_CHARS` characters.
  */
 export interface PluginIniStructure {

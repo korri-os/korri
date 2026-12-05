@@ -443,30 +443,21 @@ pub(super) fn grouped(
     Ok(result)
 }
 
-/// The keys whose values differ between two merged fragments, with the
-/// `after` value (`None`: `after` does not set the key).
-pub(super) fn differences(
-    before: &[Assignment],
-    after: &[Assignment],
-) -> Vec<(String, String, Option<String>)> {
-    let find = |list: &[Assignment], name: &Name| {
-        list.iter()
-            .find(|a| &Name::of(&a.section, &a.key) == name)
-            .map(|a| a.value.clone())
-    };
-    let mut seen = std::collections::BTreeSet::new();
-    let mut result = Vec::new();
-    for assignment in after.iter().chain(before) {
-        let name = Name::of(&assignment.section, &assignment.key);
-        if !seen.insert(name.clone()) {
-            continue;
-        }
-        let value = find(after, &name);
-        if find(before, &name) != value {
-            result.push((assignment.section.clone(), assignment.key.clone(), value));
-        }
-    }
-    result
+/// The keys `after` sets to another value than `before`, with that value.
+/// A key only `before` sets is not a difference: unlike a TOML leaf, an INI
+/// key a one-launch plan leaves out keeps the value already in the file. A
+/// launch never removes a key the game wrote.
+pub(super) fn differences(before: &[Assignment], after: &[Assignment]) -> Vec<Assignment> {
+    after
+        .iter()
+        .filter(|assignment| {
+            let name = Name::of(&assignment.section, &assignment.key);
+            !before
+                .iter()
+                .any(|a| Name::of(&a.section, &a.key) == name && a.value == assignment.value)
+        })
+        .cloned()
+        .collect()
 }
 
 /// A merged fragment as fragment text, one header per run of a section.

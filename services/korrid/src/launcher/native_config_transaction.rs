@@ -253,7 +253,10 @@ pub(super) fn changes(
 }
 
 /// The INI form of [`changes`]: each target's persistent and effective
-/// fragments, merged in effect order, where any key differs.
+/// fragments, merged in effect order, where the effective one sets a key to
+/// another value. A target or key only the persistent plan names keeps its
+/// value for the launch (`native_ini::differences`), so an effective plan
+/// may leave a target out.
 pub(super) fn ini_changes(
     persistent: &[ProvisionedFile],
     effective: &[ProvisionedFile],
@@ -263,9 +266,6 @@ pub(super) fn ini_changes(
     let mut result = Vec::new();
     let empty = Vec::new();
     for path in before.keys().chain(after.keys()).collect::<BTreeSet<_>>() {
-        if before.contains_key(path) && !after.contains_key(path) {
-            return Err("one-launch native effects must retain their file targets; use an empty INI fragment when clearing settings".into());
-        }
         let a = before.get(path).unwrap_or(&empty);
         let b = after.get(path).unwrap_or(&empty);
         if !native_ini::differences(a, b).is_empty() {
@@ -587,8 +587,8 @@ impl Transaction {
             let empty = Vec::new();
             let before = before.values().next().unwrap_or(&empty);
             let after = after.values().next().unwrap_or(&empty);
-            for (section, key, value) in native_ini::differences(before, after) {
-                applied.set(&section, &key, value.as_deref())?;
+            for change in native_ini::differences(before, after) {
+                applied.set(&change.section, &change.key, Some(&change.value))?;
             }
             if applied == original {
                 continue;
@@ -907,6 +907,28 @@ mod tests {
                 .filter(|e| e.as_ref().unwrap().path().is_file())
                 .count(),
             1
+        );
+    }
+
+    #[test]
+    fn a_key_only_the_permanent_plan_sets_keeps_its_value_and_place_for_the_session() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("GameUserSettings.ini");
+        let original = "[S]\r\nAnisotropic=16\r\nbUseVSync=True\r\nOther=1\r\n";
+        fs::write(&path, original).unwrap();
+        // The permanent layer sets Anisotropic; this launch's layer skips it
+        // and sets only vsync.
+        let base = vec![update(&path, "[S]\nAnisotropic=8\n")];
+        let effective = vec![update(&path, "[S]\nbUseVSync=False\n")];
+        let tx = Transaction::begin(root.path(), ini(&base, &effective)).unwrap();
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "[S]\r\nAnisotropic=8\r\nbUseVSync=False\r\nOther=1\r\n"
+        );
+        tx.finish().unwrap();
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "[S]\r\nAnisotropic=8\r\nbUseVSync=True\r\nOther=1\r\n"
         );
     }
 
