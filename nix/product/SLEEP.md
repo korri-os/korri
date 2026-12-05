@@ -1,6 +1,6 @@
 # Device sleep state
 
-The approved Nix declaration is `services.korriProduct.sleep.states`. Its only state names are `deep sleep` and `hibernation` (ADR 0100; light sleep is gone). A device lists every state that works on its kernel. An empty list records no sleep support. Hibernation follows deep sleep, so a device that declares it declares deep sleep too, and sets `boot.resumeDevice` for its image.
+The approved Nix declaration is `services.korriProduct.sleep.states`. Its only state names are `deep sleep` and `hibernation` (ADR 0103; light sleep is gone). A device lists every state that works on its kernel. An empty list records no sleep support. Hibernation follows deep sleep, so a device that declares it declares deep sleep too, and sets `boot.resumeDevice` for its image.
 
 | Device | Declared states | Recorded limit |
 |---|---|---|

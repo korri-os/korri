@@ -190,7 +190,7 @@ assert !builtins.elem "inputplumber-ayn-sm8550-data" inputDataNames;
 # SM8550 policy shared with the Portal.
 assert c.services.korri.clockGovernor.cpuIdleDisable == [ "cpu0/cpuidle/state1" ];
 assert c.services.korri.fanControl.hwmonName == "pwmfan";
-# ADR 0100: the Thor sleeps. Lid and power key suspend; the sound cards close.
+# ADR 0103: the Thor sleeps. Lid and power key suspend; the sound cards close.
 assert c.services.korriProduct.sleep.states == [ "deep sleep" "hibernation" ];
 assert !(c.systemd.targets ? suspend) || c.systemd.targets.suspend.enable;
 assert c.services.logind.settings.Login.HandleLidSwitch == "suspend-then-hibernate";

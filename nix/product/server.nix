@@ -54,7 +54,7 @@ in
         ]
       );
       default = [ ];
-      description = "Sleep states verified for this device (ADR 0100). No state means the power button and lid shut down cleanly.";
+      description = "Sleep states verified for this device (ADR 0103). No state means the power button and lid shut down cleanly.";
     };
     battery.verified = lib.mkOption {
       type = lib.types.listOf (lib.types.enum [ "percent" ]);
@@ -84,7 +84,7 @@ in
     assertions = [
       {
         assertion = sleeps.hibernation -> sleeps.deep;
-        message = "Hibernation follows deep sleep (ADR 0100); declare deep sleep too.";
+        message = "Hibernation follows deep sleep (ADR 0103); declare deep sleep too.";
       }
       {
         assertion = sleeps.hibernation -> config.boot.resumeDevice != "";
@@ -105,7 +105,7 @@ in
     systemd.services.systemd-hibernate.environment.SYSTEMD_SLEEP_FREEZE_USER_SESSIONS =
       lib.mkIf sleeps.deep "false";
 
-    # Sleep (ADR 0100): deep sleep, then hibernation after 3 hours or sooner
+    # Sleep (ADR 0103): deep sleep, then hibernation after 3 hours or sooner
     # when systemd sees the battery run low.
     systemd.sleep.settings.Sleep = lib.mkIf sleeps.deep (
       {
@@ -182,7 +182,7 @@ in
       # services/korrid/src/battery.rs reads it.
       KORRID_DEDICATED_TO_PLAY = if config.services.korriProduct.dedicatedToPlay then "1" else "0";
       KORRID_BATTERY_VERIFIED = builtins.toJSON config.services.korriProduct.battery.verified;
-      # services/korrid/src/idle_power.rs reads it (ADR 0100).
+      # services/korrid/src/idle_power.rs reads it (ADR 0103).
       KORRID_SLEEP_STATES = builtins.toJSON config.services.korriProduct.sleep.states;
     };
 

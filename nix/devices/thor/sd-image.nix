@@ -30,7 +30,7 @@
 let
   esp = "THOR_ESP";
   root = "THOR_ROOT";
-  # Hibernation image (ADR 0100): a swap file on the root file system, sized
+  # Hibernation image (ADR 0103): a swap file on the root file system, sized
   # above the Thor's ~14 GB of memory. The kernel finds it by the root
   # partition and the file's first physical block, resume_offset. That block
   # is a fact of the file once it exists on the device (filefrag -v), so it is
@@ -67,7 +67,7 @@ in
 
   networking.hostName = lib.mkForce "thor";
 
-  # Sleep (ADR 0100): proven on Linux 7.3.5 with ROCKNIX's suspend queue.
+  # Sleep (ADR 0103): proven on Linux 7.3.5 with ROCKNIX's suspend queue.
   services.korriProduct.sleep.states = lib.mkForce (
     [ "deep sleep" ] ++ lib.optional (resumeOffset != null) "hibernation"
   );

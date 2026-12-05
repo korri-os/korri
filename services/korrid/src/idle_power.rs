@@ -21,7 +21,7 @@ pub(crate) struct Signals {
     pub stream: bool,
     pub install: bool,
     pub save_sync: bool,
-    /// The device sleeps instead of powering off (ADR 0100). A game survives
+    /// The device sleeps instead of powering off (ADR 0103). A game survives
     /// sleep, so only a device that powers off keeps awake for it.
     pub sleeps: bool,
 }
@@ -37,7 +37,7 @@ impl Signals {
 }
 
 /// What the idle action does on this device, from Nix's declared sleep
-/// states (KORRID_SLEEP_STATES, ADR 0100).
+/// states (KORRID_SLEEP_STATES, ADR 0103).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Effect {
     PowerOff,
@@ -402,7 +402,7 @@ async fn act_on(bus: &zbus::Connection, effect: Effect) -> zbus::Result<()> {
 /// After every wake, whatever put the device to sleep (this timer, the lid,
 /// the power key or a Sleep action): restart the idle countdown and light the
 /// displays. logind takes the power key, so no input reaches the compositor
-/// to end display idle, and the person sees what was on screen (ADR 0100).
+/// to end display idle, and the person sees what was on screen (ADR 0103).
 #[cfg(target_os = "linux")]
 async fn watch_wake(state: crate::AppState) {
     use futures::StreamExt;

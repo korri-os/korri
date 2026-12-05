@@ -28,7 +28,7 @@ in
   ];
 
   config = {
-    # logind handles the physical controls (ADR 0100). A short press of the
+    # logind handles the physical controls (ADR 0103). A short press of the
     # power key and a lid close sleep a device that sleeps, on battery or on
     # the charger; a device with no declared sleep state shuts down cleanly.
     services.logind.settings.Login = {
