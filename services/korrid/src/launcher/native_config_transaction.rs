@@ -53,26 +53,17 @@ pub(crate) struct NativeWrites {
     pub temporary_ini: Vec<TemporaryIni>,
 }
 
-/// The format of a receipt's text. A receipt without one is TOML, as every
-/// receipt was before INI.
-#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+/// The format of a receipt's text. Every receipt names it.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 enum Format {
-    #[default]
     Toml,
     Ini,
-}
-
-impl Format {
-    fn is_toml(&self) -> bool {
-        *self == Format::Toml
-    }
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Receipt {
-    #[serde(default, skip_serializing_if = "Format::is_toml")]
     format: Format,
     original: ProvisionedFile,
     applied: ProvisionedFile,
@@ -995,6 +986,40 @@ mod tests {
         };
         assert!(Transaction::begin(root.path(), writes).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), "");
+    }
+
+    #[test]
+    fn a_receipt_without_its_format_is_refused_and_kept() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("Config.toml");
+        fs::write(&path, "x = 4\n").unwrap();
+        let dir = directory(root.path(), true).unwrap().unwrap();
+        let id = key(root.path(), &update(&path, "")).unwrap();
+        let receipt = dir.join(format!("{id}.json"));
+        let canonical = path.canonicalize().unwrap();
+        let text = serde_json::json!({
+            "original": update(&canonical, "x = 1\n"),
+            "applied": update(&canonical, "x = 4\n"),
+        })
+        .to_string();
+        fs::write(&receipt, &text).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&receipt, fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(Transaction::begin(root.path(), NativeWrites::default()).is_err());
+        assert_eq!(fs::read_to_string(receipt).unwrap(), text);
+        assert_eq!(fs::read_to_string(path).unwrap(), "x = 4\n");
+    }
+
+    #[test]
+    fn every_receipt_names_its_format() {
+        let path = Path::new("/a/Config.toml");
+        let receipt = Receipt {
+            format: Format::Toml,
+            original: update(path, ""),
+            applied: update(path, ""),
+        };
+        let value = serde_json::to_value(&receipt).unwrap();
+        assert_eq!(value["format"], "toml");
     }
 
     #[test]
