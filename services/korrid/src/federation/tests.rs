@@ -319,7 +319,10 @@ fn own_endpoint_record_carries_the_device_name_and_a_rename_supersedes_it() {
     named.validate(1000).unwrap();
     let json = serde_json::to_value(&named).unwrap();
     assert_eq!(json["label"], "ibuki");
-    assert!(serde_json::to_value(&unnamed).unwrap().get("label").is_none());
+    assert!(serde_json::to_value(&unnamed)
+        .unwrap()
+        .get("label")
+        .is_none());
     for invalid in [" ", "a\nb"] {
         let mut record = named.clone();
         record.label = Some(invalid.into());
