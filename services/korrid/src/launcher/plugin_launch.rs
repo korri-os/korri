@@ -1481,19 +1481,23 @@ pub fn execute(
     // makes them now. The game never starts before them. The hold gets its
     // own copy of the same writes: TOML and INI, persistent and one-launch.
     let native_writes = if composition.steam_engine.is_some() && unsafe { libc::getpid() } == 1 {
-        let (account_root, writes) = (
+        let (account_root, has_writes, writes) = (
             std::path::PathBuf::from(&input.account_root),
+            !writes.is_empty(),
             writes.clone(),
         );
-        NativeWrites::AtHold(crate::steam_engine::hold::LaunchHold::start(
-            crate::steam_engine::hold::channel()?,
-            move || super::native_config_transaction::Transaction::begin(&account_root, writes),
-            // As the namespace's init: end the launch, so no game starts
-            // without its settings.
-            || unsafe {
-                libc::kill(-1, libc::SIGKILL);
-            },
-        )?)
+        NativeWrites::AtHold(
+            crate::steam_engine::hold::LaunchHold::start(
+                crate::steam_engine::hold::channel()?,
+                move || super::native_config_transaction::Transaction::begin(&account_root, writes),
+                // As the namespace's init: end the launch, so no game starts
+                // without its settings.
+                || unsafe {
+                    libc::kill(-1, libc::SIGKILL);
+                },
+            )?
+            .with_writes(has_writes),
+        )
     } else {
         NativeWrites::Now(super::native_config_transaction::Transaction::begin(
             Path::new(&input.account_root),

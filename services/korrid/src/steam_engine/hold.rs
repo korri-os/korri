@@ -42,10 +42,25 @@ pub(crate) fn channel() -> Result<PathBuf, String> {
         .ok_or_else(|| "the Steam engine launch has no engine channel".to_owned())
 }
 
+/// What plugin-launch logs when a launch with native writes ended and the
+/// engine host never held it: an engine host older than the hold (version
+/// skew) starts the game without waiting, so the writes never happened.
+pub(crate) const NOT_HELD: &str =
+    "the Steam engine host did not hold; Korri's settings were not applied";
+
 /// The writes of one launch, made at the host's launch hold.
 pub(crate) struct LaunchHold<T> {
     stop: Arc<AtomicBool>,
     thread: JoinHandle<Result<Option<T>, String>>,
+    /// The launch has native writes to make: a launch that never reaches
+    /// the hold then says so.
+    writes: bool,
+}
+
+/// The warning for a launch's end: only when it had writes and never
+/// reached the hold.
+fn not_held_warning<T>(outcome: &Result<Option<T>, String>, writes: bool) -> Option<&'static str> {
+    (writes && matches!(outcome, Ok(None))).then_some(NOT_HELD)
 }
 
 impl<T: Send + 'static> LaunchHold<T> {
@@ -72,16 +87,32 @@ impl<T: Send + 'static> LaunchHold<T> {
                 })
                 .map_err(|error| format!("cannot watch the Steam engine host: {error}"))?
         };
-        Ok(Self { stop, thread })
+        Ok(Self {
+            stop,
+            thread,
+            writes: false,
+        })
+    }
+
+    /// The launch has native writes, so ending without the hold is a
+    /// warning (`NOT_HELD`).
+    pub(crate) fn with_writes(mut self, writes: bool) -> Self {
+        self.writes = writes;
+        self
     }
 
     /// After the game: the writes made at the hold, `None` when the launch
     /// never reached it, or why they failed. Nothing is written after this.
     pub(crate) fn finish(self) -> Result<Option<T>, String> {
         self.stop.store(true, Ordering::SeqCst);
-        self.thread
+        let outcome = self
+            .thread
             .join()
-            .map_err(|_| "the Steam engine hold watch failed".to_owned())?
+            .map_err(|_| "the Steam engine hold watch failed".to_owned())?;
+        if let Some(warning) = not_held_warning(&outcome, self.writes) {
+            eprintln!("korrid plugin-launch: {warning}");
+        }
+        outcome
     }
 }
 
@@ -241,6 +272,27 @@ mod tests {
         );
         std::thread::sleep(2 * POLL);
         assert!(lines.lock().unwrap().is_empty());
+    }
+
+    /// Version skew: an engine host that never holds starts the game
+    /// without Korri's settings, and the launch says so when it ends.
+    #[test]
+    fn a_launch_with_writes_that_was_never_held_warns_that_its_settings_were_not_applied() {
+        let warning = "the Steam engine host did not hold; Korri's settings were not applied";
+        assert_eq!(NOT_HELD, warning);
+        assert_eq!(not_held_warning::<()>(&Ok(None), true), Some(warning));
+        // Applied at the hold, nothing to write, or failed (already an error).
+        assert_eq!(not_held_warning(&Ok(Some(())), true), None);
+        assert_eq!(not_held_warning::<()>(&Ok(None), false), None);
+        assert_eq!(not_held_warning::<()>(&Err("failed".into()), true), None);
+        // The hold keeps whether the launch has writes.
+        let temp = tempfile::tempdir().unwrap();
+        let (channel, _) = channel(temp.path());
+        let hold = LaunchHold::start(channel, || Ok(()), || panic!("no failure"))
+            .unwrap()
+            .with_writes(true);
+        assert!(hold.writes);
+        assert_eq!(hold.finish().unwrap(), None);
     }
 
     #[test]

@@ -53,6 +53,16 @@ pub(crate) struct NativeWrites {
     pub temporary_ini: Vec<TemporaryIni>,
 }
 
+impl NativeWrites {
+    /// No write at all.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.toml.is_empty()
+            && self.temporary_toml.is_empty()
+            && self.ini.is_empty()
+            && self.temporary_ini.is_empty()
+    }
+}
+
 /// The format of a receipt's text. Every receipt names it.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
