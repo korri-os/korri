@@ -1619,6 +1619,27 @@ export interface PluginLaunchOutput {
 	diagnostics?: PluginSettingsDiagnostic[];
 }
 
+export interface PluginIniSection {
+	name: string;
+	keys: string[];
+}
+
+/**
+ * The structure of an INI file: section names and the key names in each,
+ * never a value. ADR 0102 consumer: the Unreal adapter chooses the section
+ * that already carries its keys, since korri never adds a section. Names
+ * are printable text of at most `INI_NAME_CHARS` characters.
+ */
+export interface PluginIniStructure {
+	sections: PluginIniSection[];
+	/**
+	 * True when korrid left anything out: a name it would not pass on, a
+	 * section or key past `INI_SECTION_LIMIT` or `INI_KEY_LIMIT`, a file
+	 * over 1 MiB, or the launch's budget for these facts.
+	 */
+	truncated: boolean;
+}
+
 export interface PluginGameFile {
 	/** Absolute. */
 	path: string;
@@ -1627,6 +1648,11 @@ export interface PluginGameFile {
 	 * (`LudusaviLocation.tags`).
 	 */
 	tags: string[];
+	/**
+	 * For a file whose name ends in `.ini` that korrid can read as UTF-8
+	 * or UTF-16LE text.
+	 */
+	ini?: PluginIniStructure;
 }
 
 /**

@@ -257,9 +257,17 @@ impl Document {
         }
     }
 
-    /// Set one key, or remove it with `None`. A missing section is added at
-    /// the end of the file; a removal from a missing section does nothing.
-    pub(super) fn set(&mut self, section: &str, key: &str, value: Option<&str>) {
+    /// Set one key, or remove it with `None`. A missing key joins the last
+    /// block of its section. Korri never adds a section: a value for a
+    /// section the file does not have is refused, and a removal from one
+    /// does nothing. Which section an engine reads is the adapter's choice,
+    /// from the file's own structure (`PluginGameFile.ini`).
+    pub(super) fn set(
+        &mut self,
+        section: &str,
+        key: &str,
+        value: Option<&str>,
+    ) -> Result<(), String> {
         let name = Name::of(section, key);
         let (found, insert) = self.find(&name);
         match (found, value) {
@@ -279,21 +287,15 @@ impl Document {
             (None, Some(value)) => match insert {
                 Some(at) => self.insert_line(at, format!("{key}={value}")),
                 None => {
-                    let mut at = self.lines.len();
-                    if self
-                        .lines
-                        .last()
-                        .is_some_and(|line| !line.text.trim().is_empty())
-                    {
-                        self.insert_line(at, String::new());
-                        at += 1;
-                    }
-                    self.insert_line(at, format!("[{section}]"));
-                    self.insert_line(at + 1, format!("{key}={value}"));
+                    return Err(
+                        "native INI update names a section the file does not have; Korri adds no section"
+                            .into(),
+                    )
                 }
             },
             (None, None) => {}
         }
+        Ok(())
     }
 
     /// Whether the file still has `section`.
@@ -303,14 +305,50 @@ impl Document {
         )
     }
 
-    pub(super) fn apply(&mut self, assignments: &[Assignment]) {
+    pub(super) fn apply(&mut self, assignments: &[Assignment]) -> Result<(), String> {
         for assignment in assignments {
             self.set(
                 &assignment.section,
                 &assignment.key,
                 Some(&assignment.value),
-            );
+            )?;
         }
+        Ok(())
+    }
+
+    /// Section names in file order, each with its key names: no values.
+    /// Sections and keys that repeat, in any ASCII case, appear once.
+    pub(super) fn structure(&self) -> Vec<(String, Vec<String>)> {
+        let mut result: Vec<(String, Vec<String>)> = Vec::new();
+        let mut current = None;
+        for line in &self.lines {
+            match kind(&line.text) {
+                Kind::Section(name) => {
+                    current = Some(
+                        match result
+                            .iter()
+                            .position(|(known, _)| known.eq_ignore_ascii_case(name))
+                        {
+                            Some(index) => index,
+                            None => {
+                                result.push((name.to_owned(), Vec::new()));
+                                result.len() - 1
+                            }
+                        },
+                    );
+                }
+                Kind::Pair { key, .. } => {
+                    if let Some(index) = current {
+                        let keys = &mut result[index].1;
+                        if !keys.iter().any(|known| known.eq_ignore_ascii_case(key)) {
+                            keys.push(key.to_owned());
+                        }
+                    }
+                }
+                Kind::Other => {}
+            }
+        }
+        result
     }
 }
 
@@ -464,14 +502,18 @@ pub(super) fn apply(account: &Path, update: &ProvisionedFile) -> Result<(), Stri
     validate(update)?;
     let path = Path::new(&update.path);
     let (original, mut document) = read_checked(account, path)?;
-    document.apply(&parse_fragment(&update.content)?);
+    document.apply(&parse_fragment(&update.content)?)?;
     write_checked(account, path, &original, &document)
 }
 
 /// Restore each key that the temporary write changed and that still holds
 /// the applied value. Other keys and later edits survive, including a key
 /// the launch added: it is removed only while it still holds its value.
-pub(super) fn restore(original: &str, applied: &str, current: &Document) -> Document {
+pub(super) fn restore(
+    original: &str,
+    applied: &str,
+    current: &Document,
+) -> Result<Document, String> {
     let original = current.with_text(original);
     let applied = current.with_text(applied);
     let before = original.values();
@@ -502,9 +544,10 @@ pub(super) fn restore(original: &str, applied: &str, current: &Document) -> Docu
         if !restored.has_section(&section) {
             continue; // A later edit removed the whole section.
         }
-        restored.set(&section, &key, before.get(&name).map(String::as_str));
+        // The section exists, so this never adds one.
+        restored.set(&section, &key, before.get(&name).map(String::as_str))?;
     }
-    restored
+    Ok(restored)
 }
 
 #[cfg(test)]
@@ -574,7 +617,7 @@ mod tests {
     #[test]
     fn a_utf8_bom_is_kept() {
         let mut document = Document::decode(b"\xef\xbb\xbf[A]\nx=1\n").unwrap();
-        document.set("A", "x", Some("2"));
+        document.set("A", "x", Some("2")).unwrap();
         assert_eq!(document.encode(), b"\xef\xbb\xbf[A]\nx=2\n");
     }
 
@@ -582,7 +625,7 @@ mod tests {
     fn comments_blank_lines_order_and_spelling_survive() {
         let text = "; top\n[Video]\n# note\nVSync = 1 \nWidth=640\n\n[Audio]\nVolume=3\n";
         let mut document = Document::decode(text.as_bytes()).unwrap();
-        document.set("video", "vsync", Some("0"));
+        document.set("video", "vsync", Some("0")).unwrap();
         assert_eq!(
             document.text(),
             "; top\n[Video]\n# note\nVSync = 0\nWidth=640\n\n[Audio]\nVolume=3\n"
@@ -593,7 +636,7 @@ mod tests {
     fn duplicate_keys_replace_the_last_and_keep_the_rest() {
         let text = "[S]\nk=1\nk=2\n[T]\nk=9\n[S]\nk=3\nother=x\n";
         let mut document = Document::decode(text.as_bytes()).unwrap();
-        document.set("S", "k", Some("4"));
+        document.set("S", "k", Some("4")).unwrap();
         assert_eq!(
             document.text(),
             "[S]\nk=1\nk=2\n[T]\nk=9\n[S]\nk=4\nother=x\n"
@@ -602,20 +645,49 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_key_joins_its_section_and_a_missing_section_ends_the_file() {
+    fn a_missing_key_joins_its_section_and_korri_never_adds_a_section() {
         let mut document = Document::decode(b"[A]\r\nx=1\r\n\r\n[B]\r\ny=2").unwrap();
-        document.set("A", "z", Some("3"));
-        document.set("B", "w", Some("4"));
-        document.set("C", "v", Some("5"));
+        document.set("A", "z", Some("3")).unwrap();
+        document.set("B", "w", Some("4")).unwrap();
         assert_eq!(
             document.text(),
-            "[A]\r\nx=1\r\nz=3\r\n\r\n[B]\r\ny=2\r\nw=4\r\n\r\n[C]\r\nv=5"
+            "[A]\r\nx=1\r\nz=3\r\n\r\n[B]\r\ny=2\r\nw=4"
         );
-        document.set("C", "v", None);
-        document.set("B", "w", None);
+        let before = document.clone();
+        assert!(document.set("C", "v", Some("5")).is_err());
+        document.set("C", "v", None).unwrap();
+        assert_eq!(document, before);
+        document.set("B", "w", None).unwrap();
+        assert_eq!(document.text(), "[A]\r\nx=1\r\nz=3\r\n\r\n[B]\r\ny=2");
+    }
+
+    #[test]
+    fn a_fragment_for_a_missing_section_changes_nothing_in_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("GameUserSettings.ini");
+        fs::write(&path, HOT_WHEELS).unwrap();
+        let error = apply(
+            dir.path(),
+            &update(&path, "[/Script/hotwheels.GameSpecificGameUserSettings]\nbUseVSync=False\n[Invented]\nk=1\n"),
+        )
+        .unwrap_err();
+        assert!(error.contains("adds no section"), "{error}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), HOT_WHEELS);
+    }
+
+    #[test]
+    fn structure_names_sections_and_keys_without_values() {
+        let document =
+            Document::decode(b"; c\n[A]\nx=secret\nX=2\n[B]\ny=1\n[a]\nz=3\n+Paths=p\n").unwrap();
         assert_eq!(
-            document.text(),
-            "[A]\r\nx=1\r\nz=3\r\n\r\n[B]\r\ny=2\r\n\r\n[C]"
+            document.structure(),
+            vec![
+                (
+                    "A".to_owned(),
+                    vec!["x".to_owned(), "z".to_owned(), "+Paths".to_owned()]
+                ),
+                ("B".to_owned(), vec!["y".to_owned()]),
+            ]
         );
     }
 
@@ -668,7 +740,7 @@ mod tests {
         // The game's menu changed y and z during the session.
         let current =
             Document::decode(utf16("[A]\r\nx=2\r\ny=5\r\nadded=1\r\nz=7\r\n").as_slice()).unwrap();
-        let restored = restore(original, applied, &current);
+        let restored = restore(original, applied, &current).unwrap();
         assert_eq!(restored.text(), "[A]\r\nx=1\r\ny=5\r\nz=7\r\n");
         assert_eq!(restored.encoding, Encoding::Utf16LeBom);
     }
@@ -677,7 +749,9 @@ mod tests {
     fn restore_leaves_a_section_the_game_removed() {
         let current = Document::decode(b"[B]\nq=1\n").unwrap();
         assert_eq!(
-            restore("[A]\nx=1\n", "[A]\nx=2\n", &current).text(),
+            restore("[A]\nx=1\n", "[A]\nx=2\n", &current)
+                .unwrap()
+                .text(),
             "[B]\nq=1\n"
         );
     }

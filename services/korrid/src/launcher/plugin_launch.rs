@@ -272,6 +272,29 @@ pub struct PluginGameFacts {
     pub files: Vec<PluginGameFile>,
 }
 
+/// The structure of an INI file: section names and the key names in each,
+/// never a value. ADR 0102 consumer: the Unreal adapter chooses the section
+/// that already carries its keys, since korri never adds a section. Names
+/// are printable text of at most `INI_NAME_CHARS` characters.
+#[typeshare]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PluginIniStructure {
+    pub sections: Vec<PluginIniSection>,
+    /// True when korrid left anything out: a name it would not pass on, a
+    /// section or key past `INI_SECTION_LIMIT` or `INI_KEY_LIMIT`, a file
+    /// over 1 MiB, or the launch's budget for these facts.
+    pub truncated: bool,
+}
+
+#[typeshare]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PluginIniSection {
+    pub name: String,
+    pub keys: Vec<String>,
+}
+
 #[typeshare]
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -281,6 +304,10 @@ pub struct PluginGameFile {
     /// The manifest location's tags as written, such as `save` or `config`
     /// (`LudusaviLocation.tags`).
     pub tags: Vec<String>,
+    /// For a file whose name ends in `.ini` that korrid can read as UTF-8
+    /// or UTF-16LE text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ini: Option<PluginIniStructure>,
 }
 
 /// Levels of `PluginGameFacts.paths` below the install folder. Unreal puts
@@ -291,6 +318,13 @@ pub const GAME_PATH_DEPTH: usize = 4;
 pub const GAME_PATH_LIMIT: usize = 256;
 const GAME_PATH_BYTES: usize = 32 * 1024;
 const GAME_FILE_LIMIT: usize = 64;
+/// Bounds of one `PluginIniStructure`.
+pub const INI_SECTION_LIMIT: usize = 64;
+pub const INI_KEY_LIMIT: usize = 256;
+pub const INI_NAME_CHARS: usize = 128;
+/// Bytes of names in all of a launch's INI structures.
+const INI_STRUCTURE_BYTES: usize = 32 * 1024;
+const INI_READ_BYTES: u64 = 1024 * 1024;
 /// Levels of files listed below a manifest location that is a folder.
 const GAME_FILE_DEPTH: usize = 3;
 
@@ -363,6 +397,67 @@ fn expand(pattern: &str) -> Vec<std::path::PathBuf> {
     current
 }
 
+/// An INI file's names, within the bounds and `budget`. `None` when the
+/// file cannot be read as INI text.
+fn ini_structure(path: &Path, budget: &mut usize) -> Option<PluginIniStructure> {
+    use std::{io::Read, os::unix::fs::OpenOptionsExt};
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(INI_READ_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    let mut structure = PluginIniStructure {
+        sections: Vec::new(),
+        truncated: false,
+    };
+    if bytes.len() as u64 > INI_READ_BYTES {
+        structure.truncated = true;
+        return Some(structure);
+    }
+    let document = super::native_ini::Document::decode(&bytes).ok()?;
+    let printable = |name: &str| {
+        !name.is_empty()
+            && name.chars().count() <= INI_NAME_CHARS
+            && !name.chars().any(char::is_control)
+    };
+    let mut keys = 0;
+    for (name, names) in document.structure() {
+        if !printable(&name) {
+            structure.truncated = true;
+            continue;
+        }
+        if structure.sections.len() == INI_SECTION_LIMIT || *budget < name.len() {
+            structure.truncated = true;
+            break;
+        }
+        *budget -= name.len();
+        let mut section = PluginIniSection {
+            name,
+            keys: Vec::new(),
+        };
+        for key in names {
+            if !printable(&key) {
+                structure.truncated = true;
+                continue;
+            }
+            if keys == INI_KEY_LIMIT || *budget < key.len() {
+                structure.truncated = true;
+                break;
+            }
+            *budget -= key.len();
+            keys += 1;
+            section.keys.push(key);
+        }
+        structure.sections.push(section);
+    }
+    Some(structure)
+}
+
 /// ADR 0102: the facts korrid gives a launch's engine adapters, from the
 /// game's confirmed install and its manifest locations. Bounded; no file
 /// contents.
@@ -388,6 +483,7 @@ pub(crate) fn game_facts(game: &crate::ludusavi::GameLocations) -> PluginGameFac
         }
     }
     let mut files: Vec<PluginGameFile> = Vec::new();
+    let mut structure_budget = INI_STRUCTURE_BYTES;
     'locations: for (pattern, tags) in &game.locations {
         for found in expand(pattern) {
             let mut queue = std::collections::VecDeque::from([(found, 0)]);
@@ -416,9 +512,15 @@ pub(crate) fn game_facts(game: &crate::ludusavi::GameLocations) -> PluginGameFac
                     if files.len() == GAME_FILE_LIMIT {
                         break 'locations;
                     }
+                    let ini = text
+                        .to_ascii_lowercase()
+                        .ends_with(".ini")
+                        .then(|| ini_structure(&path, &mut structure_budget))
+                        .flatten();
                     files.push(PluginGameFile {
                         path: text.into(),
                         tags: tags.clone(),
+                        ini,
                     });
                 }
             }
@@ -1711,6 +1813,7 @@ mod modifier_ini_tests {
                     files: vec![PluginGameFile {
                         path: self.ini.display().to_string(),
                         tags: vec!["save".into()],
+                        ini: None,
                     }],
                 }),
                 persistent: persistent.map(|shared| PersistentPreparation {
@@ -1931,7 +2034,11 @@ mod modifier_ini_tests {
         let saved = root.path().join("pfx/hotwheels/Saved");
         fs::create_dir_all(saved.join("SaveGames")).unwrap();
         fs::create_dir_all(saved.join("Config/WindowsNoEditor")).unwrap();
-        fs::write(saved.join("SaveGames/GameUserSettings.ini"), b"").unwrap();
+        let mut utf16 = vec![0xff, 0xfe];
+        for unit in "[ScalabilityGroups]\r\nsg.ResolutionQuality=100.000000\r\n[/Script/hotwheels.GameSpecificGameUserSettings]\r\nResolutionScale=100\r\nbUseVSync=True\r\n[Bad\u{7}]\r\nk=1\r\n".encode_utf16() {
+            utf16.extend_from_slice(&unit.to_le_bytes());
+        }
+        fs::write(saved.join("SaveGames/GameUserSettings.ini"), utf16).unwrap();
         fs::write(saved.join("SaveGames/PlayerProfile.sav"), b"").unwrap();
         fs::write(saved.join("Config/WindowsNoEditor/Engine.ini"), b"").unwrap();
         let facts = game_facts(&crate::ludusavi::GameLocations {
@@ -1973,6 +2080,10 @@ mod modifier_ini_tests {
                         .display()
                         .to_string(),
                     tags: vec!["config".into()],
+                    ini: Some(PluginIniStructure {
+                        sections: vec![],
+                        truncated: false,
+                    }),
                 },
                 PluginGameFile {
                     path: saved
@@ -1980,6 +2091,20 @@ mod modifier_ini_tests {
                         .display()
                         .to_string(),
                     tags: vec!["save".into()],
+                    // Names only: no value reaches a plugin.
+                    ini: Some(PluginIniStructure {
+                        sections: vec![
+                            PluginIniSection {
+                                name: "ScalabilityGroups".into(),
+                                keys: vec!["sg.ResolutionQuality".into()],
+                            },
+                            PluginIniSection {
+                                name: "/Script/hotwheels.GameSpecificGameUserSettings".into(),
+                                keys: vec!["ResolutionScale".into(), "bUseVSync".into()],
+                            },
+                        ],
+                        truncated: true,
+                    }),
                 },
                 PluginGameFile {
                     path: saved
@@ -1987,6 +2112,7 @@ mod modifier_ini_tests {
                         .display()
                         .to_string(),
                     tags: vec!["save".into()],
+                    ini: None,
                 },
             ]
         );
@@ -2004,6 +2130,38 @@ mod modifier_ini_tests {
         });
         assert_eq!(facts.paths.len(), GAME_PATH_LIMIT);
         assert_eq!(facts.files.len(), GAME_FILE_LIMIT);
+        // One INI file over the section and key bounds.
+        let mut text = String::new();
+        for section in 0..(INI_SECTION_LIMIT + 1) {
+            text.push_str(&format!("[S{section}]\n"));
+            for key in 0..5 {
+                text.push_str(&format!("k{key}=1\n"));
+            }
+        }
+        let ini = root.path().join("big.ini");
+        fs::write(&ini, text).unwrap();
+        let mut budget = INI_STRUCTURE_BYTES;
+        let structure = ini_structure(&ini, &mut budget).unwrap();
+        assert!(structure.truncated);
+        assert_eq!(
+            structure
+                .sections
+                .iter()
+                .map(|s| s.keys.len())
+                .sum::<usize>(),
+            INI_KEY_LIMIT
+        );
+        assert!(structure.sections.len() <= INI_SECTION_LIMIT);
+        let mut small = 10;
+        assert!(ini_structure(&ini, &mut small).unwrap().sections.len() < 3);
+        fs::write(&ini, vec![b'#'; INI_READ_BYTES as usize + 1]).unwrap();
+        assert_eq!(
+            ini_structure(&ini, &mut budget),
+            Some(PluginIniStructure {
+                sections: vec![],
+                truncated: true
+            })
+        );
     }
 
     #[test]

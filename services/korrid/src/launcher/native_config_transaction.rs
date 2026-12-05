@@ -440,7 +440,7 @@ fn recover(account: &Path, lease: &Lease) -> Result<(), String> {
                 &receipt.original.content,
                 &receipt.applied.content,
                 &current,
-            );
+            )?;
             native_ini::write_checked(&account, path, &bytes, &restored)?;
         }
     }
@@ -588,7 +588,7 @@ impl Transaction {
             let before = before.values().next().unwrap_or(&empty);
             let after = after.values().next().unwrap_or(&empty);
             for (section, key, value) in native_ini::differences(before, after) {
-                applied.set(&section, &key, value.as_deref());
+                applied.set(&section, &key, value.as_deref())?;
             }
             if applied == original {
                 continue;
