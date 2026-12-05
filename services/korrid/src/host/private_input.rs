@@ -50,6 +50,7 @@ async fn run(socket: WebSocket, coordinator: Arc<SeatCoordinator>) {
     let (mut output, mut input) = socket.split();
     let mut sources = BTreeMap::new();
     let mut health = tokio::time::interval(Duration::from_millis(100));
+    let mut last_health = Instant::now();
     let Ok((mut initial, mut feedback)) = coordinator.subscribe() else {
         return;
     };
@@ -85,6 +86,17 @@ async fn run(socket: WebSocket, coordinator: Arc<SeatCoordinator>) {
                 if !matches!(tokio::task::spawn_blocking(move || worker.request(request)).await, Ok(Ok(_))) { break; }
             }
             _ = health.tick() => {
+                // A tick this late means korrid itself stood still, as it does
+                // while the kernel freezes tasks for sleep (Instant keeps
+                // counting through device suspend and resume). The sources
+                // could not report then; their silence starts again now.
+                let now = Instant::now();
+                if now.duration_since(last_health) >= Duration::from_millis(500) {
+                    for last in sources.values_mut() {
+                        *last = now;
+                    }
+                }
+                last_health = now;
                 if coordinator.ready().is_err() || sources.values().any(|last| last.elapsed() >= Duration::from_millis(1000)) { break; }
             }
             reply = feedback.recv() => {
@@ -99,10 +111,8 @@ async fn run(socket: WebSocket, coordinator: Arc<SeatCoordinator>) {
     let cleanup = coordinator.clone();
     let _ = tokio::task::spawn_blocking(move || {
         for device_id in sources.into_keys() {
-            if cleanup
-                .request(SeatRequest::PhysicalDisconnected { device_id })
-                .is_err()
-            {
+            if let Err(error) = cleanup.request(SeatRequest::PhysicalDisconnected { device_id }) {
+                eprintln!("korrid: private input cleanup failed, fencing input: {error}");
                 cleanup.fence();
                 break;
             }
