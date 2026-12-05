@@ -1148,13 +1148,21 @@ fn a_worker_stuck_past_the_deadline_releases_the_claim_and_never_publishes() {
     assert!(matches!(error, FetchError::Deadline(_)), "{error:?}");
     assert!(started.elapsed() < Duration::from_secs(5));
     assert!(!store.refreshing());
-    // Released, the workers download, stage and index, but never publish.
+    // Released past their deadline, the workers send their request but stop
+    // at the deadline that bounds the whole check (c988a79d4): they never
+    // publish and leave nothing behind. Whether a worker got far enough to
+    // create the folder depends on timing, so a missing folder is empty too.
     hooks.release();
     assert!(hooks.wait_finished(2, Duration::from_secs(10)));
     fetch::hooks::remove(&folder);
     assert!(!server.requests().is_empty());
     assert!(!store.manifest_path().exists());
-    assert!(names(&folder).is_empty(), "{:?}", names(&folder));
+    let left = if folder.exists() {
+        names(&folder)
+    } else {
+        Vec::new()
+    };
+    assert!(left.is_empty(), "{left:?}");
 }
 
 /// A worker that reaches the publish after the deadline does not start
