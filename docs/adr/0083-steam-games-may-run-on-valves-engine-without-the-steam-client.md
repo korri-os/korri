@@ -238,3 +238,58 @@ in the existing cascade (owner decision, 2026-11-23).
   installed from the repository URL the requirement names, and image seeding
   refuses them today. Cost of this choice: an install of Steam alone does not
   bring Proton; the runner then names what it lacks.
+
+## Proton runs in the Steam Linux Runtime it names
+
+Owner decision, 2026-12-05. The engine runner starts a Windows game through
+Valve's Steam Linux Runtime, as Steam does, and no longer runs Proton against
+the Steam plugin's FHS.
+
+Proton-CachyOS is built for that runtime. Its own `toolmanifest.vdf` names it:
+`require_tool_appid` 4185400 (Steam Linux Runtime 4.0, Arm64) and 4183110
+(Steam Linux Runtime 4.0, x86_64). Proton puts its own libraries first on the
+search path, and they expect the runtime's versions. In the FHS they met
+newer Nix libraries, and four fixes in eight days came from that mismatch:
+
+- `11d9204` and `e334346` (korri#594): Proton's media files lacked five
+  libraries the runtime provides, and a game that opens with a video stayed
+  black.
+- `0229a2f` and `ba1f3d0`: winebus's SDL3 took Proton's libxkbcommon 0.9.2,
+  did not load, and every game ran with no controllers. Thor, 2026-12-05:
+  Balatro saw none of the four Korri Seat pads.
+
+The owner chose to stop fixing the FHS one library at a time.
+
+- `@korri:steam` declares the runtime as its artifact
+  `@korri:steam/steam-runtime`: Valve's versioned image from
+  repo.steampowered.com, by sha256, with the same artifact fields as
+  `engine-package` and `legacycompat`. The engine runner names it.
+- The session starts `_v2-entry-point --verb=waitforexitandrun` with Proton's
+  command line, inside the FHS's bubblewrap. pressure-vessel brings the
+  host's graphics drivers into the container. The container sees the host's
+  `/dev`, the person's Steam folder, Proton, the runtime, and read-only the
+  korrid artifacts that folder links to.
+- pressure-vessel writes beside the runtime it runs, and korrid's artifacts
+  are read-only. The session copies the runtime once per version into the
+  person's engine folder, about 470 MB per person and device.
+- The FHS workarounds go in the same change: the controller-only SDL3 and
+  sdl2-compat, and the media libraries. A native Linux game still runs in the
+  FHS.
+- The runtime is pinned in the Steam plugin, beside one pinned Proton. When
+  `PROTON_CHOICES` holds a Proton that names another runtime, that runtime is
+  one more artifact, and the runner must pick it by the chosen Proton. That
+  choice is not built while there is one Proton.
+
+Built in plugins `71c7e9e` (release `build-71c7e9e72c70-steam-engine-18`);
+`plugins/steam/engine/RUNTIME-SPIKE.md` holds the evidence. Measured on
+Thor, 2026-12-05, before the change shipped: pressure-vessel
+starts inside the FHS's bubblewrap; GL (Mesa 26.2.3, Adreno 740) and Vulkan
+(Turnip) work in the container; winebus inside it opens `event9` to
+`event12` and registers four Xbox 360 pads; the runtime's SDL2 with Proton's
+libraries first lists the four pads. A container start takes about 1.2 s
+with locale generation off, and about 6 s with it on.
+
+Cost: a second sandbox inside the first, a 99 MB (Arm64) or 175 MB (x86_64)
+download, and the copy per person. A game now meets the runtime Valve tests
+Proton with, not Korri's FHS, so a fault inside the container is Valve's or
+Proton's to fix, and Korri cannot patch a library there.
