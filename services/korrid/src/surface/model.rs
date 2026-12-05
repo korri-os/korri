@@ -217,6 +217,32 @@ fn alternative_location(entry: &Entry) -> Option<String> {
     (!visible.is_empty()).then(|| format!("Also on {}", visible.join(", ")))
 }
 
+/// One stored image as the treaty names it: by `asset_url`, which this
+/// device's korrid answers for its own images and for its peers' (ADR 0094).
+fn surface_media(stored: &crate::launcher::LocalGameMedia) -> SurfaceMedia {
+    SurfaceMedia {
+        kind: stored.kind,
+        url: crate::game_assets::asset_url(&stored.asset_id),
+        width: stored.width,
+        height: stored.height,
+        color: stored.color.clone(),
+    }
+}
+
+/// ADR 0094: the images of every given copy of a game that a reachable peer
+/// lists, in the given order, each image once by its asset id. No peer has
+/// priority; the surface picks by shape (ADR 0091). None when no copy has an
+/// image.
+fn pooled_media<'a>(copies: impl Iterator<Item = &'a crate::Game>) -> Option<Vec<SurfaceMedia>> {
+    let mut seen = std::collections::BTreeSet::new();
+    let media: Vec<SurfaceMedia> = copies
+        .flat_map(|game| game.media.iter().flatten())
+        .filter(|stored| seen.insert(stored.asset_id.as_str()))
+        .map(surface_media)
+        .collect();
+    (!media.is_empty()).then_some(media)
+}
+
 fn bare_game(id: String, title: String) -> SurfaceGame {
     SurfaceGame {
         id,
@@ -276,20 +302,38 @@ pub fn game_from_entry(entry: &Entry, entries: &[Entry]) -> SurfaceGame {
         Entry::LocalGame { game: local, .. } => {
             let mut game = bare_game(entry.key(), local.title.clone());
             game.section = Some(SECTION_THIS_DEVICE.into());
-            game.subtitle = Some(match alternative_location(entry) {
-                None => local.system.clone(),
-                Some(alternative) => format!("{} · {alternative}", local.system),
+            // ADR 0067 and ADR 0094: this device's own fact wins, one fact at
+            // a time. The single-value facts this copy lacks come from one
+            // peer copy, the first that has any of them, so facts of
+            // different peers are not mixed on one card.
+            let peers = || entry.alternatives().iter().filter_map(GameCopy::remote);
+            let lacks_system = local.system_id.is_none();
+            let lacks_cover = local.cover_asset_id.is_none();
+            let filler = peers().find(|peer| {
+                (lacks_system && peer.system_id.is_some())
+                    || (lacks_cover && peer.cover_asset_id.is_some())
             });
             // A release with no system has no badge and is in no system.
             if let Some(system_id) = &local.system_id {
                 game.system_id = Some(system_id.clone());
                 game.system = Some(local.system.clone());
+            } else if let Some(peer) = filler.filter(|peer| peer.system_id.is_some()) {
+                game.system_id = peer.system_id.clone();
+                game.system = peer.system.clone();
             }
+            // The subtitle names the system the card shows: this copy's, or
+            // the one filled from the peer copy.
+            let system = game.system.as_deref().unwrap_or(&local.system);
+            game.subtitle = Some(match alternative_location(entry) {
+                None => system.to_owned(),
+                Some(alternative) => format!("{system} · {alternative}"),
+            });
             // The cover korrid stores for this game, named as a surface host
-            // reads it (#129). A peer's copy has no cover here.
+            // reads it (#129).
             game.cover_art_url = local
                 .cover_asset_id
                 .as_deref()
+                .or_else(|| filler.and_then(|peer| peer.cover_asset_id.as_deref()))
                 .map(crate::game_assets::asset_url);
             // Every stored image with its measured size and colour, named
             // as the cover is. A game with none carries no list.
@@ -297,18 +341,8 @@ pub fn game_from_entry(entry: &Entry, entries: &[Entry]) -> SurfaceGame {
                 .media
                 .as_ref()
                 .filter(|media| !media.is_empty())
-                .map(|media| {
-                    media
-                        .iter()
-                        .map(|stored| SurfaceMedia {
-                            kind: stored.kind,
-                            url: crate::game_assets::asset_url(&stored.asset_id),
-                            width: stored.width,
-                            height: stored.height,
-                            color: stored.color.clone(),
-                        })
-                        .collect()
-                });
+                .map(|media| media.iter().map(surface_media).collect())
+                .or_else(|| pooled_media(peers()));
             let locations = launch_locations_for_entry(entry);
             if locations.len() >= 2 {
                 game.launch_locations = Some(locations);
@@ -332,6 +366,21 @@ pub fn game_from_entry(entry: &Entry, entries: &[Entry]) -> SurfaceGame {
             if !subtitle.is_empty() {
                 game.subtitle = Some(subtitle.join(" · "));
             }
+            // ADR 0094: single-value facts come from the copy the card
+            // launches, never mixed across peers. A release with no system
+            // has no badge and is in no system, as for a local game.
+            if let Some(system_id) = &remote.system_id {
+                game.system_id = Some(system_id.clone());
+                game.system = remote.system.clone();
+            }
+            game.cover_art_url = remote
+                .cover_asset_id
+                .as_deref()
+                .map(crate::game_assets::asset_url);
+            game.media = pooled_media(
+                std::iter::once(remote)
+                    .chain(entry.alternatives().iter().filter_map(GameCopy::remote)),
+            );
             let locations = launch_locations_for_entry(entry);
             if locations.len() >= 2 {
                 game.launch_locations = Some(locations);

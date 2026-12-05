@@ -131,12 +131,16 @@ fn local_game_from_route(
 /// The images korrid stores for local catalog games, by playable id: the
 /// largest square-ish picture as the cover, and every image as media.
 #[derive(Default)]
-struct StoredArt {
-    covers: BTreeMap<String, String>,
-    media: BTreeMap<String, Vec<LocalGameMedia>>,
+pub(crate) struct StoredArt {
+    pub(crate) covers: BTreeMap<String, String>,
+    pub(crate) media: BTreeMap<String, Vec<LocalGameMedia>>,
 }
 
-fn stored_art(readable_root: &Path, private_root: &Path, registry: &PluginRegistry) -> StoredArt {
+pub(crate) fn stored_art(
+    readable_root: &Path,
+    private_root: &Path,
+    registry: &PluginRegistry,
+) -> StoredArt {
     let Ok(games) = discovery::reconcile::artwork_games(readable_root, private_root, registry)
     else {
         return StoredArt::default();

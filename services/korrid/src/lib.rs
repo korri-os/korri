@@ -70,6 +70,7 @@ pub mod overlay_intent;
 pub mod owner_binding;
 #[doc(hidden)]
 pub mod owner_sign;
+mod peer_art;
 pub mod peer_listener;
 mod peer_rpc;
 pub mod play_log;
@@ -316,6 +317,26 @@ pub struct Game {
     /// returned for the brain's own identity.
     #[serde(default, rename = "playStats", skip_serializing_if = "Option::is_none")]
     pub play_stats: Option<PlayStats>,
+    /// The holder's `LocalGame.system`: the system's title, else its id
+    /// (ADR 0094). Absent for a game that is not in the holder's library.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system: Option<String>,
+    /// The holder's `LocalGame.systemId`.
+    #[serde(default, rename = "systemId", skip_serializing_if = "Option::is_none")]
+    pub system_id: Option<String>,
+    /// The holder's `LocalGame.coverAssetId`. Only a device of the holder's
+    /// owner receives it: art moves only between one owner's devices.
+    #[serde(
+        default,
+        rename = "coverAssetId",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub cover_asset_id: Option<String>,
+    /// The holder's `LocalGame.media`, for a device of the holder's owner
+    /// only. A device that shows it reads the bytes from the holder with
+    /// `app.game-assets.object` on `/peer-game-assets-object`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media: Option<Vec<launcher::LocalGameMedia>>,
 }
 
 #[typeshare]
@@ -2261,6 +2282,10 @@ struct AppState {
     /// The native surface host of this surface host router (`surface/`). Only the
     /// surface host state a surface host router serves carries one.
     surfaces: Option<Arc<surface::SurfaceHub>>,
+    /// ADR 0094: the images of peers' games: which peer listed which, the
+    /// ones this device has shown, and the read of a missing one. Absent
+    /// when its cache cannot be opened; peer images are then not shown.
+    peer_art: Option<peer_art::PeerArt>,
 }
 
 impl AppState {
@@ -2342,6 +2367,10 @@ impl AppState {
             ServerMode::Brain(brain) => &brain.private_state_root,
             ServerMode::Host(host) => host.private_state_root(),
         }
+    }
+    /// Where a catalog read records which peer listed which image.
+    fn art_listings(&self) -> Option<&peer_art::ArtListings> {
+        self.peer_art.as_ref().map(peer_art::PeerArt::listings)
     }
     /// The plugins the settings of this device speak about, in either mode.
     fn settings_registry_source(&self) -> plugin_policy::RegistrySource {
@@ -2982,6 +3011,10 @@ fn brain_local_catalog(
                 source: source.clone(),
                 supports_runner_selection: true,
                 play_stats: game.play_stats,
+                system: Some(game.system),
+                system_id: game.system_id,
+                cover_asset_id: game.cover_asset_id,
+                media: game.media,
             })
             .collect(),
         failures: local.failures.map(|failures| {
@@ -2999,13 +3032,23 @@ fn brain_local_catalog(
     Ok(if brain_caller_is_owner(brain, authorization) {
         snapshot
     } else {
-        strip_play_stats(snapshot)
+        strip_art(strip_play_stats(snapshot))
     })
 }
 
 fn strip_play_stats(mut snapshot: CatalogSnapshot) -> CatalogSnapshot {
     for game in &mut snapshot.games {
         game.play_stats = None;
+    }
+    snapshot
+}
+
+/// Art moves only between the devices of one owner (ADR 0094, ADR 0091): a
+/// caller that is not the owner gets the games' facts without their images.
+fn strip_art(mut snapshot: CatalogSnapshot) -> CatalogSnapshot {
+    for game in &mut snapshot.games {
+        game.cover_asset_id = None;
+        game.media = None;
     }
     snapshot
 }
@@ -3787,10 +3830,14 @@ async fn dispatch(
                     // Its own games join the peers' library; with no peer
                     // reachable, its own games are the library.
                     let local = brain_local_catalog(brain, authorization);
-                    match (brain.upstream.catalog_snapshot().await, local) {
+                    let peers = brain
+                        .upstream
+                        .catalog_snapshot_listing_art(state.art_listings())
+                        .await;
+                    match (peers, local) {
                         (Ok(mut snapshot), Ok(local)) => {
                             if !brain_caller_is_owner(brain, authorization) {
-                                snapshot = strip_play_stats(snapshot);
+                                snapshot = strip_art(strip_play_stats(snapshot));
                             }
                             snapshot.games.extend(local.games);
                             CatalogSnapshotOutcome::Ok(snapshot)
@@ -3804,7 +3851,7 @@ async fn dispatch(
                 }
                 ServerMode::Brain(brain) => brain
                     .upstream
-                    .catalog_snapshot()
+                    .catalog_snapshot_listing_art(state.art_listings())
                     .await
                     .map(|snapshot| {
                         // The second federation hop authenticates as this
@@ -3814,18 +3861,25 @@ async fn dispatch(
                         if brain_caller_is_owner(brain, authorization) {
                             snapshot
                         } else {
-                            strip_play_stats(snapshot)
+                            strip_art(strip_play_stats(snapshot))
                         }
                     })
                     .map(CatalogSnapshotOutcome::Ok)
                     .unwrap_or_else(|error| CatalogSnapshotOutcome::Err(upstream_failure(error))),
-                ServerMode::Host(host) => host
-                    .catalog_snapshot_for(
-                        authorization.person_public_key(host.owner_public_key().as_deref()),
-                    )
-                    .await
-                    .map(CatalogSnapshotOutcome::Ok)
-                    .unwrap_or_else(CatalogSnapshotOutcome::Err),
+                ServerMode::Host(host) => {
+                    let owner = host.owner_public_key();
+                    host.catalog_snapshot_for(authorization.person_public_key(owner.as_deref()))
+                        .await
+                        .map(|snapshot| {
+                            if caller_is_owner(owner.as_deref(), authorization) {
+                                snapshot
+                            } else {
+                                strip_art(snapshot)
+                            }
+                        })
+                        .map(CatalogSnapshotOutcome::Ok)
+                        .unwrap_or_else(CatalogSnapshotOutcome::Err)
+                }
             };
             RpcResponse::CatalogSnapshot(outcome)
         }
@@ -6437,6 +6491,8 @@ async fn rpc(
 /// request and the same authority as `/rpc` (`SurfaceHostAccess::authorize`),
 /// with bytes for an answer and no new envelope. `SurfaceGame.coverArtUrl`
 /// names the image; the capability travels in the `Authorization` header.
+/// An image this device does not hold is a peer's (ADR 0094,
+/// `peer_game_asset`).
 async fn game_asset_object(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -6452,11 +6508,15 @@ async fn game_asset_object(
         return Err(StatusCode::BAD_REQUEST);
     };
     let repository = game_assets::GameAssetRepository::new(state.private_state_root());
-    let asset = tokio::task::spawn_blocking(move || repository.assigned_asset(&request.asset_id))
+    let asset_id = request.asset_id.clone();
+    let local = tokio::task::spawn_blocking(move || repository.assigned_asset(&asset_id))
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .ok_or(StatusCode::NOT_FOUND)?;
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let asset = match local {
+        Some(asset) => asset,
+        None => peer_game_asset(&state, request.asset_id).await?,
+    };
     Ok((
         [
             (header::CONTENT_TYPE, asset.content_type),
@@ -6465,6 +6525,24 @@ async fn game_asset_object(
         asset.bytes,
     )
         .into_response())
+}
+
+/// ADR 0094: an image this device does not hold, from the peer art cache. On
+/// a miss, korrid reads it from a reachable peer whose latest catalog listed
+/// it, and the cache keeps it. An image that is not cached and whose peers
+/// are all offline is not found; the surface then falls back as it does for
+/// a game with no art.
+async fn peer_game_asset(
+    state: &AppState,
+    asset_id: String,
+) -> Result<game_assets::AssignedAsset, StatusCode> {
+    state
+        .peer_art
+        .as_ref()
+        .ok_or(StatusCode::NOT_FOUND)?
+        .asset(&asset_id)
+        .await
+        .map_err(|_| StatusCode::NOT_FOUND)
 }
 
 fn default_local_storage_root() -> PathBuf {
@@ -6692,6 +6770,10 @@ fn brain_app_state(
         }
     });
     let local_owner_public_key = brain_owner_public_key(&private_state_root);
+    let peer_art = peer_art::PeerArt::open(&private_state_root).map(|art| match &resources {
+        Some(resources) => art.with_resources(resources),
+        None => art,
+    });
     let surface_host_access =
         SurfaceHostAccess::new(rpc_capability, allowed_origin, SurfaceHostPermission::Full);
     let state = AppState {
@@ -6725,6 +6807,7 @@ fn brain_app_state(
         rpc_surface: RpcSurface::Lan,
         overlay_intent: Arc::new(overlay_intent::OverlayIntent::default()),
         surfaces: None,
+        peer_art,
     };
     state.recover_acquisition();
     (state, ())
@@ -7004,6 +7087,7 @@ fn app_states_with(
 ) -> (AppState, AppState) {
     // ADR 0017: one korrid finds, downloads and launches on its library.
     let runtime = runtime.with_library_discovery();
+    let peer_art = peer_art::PeerArt::open(runtime.private_state_root());
     let overlay_intent = Arc::new(overlay_intent::OverlayIntent::default());
     let network = network::NetworkService::default();
     let lan = AppState {
@@ -7028,6 +7112,7 @@ fn app_states_with(
         rpc_surface: RpcSurface::Lan,
         overlay_intent: overlay_intent.clone(),
         surfaces: None,
+        peer_art: peer_art.clone(),
     };
     let local = AppState {
         idle_power: lan.idle_power.clone(),
@@ -7051,6 +7136,7 @@ fn app_states_with(
         rpc_surface: RpcSurface::LocalControl,
         overlay_intent,
         surfaces: None,
+        peer_art,
     };
     lan.recover_acquisition();
     (lan, local)
@@ -7161,6 +7247,11 @@ fn secure_host_routers_with_federation(
     });
     lan.federation = Some(resources.directory.clone());
     local.federation = Some(resources.directory.clone());
+    lan.peer_art = lan
+        .peer_art
+        .take()
+        .map(|art| art.with_resources(&resources));
+    local.peer_art = lan.peer_art.clone();
     let join = join::JoinCoordinator::new(join::JoinContext {
         credentials: resources.credentials.clone(),
         directory: Some(resources.directory.clone()),
@@ -7687,6 +7778,8 @@ pub mod upstreams;
 mod embedded_tests;
 #[cfg(test)]
 mod embedded_watch_tests;
+#[cfg(test)]
+mod peer_art_tests;
 #[cfg(test)]
 mod peer_catalog_tests;
 

@@ -403,7 +403,9 @@ impl HostRuntime {
                     .into_iter()
                     .map(|g| g.game_id)
                     .collect();
-                if let Ok(catalog) = host.catalog_snapshot_blocking(Some(person)) {
+                if let Ok(catalog) =
+                    host.catalog_snapshot_blocking(Some(person), super::CatalogArt::Without)
+                {
                     games.extend(catalog.games.into_iter().map(|g| g.id));
                 }
                 let mut statuses = Vec::new();

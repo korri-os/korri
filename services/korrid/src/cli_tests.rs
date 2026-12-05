@@ -114,10 +114,31 @@ async fn forwarding_rejects_unsigned_and_local_only_targets_with_existing_failur
     };
     let body = serde_json::to_vec(&request).unwrap();
     let response = cli
+        .clone()
         .oneshot(
             Request::post("/forward")
                 .header("content-type", "application/json")
                 .body(Body::from(body.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    // An image object travels on its own byte route, never as forwarded RPC
+    // (ADR 0094), though an owner device may read it there.
+    let image = cli::ForwardRequest {
+        request: serde_json::from_value(serde_json::json!({
+            "_tag": "app.game-assets.object",
+            "payload": { "assetId": format!("{}.png", "a".repeat(64)) }
+        }))
+        .unwrap(),
+        ..request
+    };
+    let response = cli
+        .oneshot(
+            Request::post("/forward")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::to_vec(&image).unwrap()))
                 .unwrap(),
         )
         .await

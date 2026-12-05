@@ -1,3 +1,5 @@
+#[path = "game_assets/object_route.rs"]
+mod game_assets_object;
 #[path = "acquisition/pieces_route.rs"]
 mod installs_piece;
 #[path = "saves/peer/object_route.rs"]
@@ -572,6 +574,10 @@ impl PeerRpcServer {
             .route("/peer-rpc", post(peer_rpc))
             .route("/peer-session-events", post(session_events::route))
             .route("/peer-saves-object", post(saves_object::object_route))
+            .route(
+                "/peer-game-assets-object",
+                post(game_assets_object::object_route),
+            )
             .route("/peer-installs-piece", post(installs_piece::piece_route))
             .layer(DefaultBodyLimit::max(MAX_PEER_EVENT_BYTES))
             .with_state(self)
@@ -651,7 +657,9 @@ impl PeerRpcServer {
             .map_err(|_| PeerRpcError::Invalid)?;
         if matches!(
             &envelope.request,
-            RpcRequest::SaveObject(_) | RpcRequest::InstallPiece(_)
+            RpcRequest::SaveObject(_)
+                | RpcRequest::InstallPiece(_)
+                | RpcRequest::GameAssetObject(_)
         ) != object_route
         {
             return Err(PeerRpcError::WrongKind);

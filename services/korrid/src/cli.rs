@@ -69,10 +69,13 @@ async fn forward(
 ) -> Result<Json<RpcResponse>, StatusCode> {
     // A local-only operation must never be sent off-device, even to its owner.
     // The receiving peer still checks its policy independently.
+    // An image object is bytes on its own route, never forwarded RPC
+    // (ADR 0094), even though an owner device may read one.
     if matches!(
         authorization::policy_for(&request.request),
         PeerPolicy::LocalOnly | PeerPolicy::LocalSurfaceHostOnly
-    ) {
+    ) || matches!(request.request, RpcRequest::GameAssetObject(_))
+    {
         return Err(StatusCode::FORBIDDEN);
     }
     let result = forward_to_owner(&state, &request).await;

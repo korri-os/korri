@@ -6674,3 +6674,283 @@ async fn idle_power_warning_reaches_each_surface_and_cancel_and_input_clear_it()
         }
     }
 }
+
+/// ADR 0094 (#584): a card for a game that only peers hold shows the facts
+/// and art those peers list.
+mod peer_facts_and_art {
+    use super::*;
+    use crate::{CatalogSnapshotOutcome, LocalGamesListOutcome};
+
+    fn asset(letter: &str, extension: &str) -> String {
+        format!("{}.{extension}", letter.repeat(64))
+    }
+
+    fn peer_copy(host: &str, extra: Value) -> Value {
+        let mut game = json!({ "id": format!("wl4-{host}"), "title": "Wario Land 4", "host": host,
+            "supportsRunnerSelection": false, "source": source(host),
+            "identity": { "kind": "hash", "value": "sha256:wario" } });
+        for (key, value) in extra.as_object().unwrap() {
+            game[key] = value.clone();
+        }
+        game
+    }
+
+    fn cards(peers: Vec<Value>, local: Option<Value>) -> Vec<korri_surface_treaty::SurfaceGame> {
+        let catalog: CatalogSnapshotOutcome =
+            from(json!({ "_tag": "Ok", "payload": { "games": peers } }));
+        let local: Option<LocalGamesListOutcome> =
+            local.map(|game| from(json!({ "_tag": "Ok", "payload": { "games": [game] } })));
+        let state = LaunchablesState::from_sources(&catalog, None, local.as_ref(), &[], None);
+        games(&state)
+    }
+
+    #[test]
+    fn pools_every_peers_art_once_and_takes_single_facts_from_the_launching_copy() {
+        let (shared, logo, hero) = (asset("a", "png"), asset("b", "webp"), asset("c", "jpg"));
+        let cards = cards(
+            vec![
+                peer_copy(
+                    "zao",
+                    json!({ "system": "GBA on zao", "systemId": "gba-zao", "coverAssetId": hero,
+                    "media": [
+                        { "kind": "picture", "assetId": shared, "width": 512, "height": 512, "color": "#c83c28" },
+                        { "kind": "picture", "assetId": hero, "width": 1920, "height": 620 },
+                    ] }),
+                ),
+                peer_copy(
+                    "aka",
+                    json!({ "system": "Game Boy Advance", "systemId": "gba", "coverAssetId": shared,
+                    "media": [
+                        { "kind": "picture", "assetId": shared, "width": 512, "height": 512, "color": "#c83c28" },
+                        { "kind": "logo", "assetId": logo, "width": 400, "height": 120 },
+                    ] }),
+                ),
+            ],
+            None,
+        );
+        // Both copies fold into one card, which launches aka's copy.
+        assert_eq!(cards.len(), 1);
+        let card = &cards[0];
+        assert_eq!(card.id, "game:aka:wl4-aka");
+        // System, title and cover come from aka's copy only.
+        assert_eq!(card.system_id.as_deref(), Some("gba"));
+        assert_eq!(card.system.as_deref(), Some("Game Boy Advance"));
+        assert_eq!(
+            card.cover_art_url.as_deref(),
+            Some(format!("/game-assets/{shared}").as_str())
+        );
+        // Every image of both peers, the shared one once, named as a local
+        // image is so the surface treaty does not change.
+        assert_eq!(
+            serde_json::to_value(&card.media).unwrap(),
+            json!([
+                { "kind": "picture", "url": format!("/game-assets/{shared}"), "width": 512, "height": 512, "color": "#c83c28" },
+                { "kind": "logo", "url": format!("/game-assets/{logo}"), "width": 400, "height": 120 },
+                { "kind": "picture", "url": format!("/game-assets/{hero}"), "width": 1920, "height": 620 },
+            ])
+        );
+    }
+
+    #[test]
+    fn a_peer_with_no_art_gives_no_media_and_another_peers_cover_is_not_borrowed() {
+        let hero = asset("c", "jpg");
+        let bare = cards(vec![peer_copy("aka", json!({}))], None);
+        assert_eq!(bare[0].media, None);
+        assert_eq!(bare[0].cover_art_url, None);
+        assert_eq!(bare[0].system, None);
+        assert_eq!(bare[0].system_id, None);
+        let card = serde_json::to_value(&bare[0]).unwrap();
+        for absent in ["media", "coverArtUrl", "system", "systemId"] {
+            assert!(card.get(absent).is_none(), "{absent}");
+        }
+
+        // The launching copy (aka) has no art; zao's images still join the
+        // pool, but its cover is a single-value fact of another peer.
+        let mixed = cards(
+            vec![
+                peer_copy(
+                    "aka",
+                    json!({ "system": "Game Boy Advance", "systemId": "gba" }),
+                ),
+                peer_copy(
+                    "zao",
+                    json!({ "coverAssetId": hero, "media": [
+                        { "kind": "picture", "assetId": hero, "width": 1920, "height": 620 },
+                    ] }),
+                ),
+            ],
+            None,
+        );
+        assert_eq!(mixed[0].id, "game:aka:wl4-aka");
+        assert_eq!(mixed[0].cover_art_url, None);
+        assert_eq!(mixed[0].system_id.as_deref(), Some("gba"));
+        assert_eq!(
+            serde_json::to_value(&mixed[0].media).unwrap(),
+            json!([{ "kind": "picture", "url": format!("/game-assets/{hero}"), "width": 1920, "height": 620 }])
+        );
+    }
+
+    /// ADR 0094: the single-value facts a held copy lacks come from one peer
+    /// copy, the first in fold order that has any of them. Here aka has only
+    /// a cover and zao only a system: the card takes aka's cover and no
+    /// system, never zao's system beside aka's cover. Art still pools.
+    #[test]
+    fn missing_single_facts_come_from_one_peer_copy_only() {
+        let (cover, hero) = (asset("a", "png"), asset("c", "jpg"));
+        let cards = cards(
+            vec![
+                peer_copy(
+                    "aka",
+                    json!({ "coverAssetId": cover, "media": [
+                        { "kind": "picture", "assetId": cover, "width": 512, "height": 512 },
+                    ] }),
+                ),
+                peer_copy(
+                    "zao",
+                    json!({ "system": "Game Boy Advance", "systemId": "gba", "media": [
+                        { "kind": "picture", "assetId": hero, "width": 1920, "height": 620 },
+                    ] }),
+                ),
+            ],
+            Some(json!({ "id": "wl4", "title": "Wario Land 4", "system": "",
+                "identity": { "kind": "hash", "value": "sha256:wario" } })),
+        );
+        assert_eq!(cards.len(), 1);
+        let card = &cards[0];
+        assert_eq!(card.id, "local-game:wl4");
+        assert_eq!(
+            card.cover_art_url.as_deref(),
+            Some(format!("/game-assets/{cover}").as_str())
+        );
+        assert_eq!(card.system_id, None);
+        assert_eq!(card.system, None);
+        assert_eq!(card.media.as_ref().map(Vec::len), Some(2));
+
+        // With only the system missing, the first copy that has a system
+        // supplies it, and the subtitle names that system.
+        let system_only = cards_for_system_only(cover, hero);
+        assert_eq!(system_only.system_id.as_deref(), Some("gba"));
+        assert_eq!(system_only.system.as_deref(), Some("Game Boy Advance"));
+        assert_eq!(
+            system_only.subtitle.as_deref(),
+            Some("Game Boy Advance · Also on aka, zao")
+        );
+    }
+
+    fn cards_for_system_only(cover: String, hero: String) -> korri_surface_treaty::SurfaceGame {
+        let own_cover = asset("e", "png");
+        cards(
+            vec![
+                peer_copy("aka", json!({ "coverAssetId": cover })),
+                peer_copy(
+                    "zao",
+                    json!({ "system": "Game Boy Advance", "systemId": "gba", "media": [
+                        { "kind": "picture", "assetId": hero, "width": 1920, "height": 620 },
+                    ] }),
+                ),
+            ],
+            Some(json!({ "id": "wl4", "title": "Wario Land 4", "system": "",
+                "coverAssetId": own_cover,
+                "identity": { "kind": "hash", "value": "sha256:wario" } })),
+        )
+        .remove(0)
+    }
+
+    /// ADR 0067: the local fact wins for each fact separately. A device
+    /// with its own title but no art shows its own title and a peer's art.
+    #[test]
+    fn this_devices_own_facts_win_and_a_missing_fact_comes_from_a_peer() {
+        let (own_cover, peer_cover, peer_logo, other_hero) = (
+            asset("e", "png"),
+            asset("a", "png"),
+            asset("b", "webp"),
+            asset("c", "jpg"),
+        );
+        let identity = json!({ "kind": "hash", "value": "sha256:wario" });
+        let peers = || {
+            vec![
+                peer_copy(
+                    "aka",
+                    json!({ "title": "Wario Land 4 (aka)", "system": "GBA on aka",
+                    "systemId": "gba-aka", "coverAssetId": peer_cover, "media": [
+                        { "kind": "picture", "assetId": peer_cover, "width": 512, "height": 512 },
+                        { "kind": "logo", "assetId": peer_logo, "width": 400, "height": 120 },
+                    ] }),
+                ),
+                peer_copy(
+                    "zao",
+                    json!({ "coverAssetId": other_hero, "media": [
+                        { "kind": "picture", "assetId": peer_cover, "width": 512, "height": 512 },
+                        { "kind": "picture", "assetId": other_hero, "width": 1920, "height": 620 },
+                    ] }),
+                ),
+            ]
+        };
+
+        // Every fact is this device's own: no peer fact replaces one.
+        let own = cards(
+            peers(),
+            Some(
+                json!({ "id": "wl4", "title": "Wario Land 4", "system": "Game Boy Advance",
+                "systemId": "gba", "identity": identity, "coverAssetId": own_cover, "media": [
+                    { "kind": "picture", "assetId": own_cover, "width": 512, "height": 512 },
+                ] }),
+            ),
+        );
+        assert_eq!(own.len(), 1);
+        assert_eq!(own[0].id, "local-game:wl4");
+        assert_eq!(own[0].title, "Wario Land 4");
+        assert_eq!(own[0].system_id.as_deref(), Some("gba"));
+        assert_eq!(own[0].system.as_deref(), Some("Game Boy Advance"));
+        assert_eq!(
+            own[0].cover_art_url.as_deref(),
+            Some(format!("/game-assets/{own_cover}").as_str())
+        );
+        assert_eq!(
+            serde_json::to_value(&own[0].media).unwrap(),
+            json!([{ "kind": "picture", "url": format!("/game-assets/{own_cover}"), "width": 512, "height": 512 }])
+        );
+
+        // This device has its own title only: its title stays, and the
+        // system, cover and art come from the peers. The system and the
+        // cover come from one peer (aka, the first copy); the art is pooled.
+        let filled = cards(
+            peers(),
+            Some(json!({ "id": "wl4", "title": "Wario Land 4", "system": "",
+                "identity": identity })),
+        );
+        assert_eq!(filled.len(), 1);
+        assert_eq!(filled[0].id, "local-game:wl4");
+        assert_eq!(filled[0].title, "Wario Land 4");
+        assert_eq!(filled[0].system_id.as_deref(), Some("gba-aka"));
+        assert_eq!(filled[0].system.as_deref(), Some("GBA on aka"));
+        assert_eq!(
+            filled[0].cover_art_url.as_deref(),
+            Some(format!("/game-assets/{peer_cover}").as_str())
+        );
+        assert_eq!(
+            serde_json::to_value(&filled[0].media).unwrap(),
+            json!([
+                { "kind": "picture", "url": format!("/game-assets/{peer_cover}"), "width": 512, "height": 512 },
+                { "kind": "logo", "url": format!("/game-assets/{peer_logo}"), "width": 400, "height": 120 },
+                { "kind": "picture", "url": format!("/game-assets/{other_hero}"), "width": 1920, "height": 620 },
+            ])
+        );
+
+        // Fact by fact: its own cover stays, the missing images come from
+        // the peers.
+        let mixed = cards(
+            peers(),
+            Some(
+                json!({ "id": "wl4", "title": "Wario Land 4", "system": "Game Boy Advance",
+                "systemId": "gba", "identity": identity, "coverAssetId": own_cover }),
+            ),
+        );
+        assert_eq!(mixed[0].system_id.as_deref(), Some("gba"));
+        assert_eq!(
+            mixed[0].cover_art_url.as_deref(),
+            Some(format!("/game-assets/{own_cover}").as_str())
+        );
+        assert_eq!(mixed[0].media.as_ref().map(Vec::len), Some(3));
+    }
+}

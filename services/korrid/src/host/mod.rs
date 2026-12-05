@@ -81,6 +81,19 @@ struct DynamicHostGame {
     id: String,
     title: String,
     identity: Option<GameIdentity>,
+    /// `LocalGame.system` and `LocalGame.systemId` of the same route, as
+    /// `launcher::local_game_from_route` derives them (ADR 0094).
+    system: String,
+    system_id: Option<String>,
+}
+
+/// Whether a catalog read adds the games' stored art (ADR 0094). Only a
+/// catalog that a surface or a peer shows needs it; a read for availability
+/// or for game ids does not.
+#[derive(Clone, Copy)]
+enum CatalogArt {
+    With,
+    Without,
 }
 
 #[derive(Clone)]
@@ -173,6 +186,11 @@ impl DynamicHostRuntime {
                     .clone()
                     .unwrap_or_else(|| candidate.release_id.clone()),
                 identity: candidate.identity.clone(),
+                system_id: (!candidate.system_id.is_empty()).then(|| candidate.system_id.clone()),
+                system: candidate
+                    .system_title
+                    .clone()
+                    .unwrap_or_else(|| candidate.system_id.clone()),
             });
         }
         Ok(Self {
@@ -491,8 +509,10 @@ impl HostRuntime {
         runtime
     }
 
+    /// The games without their stored art: for a read that needs only
+    /// whether, or which, games are listed.
     pub fn catalog_snapshot(&self) -> Result<CatalogSnapshot, RpcFailure> {
-        self.catalog_snapshot_blocking(None)
+        self.catalog_snapshot_blocking(None, CatalogArt::Without)
     }
 
     pub async fn catalog_snapshot_for(
@@ -502,15 +522,17 @@ impl HostRuntime {
         let runtime = self.clone();
         let person_public_key = person_public_key.map(str::to_owned);
         tokio::task::spawn_blocking(move || {
-            runtime.catalog_snapshot_blocking(person_public_key.as_deref())
+            runtime.catalog_snapshot_blocking(person_public_key.as_deref(), CatalogArt::With)
         })
         .await
         .map_err(host_worker_failure)?
     }
 
+    /// `art`: whether to add each library game's stored cover and images.
     fn catalog_snapshot_blocking(
         &self,
         person_public_key: Option<&str>,
+        art: CatalogArt,
     ) -> Result<CatalogSnapshot, RpcFailure> {
         let config = self.config.as_ref().map_err(config_failure)?;
         let source = GameSource {
@@ -545,12 +567,20 @@ impl HostRuntime {
                 source: source.clone(),
                 supports_runner_selection: false,
                 play_stats: stats_for(&game.id)?,
+                system: None,
+                system_id: None,
+                cover_asset_id: None,
+                media: None,
             });
         }
         let mut failures = Vec::new();
         if let Some(dynamic) = &self.dynamic {
             let dynamic = dynamic.load(self.owner_public_key().as_deref())?;
             dynamic.validate_static_games(config)?;
+            let mut art = match art {
+                CatalogArt::With => self.stored_art(),
+                CatalogArt::Without => Default::default(),
+            };
             failures.extend(
                 dynamic
                     .failures
@@ -563,6 +593,7 @@ impl HostRuntime {
                     }),
             );
             for game in &dynamic.games {
+                // ADR 0094: the same facts this device's own surface shows.
                 games.push(Game {
                     id: game.id.clone(),
                     title: game.title.clone(),
@@ -571,6 +602,10 @@ impl HostRuntime {
                     source: source.clone(),
                     supports_runner_selection: true,
                     play_stats: stats_for(&game.id)?,
+                    system: Some(game.system.clone()),
+                    system_id: game.system_id.clone(),
+                    cover_asset_id: art.covers.remove(&game.id),
+                    media: art.media.remove(&game.id),
                 });
             }
         }
@@ -1146,6 +1181,17 @@ impl HostRuntime {
         })
         .await
         .map_err(host_worker_failure)?
+    }
+
+    /// This device's stored art by playable id, as `app.local-games.list`
+    /// reads it (`launcher::stored_art`). Both lists name a game by its
+    /// route's playable id. A library that cannot be read gives no art; the
+    /// catalog then lists its games without it.
+    fn stored_art(&self) -> crate::launcher::StoredArt {
+        let (Ok(root), Ok(registry)) = (self.route_root(), self.route_registry()) else {
+            return Default::default();
+        };
+        crate::launcher::stored_art(root, &self.private_state_root, &registry)
     }
 
     pub(crate) async fn local_games(&self) -> Result<crate::LocalGames, RpcFailure> {

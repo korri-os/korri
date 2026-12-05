@@ -278,6 +278,10 @@ impl RegisteredHost {
                             },
                             supports_runner_selection: false,
                             play_stats: None,
+                            system: None,
+                            system_id: None,
+                            cover_asset_id: None,
+                            media: None,
                         }
                     })
                     .collect()
@@ -848,11 +852,24 @@ impl UpstreamRegistry {
     }
 
     pub async fn catalog_snapshot(&self) -> Result<CatalogSnapshot, UpstreamError> {
-        let registry = self.resolved()?;
-        registry.catalog_snapshot_resolved().await
+        self.catalog_snapshot_listing_art(None).await
     }
 
-    async fn catalog_snapshot_resolved(&self) -> Result<CatalogSnapshot, UpstreamError> {
+    /// The same read. Each peer that answered replaces, in `art`, the
+    /// images it listed (ADR 0094); a peer that did not answer keeps its
+    /// last list.
+    pub(crate) async fn catalog_snapshot_listing_art(
+        &self,
+        art: Option<&crate::peer_art::ArtListings>,
+    ) -> Result<CatalogSnapshot, UpstreamError> {
+        let registry = self.resolved()?;
+        registry.catalog_snapshot_resolved(art).await
+    }
+
+    async fn catalog_snapshot_resolved(
+        &self,
+        art: Option<&crate::peer_art::ArtListings>,
+    ) -> Result<CatalogSnapshot, UpstreamError> {
         if let Some(error) = &self.configuration_error {
             return Err(UpstreamError::Wire(error.clone()));
         }
@@ -886,6 +903,9 @@ impl UpstreamRegistry {
             match result {
                 Ok(mut host_games) => {
                     successes += 1;
+                    if let (Some(art), Some(device)) = (art, host.native_route_key()) {
+                        art.record(&device, &host_games);
+                    }
                     games.append(&mut host_games);
                 }
                 Err(error) => {
@@ -3269,6 +3289,10 @@ mod tests {
                             play_count: 2,
                             total_playtime_seconds: 120.0,
                         }),
+                        system: None,
+                        system_id: None,
+                        cover_asset_id: None,
+                        media: None,
                     }],
                     failures: None,
                 }),

@@ -250,7 +250,9 @@ pub(crate) async fn dispatch(
             let local = host
                 .catalog_snapshot_for(host.owner_public_key().as_deref())
                 .await;
-            let streamed = peers.catalog_snapshot().await;
+            let streamed = peers
+                .catalog_snapshot_listing_art(state.art_listings())
+                .await;
             let outcome = match (local, streamed) {
                 (Ok(mut local), Ok(mut streamed)) => {
                     local.games.append(&mut streamed.games);

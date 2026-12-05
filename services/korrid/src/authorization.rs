@@ -284,10 +284,7 @@ pub fn policy_for(request: &RpcRequest) -> PeerPolicy {
         | RpcRequest::SurfaceModel(_)
         | RpcRequest::SurfaceRequest(_)
         | RpcRequest::SurfacePreferences(_)
-        | RpcRequest::SurfaceDeclare(_)
-        // A peer's copy of a game has no cover here yet; only this device's
-        // surface host reads a stored image.
-        | RpcRequest::GameAssetObject(_) => PeerPolicy::LocalSurfaceHostOnly,
+        | RpcRequest::SurfaceDeclare(_) => PeerPolicy::LocalSurfaceHostOnly,
         RpcRequest::Health(_) => PeerPolicy::OwnerDeviceOnly,
         RpcRequest::LibraryFoldersSnapshot(_) => PeerPolicy::OwnerDeviceOnly,
         RpcRequest::LibraryFolderAdd(_) | RpcRequest::LibraryFolderChange(_) => {
@@ -338,7 +335,11 @@ pub fn policy_for(request: &RpcRequest) -> PeerPolicy {
         | RpcRequest::PluginArchiveFinish(_)
         | RpcRequest::PluginArchiveInspect(_)
         | RpcRequest::PluginArchiveInstall(_)
-        | RpcRequest::PluginSetEnabled(_) => PeerPolicy::LocalSurfaceHostOrOwnerDevice,
+        | RpcRequest::PluginSetEnabled(_)
+        // ADR 0094: this device's surface host reads a stored image on
+        // `/game-assets-object`, and a device of this owner reads one on
+        // `/peer-game-assets-object`. Art never leaves one owner's devices.
+        | RpcRequest::GameAssetObject(_) => PeerPolicy::LocalSurfaceHostOrOwnerDevice,
     }
 }
 

@@ -164,6 +164,10 @@ mod tests {
             },
             supports_runner_selection: false,
             play_stats: None,
+            system: None,
+            system_id: None,
+            cover_asset_id: None,
+            media: None,
         }
     }
     pub fn local(id: &str, identity: Option<GameIdentity>) -> LocalGame {

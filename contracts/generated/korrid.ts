@@ -375,6 +375,22 @@ export interface PlayStats {
 	totalPlaytimeSeconds: number;
 }
 
+/** One stored image of a local game. */
+export interface LocalGameMedia {
+	/** `logo`, `picture` or `icon`. */
+	kind: import("./surface").SurfaceMediaKind;
+	/** The asset id, as `coverAssetId`: `<sha256>.<png|jpg|webp>`. */
+	assetId: string;
+	/** The image's own size in pixels, as korrid measured it. */
+	width: number;
+	height: number;
+	/**
+	 * One colour of the image as lowercase `#rrggbb`. Absent when the image
+	 * has no clear colour.
+	 */
+	color?: string;
+}
+
 export interface Game {
 	id: string;
 	title: string;
@@ -392,6 +408,24 @@ export interface Game {
 	 * returned for the brain's own identity.
 	 */
 	playStats?: PlayStats;
+	/**
+	 * The holder's `LocalGame.system`: the system's title, else its id
+	 * (ADR 0094). Absent for a game that is not in the holder's library.
+	 */
+	system?: string;
+	/** The holder's `LocalGame.systemId`. */
+	systemId?: string;
+	/**
+	 * The holder's `LocalGame.coverAssetId`. Only a device of the holder's
+	 * owner receives it: art moves only between one owner's devices.
+	 */
+	coverAssetId?: string;
+	/**
+	 * The holder's `LocalGame.media`, for a device of the holder's owner
+	 * only. A device that shows it reads the bytes from the holder with
+	 * `app.game-assets.object` on `/peer-game-assets-object`.
+	 */
+	media?: LocalGameMedia[];
 }
 
 export interface CatalogSnapshot {
@@ -1096,22 +1130,6 @@ export interface LibraryFoldersSnapshot {
 }
 
 export interface LibraryFoldersSnapshotRequest {
-}
-
-/** One stored image of a local game. */
-export interface LocalGameMedia {
-	/** `logo`, `picture` or `icon`. */
-	kind: import("./surface").SurfaceMediaKind;
-	/** The asset id, as `coverAssetId`: `<sha256>.<png|jpg|webp>`. */
-	assetId: string;
-	/** The image's own size in pixels, as korrid measured it. */
-	width: number;
-	height: number;
-	/**
-	 * One colour of the image as lowercase `#rrggbb`. Absent when the image
-	 * has no clear colour.
-	 */
-	color?: string;
 }
 
 export interface LocalGame {
