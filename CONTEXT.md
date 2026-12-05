@@ -402,7 +402,7 @@ A named group of settings, such as `video` or `input`. Every section outside the
 _Avoid_: category, group, namespace
 
 **Shared setting**:
-A setting whose path, shape and meaning Korri defines once for every runner. It can be set for any runner, and the chosen runner translates it into its program's own settings, or skips it with a warning.
+A setting whose path, shape and meaning Korri defines once for every runner. It can be set for any runner. The chosen runner, an engine adapter or the game's settings map translates it into the program's own settings; otherwise it is skipped with a warning.
 _Avoid_: general preference, common setting, global setting
 
 **Runner-only setting**:
@@ -416,6 +416,22 @@ _Avoid_: key (alone), option, flag
 **Cleared setting**:
 A setting path that a place sets to nothing, so values from less specific places no longer apply and the plugin's own default holds, as if no place had set it.
 _Avoid_: reset, unset, tombstone
+
+**Settings map**:
+The record, in one game's library entry, of which of the game's own files, registry keys and values carry each shared setting.
+_Avoid_: mapping, binding, setting translation
+
+**Engine adapter**:
+A launch modifier that translates shared settings into the settings store that one game engine gives every game built on it, such as Unreal's `GameUserSettings.ini`.
+_Avoid_: engine plugin, engine profile
+
+**Diff watching**:
+Comparing a game's config locations before and after a session to find which keys a person changed in the game's own menu.
+_Avoid_: config sniffing, learn mode
+
+**Auto configure**:
+A person's request for AI to propose a game's settings map, values for this device, save and config locations, and launch options. Nothing changes until the person accepts.
+_Avoid_: AI setup, smart settings
 
 **Launch service**:
 A program that runs beside the game on the same device, such as the streaming host, whose settings are launch settings and take effect before the game starts.

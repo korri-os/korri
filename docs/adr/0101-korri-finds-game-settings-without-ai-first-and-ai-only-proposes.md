@@ -34,6 +34,24 @@ To restore one-launch values (ADR 0056), Korri overlays or snapshots only the
 config locations that a manifest names. ADR 0015 stays as it is: a mount
 view, not a private home.
 
+Unity games under Proton keep their settings in the prefix's `user.reg`.
+Korri edits that file as text before launch and snapshots it like any other
+config file.
+
+When Steam Cloud syncs a config file, Korri writes its values after Steam
+downloads the cloud copy and restores one-launch values before Steam uploads
+it. Whether the Steam engine (ADR 0083) exposes those two moments is not
+checked yet.
+
+A person adds a non-Steam game by picking its program file in Korri's UI.
+AI help with this may come later.
+
+The existing private plugins stay. New games use library entries (ADR 0100)
+until an entry can carry what the plugins' wrapper scripts do.
+
+Whether an in-game change to a mapped setting is adopted, instead of being
+undone at the next launch (ADR 0056), is deferred.
+
 The first settings in scope are vsync, render scale, MSAA, anisotropic
 filtering, texture filter, music, effects and voice volume, and language.
 
