@@ -1440,20 +1440,16 @@ pub fn execute(
             "envUnset": output.env_unset, "cwd": output.cwd,
         })
     );
-    let temporary = !writes.temporary_toml.is_empty() || !writes.temporary_ini.is_empty();
+    let temporary = writes.targets().any(|target| target.one_launch);
     if temporary && unsafe { libc::getpid() } != 1 {
-        return Err(
-            "one-launch settings require the managed game's private PID namespace".into(),
-        );
+        return Err("one-launch settings require the managed game's private PID namespace".into());
     }
     // Every INI target, and every temporary target, stays out of the
     // synchronized saves, also through symlinks.
     let outside_saves: Vec<&ProvisionedFile> = writes
-        .temporary_toml
-        .iter()
-        .map(|change| &change.effective)
-        .chain(writes.ini.iter())
-        .chain(writes.temporary_ini.iter().map(|change| &change.effective))
+        .targets()
+        .filter(|target| target.ini || target.one_launch)
+        .map(|target| target.update)
         .collect();
     if !outside_saves.is_empty() {
         match Path::new(&input.save_root).canonicalize() {
@@ -1471,13 +1467,7 @@ pub fn execute(
             Err(error) => return Err(error.to_string()),
         }
     }
-    for update in writes
-        .toml
-        .iter()
-        .chain(writes.temporary_toml.iter().map(|change| &change.effective))
-        .chain(writes.ini.iter())
-        .chain(writes.temporary_ini.iter().map(|change| &change.effective))
-    {
+    for update in writes.targets().map(|target| target.update) {
         for file in &output.files {
             let same = Path::new(&file.path) == Path::new(&update.path)
                 || Path::new(&file.path)
@@ -1520,7 +1510,7 @@ pub fn execute(
             !writes.is_empty(),
             writes.clone(),
         );
-        NativeWrites::AtHold(
+        WriteMoment::AtHold(
             crate::steam_engine::hold::LaunchHold::start(
                 crate::steam_engine::hold::channel()?,
                 move || super::native_config_transaction::Transaction::begin(&account_root, writes),
@@ -1533,7 +1523,7 @@ pub fn execute(
             .with_writes(has_writes),
         )
     } else {
-        NativeWrites::Now(super::native_config_transaction::Transaction::begin(
+        WriteMoment::Now(super::native_config_transaction::Transaction::begin(
             Path::new(&input.account_root),
             writes,
         )?)
@@ -1648,14 +1638,14 @@ pub fn execute(
 }
 
 /// ADR 0101: when korrid makes a launch's native writes.
-enum NativeWrites {
+enum WriteMoment {
     /// Before the game starts: every launch but a Steam engine one.
     Now(super::native_config_transaction::Transaction),
     /// At the Steam engine host's launch hold, after Steam Cloud's download.
     AtHold(crate::steam_engine::hold::LaunchHold<super::native_config_transaction::Transaction>),
 }
 
-impl NativeWrites {
+impl WriteMoment {
     /// After the game: the writes to restore, `None` when an engine launch
     /// never reached its hold, or why the writes at the hold failed.
     fn made(self) -> Result<Option<super::native_config_transaction::Transaction>, String> {

@@ -53,13 +53,46 @@ pub(crate) struct NativeWrites {
     pub temporary_ini: Vec<OneLaunchIni>,
 }
 
+/// One file update of a launch, with its format and kind.
+#[derive(Clone, Copy)]
+pub(crate) struct Target<'a> {
+    pub update: &'a ProvisionedFile,
+    pub ini: bool,
+    pub one_launch: bool,
+}
+
 impl NativeWrites {
+    /// Every update: persistent TOML, one-launch TOML, persistent INI,
+    /// one-launch INI (the effective side), in that order.
+    pub(crate) fn targets(&self) -> impl Iterator<Item = Target<'_>> {
+        let target = |ini, one_launch| {
+            move |update| Target {
+                update,
+                ini,
+                one_launch,
+            }
+        };
+        self.toml
+            .iter()
+            .map(target(false, false))
+            .chain(
+                self.temporary_toml
+                    .iter()
+                    .map(|change| &change.effective)
+                    .map(target(false, true)),
+            )
+            .chain(self.ini.iter().map(target(true, false)))
+            .chain(
+                self.temporary_ini
+                    .iter()
+                    .map(|change| &change.effective)
+                    .map(target(true, true)),
+            )
+    }
+
     /// No write at all.
     pub(crate) fn is_empty(&self) -> bool {
-        self.toml.is_empty()
-            && self.temporary_toml.is_empty()
-            && self.ini.is_empty()
-            && self.temporary_ini.is_empty()
+        self.targets().next().is_none()
     }
 }
 
@@ -482,16 +515,13 @@ impl Transaction {
             native_ini::validate_location(account, &change.effective)?;
         }
         let toml_targets: BTreeSet<&str> = writes
-            .toml
-            .iter()
-            .chain(writes.temporary_toml.iter().map(|change| &change.effective))
-            .map(|update| update.path.as_str())
+            .targets()
+            .filter(|target| !target.ini)
+            .map(|target| target.update.path.as_str())
             .collect();
         if writes
-            .ini
-            .iter()
-            .chain(writes.temporary_ini.iter().map(|change| &change.effective))
-            .any(|update| toml_targets.contains(update.path.as_str()))
+            .targets()
+            .any(|target| target.ini && toml_targets.contains(target.update.path.as_str()))
         {
             return Err("a native file cannot take both TOML and INI updates".into());
         }
@@ -522,13 +552,7 @@ impl Transaction {
             }
         }
         let writes = &transaction.writes;
-        let updates: Vec<&ProvisionedFile> = writes
-            .toml
-            .iter()
-            .chain(writes.temporary_toml.iter().map(|change| &change.effective))
-            .chain(writes.ini.iter())
-            .chain(writes.temporary_ini.iter().map(|change| &change.effective))
-            .collect();
+        let updates: Vec<&ProvisionedFile> = writes.targets().map(|target| target.update).collect();
         if updates.is_empty() {
             return Ok(transaction);
         }
