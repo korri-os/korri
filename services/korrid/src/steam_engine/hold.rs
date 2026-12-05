@@ -141,7 +141,9 @@ fn wait_and_apply<T>(
             Channel::open(channel)
                 .send_within(Command::Release(appid), RELEASE_BOUND)
                 .map_err(|error| format!("cannot release the Steam engine launch: {error}"))?;
-            eprintln!("korrid plugin-launch: wrote the native settings at the Steam Cloud hold of {appid}");
+            eprintln!(
+                "korrid plugin-launch: wrote the settings at the Steam Cloud hold of {appid}"
+            );
             return Ok(Some(applied));
         }
         std::thread::sleep(POLL);

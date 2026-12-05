@@ -30,15 +30,15 @@ const MAX_RECEIPT_BYTES: u64 = 16 * 1024 * 1024;
 /// Counterfactual effects from the same callback and display, not a second key map.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct TemporaryToml {
+pub(crate) struct OneLaunchToml {
     pub persistent: ProvisionedFile,
     pub effective: ProvisionedFile,
 }
 
-/// The INI form of [`TemporaryToml`]: each side is one merged fragment.
+/// The INI form of [`OneLaunchToml`]: each side is one merged fragment.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct TemporaryIni {
+pub(crate) struct OneLaunchIni {
     pub persistent: ProvisionedFile,
     pub effective: ProvisionedFile,
 }
@@ -48,9 +48,9 @@ pub(crate) struct TemporaryIni {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct NativeWrites {
     pub toml: Vec<ProvisionedFile>,
-    pub temporary_toml: Vec<TemporaryToml>,
+    pub temporary_toml: Vec<OneLaunchToml>,
     pub ini: Vec<ProvisionedFile>,
-    pub temporary_ini: Vec<TemporaryIni>,
+    pub temporary_ini: Vec<OneLaunchIni>,
 }
 
 impl NativeWrites {
@@ -218,7 +218,7 @@ fn grouped(updates: &[ProvisionedFile]) -> Result<BTreeMap<String, DocumentMut>,
 pub(super) fn changes(
     persistent: &[ProvisionedFile],
     effective: &[ProvisionedFile],
-) -> Result<Vec<TemporaryToml>, String> {
+) -> Result<Vec<OneLaunchToml>, String> {
     let before = grouped(persistent)?;
     let after = grouped(effective)?;
     let mut result = Vec::new();
@@ -238,7 +238,7 @@ pub(super) fn changes(
             different |= !equal(a.get(key), b.get(key))?;
         }
         if different {
-            result.push(TemporaryToml {
+            result.push(OneLaunchToml {
                 persistent: ProvisionedFile {
                     path: path.clone(),
                     content: original,
@@ -261,7 +261,7 @@ pub(super) fn changes(
 pub(super) fn ini_changes(
     persistent: &[ProvisionedFile],
     effective: &[ProvisionedFile],
-) -> Result<Vec<TemporaryIni>, String> {
+) -> Result<Vec<OneLaunchIni>, String> {
     let before = native_ini::grouped(persistent)?;
     let after = native_ini::grouped(effective)?;
     let mut result = Vec::new();
@@ -270,7 +270,7 @@ pub(super) fn ini_changes(
         let a = before.get(path).unwrap_or(&empty);
         let b = after.get(path).unwrap_or(&empty);
         if !native_ini::differences(a, b).is_empty() {
-            result.push(TemporaryIni {
+            result.push(OneLaunchIni {
                 persistent: ProvisionedFile {
                     path: path.clone(),
                     content: native_ini::render(a),
@@ -686,7 +686,7 @@ mod tests {
             content: content.into(),
         }
     }
-    fn toml(persistent: &[ProvisionedFile], temporary: &[TemporaryToml]) -> NativeWrites {
+    fn toml(persistent: &[ProvisionedFile], temporary: &[OneLaunchToml]) -> NativeWrites {
         NativeWrites {
             toml: persistent.to_vec(),
             temporary_toml: temporary.to_vec(),

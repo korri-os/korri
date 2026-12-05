@@ -875,9 +875,9 @@ pub fn prepare(
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct PreparedLaunch {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(super) temporary_toml: Vec<super::native_config_transaction::TemporaryToml>,
+    pub(super) temporary_toml: Vec<super::native_config_transaction::OneLaunchToml>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(super) temporary_ini: Vec<super::native_config_transaction::TemporaryIni>,
+    pub(super) temporary_ini: Vec<super::native_config_transaction::OneLaunchIni>,
     /// The plugins' own diagnostics from preparation and composition.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) warnings: Vec<super::typed_settings::LaunchWarning>,
@@ -1443,7 +1443,7 @@ pub fn execute(
     let temporary = !writes.temporary_toml.is_empty() || !writes.temporary_ini.is_empty();
     if temporary && unsafe { libc::getpid() } != 1 {
         return Err(
-            "temporary native settings require the managed game's private PID namespace".into(),
+            "one-launch settings require the managed game's private PID namespace".into(),
         );
     }
     // Every INI target, and every temporary target, stays out of the
