@@ -251,8 +251,9 @@ pub struct PluginComposeInput {
 /// ADR 0102: the facts an engine adapter detects its engine from, and where
 /// it finds the game's config files. Plugins read no files, so korrid
 /// computes these before compose, from the game's install that discovery
-/// confirms (`ludusavi::install`). No file contents. Consumer: the Unreal
-/// adapter (`@korri:unreal`, korri-plugins).
+/// confirms (`ludusavi::install`). No values: of a file's contents only an
+/// INI file's section and key names. Consumer: the Unreal adapter
+/// (`@korri:unreal`, korri-plugins).
 #[typeshare]
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -264,7 +265,7 @@ pub struct PluginGameFacts {
     /// folder. A folder's path ends in `/`. At most `GAME_PATH_DEPTH` levels
     /// and `GAME_PATH_LIMIT` entries; symlinks are listed, never followed.
     /// The Unreal adapter detects Unreal from them (`Engine/Binaries/`,
-    /// `*/Content/Paks/*.pak`).
+    /// `<Project>/Content/Paks/<name>.pak`).
     pub paths: Vec<String>,
     /// Existing files in the locations the Ludusavi manifest names for the
     /// game (ADR 0101), with their location's tags. The Unreal adapter finds
@@ -459,8 +460,8 @@ fn ini_structure(path: &Path, budget: &mut usize) -> Option<PluginIniStructure> 
 }
 
 /// ADR 0102: the facts korrid gives a launch's engine adapters, from the
-/// game's confirmed install and its manifest locations. Bounded; no file
-/// contents.
+/// game's confirmed install and its manifest locations. Bounded; no value
+/// from any file, only the names in an INI file's structure.
 pub(crate) fn game_facts(game: &crate::ludusavi::GameLocations) -> PluginGameFacts {
     let mut paths = Vec::new();
     let mut bytes = 0;

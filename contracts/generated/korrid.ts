@@ -1659,8 +1659,9 @@ export interface PluginGameFile {
  * ADR 0102: the facts an engine adapter detects its engine from, and where
  * it finds the game's config files. Plugins read no files, so korrid
  * computes these before compose, from the game's install that discovery
- * confirms (`ludusavi::install`). No file contents. Consumer: the Unreal
- * adapter (`@korri:unreal`, korri-plugins).
+ * confirms (`ludusavi::install`). No values: of a file's contents only an
+ * INI file's section and key names. Consumer: the Unreal adapter
+ * (`@korri:unreal`, korri-plugins).
  */
 export interface PluginGameFacts {
 	/**
@@ -1673,7 +1674,7 @@ export interface PluginGameFacts {
 	 * folder. A folder's path ends in `/`. At most `GAME_PATH_DEPTH` levels
 	 * and `GAME_PATH_LIMIT` entries; symlinks are listed, never followed.
 	 * The Unreal adapter detects Unreal from them (`Engine/Binaries/`,
-	 * `*/Content/Paks/*.pak`).
+	 * `<Project>/Content/Paks/<name>.pak`).
 	 */
 	paths: string[];
 	/**
