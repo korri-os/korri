@@ -20,6 +20,12 @@ library, so Korri uses three routes that need no AI:
 
 korrid downloads the Ludusavi manifest and checks for updates with its ETag.
 
+**Owner decision, 2026-12-04:** once the Ludusavi route is proven, it moves
+into a plugin, as artwork lives in `@korri:steamgriddb` (ADR 0032). The
+first slice is built inside korrid to prove it. The plugin's shape (which
+operation answers a game's locations, and how a manifest without a fixed
+hash arrives, since an artifact needs one) is decided with that move.
+
 An AI "auto configure" action reads what these routes found, the device's
 hardware and the web. It may propose settings maps, values for this device,
 fixes to the save/config split, and launch options (arguments, environment
