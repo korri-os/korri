@@ -1,3 +1,4 @@
+pub mod binds;
 pub mod bubblewrap;
 pub mod linux_plugin;
 pub(crate) mod native_config_transaction;

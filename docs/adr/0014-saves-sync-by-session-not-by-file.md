@@ -256,9 +256,13 @@ the content-derived records, the peer and local `app.saves.*` methods, the
 
 Not decided yet, and not to be assumed by an implementation:
 
-- The shape of the bind and overlay declarations in the plugin contract
-  (ADR 0015).
+- The shape of the overlay declaration in the plugin contract (ADR 0015).
 - Strict Steam credential isolation from korrid (#139).
+
+Binds were decided on 2026-12-05: `saveBinds` (a save location's key and
+the program's own save folder) and `runtimeBinds` (a Nix store path, bound
+read-only), in `PluginLaunchOutput`. `services/korrid/src/launcher/binds.rs`
+records their grounding in the Metroid Dread and MKW plugins' own mounts.
 
 ## One-off deployment cut
 

@@ -1,14 +1,15 @@
 //! ADR 0015: every Linux launch runs under bubblewrap, as a mount view.
 //!
-//! This slice shows the program the host as it is. The runner's plan is
-//! wrapped before any launch modifier composes it, so Gamescope stays outside
-//! bubblewrap: Gamescope, then bubblewrap, then the program. A host.toml game
-//! has no runner and no modifier; its command is wrapped the same way.
+//! The program sees the host as it is, changed only by the binds its runner
+//! declares (`binds.rs`). The runner's plan is wrapped before any launch
+//! modifier composes it, so Gamescope stays outside bubblewrap: Gamescope,
+//! then bubblewrap, then the program. A host.toml game has no runner, no
+//! binds and no modifier; its command is wrapped the same way.
 //!
 //! The wrapped argv is
 //!
 //! ```text
-//! korrid bubblewrap-enter BWRAP --dev-bind / / -- korrid bubblewrap-exec -- PROGRAM ARGS...
+//! korrid bubblewrap-enter BWRAP --dev-bind / / BINDS... -- korrid bubblewrap-exec -- PROGRAM ARGS...
 //! ```
 //!
 //! A modifier may put programs before this argv. It may not change or drop
@@ -131,40 +132,48 @@ pub fn korrid() -> Result<String, String> {
         .map_err(|_| "korrid's path must be UTF-8 for bubblewrap".into())
 }
 
-/// Wrap the runner's plan.
+/// Wrap the runner's plan, with the binds it declares. The plan's binds
+/// must have passed `binds::validate`.
 pub fn wrap(plan: &mut PluginLaunchOutput, korrid: &str) -> Result<(), String> {
     wrap_with(plan, korrid, program()?);
     Ok(())
 }
 
 pub(crate) fn wrap_with(plan: &mut PluginLaunchOutput, korrid: &str, bwrap: &str) {
+    let binds = bind_arguments(plan);
     let argv: Vec<String> = std::iter::once(std::mem::take(&mut plan.command))
         .chain(std::mem::take(&mut plan.args))
         .collect();
-    let mut wrapped = wrapped_argv(korrid, bwrap, &argv).into_iter();
+    let mut wrapped = wrapped_argv(korrid, bwrap, &binds, &argv).into_iter();
     plan.command = wrapped.next().expect("a wrapped argv names korrid");
     plan.args = wrapped.collect();
 }
 
-/// Wrap a whole command, as for a host.toml game.
-pub fn wrap_command(command: &[String], korrid: &str) -> Result<Vec<String>, String> {
-    Ok(wrapped_argv(korrid, program()?, command))
+/// The bubblewrap arguments of a plan's binds.
+pub(crate) fn bind_arguments(plan: &PluginLaunchOutput) -> Vec<String> {
+    super::binds::arguments(&plan.save_locations, &plan.save_binds, &plan.runtime_binds)
 }
 
-fn wrapped_argv(korrid: &str, bwrap: &str, argv: &[String]) -> Vec<String> {
+/// Wrap a whole command, as for a host.toml game.
+pub fn wrap_command(command: &[String], korrid: &str) -> Result<Vec<String>, String> {
+    Ok(wrapped_argv(korrid, program()?, &[], command))
+}
+
+fn wrapped_argv(korrid: &str, bwrap: &str, binds: &[String], argv: &[String]) -> Vec<String> {
     let mut wrapped = vec![korrid.to_owned(), ENTER.to_owned(), bwrap.to_owned()];
     wrapped.extend(mount_view());
+    wrapped.extend_from_slice(binds);
     wrapped.extend(["--".into(), korrid.into(), EXEC.into(), "--".into()]);
     wrapped.extend_from_slice(argv);
     wrapped
 }
 
-/// Whether `argv` ends with the wrapped `runner_argv`: the runner under this
-/// korrid's bubblewrap, with only programs before it.
-pub(crate) fn holds(argv: &[String], runner_argv: &[String]) -> bool {
+/// Whether `argv` ends with the wrapped `runner_argv` and its `binds`: the
+/// runner under this korrid's bubblewrap, with only programs before it.
+pub(crate) fn holds(argv: &[String], runner_argv: &[String], binds: &[String]) -> bool {
     let Some(start) = argv
         .len()
-        .checked_sub(runner_argv.len() + mount_view().len() + 7)
+        .checked_sub(runner_argv.len() + binds.len() + mount_view().len() + 7)
     else {
         return false;
     };
@@ -173,7 +182,8 @@ pub(crate) fn holds(argv: &[String], runner_argv: &[String]) -> bool {
         return false;
     };
     let korrid = &tail[0];
-    Path::new(korrid).is_absolute() && tail == wrapped_argv(korrid, bwrap, runner_argv).as_slice()
+    Path::new(korrid).is_absolute()
+        && tail == wrapped_argv(korrid, bwrap, binds, runner_argv).as_slice()
 }
 
 /// The refusal for a modifier whose composition does not keep the wrapped
@@ -959,6 +969,8 @@ mod tests {
             toml_updates: vec![],
             ini_updates: vec![],
             save_locations: vec![],
+            save_binds: vec![],
+            runtime_binds: vec![],
             diagnostics: vec![],
             applied_settings: vec![],
         }
@@ -1053,11 +1065,11 @@ mod tests {
             return;
         };
         let runner = ["/bin/game".to_owned(), "a".into()];
-        let child = wrapped_argv("/k/korrid", bwrap, &runner);
+        let child = wrapped_argv("/k/korrid", bwrap, &[], &runner);
         let mut composed = vec!["/bin/gamescope".to_owned(), "--".into()];
         composed.extend(child.clone());
-        assert!(holds(&child, &runner));
-        assert!(holds(&composed, &runner));
+        assert!(holds(&child, &runner, &[]));
+        assert!(holds(&composed, &runner, &[]));
         // Dropped, changed, or with arguments after it.
         assert!(!holds(
             &[
@@ -1066,14 +1078,26 @@ mod tests {
                 "/bin/game".into(),
                 "a".into()
             ],
-            &runner
+            &runner,
+            &[]
         ));
         let mut appended = composed.clone();
         appended.push("extra".into());
-        assert!(!holds(&appended, &runner));
-        let other = wrapped_argv("/k/korrid", bwrap, &["/bin/other".into(), "a".into()]);
-        assert!(!holds(&other, &runner));
-        let relative = wrapped_argv("korrid", bwrap, &runner);
-        assert!(!holds(&relative, &runner));
+        assert!(!holds(&appended, &runner, &[]));
+        let other = wrapped_argv("/k/korrid", bwrap, &[], &["/bin/other".into(), "a".into()]);
+        assert!(!holds(&other, &runner, &[]));
+        let relative = wrapped_argv("korrid", bwrap, &[], &runner);
+        assert!(!holds(&relative, &runner, &[]));
+        // The binds are part of the wrapped game: changed or dropped binds
+        // do not hold it.
+        let binds = [
+            "--ro-bind".to_owned(),
+            "/nix/store/x".into(),
+            "/lib64".into(),
+        ];
+        let bound = wrapped_argv("/k/korrid", bwrap, &binds, &runner);
+        assert!(holds(&bound, &runner, &binds));
+        assert!(!holds(&bound, &runner, &[]));
+        assert!(!holds(&child, &runner, &binds));
     }
 }
