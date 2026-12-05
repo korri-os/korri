@@ -162,7 +162,11 @@ pkgs.testers.runNixOSTest {
         relays = [ "ws://127.0.0.1:7447/" ];
         compositorControlSocket = "/run/korri-compositor/sway-ipc.sock";
       };
-      systemd.services.korrid.environment.KORRID_SHELL_UNIT = "korri-shell.service";
+      systemd.services.korrid.environment = {
+        KORRID_SHELL_UNIT = "korri-shell.service";
+        # ADR 0101: a real daemon in a check never reaches the Ludusavi server.
+        KORRID_LUDUSAVI_REFRESH = "false";
+      };
       services.korri.pluginHost = {
         enable = true;
         package = host;

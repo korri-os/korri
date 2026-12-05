@@ -1,21 +1,33 @@
 //! A game's Steam install on this device, as discovery found it.
 //!
-//! Discovery publishes a Steam game when it finds its appmanifest in one of
-//! the person's two Steam folders (`plugin_discovery::LOCATIONS`): the
-//! client runner's `steam/` and the engine runner's `steam-engine/steam/`
-//! (ADR 0083). It records only a provider-ref location, not which folder.
-//! So korrid confirms an install here only when that location is in the
-//! library and the game's appmanifest is in exactly one of the person's
-//! two folders, installed (`StateFlags` 4, as the Steam plugin's discovery
-//! requires) and naming its folder (`installdir`). Steam installs a game in
-//! the same library as its appmanifest: `<Steam root>/steamapps/common/
-//! <installdir>`, with its Proton prefix in `steamapps/compatdata/<id>`.
+//! Discovery publishes a Steam game when the Steam plugin's
+//! `discovery.discover` accepts its appmanifest in one of the person's two
+//! Steam folders (`plugin_discovery::LOCATIONS`): the client runner's
+//! `steam/` and the engine runner's `steam-engine/steam/` (ADR 0083). It
+//! records the game's provider-ref location in the library and, in its
+//! private ownership journal, that its scan owns that location. It does not
+//! record which folder.
+//!
+//! So korrid confirms an install only from discovery's own evidence and
+//! rules: the location is in the library, the journal says the plugin's
+//! discovery owns it (a location a person wrote is not discovery's), and
+//! the plugin's discovery, run again over each folder's appmanifest as a
+//! scan runs it, accepts it in exactly one folder. That appmanifest names
+//! the install folder (`installdir`). Steam installs a game in the same
+//! library as its appmanifest: `<Steam root>/steamapps/common/<installdir>`,
+//! with its Proton prefix in `steamapps/compatdata/<id>`.
 //!
 //! The manifest's title and its `installDir` describe the game anywhere;
 //! neither names this device's install, so neither is used.
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+};
 
-use crate::config::{ConfigSnapshot, Location};
+use crate::{
+    config::{ConfigSnapshot, Location},
+    plugin::PluginRegistry,
+};
 
 /// One confirmed install.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,18 +40,33 @@ pub(super) struct SteamInstall {
     pub install_dir: String,
 }
 
+/// What discovery knows about one Steam release.
+pub(super) struct Discovered<'a> {
+    /// The library as discovery published it.
+    pub library: &'a ConfigSnapshot,
+    /// Discovery's ownership record of the release's location: the
+    /// discovery providers that own it (`discovery::reconcile::location_origins`).
+    pub origins: &'a BTreeSet<String>,
+    /// The plugins whose discovery rules korrid runs again.
+    pub registry: &'a PluginRegistry,
+}
+
+pub(super) const NOT_DISCOVERED: &str =
+    "discovery has not found this game installed on this device";
+
 /// The install discovery found for the Steam release `identity`
 /// (`<plugin>/<app id>`) in the person's folders under `account_root`, or
 /// why korrid knows none.
 pub(super) fn find(
-    library: &ConfigSnapshot,
+    discovered: &Discovered<'_>,
     account_root: &Path,
     identity: &str,
     plugin: &str,
     app_id: u32,
 ) -> Result<SteamInstall, String> {
     let reference = app_id.to_string();
-    let discovered = library
+    let located = discovered
+        .library
         .locations
         .get(identity)
         .into_iter()
@@ -48,8 +75,9 @@ pub(super) fn find(
             matches!(location, Location::ProviderRef { provider, provider_ref }
                 if provider.0 == plugin && provider_ref.0 == reference)
         });
-    if !discovered {
-        return Err("discovery has not found this game installed on this device".into());
+    let owner = format!("{plugin}/{}", crate::plugin_discovery::INSTALLED_APPS_KEY);
+    if !located || !discovered.origins.contains(&owner) {
+        return Err(NOT_DISCOVERED.into());
     }
     let mut found = Vec::new();
     for glob in crate::plugin_discovery::LOCATIONS
@@ -60,10 +88,18 @@ pub(super) fn find(
         let Some(root) = glob.strip_suffix("/steamapps/appmanifest_*.acf") else {
             continue;
         };
-        let text = crate::discovery::provider::read_app_manifest(account_root, glob, app_id)
-            .map_err(|error| {
-                format!("korrid cannot read the game's appmanifest in {root}: {error}")
-            })?;
+        let text = crate::discovery::provider::discovered_app_manifest(
+            discovered.registry,
+            plugin,
+            account_root,
+            glob,
+            app_id,
+        )
+        .map_err(|error| {
+            format!(
+                "korrid cannot check the game's appmanifest in {root} as discovery does: {error}"
+            )
+        })?;
         if let Some(text) = text {
             found.push((root, text));
         }
@@ -72,14 +108,15 @@ pub(super) fn find(
         [one] => one,
         [] => {
             return Err(
-                "the game's appmanifest is not in this person's Steam folders".into(),
+                "discovery finds no installed appmanifest of the game in this person's Steam folders"
+                    .into(),
             )
         }
         _ => {
             return Err("the game is installed in both of this person's Steam folders, and korrid does not know which one it runs from".into())
         }
     };
-    let install_dir = install_dir(text, app_id)?;
+    let install_dir = install_dir(text)?;
     let engine = root.starts_with(crate::steam_engine::folder::NAME);
     Ok(SteamInstall {
         steam_root: account_root.join(root),
@@ -92,32 +129,30 @@ pub(super) fn find(
     })
 }
 
-/// The `installdir` of an installed appmanifest of `app_id`.
-fn install_dir(text: &str, app_id: u32) -> Result<String, String> {
+/// The `installdir` of an appmanifest that discovery accepted, read as the
+/// plugin reads its fields: a later key replaces an earlier one, whatever
+/// its value.
+fn install_dir(text: &str) -> Result<String, String> {
     let invalid = |why: &str| format!("the game's appmanifest {why}");
     let tokens = tokens(text).map_err(|error| invalid(&format!("is not valid: {error}")))?;
     let top = object(&mut tokens.iter(), false, 0)
         .map_err(|error| invalid(&format!("is not valid: {error}")))?;
-    // A later key replaces an earlier one, as in the plugin's reading.
-    let state = match top.iter().rev().find(|(key, _)| key == "AppState") {
-        Some((_, Value::Object(state))) => state,
-        _ => &top,
-    };
-    let text = |key: &str| {
-        state.iter().rev().find_map(|(k, value)| match value {
-            Value::Text(text) if k == key => Some(text.as_str()),
-            _ => None,
-        })
-    };
-    if text("appid").is_some_and(|id| id != app_id.to_string()) {
-        return Err(invalid("names another app"));
+    fn last<'a>(fields: &'a [(String, Value)], key: &str) -> Option<&'a Value> {
+        fields
+            .iter()
+            .rev()
+            .find(|(k, _)| k == key)
+            .map(|(_, value)| value)
     }
-    if text("StateFlags") != Some("4") {
-        return Err(invalid("does not say the game is fully installed"));
-    }
-    match text("installdir") {
-        Some(dir) if !dir.is_empty() && dir != "." && dir != ".." && !dir.contains(['/', '\0']) => {
-            Ok(dir.to_owned())
+    let state = match last(&top, "AppState") {
+        Some(Value::Object(state)) => state.as_slice(),
+        _ => top.as_slice(),
+    };
+    match last(state, "installdir") {
+        Some(Value::Text(dir))
+            if !dir.is_empty() && dir != "." && dir != ".." && !dir.contains(['/', '\0']) =>
+        {
+            Ok(dir.clone())
         }
         Some(_) => Err(invalid(
             "names an install folder that is not one folder name",

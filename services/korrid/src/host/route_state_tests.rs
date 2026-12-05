@@ -1001,28 +1001,23 @@ async fn a_missing_engine_package_or_host_holds_the_engine_runner_back() {
 }
 
 /// ADR 0101: the Ludusavi read over the real host `/rpc`. A Steam game's
-/// locations resolve in the owner's Steam engine folder once discovery's
-/// install is there; with no copy of the manifest yet, the read says so and
-/// fetches nothing.
+/// locations resolve in the owner's Steam engine folder once a real
+/// discovery scan found it there; a provider-ref location a person wrote
+/// confirms nothing. With no copy of the manifest yet, the read says so
+/// and fetches nothing.
 #[tokio::test]
 async fn ludusavi_locations_resolve_a_steam_game_in_the_owners_proton_prefix() {
     let root = tempfile::tempdir().unwrap();
-    crate::plugin_test_fixtures::write_gba_library(root.path());
-    let path = root.path().join("catalog/library.yaml");
-    let mut games = fs::read_to_string(&path).unwrap();
-    games.push_str(
-        "  alpha-racer:\n    title: Alpha Racer\n    releases:\n      - id: steam\n        system: steam\n        identity: {kind: provider, value: '@korri:steam/100'}\n",
-    );
-    fs::write(&path, games).unwrap();
-    // The location discovery publishes for the game.
-    let device = root.path().join("device.yaml");
-    let mut locations = fs::read_to_string(&device).unwrap();
-    locations.push_str("  '@korri:steam/100': [{provider: '@korri:steam', ref: '100'}]\n");
-    fs::write(&device, locations).unwrap();
-    let app = library_router(
-        root.path(),
-        crate::plugin_test_fixtures::installed(root.path()),
-    );
+    let package = tempfile::tempdir().unwrap();
+    let steam = crate::plugin_test_fixtures::steam(package.path());
+    fs::create_dir_all(root.path().join("catalog")).unwrap();
+    fs::write(root.path().join("device.yaml"), "{}\n").unwrap();
+    fs::write(
+        root.path().join("catalog/library.yaml"),
+        "library:\n  alpha-racer:\n    title: Alpha Racer\n    releases:\n      - id: steam\n        system: steam\n        identity: {kind: provider, value: '@korri:steam/100'}\n",
+    )
+    .unwrap();
+    let app = library_router(root.path(), steam.clone());
     let request = json!({"gameId": "alpha-racer"});
 
     let missing = rpc(&app, "app.ludusavi.locations", request.clone()).await;
@@ -1036,21 +1031,21 @@ async fn ludusavi_locations_resolve_a_steam_game_in_the_owners_proton_prefix() {
         "Alpha Racer:\n  files:\n    \"<winLocalAppData>/alpha/Saved\":\n      tags: [config]\n      when: [{os: windows}]\n  steam:\n    id: 100\n",
     )
     .unwrap();
-    // No appmanifest in the owner's folders yet: the id matches, and the
-    // path stays unresolved with the reason.
+    let not_discovered = "discovery has not found this game installed on this device";
+    let reason = |found: &Value| {
+        let resolved = &found["payload"]["entry"]["locations"][0]["resolved"][0];
+        assert_eq!(resolved["_tag"], "unresolved", "{resolved}");
+        resolved["placeholders"][0]["reason"].clone()
+    };
+    // Discovery has found nothing: the id matches, and the path stays
+    // unresolved with the reason.
     let found = rpc(&app, "app.ludusavi.locations", request.clone()).await;
     assert_eq!(found["_tag"], "Ok", "{found}");
-    let entry = &found["payload"]["entry"];
     assert_eq!(
-        entry["matchedBy"],
+        found["payload"]["entry"]["matchedBy"],
         json!({"_tag": "steamApp", "appId": 100})
     );
-    let resolved = &entry["locations"][0]["resolved"][0];
-    assert_eq!(resolved["_tag"], "unresolved", "{resolved}");
-    assert_eq!(
-        resolved["placeholders"][0]["reason"],
-        "the game's appmanifest is not in this person's Steam folders"
-    );
+    assert_eq!(reason(&found), not_discovered);
 
     let owner = match crate::identity::DeviceIdentity::load_or_create(&root.path().join("private"))
         .unwrap()
@@ -1067,13 +1062,31 @@ async fn ludusavi_locations_resolve_a_steam_game_in_the_owners_proton_prefix() {
     fs::create_dir_all(&steamapps).unwrap();
     fs::write(
         steamapps.join("appmanifest_100.acf"),
-        "\"AppState\" { \"appid\" \"100\" \"StateFlags\" \"4\" \"installdir\" \"Alpha\" }",
+        "\"AppState\" { \"appid\" \"100\" \"name\" \"Alpha Racer\" \"StateFlags\" \"4\" \"installdir\" \"Alpha\" }",
     )
     .unwrap();
+    // A location a person wrote, beside an installed appmanifest, is not
+    // discovery's evidence.
+    fs::write(
+        root.path().join("device.yaml"),
+        "locations:\n  '@korri:steam/100': [{provider: '@korri:steam', ref: '100'}]\n",
+    )
+    .unwrap();
+    let found = rpc(&app, "app.ludusavi.locations", request.clone()).await;
+    assert_eq!(reason(&found), not_discovered);
+
+    // A real scan publishes the location and owns it.
+    fs::write(root.path().join("device.yaml"), "{}\n").unwrap();
+    crate::discovery::DiscoveryCoordinator::new(root.path(), root.path().join("private"))
+        .with_registry_source(crate::plugin_policy::RegistrySource::Selected(Arc::new(
+            steam,
+        )))
+        .rescan(&crate::discovery::DiscoveryOptions::default())
+        .unwrap();
     let found = rpc(&app, "app.ludusavi.locations", request).await;
     let resolved = found["payload"]["entry"]["locations"][0]["resolved"][0]["path"]
         .as_str()
-        .unwrap();
+        .unwrap_or_else(|| panic!("{found}"));
     let users = root.path().join("users").display().to_string();
     assert!(resolved.starts_with(&users), "{resolved}");
     assert!(

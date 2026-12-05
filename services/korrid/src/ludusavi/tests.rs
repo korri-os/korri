@@ -36,6 +36,9 @@ const FIXTURE: &str = r#"---
         - config
       when:
         - os: linux
+    "/fixture/alpha.cfg":
+      tags:
+        - config
   installDir:
     ALPHA RACER: {}
   launch:
@@ -76,6 +79,9 @@ Beta Skate:
 # A comment between entries.
 Gamma Quest:
   files:
+    "/fixture/config":
+      tags:
+        - config
     "<base>/saves":
       tags:
         - save
@@ -85,6 +91,9 @@ Gamma Quest GOTY:
   alias: Gamma Quest
 Delta Drive:
   files:
+    "/fixture/delta":
+      tags:
+        - config
     "<base>/saves":
       tags:
         - save
@@ -104,32 +113,79 @@ Twin Two:
 
 /// A person's account root with Alpha Racer installed by the engine and
 /// Beta Skate by the Steam client, each in a folder whose name is neither
-/// the manifest's title nor its `installDir`.
+/// the manifest's title nor its `installDir`. Discovery's journal owns the
+/// Steam locations of Alpha Racer, Beta Skate and Delta Drive, as a scan
+/// that published them would, and the Steam fixture plugin's discovery
+/// rules check each appmanifest.
 struct Account {
     _dir: tempfile::TempDir,
     root: PathBuf,
+    private: PathBuf,
+    registry: crate::plugin::PluginRegistry,
 }
 
 impl Account {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("owner");
-        let account = Self { _dir: dir, root };
+        let private = dir.path().join("private");
+        let registry = crate::plugin_test_fixtures::steam(&dir.path().join("package"));
+        for app in [100, 200, 400] {
+            crate::discovery::reconcile::record_location_origin_for_tests(
+                &private,
+                &format!("@korri:steam/{app}"),
+                crate::plugin_discovery::STEAM_INSTALLED_APPS,
+            );
+        }
+        let account = Self {
+            _dir: dir,
+            root,
+            private,
+            registry,
+        };
         account.app_manifest("steam-engine/steam", 100, "4", "AlphaRacerLocal");
         account.app_manifest("steam", 200, "4", "beta_skate_dir");
         account
     }
 
     fn app_manifest(&self, steam_root: &str, app_id: u32, state: &str, install_dir: &str) {
+        self.app_manifest_text(
+            steam_root,
+            app_id,
+            &format!(
+                "\"AppState\"\n{{\n\t\"appid\"\t\t\"{app_id}\"\n\t\"name\"\t\t\"Game {app_id}\"\n\t// comment\n\t\"StateFlags\"\t\t\"{state}\"\n\t\"installdir\"\t\t\"{install_dir}\"\n\t\"InstalledDepots\"\n\t{{\n\t\t\"1\" {{ \"manifest\" \"2\" }}\n\t}}\n}}\n"
+            ),
+        );
+    }
+
+    fn app_manifest_text(&self, steam_root: &str, app_id: u32, text: &str) {
         let folder = self.root.join(steam_root).join("steamapps");
         std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(
-            folder.join(format!("appmanifest_{app_id}.acf")),
-            format!(
-                "\"AppState\"\n{{\n\t\"appid\"\t\t\"{app_id}\"\n\t// comment\n\t\"StateFlags\"\t\t\"{state}\"\n\t\"installdir\"\t\t\"{install_dir}\"\n\t\"InstalledDepots\"\n\t{{\n\t\t\"1\" {{ \"manifest\" \"2\" }}\n\t}}\n}}\n"
-            ),
+        std::fs::write(folder.join(format!("appmanifest_{app_id}.acf")), text).unwrap();
+    }
+
+    /// Discovery's evidence for one release, with these journal entries.
+    fn find(
+        &self,
+        device: &str,
+        origins: &[&str],
+        identity: &str,
+        plugin: &str,
+        app: u32,
+    ) -> Result<install::SteamInstall, String> {
+        let library = library(device, "{}");
+        let origins = origins.iter().map(|o| o.to_string()).collect();
+        install::find(
+            &install::Discovered {
+                library: &library,
+                origins: &origins,
+                registry: &self.registry,
+            },
+            &self.root,
+            identity,
+            plugin,
+            app,
         )
-        .unwrap();
     }
 
     fn path(&self, relative: &str) -> String {
@@ -219,6 +275,8 @@ fn locations_in(
     locations(
         &index.unwrap(),
         &library(device, LIBRARY),
+        &account.registry,
+        &account.private,
         &account.root,
         game,
     )
@@ -456,7 +514,8 @@ fn a_steam_game_without_a_confirmed_install_resolves_no_folder() {
         .entry
         .unwrap();
     assert_eq!(entry.matched_by, LudusaviMatch::SteamApp { app_id: 400 });
-    let not_here = "the game's appmanifest is not in this person's Steam folders";
+    let not_here =
+        "discovery finds no installed appmanifest of the game in this person's Steam folders";
     assert_eq!(
         unresolved(&resolved_by_entry(&entry, "<base>/saves")),
         vec![("<base>".to_owned(), not_here.to_owned()); 2]
@@ -473,7 +532,6 @@ fn a_steam_game_without_a_confirmed_install_resolves_no_folder() {
     );
 
     // An appmanifest that discovery has not published names no install.
-    let undiscovered = "discovery has not found this game installed on this device";
     let entry = locations_in(&account, "{}", "alpha-racer")
         .unwrap()
         .entry
@@ -483,22 +541,78 @@ fn a_steam_game_without_a_confirmed_install_resolves_no_folder() {
     let resolutions = resolved_by_entry(&entry, "<winLocalAppData>/alpha/Saved/SaveGames");
     assert_eq!(
         unresolved(&resolutions),
-        vec![("<winLocalAppData>".to_owned(), undiscovered.to_owned())]
+        vec![(
+            "<winLocalAppData>".to_owned(),
+            install::NOT_DISCOVERED.to_owned()
+        )]
     );
 }
 
+/// The whole result is gated on a confirmed install: a path with no
+/// placeholder, and a placeholder that needs no install, stay unresolved
+/// with the reason. With an install, the same literal path resolves.
 #[test]
-fn an_install_is_confirmed_only_from_one_installed_appmanifest() {
+fn without_a_confirmed_install_every_location_is_unresolved_even_a_literal_path() {
+    let account = Account::new();
+    let literal = |game: &str, device: &str, key: &str| {
+        let entry = locations_in(&account, device, game).unwrap().entry.unwrap();
+        resolved_by_entry(&entry, key)
+    };
+    let no_identity = "the game has no Steam identity, and korrid knows no other store's folders";
+    let not_here =
+        "discovery finds no installed appmanifest of the game in this person's Steam folders";
+    for (game, device, key, reason) in [
+        ("gamma-goty", DEVICE, "/fixture/config", no_identity),
+        ("delta-drive", DEVICE, "/fixture/delta", not_here),
+        (
+            "alpha-racer",
+            "{}",
+            "/fixture/alpha.cfg",
+            install::NOT_DISCOVERED,
+        ),
+    ] {
+        let resolutions = literal(game, device, key);
+        assert_eq!(resolutions.len(), 2, "{game}");
+        for resolution in resolutions {
+            let LudusaviResolution::Unresolved {
+                path, placeholders, ..
+            } = resolution
+            else {
+                panic!("{game}: {resolution:?}")
+            };
+            assert_eq!(path, key);
+            assert_eq!(
+                placeholders,
+                vec![LudusaviUnresolved {
+                    placeholder: key.to_owned(),
+                    reason: reason.to_owned(),
+                }],
+                "{game}"
+            );
+        }
+    }
+    // Confirmed: the literal path is a path.
+    for resolution in literal("alpha-racer", DEVICE, "/fixture/alpha.cfg") {
+        assert!(
+            matches!(&resolution, LudusaviResolution::Path { path, .. } if path == "/fixture/alpha.cfg"),
+            "{resolution:?}"
+        );
+    }
+}
+
+#[test]
+fn an_install_is_confirmed_only_from_one_appmanifest_discovery_accepts() {
     let account = Account::new();
     let device = |app: u32| {
         format!(
             "locations:\n  '@korri:steam/{app}': [{{provider: '@korri:steam', ref: '{app}'}}]\n"
         )
     };
+    let owner = [crate::plugin_discovery::STEAM_INSTALLED_APPS];
     let find = |app: u32| {
-        install::find(
-            &library(&device(app), "{}"),
-            &account.root,
+        account.find(
+            &device(app),
+            &owner,
             &format!("@korri:steam/{app}"),
             "@korri:steam",
             app,
@@ -512,41 +626,112 @@ fn an_install_is_confirmed_only_from_one_installed_appmanifest() {
     assert_eq!(client.steam_root, account.root.join("steam"));
     assert!(client.home.unwrap_err().contains("HOME"));
     // Another provider's location is not this plugin's discovery.
-    assert!(install::find(
-        &library(&device(100), "{}"),
-        &account.root,
-        "@korri:steam/100",
-        "@other:steam",
-        100,
-    )
-    .unwrap_err()
-    .contains("discovery has not found"));
+    assert_eq!(
+        account
+            .find(
+                &device(100),
+                &owner,
+                "@korri:steam/100",
+                "@other:steam",
+                100
+            )
+            .unwrap_err(),
+        install::NOT_DISCOVERED
+    );
     // In both folders: korrid does not pick one.
     account.app_manifest("steam", 100, "4", "AlphaRacerLocal");
     assert!(find(100).unwrap_err().contains("both"));
-    // Not fully installed, or a folder that is not one name.
-    for (state, dir, why) in [
-        ("1026", "Epsilon", "fully installed"),
-        ("4", "../escape", "not one folder name"),
-        ("4", "", "not one folder name"),
-    ] {
-        account.app_manifest("steam", 500, state, dir);
+    // An installed appmanifest whose folder is not one name.
+    for dir in ["../escape", ""] {
+        account.app_manifest("steam", 500, "4", dir);
         let error = find(500).unwrap_err();
-        assert!(error.contains(why), "{state} {dir}: {error}");
+        assert!(error.contains("not one folder name"), "{dir}: {error}");
     }
-    let folder = account.root.join("steam/steamapps");
-    std::fs::write(
-        folder.join("appmanifest_600.acf"),
-        "\"AppState\" { \"appid\" ",
+    // What discovery does not accept confirms nothing.
+    let rejected =
+        "discovery finds no installed appmanifest of the game in this person's Steam folders";
+    account.app_manifest("steam", 500, "1026", "Epsilon");
+    assert_eq!(find(500).unwrap_err(), rejected);
+    for (app, text) in [
+        (600, "\"AppState\" { \"appid\" ".to_owned()),
+        (
+            700,
+            "\"AppState\" { \"appid\" \"701\" \"name\" \"X\" \"StateFlags\" \"4\" \"installdir\" \"X\" }"
+                .to_owned(),
+        ),
+        // A later `StateFlags` that is an object replaces the "4" before
+        // it, as discovery reads the file.
+        (
+            800,
+            "\"AppState\" { \"appid\" \"800\" \"name\" \"Obj\" \"StateFlags\" \"4\" \"installdir\" \"Obj\" \"StateFlags\" { \"x\" \"4\" } }"
+                .to_owned(),
+        ),
+    ] {
+        account.app_manifest_text("steam", app, &text);
+        assert_eq!(find(app).unwrap_err(), rejected, "{app}");
+    }
+}
+
+/// A provider-ref location a person wrote is not discovery's: discovery's
+/// journal must own it, even when an installed appmanifest is there.
+#[test]
+fn a_hand_written_provider_ref_confirms_no_install() {
+    let account = Account::new();
+    account.app_manifest("steam", 900, "4", "Handmade");
+    let device = "locations:\n  '@korri:steam/900': [{provider: '@korri:steam', ref: '900'}]\n";
+    assert_eq!(
+        account
+            .find(device, &[], "@korri:steam/900", "@korri:steam", 900)
+            .unwrap_err(),
+        install::NOT_DISCOVERED
+    );
+    // Another provider's ownership is not this plugin's discovery.
+    assert_eq!(
+        account
+            .find(
+                device,
+                &["@other:steam/installed-apps"],
+                "@korri:steam/900",
+                "@korri:steam",
+                900
+            )
+            .unwrap_err(),
+        install::NOT_DISCOVERED
+    );
+    // The same location, owned by discovery, confirms the install.
+    assert_eq!(
+        account
+            .find(
+                device,
+                &[crate::plugin_discovery::STEAM_INSTALLED_APPS],
+                "@korri:steam/900",
+                "@korri:steam",
+                900
+            )
+            .unwrap()
+            .install_dir,
+        "Handmade"
+    );
+
+    // Through `locations`: Alpha Racer's location and appmanifest are
+    // there, but nothing in the journal owns the location.
+    let dir = tempfile::tempdir().unwrap();
+    let (_folder, index) = fixture_index(FIXTURE);
+    let entry = locations(
+        &index.unwrap(),
+        &library(DEVICE, LIBRARY),
+        &account.registry,
+        dir.path(),
+        &account.root,
+        "alpha-racer",
     )
+    .unwrap()
+    .entry
     .unwrap();
-    assert!(find(600).unwrap_err().contains("not valid"));
-    std::fs::write(
-        folder.join("appmanifest_700.acf"),
-        "\"AppState\" { \"appid\" \"701\" \"StateFlags\" \"4\" \"installdir\" \"X\" }",
-    )
-    .unwrap();
-    assert!(find(700).unwrap_err().contains("another app"));
+    assert_eq!(
+        unresolved(&resolved_by_entry(&entry, "<base>/<game>.cfg")),
+        vec![("<base>".to_owned(), install::NOT_DISCOVERED.to_owned()); 2]
+    );
 }
 
 #[test]
@@ -555,7 +740,7 @@ fn a_game_without_a_steam_identity_matches_by_title_and_resolves_no_store_folder
     let entry = locations_of(&account, "gamma-goty").unwrap().entry.unwrap();
     assert_eq!(entry.title, "Gamma Quest");
     assert_eq!(entry.matched_by, LudusaviMatch::Title);
-    for resolution in &entry.locations[0].resolved {
+    for resolution in resolved_by_entry(&entry, "<base>/saves") {
         let LudusaviResolution::Unresolved { placeholders, .. } = resolution else {
             panic!("{resolution:?}")
         };
@@ -581,12 +766,14 @@ fn only_a_steam_plugin_names_a_steam_app() {
 /// configured response and records each request's headers.
 struct Server {
     url: String,
-    requests: Arc<Mutex<Vec<String>>>,
+    /// Each request's head, as sent.
+    requests: Arc<Mutex<Vec<Vec<u8>>>>,
 }
 
 struct Answer {
     status: u16,
-    headers: Vec<(&'static str, String)>,
+    /// Each value's bytes, as sent.
+    headers: Vec<(&'static str, Vec<u8>)>,
     body: Vec<u8>,
     /// Send the head and the body, promise one byte more, and hold the
     /// connection this long.
@@ -604,7 +791,7 @@ impl Answer {
         Self {
             status: 200,
             headers: etag
-                .map(|tag| ("ETag", tag.to_owned()))
+                .map(|tag| ("ETag", tag.as_bytes().to_vec()))
                 .into_iter()
                 .collect(),
             body: body.to_vec(),
@@ -620,8 +807,8 @@ impl Answer {
         Self {
             status: 200,
             headers: vec![
-                ("ETag", etag.to_owned()),
-                ("Content-Encoding", "gzip".to_owned()),
+                ("ETag", etag.as_bytes().to_vec()),
+                ("Content-Encoding", b"gzip".to_vec()),
             ],
             body,
             stall: None,
@@ -656,15 +843,15 @@ impl Server {
             for stream in listener.incoming() {
                 let Ok(mut stream) = stream else { return };
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
-                let mut head = String::new();
+                let mut head = Vec::new();
                 loop {
-                    let mut line = String::new();
-                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    let mut line = Vec::new();
+                    if reader.read_until(b'\n', &mut line).unwrap_or(0) == 0 || line == b"\r\n" {
                         break;
                     }
-                    head.push_str(&line);
+                    head.extend(line);
                 }
-                recorded.lock().unwrap().push(head.to_ascii_lowercase());
+                recorded.lock().unwrap().push(head);
                 let Some(answer) = answers.pop_front() else {
                     return;
                 };
@@ -675,12 +862,15 @@ impl Server {
                     let mut response = format!(
                         "HTTP/1.1 {} X\r\nContent-Length: {promised}\r\nConnection: close\r\n",
                         answer.status,
-                    );
+                    )
+                    .into_bytes();
                     for (name, value) in &answer.headers {
-                        response.push_str(&format!("{name}: {value}\r\n"));
+                        response.extend(format!("{name}: ").as_bytes());
+                        response.extend(value);
+                        response.extend(b"\r\n");
                     }
-                    response.push_str("\r\n");
-                    let _ = stream.write_all(response.as_bytes());
+                    response.extend(b"\r\n");
+                    let _ = stream.write_all(&response);
                     let _ = stream.write_all(&answer.body);
                     if let Some(hold) = answer.stall {
                         let _ = stream.flush();
@@ -692,7 +882,15 @@ impl Server {
         Self { url, requests }
     }
 
+    /// Each request's head, lower-cased, as text.
     fn requests(&self) -> Vec<String> {
+        self.raw_requests()
+            .iter()
+            .map(|head| String::from_utf8_lossy(head).to_ascii_lowercase())
+            .collect()
+    }
+
+    fn raw_requests(&self) -> Vec<Vec<u8>> {
         self.requests.lock().unwrap().clone()
     }
 }
@@ -758,7 +956,7 @@ fn a_failed_or_invalid_download_keeps_the_last_good_copy() {
         Answer::ok(Some("\"two\""), b"Cut Off:\n  steam:\n    id: [1\n"),
         Answer {
             status: 200,
-            headers: vec![("Content-Encoding", "br".into())],
+            headers: vec![("Content-Encoding", b"br".to_vec())],
             body: b"x".to_vec(),
             stall: None,
         },
@@ -871,9 +1069,9 @@ fn a_publish_stopped_at_the_tag_leaves_a_copy_with_no_tag_that_is_due() {
     store.refresh_if_due(start).unwrap();
 
     let later = start + CHECK_AFTER;
-    fetch::FAIL_TAG_RENAME.set(true);
+    fetch::hooks::install(&folder, fetch::hooks::Hooks::failing_tag_rename());
     let error = store.refresh_if_due(later).unwrap_err();
-    fetch::FAIL_TAG_RENAME.set(false);
+    fetch::hooks::remove(&folder);
     assert!(matches!(error, FetchError::Storage(_)), "{error:?}");
     // The new body is in place with no tag, and it is not marked current:
     // the next check is due at once.
@@ -904,9 +1102,135 @@ fn a_check_ends_at_its_deadline_even_when_the_body_stalls() {
     let error = store.refresh_if_due(SystemTime::now()).unwrap_err();
     assert!(matches!(error, FetchError::Deadline(_)), "{error:?}");
     assert!(started.elapsed() < Duration::from_secs(10));
-    // Nothing was published and nothing is left behind.
-    assert!(names(&folder).is_empty());
     assert!(!store.refreshing());
+    // Nothing was published. The abandoned worker's own timeout ends it at
+    // the same deadline, and it removes what it staged.
+    let waited = std::time::Instant::now();
+    while !names(&folder).is_empty() {
+        assert!(
+            waited.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            names(&folder)
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!store.manifest_path().exists());
+}
+
+/// A worker stuck in a call korrid cannot cancel (the hold stands in for
+/// the system's name lookup) holds neither the caller nor the claim past
+/// the deadline, and never publishes once it is released.
+#[test]
+fn a_worker_stuck_past_the_deadline_releases_the_claim_and_never_publishes() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join(".ludusavi");
+    let server = Server::start(vec![Answer::ok(Some("\"one\""), FIXTURE.as_bytes())]);
+    let store = store(&folder, &server).with_deadline(Duration::from_secs(1));
+    let hooks = fetch::hooks::install(
+        &folder,
+        fetch::hooks::Hooks::holding(fetch::hooks::Stage::Download),
+    );
+    let started = std::time::Instant::now();
+    assert!(store.start_refresh(SystemTime::now()));
+    while store.refreshing() {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "the claim stays"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // The claim went at the deadline while the worker is still stuck.
+    assert!(hooks.held());
+    assert!(started.elapsed() >= Duration::from_secs(1));
+    // The same for a caller that waits.
+    let started = std::time::Instant::now();
+    let error = store.refresh_if_due(SystemTime::now()).unwrap_err();
+    assert!(matches!(error, FetchError::Deadline(_)), "{error:?}");
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(!store.refreshing());
+    // Released, the workers download, stage and index, but never publish.
+    hooks.release();
+    assert!(hooks.wait_finished(2, Duration::from_secs(10)));
+    fetch::hooks::remove(&folder);
+    assert!(!server.requests().is_empty());
+    assert!(!store.manifest_path().exists());
+    assert!(names(&folder).is_empty(), "{:?}", names(&folder));
+}
+
+/// A worker that reaches the publish after the deadline does not start
+/// it: the last good copy and its tag stay.
+#[test]
+fn a_worker_that_reaches_the_publish_after_the_deadline_never_starts_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join(".ludusavi");
+    let second = "Only Game:\n  steam:\n    id: 7\n";
+    let server = Server::start(vec![
+        Answer::ok(Some("\"one\""), FIXTURE.as_bytes()),
+        Answer::ok(Some("\"two\""), second.as_bytes()),
+    ]);
+    let store = store(&folder, &server);
+    let start = SystemTime::now();
+    assert_eq!(store.refresh_if_due(start).unwrap(), Some(Checked::Updated));
+
+    let store = store.with_deadline(Duration::from_secs(1));
+    let hooks = fetch::hooks::install(
+        &folder,
+        fetch::hooks::Hooks::holding(fetch::hooks::Stage::Publish),
+    );
+    let later = start + CHECK_AFTER;
+    let error = store.refresh_if_due(later).unwrap_err();
+    assert!(matches!(error, FetchError::Deadline(_)), "{error:?}");
+    // The new copy was staged and indexed before the hold.
+    assert!(hooks.held());
+    assert!(!store.refreshing());
+    hooks.release();
+    assert!(hooks.wait_finished(1, Duration::from_secs(10)));
+    fetch::hooks::remove(&folder);
+    assert_eq!(read(store.manifest_path()), FIXTURE);
+    assert_eq!(read(folder.join("manifest.etag")), "\"one\"");
+    assert_eq!(names(&folder), ["manifest.etag", "manifest.yaml"]);
+    let modified = std::fs::metadata(store.manifest_path())
+        .unwrap()
+        .modified()
+        .unwrap();
+    assert_eq!(modified, start);
+}
+
+/// The tag is stored and sent again byte for byte, even when it is not
+/// visible ASCII.
+#[test]
+fn the_etag_is_kept_and_sent_byte_for_byte() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join(".ludusavi");
+    let tag = b"W/\"caf\xe9 \x80\"".to_vec();
+    let server = Server::start(vec![
+        Answer {
+            status: 200,
+            headers: vec![("ETag", tag.clone())],
+            body: FIXTURE.as_bytes().to_vec(),
+            stall: None,
+        },
+        Answer::status(304),
+    ]);
+    let store = store(&folder, &server);
+    let start = SystemTime::now();
+    assert_eq!(store.refresh_if_due(start).unwrap(), Some(Checked::Updated));
+    assert_eq!(std::fs::read(folder.join("manifest.etag")).unwrap(), tag);
+    assert_eq!(
+        store.refresh_if_due(start + CHECK_AFTER).unwrap(),
+        Some(Checked::Current)
+    );
+    let mut line = b"\r\nif-none-match: ".to_vec();
+    line.extend(&tag);
+    line.extend(b"\r\n");
+    let sent = server.raw_requests()[1].to_ascii_lowercase();
+    let expected = line.to_ascii_lowercase();
+    assert!(
+        sent.windows(expected.len())
+            .any(|window| window == expected),
+        "{}",
+        String::from_utf8_lossy(&sent)
+    );
 }
 
 #[test]
@@ -945,12 +1269,19 @@ fn a_background_refresh_runs_once_at_a_time_and_returns_at_once() {
 
 #[test]
 fn the_daemon_setting_turns_the_refresh_off_only_when_asked() {
-    assert_eq!(refresh_enabled(None), Ok(true));
-    assert_eq!(refresh_enabled(Some("true")), Ok(true));
-    assert_eq!(refresh_enabled(Some("false")), Ok(false));
+    use std::{env::VarError, ffi::OsString, os::unix::ffi::OsStringExt};
+    assert_eq!(refresh_enabled(Err(VarError::NotPresent)), Ok(true));
+    assert_eq!(refresh_enabled(Ok("true".into())), Ok(true));
+    assert_eq!(refresh_enabled(Ok("false".into())), Ok(false));
     for other in ["", "0", "off", "False"] {
-        assert!(refresh_enabled(Some(other)).is_err(), "{other}");
+        assert!(refresh_enabled(Ok(other.into())).is_err(), "{other}");
     }
+    // A value that is not UTF-8 is refused, not read as unset.
+    let error = refresh_enabled(Err(VarError::NotUnicode(OsString::from_vec(vec![
+        b'f', 0xff,
+    ]))))
+    .unwrap_err();
+    assert!(error.contains("not UTF-8"), "{error}");
 }
 
 #[test]

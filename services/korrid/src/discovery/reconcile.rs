@@ -688,6 +688,30 @@ impl PrivateState {
         write_json_atomically(&state_file(root, REPAIR_FILE), &self.repair)
     }
 }
+/// Discovery's ownership record of one release key: the ids of the
+/// discovery providers whose scans published its location and still own
+/// it. Empty when none does, as for a location a person wrote.
+pub(crate) fn location_origins(
+    private_root: &Path,
+    key: &str,
+) -> Result<BTreeSet<String>, DiscoveryError> {
+    let mut ownership: OwnershipJournal = read_json(&state_file(private_root, OWNERSHIP_FILE))?;
+    Ok(ownership.origins.remove(key).unwrap_or_default())
+}
+
+/// Tests record what a scan would own, without a scan.
+#[cfg(test)]
+pub(crate) fn record_location_origin_for_tests(private_root: &Path, key: &str, provider: &str) {
+    let path = state_file(private_root, OWNERSHIP_FILE);
+    let mut ownership: OwnershipJournal = read_json(&path).unwrap();
+    ownership
+        .origins
+        .entry(key.to_owned())
+        .or_default()
+        .insert(provider.to_owned());
+    write_json_atomically(&path, &ownership).unwrap();
+}
+
 pub(crate) fn reject_pending_publication(private_root: &Path) -> Result<(), DiscoveryError> {
     if PrivateState::read(private_root)?
         .repair

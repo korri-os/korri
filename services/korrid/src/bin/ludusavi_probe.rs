@@ -1,9 +1,11 @@
 //! Measure the Ludusavi manifest index on a real device and print what it
 //! resolves for real library games. Read-only: it opens the manifest and
-//! the library documents and writes nothing.
+//! the library documents and writes nothing. It confirms installs as the
+//! daemon does: from discovery's journal in the private state root and the
+//! installed plugins' discovery rules.
 //!
 //! ```text
-//! ludusavi_probe <manifest.yaml> <storage root> <person key> <game id>...
+//! ludusavi_probe <manifest.yaml> <storage root> <private state root> <person key> <game id>...
 //! ludusavi_probe --full-parse <manifest.yaml>
 //! ludusavi_probe --fetch <folder>
 //! ```
@@ -61,8 +63,11 @@ fn run() -> Result<(), String> {
         );
         return Ok(());
     }
-    let [manifest, storage_root, person, games @ ..] = arguments.as_slice() else {
-        return Err("usage: <manifest.yaml> <storage root> <person key> <game id>...".into());
+    let [manifest, storage_root, private_root, person, games @ ..] = arguments.as_slice() else {
+        return Err(
+            "usage: <manifest.yaml> <storage root> <private state root> <person key> <game id>..."
+                .into(),
+        );
     };
     let before = memory();
     let started = Instant::now();
@@ -81,10 +86,18 @@ fn run() -> Result<(), String> {
         return Err(format!("library: {}", diagnostic.message));
     }
     let account_root = korrid::saves::account_root(root, person)?;
+    let registry = korrid::plugin_policy::installed_registry().map_err(|e| e.to_string())?;
     for game in games {
         let started = Instant::now();
-        let found = korrid::ludusavi::locations(&index, &state.snapshot, &account_root, game)
-            .map_err(|failure| failure.message)?;
+        let found = korrid::ludusavi::locations(
+            &index,
+            &state.snapshot,
+            &registry,
+            Path::new(private_root),
+            &account_root,
+            game,
+        )
+        .map_err(|failure| failure.message)?;
         let elapsed = started.elapsed();
         println!(
             "lookup {game}: {:.1} ms\n{}",

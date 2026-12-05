@@ -34,6 +34,8 @@ pkgs.testers.runNixOSTest {
       '';
       relays = [ "ws://127.0.0.1:49000" ];
     };
+    # ADR 0101: a real daemon in a check never reaches the Ludusavi server.
+    systemd.services.korrid.environment.KORRID_LUDUSAVI_REFRESH = "false";
     systemd.tmpfiles.rules = [ "d /var/lib/korri 0700 korrid korrid -" ];
   };
   testScript = ''

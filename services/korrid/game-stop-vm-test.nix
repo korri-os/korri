@@ -83,6 +83,8 @@ pkgs.testers.runNixOSTest {
         deviceConfig = pkgs.writeText "game-stop-host.toml" ''label = "game-stop"'';
         relays = [ "ws://127.0.0.1:7447/" ];
       };
+      # ADR 0101: a real daemon in a check never reaches the Ludusavi server.
+      systemd.services.korrid.environment.KORRID_LUDUSAVI_REFRESH = "false";
       users.users.korri = {
         isNormalUser = true;
         uid = 1000;

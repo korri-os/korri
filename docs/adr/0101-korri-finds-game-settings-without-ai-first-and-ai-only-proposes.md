@@ -107,13 +107,24 @@ field and no correction store.
   the artwork pass (ADR 0032, section 2), so it follows each discovery
   pass: at start and on each rescan. It runs in the background, at most one
   at a time, with an overall deadline of 300 s; discovery reaches `Idle`
-  without waiting for it. Like the artwork pass's staleness rule
+  without waiting for it. The deadline covers the whole worker: the
+  download, decoding, staging and the index. The worker runs on its own
+  thread. At the deadline korrid stops waiting and releases the
+  one-at-a-time claim, even when the worker is stuck in a call it cannot
+  cancel, such as the system's name lookup. Such a worker never starts to
+  publish. A publish that started before the deadline is local work, and
+  korrid waits for it to end. Like the artwork pass's staleness rule
   (ADR 0091), it asks again only when the copy is a day old, or when its
   time is after the clock. The request sends `If-None-Match`; a `304` only
   moves the copy's time forward. Only the daemon checks
   (`ludusavi::configure_refresh` in `main.rs`); tests and tools never reach
-  the server. `KORRID_LUDUSAVI_REFRESH=false` keeps a daemon offline; the
-  real-daemon checks set it.
+  the server. `KORRID_LUDUSAVI_REFRESH=false` keeps a daemon offline. Only
+  an unset switch takes the default; any other value but `true`, including
+  one that is not UTF-8, stops the daemon at start. Every check and test
+  VM that runs a real daemon sets it: `check-in-shell.sh`,
+  `package-runtime-check.sh`, the shell's `proof/real-korrid.sh`, and the
+  VM tests `game-stop`, `identity-reset`, `viewer`, `plugin-host/vm-test`
+  and `plugin-host/published-vm-test`.
 - **Index.** korrid keeps byte offsets of each entry, sorted Steam app ids
   (`steam.id`, then `id.steamExtra`) and normalized titles. It parses one
   entry when it is asked for. The index is built on the first read after
@@ -124,18 +135,21 @@ field and no correction store.
   first, then its library title with letters and digits only, case-folded.
   Two entries with the same id or title match neither.
 - **Placeholders.** Paths resolve only in a Steam install that discovery
-  found: the game's provider-ref location is in the library, and its
-  appmanifest is in exactly one of the person's two Steam folders (the
-  client's `steam/` or the engine's `steam-engine/steam/`), with
-  `StateFlags` 4. `<root>` is that Steam root, `<game>` the appmanifest's
+  found, by discovery's own evidence and rules: the game's provider-ref
+  location is in the library, discovery's private ownership journal says
+  the Steam plugin's discovery owns it (a location a person wrote is not
+  evidence), and the plugin's `discovery.discover`, run again as a scan
+  runs it, accepts the game's appmanifest in exactly one of the person's
+  two Steam folders (the client's `steam/` or the engine's
+  `steam-engine/steam/`). `<root>` is that Steam root, `<game>` the appmanifest's
   `installdir`, and `<base>` `<root>/steamapps/common/<game>`. The
   manifest's title and `installDir` are never used as this device's
   folder. Under Proton, `<home>` is
   `<root>/steamapps/compatdata/<id>/pfx/drive_c/users/steamuser`; on
   Linux it is the engine's `home/`, and unknown for the client. A registry
   key resolves to the prefix's `user.reg` or `system.reg` and a section.
-  Without a confirmed install, each path is unresolved with the reason;
-  the Steam id still matches the entry. Also not resolved: `<storeUserId>`
+  Without a confirmed install, every location is unresolved with the
+  reason, a literal path included; the Steam id still matches the entry. Also not resolved: `<storeUserId>`
   (korrid never reads the engine's sign-in stores), `<xdgData>` and
   `<xdgConfig>` (the game's environment is not known), and `<osUserName>`
   on native Linux. A game with no Steam identity has no store folders. A

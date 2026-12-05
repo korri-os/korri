@@ -187,6 +187,8 @@ pkgs.testers.runNixOSTest {
           KORRID_RPC_CAPABILITY = "published-plugin-vm-capability";
           KORRID_SHELL_ORIGIN = "http://127.0.0.1:8099";
           KORRI_LOCAL_STORAGE_ROOT = "/var/lib/published-plugin-storage";
+          # ADR 0101: a real daemon in a check never reaches the Ludusavi server.
+          KORRID_LUDUSAVI_REFRESH = "false";
         };
         system.activationScripts.publishedPluginStorage.text = ''
           install -d -m 0755 /var/lib/published-plugin-storage

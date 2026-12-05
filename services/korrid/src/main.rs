@@ -738,10 +738,10 @@ async fn run() {
     // ADR 0101: the daemon, and only the daemon, keeps the Ludusavi
     // manifest current, unless KORRID_LUDUSAVI_REFRESH=false keeps it
     // offline (the real-daemon checks). Set before any library is built.
-    korrid::ludusavi::configure_refresh(
-        std::env::var(korrid::ludusavi::REFRESH_ENV).ok().as_deref(),
-    )
-    .unwrap_or_else(|error| panic!("{error}"));
+    // Only an unset switch takes the default: a value that is not UTF-8
+    // stops the daemon here instead of turning the refresh on.
+    korrid::ludusavi::configure_refresh(std::env::var(korrid::ludusavi::REFRESH_ENV))
+        .unwrap_or_else(|error| panic!("{error}"));
 
     use korrid::federation::coordinator::{
         Discovery, DiscoveryInputs, DiscoveryTiming, FederationResources,

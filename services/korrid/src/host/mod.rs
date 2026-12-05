@@ -1130,11 +1130,19 @@ impl HostRuntime {
             let account_root = crate::saves::account_root(root, &runtime.launch_person()?)
                 .map_err(|message| RpcFailure::new("DeviceNeedsOwner", message))?;
             let index = store.index()?;
+            let registry = runtime.route_registry()?;
             let state = ConfigSnapshotCoordinator::new(root).reload();
             if let Some(diagnostic) = &state.diagnostic {
                 return Err(crate::snapshot_diagnostic_failure(diagnostic));
             }
-            crate::ludusavi::locations(&index, &state.snapshot, &account_root, &game_id)
+            crate::ludusavi::locations(
+                &index,
+                &state.snapshot,
+                &registry,
+                &runtime.private_state_root,
+                &account_root,
+                &game_id,
+            )
         })
         .await
         .map_err(host_worker_failure)?

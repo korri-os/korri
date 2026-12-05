@@ -549,14 +549,47 @@ fn manifest_names(directory: &File) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
-/// The appmanifest of `app` in the manifest folder of `glob` below
-/// `account`, opened and read as discovery reads it. `Ok(None)`: the folder
-/// or the file does not exist.
-pub(crate) fn read_app_manifest(
+/// Discovery's own verdict on one appmanifest: the file of `app` in the
+/// manifest folder of `glob` below `account`, read as a scan reads it and
+/// passed to the Steam plugin `plugin`'s `discovery.discover` with the
+/// scan's checks. `Ok(Some(text))`: discovery finds the app installed
+/// there. `Ok(None)`: the file is absent, or discovery does not find it.
+pub(crate) fn discovered_app_manifest(
+    registry: &PluginRegistry,
+    plugin: &str,
     account: &Path,
     glob: &str,
     app: u32,
 ) -> Result<Option<String>, String> {
+    let location = format!("{plugin}/{}", crate::plugin_discovery::INSTALLED_APPS_KEY);
+    if crate::plugin_discovery::steam_installed_apps_plugin(&location) != Some(plugin)
+        || !registry.discovery_providers().any(|p| p.id == location)
+    {
+        return Err(format!("{location} discovery is not enabled"));
+    }
+    let Some(text) = read_app_manifest(account, glob, app)? else {
+        return Ok(None);
+    };
+    let package = registry
+        .installed_package(&location)
+        .map_err(|e| e.to_string())?;
+    let source = SourceSnapshot::package_plugin(&package.package, &package.entry, &package.sources)
+        .map_err(|e| e.to_string())?;
+    let observations = discover(
+        &source,
+        plugin,
+        ReleaseDiscoveryFile {
+            relative_path: format!("steamapps/appmanifest_{app}.acf"),
+            text: text.clone(),
+        },
+    )?;
+    Ok((!observations.is_empty()).then_some(text))
+}
+
+/// The appmanifest of `app` in the manifest folder of `glob` below
+/// `account`, opened and read as discovery reads it. `Ok(None)`: the folder
+/// or the file does not exist.
+fn read_app_manifest(account: &Path, glob: &str, app: u32) -> Result<Option<String>, String> {
     let directory = match manifest_directory(account, glob) {
         Ok(directory) => directory,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),

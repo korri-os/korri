@@ -13,8 +13,9 @@
 //! - [`index`] keeps a small in-memory index of byte offsets into that
 //!   copy, by Steam app id and by title, and parses one game's entry only
 //!   when it is asked for.
-//! - [`install`] finds the game's Steam install that discovery found in
-//!   the person's Steam folders, from its appmanifest.
+//! - [`install`] confirms the game's Steam install from discovery's own
+//!   evidence and rules: its ownership journal and the Steam plugin's
+//!   discovery, run again over the appmanifests in the person's folders.
 //! - [`resolve`] turns the manifest's placeholders into paths in that
 //!   install and its Proton prefix, and says which placeholders it cannot
 //!   resolve, and why.
@@ -69,19 +70,27 @@ static REFRESH_URL: OnceLock<String> = OnceLock::new();
 pub const REFRESH_ENV: &str = "KORRID_LUDUSAVI_REFRESH";
 
 /// The daemon calls this once at start, before it builds its library
-/// (`main.rs`), with the value of [`REFRESH_ENV`].
-pub fn configure_refresh(value: Option<&str>) -> Result<(), String> {
+/// (`main.rs`), with `std::env::var(REFRESH_ENV)`.
+pub fn configure_refresh(value: Result<String, std::env::VarError>) -> Result<(), String> {
     if refresh_enabled(value)? {
         let _ = REFRESH_URL.set(MANIFEST_URL.to_owned());
     }
     Ok(())
 }
 
-fn refresh_enabled(value: Option<&str>) -> Result<bool, String> {
+/// Only an unset switch takes the default. Any other value but `true` or
+/// `false`, including one that is not UTF-8, is refused.
+fn refresh_enabled(value: Result<String, std::env::VarError>) -> Result<bool, String> {
     match value {
-        None | Some("true") => Ok(true),
-        Some("false") => Ok(false),
-        Some(_) => Err(format!("{REFRESH_ENV} must be true or false")),
+        Err(std::env::VarError::NotPresent) => Ok(true),
+        Err(std::env::VarError::NotUnicode(_)) => Err(format!(
+            "{REFRESH_ENV} is not UTF-8; set it to true or false"
+        )),
+        Ok(value) => match value.as_str() {
+            "true" => Ok(true),
+            "false" => Ok(false),
+            _ => Err(format!("{REFRESH_ENV} must be true or false")),
+        },
     }
 }
 
@@ -189,6 +198,8 @@ pub enum LudusaviResolution {
     },
     /// korrid cannot resolve these placeholders here. `path` has every
     /// other placeholder resolved and these as the manifest writes them.
+    /// Without a confirmed install nothing is resolved: `path` is the
+    /// manifest's key as written.
     #[serde(rename_all = "camelCase")]
     Unresolved {
         os: Os,
@@ -201,7 +212,9 @@ pub enum LudusaviResolution {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct LudusaviUnresolved {
-    /// The placeholder with its brackets, as in the manifest.
+    /// The placeholder with its brackets, as in the manifest. A registry
+    /// key korrid cannot place, or a path with no placeholder of a game
+    /// with no confirmed install, is named whole.
     pub placeholder: String,
     pub reason: String,
 }
@@ -217,7 +230,9 @@ pub struct ManifestStore {
     refreshing: Arc<AtomicBool>,
 }
 
-/// The claim of the one running check. Dropped, it lets the next start.
+/// The claim of the one running check. It is dropped when the check ends
+/// or reaches its deadline, even when an abandoned worker still waits in a
+/// call korrid cannot cancel; then the next check may start.
 struct Refreshing(Arc<AtomicBool>);
 
 impl Refreshing {
@@ -263,9 +278,10 @@ impl ManifestStore {
     }
 
     /// Check for a new manifest when the copy is missing or `CHECK_AFTER`
-    /// old, and wait for the check. `Ok(None)`: no check was due, another
-    /// check is running, or this store never fetches. The caller's thread
-    /// must not be a Tokio runtime thread.
+    /// old, and wait for the check, at most until its deadline unless it
+    /// started to publish before it. `Ok(None)`: no check was due, another
+    /// check is running, or this store never fetches. It blocks the
+    /// caller's thread.
     pub fn refresh_if_due(&self, now: SystemTime) -> Result<Option<Checked>, FetchError> {
         let Some(url) = &self.refresh_url else {
             return Ok(None);
@@ -347,10 +363,15 @@ impl ManifestStore {
 
 /// The manifest's locations for `game_id` in this library snapshot. Paths
 /// resolve only in the game's Steam install that discovery found in the
-/// person's Steam folders under `account_root`.
+/// person's Steam folders under `account_root`: discovery's ownership
+/// journal in `private_root` and the discovery rules of the plugins in
+/// `registry` confirm it ([`install`]). Without one, every location is
+/// unresolved, with the reason.
 pub fn locations(
     index: &Index,
     library: &crate::config::ConfigSnapshot,
+    registry: &crate::plugin::PluginRegistry,
+    private_root: &Path,
     account_root: &Path,
     game_id: &str,
 ) -> Result<LudusaviLocations, RpcFailure> {
@@ -387,7 +408,16 @@ pub fn locations(
     let entry = found.map(|found| {
         let steam = steam.map(|(identity, plugin, app_id)| SteamGame {
             app_id,
-            install: install::find(library, account_root, identity, plugin, app_id),
+            install: crate::discovery::reconcile::location_origins(private_root, identity)
+                .map_err(|error| format!("korrid cannot read what discovery found: {error}"))
+                .and_then(|origins| {
+                    let discovered = install::Discovered {
+                        library,
+                        origins: &origins,
+                        registry,
+                    };
+                    install::find(&discovered, account_root, identity, plugin, app_id)
+                }),
         });
         resolve::entry(found, steam.as_ref())
     });

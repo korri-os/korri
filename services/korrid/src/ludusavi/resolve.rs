@@ -8,8 +8,10 @@
 //! `steamuser` (the layout recorded on aka in
 //! `docs/briefs/2026-12-04-settings-map-pilot.md`).
 //!
-//! What korrid does not know, it does not guess: each such placeholder is
-//! returned with its reason.
+//! A game with no confirmed install resolves nothing, not even a literal
+//! path: each location is returned as the manifest writes it, unresolved,
+//! with the reason. What korrid does not know, it does not guess: each
+//! such placeholder is returned with its reason.
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -70,7 +72,10 @@ pub(super) fn entry(found: Found, steam: Option<&SteamGame>) -> LudusaviEntry {
         entry,
         matched_by,
     } = found;
-    let context = Context { steam };
+    let context = Context {
+        steam,
+        install: confirmed(steam),
+    };
     let mut locations: Vec<LudusaviLocation> = entry
         .files
         .into_iter()
@@ -138,8 +143,20 @@ fn applies(when: &[super::LudusaviConstraint], os: Os, steam: Option<&SteamGame>
         })
 }
 
+/// The game's confirmed install and its app id, or why it has none here.
+fn confirmed(steam: Option<&SteamGame>) -> Result<(&SteamInstall, u32), String> {
+    let steam = steam.ok_or_else(|| NO_STEAM_IDENTITY.to_owned())?;
+    let install = steam.install.as_ref().map_err(Clone::clone)?;
+    Ok((install, steam.app_id))
+}
+
+const NO_STEAM_IDENTITY: &str =
+    "the game has no Steam identity, and korrid knows no other store's folders";
+
 struct Context<'a> {
     steam: Option<&'a SteamGame>,
+    /// Without a confirmed install, every location stays unresolved.
+    install: Result<(&'a SteamInstall, u32), String>,
 }
 
 type Value = Result<String, String>;
@@ -161,7 +178,11 @@ impl Context<'_> {
                 rest = &rest[open + 1..];
                 continue;
             }
-            match self.placeholder(name, os) {
+            let value = match &self.install {
+                Err(reason) => Err(reason.clone()),
+                Ok(_) => self.placeholder(name, os),
+            };
+            match value {
                 Ok(value) => path.push_str(&value),
                 Err(reason) => {
                     path.push_str(&rest[open..=open + length]);
@@ -174,6 +195,13 @@ impl Context<'_> {
             rest = &rest[open + length + 1..];
         }
         path.push_str(rest);
+        if let (Err(reason), true) = (&self.install, unresolved.is_empty()) {
+            // A literal path: the whole path is what korrid cannot place.
+            unresolved.push(LudusaviUnresolved {
+                placeholder: pattern.to_owned(),
+                reason: reason.clone(),
+            });
+        }
         if unresolved.is_empty() {
             LudusaviResolution::Path { os, applies, path }
         } else {
@@ -189,20 +217,8 @@ impl Context<'_> {
 
     fn placeholder(&self, name: &str, os: Os) -> Value {
         let text = |path: PathBuf| Ok(path.display().to_string());
-        let steam = || {
-            self.steam.ok_or_else(|| {
-                "the game has no Steam identity, and korrid knows no other store's folders"
-                    .to_owned()
-            })
-        };
-        let install = || {
-            let steam = steam()?;
-            steam
-                .install
-                .as_ref()
-                .map(|install| (install, steam.app_id))
-                .map_err(Clone::clone)
-        };
+        let steam = || self.steam.ok_or_else(|| NO_STEAM_IDENTITY.to_owned());
+        let install = || self.install.clone();
         let windows = || match os {
             Os::Windows => install(),
             Os::Linux => Err("a Windows folder; this is the native Linux resolution".to_owned()),
@@ -282,14 +298,8 @@ impl Context<'_> {
                 reason: reason.into(),
             }],
         };
-        let Some(steam) = self.steam else {
-            return unresolved(
-                key,
-                "the game has no Steam identity, so korrid knows no Proton prefix for it",
-            );
-        };
-        let install = match &steam.install {
-            Ok(install) => install,
+        let (install, app_id) = match &self.install {
+            Ok(install) => *install,
             Err(reason) => return unresolved(key, reason),
         };
         let (hive, rest) = key.split_once('/').unwrap_or((key, ""));
@@ -306,11 +316,7 @@ impl Context<'_> {
         LudusaviResolution::Registry {
             os: Os::Windows,
             applies,
-            file: install
-                .prefix(steam.app_id)
-                .join(file)
-                .display()
-                .to_string(),
+            file: install.prefix(app_id).join(file).display().to_string(),
             key: rest.replace('/', "\\"),
         }
     }

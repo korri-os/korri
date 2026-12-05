@@ -650,6 +650,8 @@ pkgs.testers.runNixOSTest {
           KORRID_RPC_CAPABILITY = "plugin-host-vm-capability";
           KORRID_SHELL_ORIGIN = "http://127.0.0.1:8099";
           KORRI_LOCAL_STORAGE_ROOT = "/var/lib/korri-brain-smoke";
+          # ADR 0101: a real daemon in a check never reaches the Ludusavi server.
+          KORRID_LUDUSAVI_REFRESH = "false";
         };
         system.activationScripts.korriProductVmStorage.text = ''
           install -d -m 0755 /var/lib/korri-brain-smoke
