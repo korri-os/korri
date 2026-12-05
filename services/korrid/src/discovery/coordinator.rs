@@ -147,6 +147,8 @@ pub struct DiscoveryLifecycleCoordinator {
     reconciler: ReconcileCoordinator,
     /// The artwork pass of the `Enriching` phase (ADR 0032).
     artwork: ArtworkPass,
+    /// The Ludusavi manifest (ADR 0101), checked in the same phase.
+    ludusavi: crate::ludusavi::ManifestStore,
     readable_root: PathBuf,
     private_root: PathBuf,
     snapshot_reader: ConfigSnapshotCoordinator,
@@ -282,7 +284,9 @@ impl DiscoveryLifecycleCoordinator {
         let attention_lock = reconciler.write_lock();
         let snapshot_reader = ConfigSnapshotCoordinator::new(&readable_root);
         snapshot_reader.reload();
+        let ludusavi = crate::ludusavi::ManifestStore::for_storage_root(&readable_root);
         let coordinator = Self {
+            ludusavi,
             readable_root,
             private_root,
             snapshot_reader,
@@ -304,6 +308,11 @@ impl DiscoveryLifecycleCoordinator {
     /// `assigned` go, so the next pass asks again (ADR 0032, section 3).
     pub(crate) fn plugin_secret_changed(&self, plugin_id: &str) -> std::io::Result<()> {
         self.artwork.secret_changed(plugin_id)
+    }
+
+    /// The Ludusavi manifest of this library's storage root.
+    pub fn ludusavi(&self) -> &crate::ludusavi::ManifestStore {
+        &self.ludusavi
     }
 
     /// The folder-selection receipts `pair` consumes.
@@ -652,6 +661,12 @@ impl DiscoveryLifecycleCoordinator {
             bump(&mut state);
         }
         let report = self.artwork.run();
+        // ADR 0101: the manifest is remote data about the library's games,
+        // so it is checked when art is, and only once a day. A failed check
+        // keeps the last good copy; the next pass tries again.
+        if let Err(error) = self.ludusavi.refresh_if_due(std::time::SystemTime::now()) {
+            eprintln!("korrid ludusavi: the manifest was not refreshed: {error}");
+        }
         let diagnostics = report.diagnostics;
         let mut state = self
             .state
@@ -965,6 +980,7 @@ mod tests {
                 lock.clone(),
                 crate::plugin_policy::RegistrySource::Installed,
             ),
+            ludusavi: crate::ludusavi::ManifestStore::for_storage_root(readable.path()),
             readable_root: readable.path().into(),
             private_root: private.path().into(),
             snapshot_reader: ConfigSnapshotCoordinator::new(readable.path()),

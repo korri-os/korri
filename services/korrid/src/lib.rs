@@ -24,6 +24,7 @@ use stream_play::{
 mod launch_handoff_tests;
 pub mod launch_settings;
 pub(crate) mod launch_timeline;
+pub mod ludusavi;
 
 use axum::{
     extract::State,
@@ -1754,6 +1755,11 @@ pub enum RpcRequest {
     SavesStatus(saves::types::SaveStatusRequest),
     #[serde(rename = "app.saves.history")]
     SavesHistory(saves::types::SaveGameRequest),
+    /// ADR 0101: the save and config locations the Ludusavi manifest names
+    /// for one library game. Only the CLI reads it so far.
+    #[typeshare(skip)]
+    #[serde(rename = "app.ludusavi.locations")]
+    LudusaviLocations(ludusavi::LudusaviLocationsRequest),
     #[serde(rename = "app.saves.choose")]
     SavesChoose(saves::types::SavePickRequest),
     #[serde(rename = "app.saves.restore")]
@@ -1991,6 +1997,9 @@ pub enum RpcResponse {
     SavesStatus(saves::types::SaveStatusOutcome),
     #[serde(rename = "app.saves.history")]
     SavesHistory(saves::types::SaveHistoryOutcome),
+    #[typeshare(skip)]
+    #[serde(rename = "app.ludusavi.locations")]
+    LudusaviLocations(ludusavi::LudusaviLocationsOutcome),
     #[serde(rename = "app.saves.choose")]
     SavesChoose(saves::types::SaveHistoryOutcome),
     #[serde(rename = "app.saves.restore")]
@@ -3257,6 +3266,20 @@ async fn dispatch(
             RpcResponse::SavesHistory(match result {
                 Ok(value) => saves::types::SaveHistoryOutcome::Ok(value),
                 Err(error) => saves::types::SaveHistoryOutcome::Err(error),
+            })
+        }
+        RpcRequest::LudusaviLocations(request) => {
+            let result = match (&state.mode, state.local_library()) {
+                (ServerMode::Host(host), Some(library)) => {
+                    host.ludusavi_locations(library.discovery.ludusavi().clone(), request.game_id)
+                        .await
+                }
+                (ServerMode::Host(_), None) => Err(library_unavailable("the Ludusavi manifest")),
+                _ => Err(installed_routes_unsupported()),
+            };
+            RpcResponse::LudusaviLocations(match result {
+                Ok(value) => ludusavi::LudusaviLocationsOutcome::Ok(value),
+                Err(error) => ludusavi::LudusaviLocationsOutcome::Err(error),
             })
         }
         RpcRequest::SavesChoose(request) => {

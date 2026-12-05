@@ -1094,6 +1094,29 @@ impl HostRuntime {
         plugin_policy::installed_registry().map_err(|error| dynamic_failure(error.to_string()))
     }
 
+    /// ADR 0101: the manifest's locations for one library game, in the
+    /// launching person's Steam engine folder. A read: it fetches nothing.
+    pub(crate) async fn ludusavi_locations(
+        &self,
+        store: crate::ludusavi::ManifestStore,
+        game_id: String,
+    ) -> Result<crate::ludusavi::LudusaviLocations, RpcFailure> {
+        let runtime = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let root = runtime.route_root()?;
+            let account_root = crate::saves::account_root(root, &runtime.launch_person()?)
+                .map_err(|message| RpcFailure::new("DeviceNeedsOwner", message))?;
+            let index = store.index()?;
+            let state = ConfigSnapshotCoordinator::new(root).reload();
+            if let Some(diagnostic) = &state.diagnostic {
+                return Err(crate::snapshot_diagnostic_failure(diagnostic));
+            }
+            crate::ludusavi::locations(&index, &state.snapshot, &account_root, &game_id)
+        })
+        .await
+        .map_err(host_worker_failure)?
+    }
+
     pub(crate) async fn local_games(&self) -> Result<crate::LocalGames, RpcFailure> {
         let runtime = self.clone();
         tokio::task::spawn_blocking(move || {

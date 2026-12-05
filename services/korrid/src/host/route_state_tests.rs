@@ -999,3 +999,54 @@ async fn a_missing_engine_package_or_host_holds_the_engine_runner_back() {
         Some(Unavailable::HostMissing)
     );
 }
+
+/// ADR 0101: the Ludusavi read over the real host `/rpc`. A Steam game's
+/// locations resolve in the owner's Steam engine folder; with no copy of the
+/// manifest yet, the read says so and fetches nothing.
+#[tokio::test]
+async fn ludusavi_locations_resolve_a_steam_game_in_the_owners_proton_prefix() {
+    let root = tempfile::tempdir().unwrap();
+    crate::plugin_test_fixtures::write_gba_library(root.path());
+    let path = root.path().join("catalog/library.yaml");
+    let mut games = fs::read_to_string(&path).unwrap();
+    games.push_str(
+        "  alpha-racer:\n    title: Alpha Racer\n    releases:\n      - id: steam\n        system: steam\n        identity: {kind: provider, value: '@korri:steam/100'}\n",
+    );
+    fs::write(&path, games).unwrap();
+    let app = library_router(
+        root.path(),
+        crate::plugin_test_fixtures::installed(root.path()),
+    );
+    let request = json!({"gameId": "alpha-racer"});
+
+    let missing = rpc(&app, "app.ludusavi.locations", request.clone()).await;
+    assert_eq!(missing["_tag"], "Err", "{missing}");
+    assert_eq!(missing["payload"]["code"], "LudusaviManifestUnavailable");
+
+    let cache = root.path().join("cache/.ludusavi");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(
+        cache.join("manifest.yaml"),
+        "Alpha Racer:\n  files:\n    \"<winLocalAppData>/alpha/Saved\":\n      tags: [config]\n      when: [{os: windows}]\n  steam:\n    id: 100\n",
+    )
+    .unwrap();
+    let found = rpc(&app, "app.ludusavi.locations", request).await;
+    assert_eq!(found["_tag"], "Ok", "{found}");
+    let entry = &found["payload"]["entry"];
+    assert_eq!(
+        entry["matchedBy"],
+        json!({"_tag": "steamApp", "appId": 100})
+    );
+    let resolved = entry["locations"][0]["resolved"][0]["path"]
+        .as_str()
+        .unwrap();
+    let users = root.path().join("users").display().to_string();
+    assert!(resolved.starts_with(&users), "{resolved}");
+    assert!(
+        resolved.ends_with("/steam-engine/steam/steamapps/compatdata/100/pfx/drive_c/users/steamuser/AppData/Local/alpha/Saved"),
+        "{resolved}"
+    );
+
+    let unknown = rpc(&app, "app.ludusavi.locations", json!({"gameId": "nope"})).await;
+    assert_eq!(unknown["payload"]["code"], "GameNotFound", "{unknown}");
+}

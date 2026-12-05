@@ -164,7 +164,12 @@ impl Module for Library {
             .subcommand(
                 Command::new("games")
                     .subcommand_required(true)
-                    .subcommand(Command::new("list")),
+                    .subcommand(Command::new("list"))
+                    .subcommand(
+                        Command::new("locations")
+                            .about("Show the save and config locations the Ludusavi manifest names for a game")
+                            .arg(required("game").value_name("GAME_ID")),
+                    ),
             )
             .subcommand(
                 Command::new("attention")
@@ -218,6 +223,16 @@ impl Module for Library {
                 RpcRequest::LibraryFoldersRescan(LibraryFoldersRescanRequest {})
             }
             ("games", "list") => RpcRequest::LocalGamesList(LocalGamesListRequest {}),
+            ("games", "locations") => {
+                if context.device.is_some() {
+                    return Err(CliError::usage(
+                        "Game locations stay local. Use SSH or local access on the selected device.",
+                    ));
+                }
+                RpcRequest::LudusaviLocations(korrid::ludusavi::LudusaviLocationsRequest {
+                    game_id: value(args, "game"),
+                })
+            }
             ("attention", "list") => RpcRequest::AttentionList(AttentionListRequest {}),
             ("attention", "assign") => RpcRequest::AttentionAssign(AttentionAssignRequest {
                 item: value(args, "item"),
@@ -232,6 +247,13 @@ impl Module for Library {
             _ => return Err(CliError::usage("Choose a library action.")),
         };
         let response = context.rpc(&request)?;
+        if let RpcResponse::LudusaviLocations(korrid::ludusavi::LudusaviLocationsOutcome::Ok(
+            found,
+        )) = &response
+        {
+            let human = ludusavi_locations(found);
+            return Ok(Output::one(response, human));
+        }
         if let RpcResponse::LocalGamesList(LocalGamesListOutcome::Ok(games)) = &response {
             let lines = games
                 .games
@@ -325,4 +347,93 @@ pub(crate) fn game(
         return Ok(Err(response));
     }
     Ok(Ok(choose("game", &choices, json)?))
+}
+
+fn ludusavi_locations(found: &korrid::ludusavi::LudusaviLocations) -> String {
+    use korrid::ludusavi::{LudusaviMatch, LudusaviResolution, Os};
+    let Some(entry) = &found.entry else {
+        return format!(
+            "The Ludusavi manifest names no game for {}.",
+            output::text(&found.game_id)
+        );
+    };
+    let matched = match &entry.matched_by {
+        LudusaviMatch::SteamApp { app_id } => format!("Steam app {app_id}"),
+        LudusaviMatch::SteamExtra { app_id } => format!("Steam app {app_id} (extra id)"),
+        LudusaviMatch::Title => "title".into(),
+    };
+    let mut lines = vec![format!(
+        "Ludusavi: {} (matched by {matched})",
+        output::text(&entry.title)
+    )];
+    let clouds: Vec<_> = entry
+        .cloud
+        .iter()
+        .filter(|(_, on)| **on)
+        .map(|(store, _)| output::text(store))
+        .collect();
+    if !clouds.is_empty() {
+        lines.push(format!("Cloud: {}", clouds.join(", ")));
+    }
+    for location in &entry.locations {
+        let tags = if location.tags.is_empty() {
+            "untagged".to_owned()
+        } else {
+            location
+                .tags
+                .iter()
+                .map(|t| output::text(t))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        lines.push(format!("{tags}\t{}", output::text(&location.entry)));
+        for resolution in &location.resolved {
+            let (os, applies, text) = match resolution {
+                LudusaviResolution::Path { os, applies, path } => (os, applies, output::text(path)),
+                LudusaviResolution::Registry {
+                    os,
+                    applies,
+                    file,
+                    key,
+                } => (
+                    os,
+                    applies,
+                    format!("{} [{}]", output::text(file), output::text(key)),
+                ),
+                LudusaviResolution::Unresolved {
+                    os,
+                    applies,
+                    path,
+                    placeholders,
+                } => (
+                    os,
+                    applies,
+                    format!(
+                        "{}\n    unresolved: {}",
+                        output::text(path),
+                        placeholders
+                            .iter()
+                            .map(|p| format!(
+                                "{} ({})",
+                                output::text(&p.placeholder),
+                                output::text(&p.reason)
+                            ))
+                            .collect::<Vec<_>>()
+                            .join("; ")
+                    ),
+                ),
+            };
+            let os = match os {
+                Os::Windows => "proton",
+                Os::Linux => "linux",
+            };
+            let note = if *applies {
+                ""
+            } else {
+                " (another store or OS)"
+            };
+            lines.push(format!("  {os}{note}: {text}"));
+        }
+    }
+    lines.join("\n")
 }

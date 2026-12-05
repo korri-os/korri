@@ -56,6 +56,7 @@ impl SurfaceHostPermission {
             RpcRequest::InvitesNetplay(_) | RpcRequest::InvitesStreamPlay(_) | RpcRequest::InvitesDismiss(_) | RpcRequest::SavesChoose(_)
             | RpcRequest::SavesRestore(_)
             | RpcRequest::SavesCheck(_)
+            | RpcRequest::LudusaviLocations(_)
             | RpcRequest::WifiScan(_)
             | RpcRequest::WifiConnect(_)
             | RpcRequest::WifiConnectHidden(_)

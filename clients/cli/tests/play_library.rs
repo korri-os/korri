@@ -2001,3 +2001,75 @@ fn play_library_another_games_failure_does_not_block_launch_settings() {
     assert_eq!(output.status.code(), Some(2));
     assert!(!String::from_utf8_lossy(&output.stderr).contains("flinthook"));
 }
+/// ADR 0101: `library games locations` asks the local korrid for one game and
+/// shows each manifest location with its resolutions; an unresolved one keeps
+/// its placeholder and says why. A failure is the command's failure.
+#[test]
+fn play_library_game_locations_show_each_resolution() {
+    use korrid::ludusavi::*;
+    let found = RpcResponse::LudusaviLocations(LudusaviLocationsOutcome::Ok(LudusaviLocations {
+        game_id: "bomb".into(),
+        entry: Some(LudusaviEntry {
+            title: "Bomb".into(),
+            matched_by: LudusaviMatch::SteamApp { app_id: 7 },
+            cloud: [("steam".to_owned(), true)].into(),
+            locations: vec![
+                LudusaviLocation {
+                    kind: LudusaviLocationKind::File,
+                    entry: "<home>/AppData/LocalLow/Team/Bomb".into(),
+                    tags: vec!["save".into()],
+                    when: vec![LudusaviConstraint {
+                        os: Some("windows".into()),
+                        store: Some("gog".into()),
+                    }],
+                    resolved: vec![LudusaviResolution::Path {
+                        os: Os::Windows,
+                        applies: false,
+                        path: "/p/AppData/LocalLow/Team/Bomb".into(),
+                    }],
+                },
+                LudusaviLocation {
+                    kind: LudusaviLocationKind::File,
+                    entry: "<root>/userdata/<storeUserId>/7/remote".into(),
+                    tags: vec!["save".into()],
+                    when: vec![],
+                    resolved: vec![LudusaviResolution::Unresolved {
+                        os: Os::Linux,
+                        applies: true,
+                        path: "/s/userdata/<storeUserId>/7/remote".into(),
+                        placeholders: vec![LudusaviUnresolved {
+                            placeholder: "<storeUserId>".into(),
+                            reason: "no account id".into(),
+                        }],
+                    }],
+                },
+            ],
+        }),
+    }));
+    let server = Server::start(vec![found]);
+    let output = server.run(&["library", "games", "locations", "bomb"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert!(
+        matches!(&server.calls.lock().unwrap()[0], RpcRequest::LudusaviLocations(r) if r.game_id == "bomb")
+    );
+    let human = String::from_utf8_lossy(&output.stdout);
+    for line in [
+        "Ludusavi: Bomb (matched by Steam app 7)",
+        "Cloud: steam",
+        "save\t<home>/AppData/LocalLow/Team/Bomb",
+        "  proton (another store or OS): /p/AppData/LocalLow/Team/Bomb",
+        "  linux: /s/userdata/<storeUserId>/7/remote",
+        "    unresolved: <storeUserId> (no account id)",
+    ] {
+        assert!(human.contains(line), "{line}\n{human}");
+    }
+    let failed = RpcResponse::LudusaviLocations(LudusaviLocationsOutcome::Err(RpcFailure::new(
+        "LudusaviManifestUnavailable",
+        "Korri has not downloaded the Ludusavi manifest yet.",
+    )));
+    let server = Server::start(vec![failed]);
+    let output = server.run(&["library", "games", "locations", "bomb"]);
+    assert_eq!(output.status.code(), Some(1));
+    let human = String::from_utf8_lossy(&output.stdout);
+    assert!(human.contains("Ludusavi manifest"), "{human}");
+}

@@ -720,6 +720,9 @@ async fn main() {
         .unwrap_or_else(|error| panic!("recover identity switch: {error}"));
     let mode_value = std::env::var("KORRID_MODE").ok();
     let mode = Mode::parse(mode_value.as_deref()).unwrap_or_else(|error| panic!("{error}"));
+    // ADR 0101: the daemon, and only the daemon, keeps the Ludusavi
+    // manifest current. Set before any library is built.
+    korrid::ludusavi::enable_refresh();
 
     use korrid::federation::coordinator::{
         Discovery, DiscoveryInputs, DiscoveryTiming, FederationResources,

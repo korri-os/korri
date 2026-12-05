@@ -78,3 +78,44 @@ filtering, texture filter, music, effects and voice volume, and language.
   ADR 0015 and conflicts with Steam's own bubblewrap and with Proton prefixes.
 - AI changes that apply by themselves. Rejected for now: a wrong key can
   break a game's config.
+
+## Manifest slice 1 as built (2026-12-05)
+
+This slice downloads the manifest and answers one read. It adds no library
+field and no correction store.
+
+- **Copy.** korrid keeps the manifest in
+  `<storage root>/cache/.ludusavi/manifest.yaml`, and the server's `ETag`,
+  byte for byte, in `manifest.etag` beside it. The leading dot keeps the
+  folder apart from plugin cache folders (ADR 0012) and install folders
+  (ADR 0092). A new copy is written to a temporary file, indexed, and only
+  then renamed into place. A failed or invalid download keeps the last good
+  copy. korrid asks for gzip: about 2.4 MB instead of 18 MB.
+- **Refresh.** The check runs in discovery's `Enriching` phase, after the
+  artwork pass (ADR 0032, section 2), so it follows each discovery pass: at
+  start and on each rescan. Like the artwork pass's staleness rule
+  (ADR 0091), it asks again only when the copy is a day old, or when its
+  time is after the clock. The request sends `If-None-Match`; a `304` only
+  moves the copy's time forward. Only the daemon checks
+  (`ludusavi::enable_refresh` in `main.rs`); tests and tools never reach the
+  server.
+- **Index.** korrid keeps byte offsets of each entry, sorted Steam app ids
+  (`steam.id`, then `id.steamExtra`) and normalized titles. It parses one
+  entry when it is asked for. The index is built on the first read after
+  each new copy. On aka it took 0.38 s and about 6 MB for 53,625 entries;
+  parsing the whole file into YAML values took 430 MB resident, 675 MB at
+  peak.
+- **Matching.** A game's `@<namespace>:steam/<id>` provider identity
+  first, then its library title with letters and digits only, case-folded.
+  Two entries with the same id or title match neither.
+- **Placeholders.** The layout is the person's Steam engine folder
+  (`steam_engine::folder`). Under Proton, `<home>` is
+  `compatdata/<id>/pfx/drive_c/users/steamuser`. A registry key resolves to
+  the prefix's `user.reg` or `system.reg` and a section. Not resolved:
+  `<storeUserId>` (korrid never reads the engine's sign-in stores),
+  `<xdgData>` and `<xdgConfig>` (the game's environment is not known), and
+  `<osUserName>` on native Linux. A game with no Steam identity has no
+  store folders. A location whose `when` names another store is still
+  resolved, with `applies: false`.
+- **Read.** `app.ludusavi.locations` (local only, like `app.saves.history`)
+  and `korri library games locations <GAME_ID>`.

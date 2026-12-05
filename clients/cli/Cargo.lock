@@ -2677,6 +2677,7 @@ dependencies = [
  "chrono",
  "crc32fast",
  "evdev",
+ "flate2",
  "futures",
  "hex",
  "hmac 0.12.1",
