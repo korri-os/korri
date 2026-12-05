@@ -193,9 +193,22 @@ pub struct PluginLaunchOutput {
     /// Native TOML fragments merged at execution, preserving unrelated keys.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub toml_updates: Vec<ProvisionedFile>,
+    /// Native INI fragments (`[Section]` and `key=value` lines) merged at
+    /// execution, as `tomlUpdates` are: each named key changes, everything
+    /// else in the file stays, including its encoding. ADR 0102: the Unreal
+    /// adapter writes `GameUserSettings.ini` with these.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ini_updates: Vec<ProvisionedFile>,
     /// Whole folders under saveRoot, identified by stable runner-declared keys.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub save_locations: Vec<crate::saves::types::SaveLocation>,
+    /// ADR 0057: a setting the plugin could not apply as asked, by path:
+    /// skipped, or rounded to the nearest native value. The same diagnostics
+    /// `settings.validate` returns. korrid reports each error or warning
+    /// with the launch and passes none on to the next modifier. An engine
+    /// adapter (ADR 0102) knows only at compose whether it can translate.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub diagnostics: Vec<PluginSettingsDiagnostic>,
 }
 
 /// The compositor's logical output size, after transform and scaling.
@@ -222,6 +235,216 @@ pub struct PluginComposeInput {
     pub files: HashMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display: Option<PluginDisplay>,
+    /// ADR 0102: Korri's shared settings for this launch that no more
+    /// specific translator takes (today: those the runner does not declare in
+    /// `settings.describe`), as the runner's `overrides.settings` carries
+    /// them. Each value is valid for its shared path. An engine adapter
+    /// translates them into the game's native files.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub shared_settings: HashMap<String, crate::config::cascade::LaunchSettingValue>,
+    /// ADR 0102: what korrid found of the game on this device, for an engine
+    /// adapter. Absent when korrid confirms no install.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game: Option<PluginGameFacts>,
+}
+
+/// ADR 0102: the facts an engine adapter detects its engine from, and where
+/// it finds the game's config files. Plugins read no files, so korrid
+/// computes these before compose, from the game's install that discovery
+/// confirms (`ludusavi::install`). No file contents. Consumer: the Unreal
+/// adapter (`@korri:unreal`, korri-plugins).
+#[typeshare]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PluginGameFacts {
+    /// The install folder, absolute: the Ludusavi manifest's `<base>`
+    /// (`<Steam root>/steamapps/common/<installdir>`).
+    pub install: String,
+    /// Paths in `install`, relative, breadth first and by name within a
+    /// folder. A folder's path ends in `/`. At most `GAME_PATH_DEPTH` levels
+    /// and `GAME_PATH_LIMIT` entries; symlinks are listed, never followed.
+    /// The Unreal adapter detects Unreal from them (`Engine/Binaries/`,
+    /// `*/Content/Paks/*.pak`).
+    pub paths: Vec<String>,
+    /// Existing files in the locations the Ludusavi manifest names for the
+    /// game (ADR 0101), with their location's tags. The Unreal adapter finds
+    /// `GameUserSettings.ini` here.
+    pub files: Vec<PluginGameFile>,
+}
+
+#[typeshare]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PluginGameFile {
+    /// Absolute.
+    pub path: String,
+    /// The manifest location's tags as written, such as `save` or `config`
+    /// (`LudusaviLocation.tags`).
+    pub tags: Vec<String>,
+}
+
+/// Levels of `PluginGameFacts.paths` below the install folder. Unreal puts
+/// its markers four levels down (`<Project>/Binaries/Win64/*-Shipping.exe`).
+pub const GAME_PATH_DEPTH: usize = 4;
+/// Entries of `PluginGameFacts.paths`. The facts travel in the launch
+/// handoff, one argument of the game unit's command line, so they stay small.
+pub const GAME_PATH_LIMIT: usize = 256;
+const GAME_PATH_BYTES: usize = 32 * 1024;
+const GAME_FILE_LIMIT: usize = 64;
+/// Levels of files listed below a manifest location that is a folder.
+const GAME_FILE_DEPTH: usize = 3;
+
+/// One folder's entries sorted by name, without following symlinks. Names
+/// that are not UTF-8 are left out.
+fn sorted_entries(dir: &Path) -> Vec<(String, fs::FileType)> {
+    let Ok(read) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut entries: Vec<_> = read
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            Some((name, entry.file_type().ok()?))
+        })
+        .collect();
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    entries
+}
+
+/// `*` any run of characters and `?` one character, within one name.
+fn wildcard(pattern: &[u8], name: &[u8]) -> bool {
+    match (pattern.first(), name.first()) {
+        (None, None) => true,
+        (Some(b'*'), _) => {
+            wildcard(&pattern[1..], name) || (!name.is_empty() && wildcard(pattern, &name[1..]))
+        }
+        (Some(b'?'), Some(_)) => wildcard(&pattern[1..], &name[1..]),
+        (Some(p), Some(n)) if p == n => wildcard(&pattern[1..], &name[1..]),
+        _ => false,
+    }
+}
+
+/// The existing paths a manifest location names: a path, or a glob of `*`,
+/// `?` and `**` (any number of folders, up to `GAME_FILE_DEPTH`).
+fn expand(pattern: &str) -> Vec<std::path::PathBuf> {
+    let mut current = vec![std::path::PathBuf::from("/")];
+    for part in pattern.split('/').filter(|part| !part.is_empty()) {
+        let mut next = Vec::new();
+        for base in &current {
+            if part == "**" {
+                let mut level = vec![base.clone()];
+                for _ in 0..=GAME_FILE_DEPTH {
+                    next.extend(level.iter().cloned());
+                    level = level
+                        .iter()
+                        .flat_map(|dir| {
+                            sorted_entries(dir)
+                                .into_iter()
+                                .filter(|(_, kind)| kind.is_dir())
+                                .map(|(name, _)| dir.join(name))
+                                .collect::<Vec<_>>()
+                        })
+                        .collect();
+                }
+            } else if part.contains(['*', '?']) {
+                next.extend(
+                    sorted_entries(base)
+                        .into_iter()
+                        .filter(|(name, _)| wildcard(part.as_bytes(), name.as_bytes()))
+                        .map(|(name, _)| base.join(name)),
+                );
+            } else if part != "." && part != ".." {
+                next.push(base.join(part));
+            }
+        }
+        next.truncate(GAME_FILE_LIMIT * 4);
+        current = next;
+    }
+    current
+}
+
+/// ADR 0102: the facts korrid gives a launch's engine adapters, from the
+/// game's confirmed install and its manifest locations. Bounded; no file
+/// contents.
+pub(crate) fn game_facts(game: &crate::ludusavi::GameLocations) -> PluginGameFacts {
+    let mut paths = Vec::new();
+    let mut bytes = 0;
+    let mut queue = std::collections::VecDeque::from([(game.install.clone(), String::new(), 1)]);
+    'walk: while let Some((dir, prefix, depth)) = queue.pop_front() {
+        for (name, kind) in sorted_entries(&dir) {
+            let path = if kind.is_dir() {
+                format!("{prefix}{name}/")
+            } else {
+                format!("{prefix}{name}")
+            };
+            bytes += path.len();
+            if paths.len() == GAME_PATH_LIMIT || bytes > GAME_PATH_BYTES {
+                break 'walk;
+            }
+            if kind.is_dir() && depth < GAME_PATH_DEPTH {
+                queue.push_back((dir.join(&name), path.clone(), depth + 1));
+            }
+            paths.push(path);
+        }
+    }
+    let mut files: Vec<PluginGameFile> = Vec::new();
+    'locations: for (pattern, tags) in &game.locations {
+        for found in expand(pattern) {
+            let mut queue = std::collections::VecDeque::from([(found, 0)]);
+            while let Some((path, depth)) = queue.pop_front() {
+                let Ok(metadata) = fs::symlink_metadata(&path) else {
+                    continue;
+                };
+                if metadata.is_dir() && depth < GAME_FILE_DEPTH {
+                    queue.extend(
+                        sorted_entries(&path)
+                            .into_iter()
+                            .map(|(name, _)| (path.join(name), depth + 1)),
+                    );
+                } else if metadata.is_file() {
+                    let Some(text) = path.to_str() else {
+                        continue;
+                    };
+                    if let Some(known) = files.iter_mut().find(|file| file.path == text) {
+                        for tag in tags {
+                            if !known.tags.contains(tag) {
+                                known.tags.push(tag.clone());
+                            }
+                        }
+                        continue;
+                    }
+                    if files.len() == GAME_FILE_LIMIT {
+                        break 'locations;
+                    }
+                    files.push(PluginGameFile {
+                        path: text.into(),
+                        tags: tags.clone(),
+                    });
+                }
+            }
+        }
+    }
+    PluginGameFacts {
+        install: game.install.display().to_string(),
+        paths,
+        files,
+    }
+}
+
+/// Put the game facts into a prepared launch's composition, for its
+/// modifiers. Only a `plugin-prepare` command with modifiers takes them.
+pub(crate) fn add_game_facts(command: &mut [String], game: PluginGameFacts) -> Result<(), String> {
+    if command.get(1).map(String::as_str) != Some("plugin-prepare") || command.len() != 6 {
+        return Ok(());
+    }
+    let mut composition: LaunchComposition =
+        serde_json::from_str(&command[4]).map_err(|e| e.to_string())?;
+    if composition.modifiers.is_empty() {
+        return Ok(());
+    }
+    composition.game = Some(game);
+    command[4] = serde_json::to_string(&composition).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 /// Named plugin settings operations share the nested settings vocabulary.
@@ -338,6 +561,12 @@ pub struct LaunchComposition {
     /// Absent means wrapped, so a handoff without it never runs unwrapped.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub without_bubblewrap: bool,
+    /// `PluginComposeInput.sharedSettings` for every modifier of this launch.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub shared_settings: HashMap<String, crate::config::cascade::LaunchSettingValue>,
+    /// `PluginComposeInput.game`, computed by korrid before preparation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game: Option<PluginGameFacts>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -345,6 +574,8 @@ pub struct LaunchComposition {
 pub struct PersistentPreparation {
     pub settings: HashMap<String, crate::config::cascade::LaunchSettingValue>,
     pub modifiers: Vec<ResolvedLaunchModifier>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub shared_settings: HashMap<String, crate::config::cascade::LaunchSettingValue>,
 }
 
 pub fn evaluate(source: &str, input: &PluginLaunchInput) -> Result<PluginLaunchOutput, String> {
@@ -384,7 +615,7 @@ pub fn evaluate_snapshot(
         &input.save_root,
         &mut plan.save_locations,
     );
-    validate_plan(&plan, &input.account_root)?;
+    validate_plan(&plan, &input.account_root, &input.save_root)?;
     validate_save_locations(&input.save_root, &plan.save_locations)?;
     Ok(plan)
 }
@@ -437,7 +668,9 @@ fn default_launch(input: &PluginLaunchInput) -> Result<PluginLaunchOutput, Strin
         directories: Vec::new(),
         files: Vec::new(),
         toml_updates: Vec::new(),
+        ini_updates: Vec::new(),
         save_locations: Vec::new(),
+        diagnostics: Vec::new(),
     })
 }
 
@@ -529,6 +762,11 @@ pub fn prepare(
 pub(crate) struct PreparedLaunch {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) temporary_toml: Vec<super::native_config_transaction::TemporaryToml>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) temporary_ini: Vec<super::native_config_transaction::TemporaryIni>,
+    /// The plugins' own diagnostics from preparation and composition.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) warnings: Vec<super::typed_settings::LaunchWarning>,
     pub(crate) plan: PluginLaunchOutput,
     /// Exact packaged hooks contributed by the selected modifiers, in wrapping order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -539,6 +777,19 @@ pub(crate) struct PreparedLaunch {
     /// ADR 0015: the runner argv inside `plan` runs under bubblewrap. Always
     /// written, so a handoff without it is refused rather than run unwrapped.
     pub(crate) bubblewrap: bool,
+}
+
+impl PreparedLaunch {
+    /// This launch's native configuration writes, for
+    /// `native_config_transaction::Transaction`.
+    pub(crate) fn native_writes(&self) -> super::native_config_transaction::NativeWrites {
+        super::native_config_transaction::NativeWrites {
+            toml: self.plan.toml_updates.clone(),
+            temporary_toml: self.temporary_toml.clone(),
+            ini: self.plan.ini_updates.clone(),
+            temporary_ini: self.temporary_ini.clone(),
+        }
+    }
 }
 
 /// Private CLI handoff: evaluate once in the host, before journaling saves.
@@ -593,7 +844,7 @@ pub fn runner_prepare_plan(command: &[String]) -> Result<PluginLaunchOutput, Str
     let (snapshot, _) = package_snapshot(&package.join("manifest.json"), entry)?;
     let input: PluginLaunchInput = serde_json::from_str(&command[3]).map_err(|e| e.to_string())?;
     let plan = evaluate_snapshot(&snapshot, &input)?;
-    validate_plan(&plan, &input.account_root)?;
+    validate_plan(&plan, &input.account_root, &input.save_root)?;
     Ok(plan)
 }
 
@@ -644,9 +895,30 @@ pub(crate) fn declared_saves(
     }
     let input: PluginLaunchInput = serde_json::from_str(&command[3]).map_err(|e| e.to_string())?;
     let prepared: PreparedLaunch = serde_json::from_str(&command[5]).map_err(|e| e.to_string())?;
-    validate_plan(&prepared.plan, &input.account_root)?;
+    validate_plan(&prepared.plan, &input.account_root, &input.save_root)?;
     validate_save_locations(&input.save_root, &prepared.plan.save_locations)?;
     Ok(Some((input, prepared)))
+}
+
+/// A plugin's diagnostics as launch warnings, at most 64, each with the
+/// plugin's id and build.
+fn diagnostics_warnings(
+    diagnostics: Vec<PluginSettingsDiagnostic>,
+    id: &str,
+    build: &str,
+    redaction: &LaunchRedaction,
+) -> Vec<super::typed_settings::LaunchWarning> {
+    diagnostics
+        .into_iter()
+        .filter(|d| d.severity != PluginSettingsDiagnosticSeverity::Info)
+        .take(64)
+        .map(|d| super::typed_settings::LaunchWarning {
+            setting: status_text(&d.path.join("."), 200),
+            runner_id: id.into(),
+            build: build.into(),
+            message: status_text(&redaction.text(&d.message), 300),
+        })
+        .collect()
 }
 
 fn prepare_with_diagnostics(
@@ -666,8 +938,14 @@ fn prepare_with_diagnostics(
     let mut input = input.clone();
     input.display = composition.display.clone();
     let mut plan = evaluate_snapshot(&snapshot, &input)?;
+    let mut warnings = diagnostics_warnings(
+        std::mem::take(&mut plan.diagnostics),
+        &input.runner_id,
+        &package.display().to_string(),
+        &redaction,
+    );
     merge_place_values(&mut plan, composition);
-    validate_plan(&plan, &input.account_root)?;
+    validate_plan(&plan, &input.account_root, &input.save_root)?;
     redaction.add_env(plan.env.values().cloned());
     let runner_argv = std::iter::once(plan.command.clone())
         .chain(plan.args.clone())
@@ -677,7 +955,7 @@ fn prepare_with_diagnostics(
     let bubblewrap = !composition.without_bubblewrap;
     if bubblewrap {
         super::bubblewrap::wrap(&mut plan, &super::bubblewrap::korrid()?)?;
-        validate_plan(&plan, &input.account_root)?;
+        validate_plan(&plan, &input.account_root, &input.save_root)?;
     }
     // The wrapped runner stays korrid's: every modifier's argv must end with
     // it unchanged, so a modifier can put programs before it but never drop
@@ -720,6 +998,8 @@ fn prepare_with_diagnostics(
                 config: modifier.config.clone(),
                 files: manifest.files,
                 display: composition.display.clone(),
+                shared_settings: composition.shared_settings.clone(),
+                game: composition.game.clone(),
             };
             let result = crate::script::call_plugin_operation_snapshot(
                 &snapshot,
@@ -733,7 +1013,10 @@ fn prepare_with_diagnostics(
                     300,
                 )
             })?;
-            validate_plan(&output, &input.account_root)?;
+            // A modifier's native updates meet the same rules as the
+            // runner's: inside accountRoot, outside saveRoot, never also a
+            // whole-file target.
+            validate_plan(&output, &input.account_root, &input.save_root)?;
             validate_save_locations(&input.save_root, &output.save_locations)?;
             if let Some(child) = &wrapped_child {
                 if !argv(&output).ends_with(child) {
@@ -750,6 +1033,17 @@ fn prepare_with_diagnostics(
             ),
             cause: Some(crate::FailureCause::LaunchOptionNeedsSetup),
         })?;
+        warnings.extend(diagnostics_warnings(
+            std::mem::take(&mut plan.diagnostics),
+            &modifier.modifier_id,
+            &modifier
+                .manifest
+                .parent()
+                .unwrap_or(&modifier.manifest)
+                .display()
+                .to_string(),
+            &redaction,
+        ));
         crate::steam_engine::saves::declare(
             &input.runner_id,
             &input.save_root,
@@ -757,7 +1051,8 @@ fn prepare_with_diagnostics(
         );
     }
     redaction.add_env(plan.env.values().cloned());
-    let temporary_toml = if let Some(persistent) = composition.persistent.as_ref() {
+    let (temporary_toml, temporary_ini) = if let Some(persistent) = composition.persistent.as_ref()
+    {
         let mut baseline_input = input.clone();
         baseline_input
             .overrides
@@ -766,6 +1061,7 @@ fn prepare_with_diagnostics(
         let mut baseline_composition = composition.clone();
         baseline_composition.persistent = None;
         baseline_composition.modifiers = persistent.modifiers.clone();
+        baseline_composition.shared_settings = persistent.shared_settings.clone();
         let baseline = prepare_with_diagnostics(source, &baseline_input, &baseline_composition)?;
         let changes = super::native_config_transaction::changes(
             &baseline.plan.toml_updates,
@@ -776,13 +1072,20 @@ fn prepare_with_diagnostics(
                 return Err("temporary native configuration must be outside saveRoot".into());
             }
         }
+        let ini_changes = super::native_config_transaction::ini_changes(
+            &baseline.plan.ini_updates,
+            &plan.ini_updates,
+        )?;
         plan.toml_updates = baseline.plan.toml_updates;
-        changes
+        plan.ini_updates = baseline.plan.ini_updates;
+        (changes, ini_changes)
     } else {
-        Vec::new()
+        (Vec::new(), Vec::new())
     };
     Ok(PreparedLaunch {
         temporary_toml,
+        temporary_ini,
+        warnings,
         plan,
         display_change,
         runner_argv,
@@ -870,7 +1173,11 @@ pub fn validate_save_locations(
     Ok(())
 }
 
-fn validate_plan(plan: &PluginLaunchOutput, account_root: &str) -> Result<(), String> {
+fn validate_plan(
+    plan: &PluginLaunchOutput,
+    account_root: &str,
+    save_root: &str,
+) -> Result<(), String> {
     for update in &plan.toml_updates {
         super::native_toml::validate(update)?;
         super::native_toml::validate_location(Path::new(account_root), update)?;
@@ -882,6 +1189,30 @@ fn validate_plan(plan: &PluginLaunchOutput, account_root: &str) -> Result<(), St
             return Err(
                 "native TOML updates cannot share a target with whole-file replacements".into(),
             );
+        }
+    }
+    for update in &plan.ini_updates {
+        super::native_ini::validate(update)?;
+        super::native_ini::validate_location(Path::new(account_root), update)?;
+        if Path::new(&update.path).starts_with(save_root) {
+            return Err("native INI updates must be outside saveRoot".into());
+        }
+        let target = Path::new(&update.path);
+        if plan
+            .files
+            .iter()
+            .any(|file| Path::new(&file.path) == target)
+        {
+            return Err(
+                "native INI updates cannot share a target with whole-file replacements".into(),
+            );
+        }
+        if plan
+            .toml_updates
+            .iter()
+            .any(|toml| Path::new(&toml.path) == target)
+        {
+            return Err("a native file cannot take both TOML and INI updates".into());
         }
     }
     if plan.command.is_empty() || plan.command.contains('\0') {
@@ -930,14 +1261,15 @@ pub fn execute(
     let input: PluginLaunchInput = serde_json::from_str(input).map_err(|e| e.to_string())?;
     let composition: LaunchComposition =
         serde_json::from_str(composition).map_err(|e| e.to_string())?;
+    let prepared = serde_json::from_str::<PreparedLaunch>(prepared).map_err(|e| e.to_string())?;
+    let writes = prepared.native_writes();
     let PreparedLaunch {
         plan: output,
         runner_argv,
-        temporary_toml,
         bubblewrap,
         ..
-    } = serde_json::from_str::<PreparedLaunch>(prepared).map_err(|e| e.to_string())?;
-    validate_plan(&output, &input.account_root)?;
+    } = prepared;
+    validate_plan(&output, &input.account_root, &input.save_root)?;
     validate_save_locations(&input.save_root, &output.save_locations)?;
     if bubblewrap {
         super::bubblewrap::program()?;
@@ -965,16 +1297,26 @@ pub fn execute(
             "envUnset": output.env_unset, "cwd": output.cwd,
         })
     );
-    if !temporary_toml.is_empty() && unsafe { libc::getpid() } != 1 {
+    let temporary = !writes.temporary_toml.is_empty() || !writes.temporary_ini.is_empty();
+    if temporary && unsafe { libc::getpid() } != 1 {
         return Err(
             "temporary native settings require the managed game's private PID namespace".into(),
         );
     }
-    if !temporary_toml.is_empty() {
+    // Every INI target, and every temporary target, stays out of the
+    // synchronized saves, also through symlinks.
+    let outside_saves: Vec<&ProvisionedFile> = writes
+        .temporary_toml
+        .iter()
+        .map(|change| &change.effective)
+        .chain(writes.ini.iter())
+        .chain(writes.temporary_ini.iter().map(|change| &change.effective))
+        .collect();
+    if !outside_saves.is_empty() {
         match Path::new(&input.save_root).canonicalize() {
             Ok(save_root) => {
-                for change in &temporary_toml {
-                    let target = Path::new(&change.effective.path)
+                for update in outside_saves {
+                    let target = Path::new(&update.path)
                         .canonicalize()
                         .map_err(|e| e.to_string())?;
                     if target.starts_with(&save_root) {
@@ -986,10 +1328,12 @@ pub fn execute(
             Err(error) => return Err(error.to_string()),
         }
     }
-    for update in output
-        .toml_updates
+    for update in writes
+        .toml
         .iter()
-        .chain(temporary_toml.iter().map(|change| &change.effective))
+        .chain(writes.temporary_toml.iter().map(|change| &change.effective))
+        .chain(writes.ini.iter())
+        .chain(writes.temporary_ini.iter().map(|change| &change.effective))
     {
         for file in &output.files {
             let same = Path::new(&file.path) == Path::new(&update.path)
@@ -1001,7 +1345,7 @@ pub fn execute(
                     });
             if same {
                 return Err(
-                    "native TOML updates cannot share a target with whole-file replacements".into(),
+                    "native configuration updates cannot share a target with whole-file replacements".into(),
                 );
             }
         }
@@ -1022,22 +1366,16 @@ pub fn execute(
     };
     // ADR 0101: a Steam engine launch makes its native writes at the engine
     // host's launch hold, after Steam Cloud's download; every other launch
-    // makes them now. The game never starts before them.
+    // makes them now. The game never starts before them. The hold gets its
+    // own copy of the same writes: TOML and INI, persistent and one-launch.
     let native_writes = if composition.steam_engine.is_some() && unsafe { libc::getpid() } == 1 {
-        let (account_root, persistent, temporary) = (
+        let (account_root, writes) = (
             std::path::PathBuf::from(&input.account_root),
-            output.toml_updates.clone(),
-            temporary_toml.clone(),
+            writes.clone(),
         );
         NativeWrites::AtHold(crate::steam_engine::hold::LaunchHold::start(
             crate::steam_engine::hold::channel()?,
-            move || {
-                super::native_config_transaction::Transaction::begin(
-                    &account_root,
-                    &persistent,
-                    &temporary,
-                )
-            },
+            move || super::native_config_transaction::Transaction::begin(&account_root, writes),
             // As the namespace's init: end the launch, so no game starts
             // without its settings.
             || unsafe {
@@ -1047,8 +1385,7 @@ pub fn execute(
     } else {
         NativeWrites::Now(super::native_config_transaction::Transaction::begin(
             Path::new(&input.account_root),
-            &output.toml_updates,
-            &temporary_toml,
+            writes,
         )?)
     };
     for directory in &output.directories {
@@ -1104,7 +1441,7 @@ pub fn execute(
             None => (run_as_namespace_init(command)?, None),
         };
         let native_transaction = native_writes.made();
-        if !temporary_toml.is_empty() {
+        if temporary {
             // PID 1's exit would kill these orphans anyway. Reap them before
             // restoring files so no surviving game worker can rewrite them.
             unsafe {
@@ -1257,5 +1594,452 @@ mod place_merge_tests {
             ])
         );
         assert_eq!(plan.env_unset, ["REMOVE"]);
+    }
+}
+
+#[cfg(test)]
+mod modifier_ini_tests {
+    //! A modifier's `iniUpdates` take the same path as the runner's TOML:
+    //! korrid validates them, keeps one-launch values apart, and the native
+    //! transaction applies and restores them (ADR 0056, ADR 0102).
+    use super::*;
+    use serde_json::json;
+    use std::path::PathBuf;
+
+    const SECTION: &str = "[/Script/Engine.GameUserSettings]";
+
+    fn package(dir: &Path, source: &str) -> PathBuf {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(dir.join("plugin.ts"), source).unwrap();
+        fs::write(
+            dir.join("manifest.json"),
+            r#"{"entry":"plugin.ts","sources":["plugin.ts"]}"#,
+        )
+        .unwrap();
+        dir.join("plugin.ts")
+    }
+
+    fn utf16(text: &str) -> Vec<u8> {
+        let mut bytes = vec![0xff, 0xfe];
+        for unit in text.encode_utf16() {
+            bytes.extend_from_slice(&unit.to_le_bytes());
+        }
+        bytes
+    }
+
+    /// An engine adapter in miniature: it writes `bUseVSync` from the shared
+    /// setting into the first game file korrid names, and reports a warning.
+    const ADAPTER: &str = r#"
+      export const name = "engine"
+      export const title = "Engine"
+      export const handlers = {
+        "launch.compose": input => {
+          const vsync = input.sharedSettings?.video?.vsync
+          if (vsync === undefined || input.game === undefined) return input.plan
+          return { ...input.plan,
+            iniUpdates: [...(input.plan.iniUpdates ?? []), { path: input.game.files[0].path,
+              content: "[/Script/Engine.GameUserSettings]\nbUseVSync=" + (vsync ? "True" : "False") + "\n" }],
+            diagnostics: [{ code: "rounded", severity: "warning", message: "applying 50%", path: ["video", "render-scale"] }] }
+        },
+      }
+    "#;
+
+    struct Fixture {
+        _root: tempfile::TempDir,
+        account: PathBuf,
+        ini: PathBuf,
+        runner: PathBuf,
+        modifier: ResolvedLaunchModifier,
+        input: PluginLaunchInput,
+    }
+
+    fn fixture(runner_source: &str) -> Fixture {
+        let root = tempfile::tempdir().unwrap();
+        let account = root.path().join("account");
+        let ini = account.join("pfx/AppData/Local/game/Saved/SaveGames/GameUserSettings.ini");
+        fs::create_dir_all(ini.parent().unwrap()).unwrap();
+        fs::write(
+            &ini,
+            utf16(&format!(
+                "{SECTION}\r\nbUseVSync=False\r\nResolutionSizeX=1280\r\n"
+            )),
+        )
+        .unwrap();
+        let runner = package(&root.path().join("runner"), runner_source);
+        let modifier_source = package(&root.path().join("modifier"), ADAPTER);
+        let input: PluginLaunchInput = serde_json::from_value(json!({
+            "runnerId": "@test:runner/runner",
+            "program": "/bin/true",
+            "ref": "1",
+            "accountRoot": account.display().to_string(),
+            "saveRoot": account.join("saves/game").display().to_string(),
+            "cacheRoot": root.path().join("cache").display().to_string(),
+            "files": {},
+            "artifacts": {},
+        }))
+        .unwrap();
+        Fixture {
+            account,
+            ini,
+            runner,
+            modifier: ResolvedLaunchModifier {
+                modifier_id: "@test:engine/engine".into(),
+                display_change: None,
+                manifest: modifier_source.with_file_name("manifest.json"),
+                entry: "plugin.ts".into(),
+                settings: Default::default(),
+                config: Default::default(),
+            },
+            input,
+            _root: root,
+        }
+    }
+
+    impl Fixture {
+        fn composition(
+            &self,
+            shared: serde_json::Value,
+            persistent: Option<serde_json::Value>,
+        ) -> LaunchComposition {
+            LaunchComposition {
+                modifiers: vec![self.modifier.clone()],
+                without_bubblewrap: true,
+                shared_settings: serde_json::from_value(shared).unwrap(),
+                game: Some(PluginGameFacts {
+                    install: "/games/Game".into(),
+                    paths: vec!["Engine/".into()],
+                    files: vec![PluginGameFile {
+                        path: self.ini.display().to_string(),
+                        tags: vec!["save".into()],
+                    }],
+                }),
+                persistent: persistent.map(|shared| PersistentPreparation {
+                    settings: Default::default(),
+                    modifiers: vec![self.modifier.clone()],
+                    shared_settings: serde_json::from_value(shared).unwrap(),
+                }),
+                ..Default::default()
+            }
+        }
+
+        fn prepare(
+            &self,
+            composition: &LaunchComposition,
+        ) -> Result<PreparedLaunch, PrepareFailure> {
+            let command = vec![
+                "korrid".into(),
+                "plugin-prepare".into(),
+                self.runner.display().to_string(),
+                serde_json::to_string(&self.input).unwrap(),
+                serde_json::to_string(composition).unwrap(),
+                "release".into(),
+            ];
+            let command = prepare_command(&command)?;
+            Ok(serde_json::from_str(&command[5]).unwrap())
+        }
+    }
+
+    const RUNNER: &str = r#"
+      export const name = "runner"
+      export const title = "Runner"
+      export const handlers = { "launch.prepare": input => ({ command: input.program, args: [] }) }
+    "#;
+
+    #[test]
+    fn a_modifiers_ini_updates_are_applied_and_its_one_launch_values_restored() {
+        let game = fixture(RUNNER);
+        let composition = game.composition(
+            json!({"video": {"vsync": true}}),
+            Some(json!({"video": {"vsync": false}})),
+        );
+        let prepared = game.prepare(&composition).unwrap();
+        // The persistent value is a direct write; the one-launch value is a
+        // temporary change on top of it.
+        assert_eq!(prepared.plan.ini_updates.len(), 1);
+        assert!(prepared.plan.ini_updates[0]
+            .content
+            .contains("bUseVSync=False"));
+        assert_eq!(prepared.temporary_ini.len(), 1);
+        assert!(prepared.temporary_ini[0]
+            .effective
+            .content
+            .contains("bUseVSync=True"));
+        // The adapter's diagnostic is a launch warning, and the plan keeps none.
+        assert!(prepared.plan.diagnostics.is_empty());
+        assert_eq!(prepared.warnings.len(), 1);
+        assert_eq!(prepared.warnings[0].setting, "video.render-scale");
+        assert_eq!(prepared.warnings[0].runner_id, "@test:engine/engine");
+        // Preparation writes nothing.
+        assert_eq!(
+            fs::read(&game.ini).unwrap(),
+            utf16(&format!(
+                "{SECTION}\r\nbUseVSync=False\r\nResolutionSizeX=1280\r\n"
+            ))
+        );
+
+        let transaction = super::super::native_config_transaction::Transaction::begin(
+            &game.account,
+            prepared.native_writes(),
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read(&game.ini).unwrap(),
+            utf16(&format!(
+                "{SECTION}\r\nbUseVSync=True\r\nResolutionSizeX=1280\r\n"
+            ))
+        );
+        // The game's menu changes a key Korri does not set.
+        fs::write(
+            &game.ini,
+            utf16(&format!(
+                "{SECTION}\r\nbUseVSync=True\r\nResolutionSizeX=1920\r\n"
+            )),
+        )
+        .unwrap();
+        transaction.finish().unwrap();
+        assert_eq!(
+            fs::read(&game.ini).unwrap(),
+            utf16(&format!(
+                "{SECTION}\r\nbUseVSync=False\r\nResolutionSizeX=1920\r\n"
+            ))
+        );
+    }
+
+    #[test]
+    fn modifier_ini_updates_meet_the_runner_rules() {
+        let game = fixture(RUNNER);
+        for (target, reason) in [
+            (
+                game.account.join("saves/game/GameUserSettings.ini"),
+                "outside saveRoot",
+            ),
+            (
+                PathBuf::from("/etc/GameUserSettings.ini"),
+                "inside accountRoot",
+            ),
+        ] {
+            let mut composition = game.composition(json!({"video": {"vsync": true}}), None);
+            composition.game.as_mut().unwrap().files[0].path = target.display().to_string();
+            let failure = game.prepare(&composition).err().unwrap();
+            assert!(failure.message.contains(reason), "{}", failure.message);
+            assert_eq!(
+                failure.cause,
+                Some(crate::FailureCause::LaunchOptionNeedsSetup)
+            );
+        }
+        // The same file as a whole-file replacement or a TOML target.
+        for runner in [
+            RUNNER.replace("args: [] }", "args: [], files: [{ path: input.accountRoot + '/pfx/AppData/Local/game/Saved/SaveGames/GameUserSettings.ini', content: '' }] }"),
+            RUNNER.replace("args: [] }", "args: [], tomlUpdates: [{ path: input.accountRoot + '/pfx/AppData/Local/game/Saved/SaveGames/GameUserSettings.ini', content: '' }] }"),
+        ] {
+            let game = fixture(&runner);
+            let composition = game.composition(json!({"video": {"vsync": true}}), None);
+            let failure = game.prepare(&composition).err().unwrap();
+            assert!(
+                failure.message.contains("whole-file") || failure.message.contains("both TOML and INI"),
+                "{}",
+                failure.message
+            );
+        }
+    }
+
+    /// ADR 0102: a runner that translates a shared setting keeps it. korrid
+    /// gives an engine adapter only what the runner does not declare, so the
+    /// runner's own key is not overwritten.
+    #[test]
+    fn a_key_the_runner_translates_is_not_overwritten_by_an_adapter() {
+        let runner = r#"
+          export const name = "runner"
+          export const title = "Runner"
+          export const handlers = {
+            "settings.describe": () => ({ shared: ["video.vsync"], revision: "1", schema: { type: "object", properties: {} } }),
+            "launch.prepare": input => ({ command: input.program, args: [], iniUpdates: [{
+              path: input.accountRoot + "/pfx/AppData/Local/game/Saved/SaveGames/GameUserSettings.ini",
+              content: "[/Script/Engine.GameUserSettings]\nbUseVSync=" + (input.overrides.settings.video.vsync ? "True" : "False") + "\n" }] }),
+          }
+        "#;
+        let mut game = fixture(runner);
+        let mut settings = serde_json::from_value(json!({"video": {"vsync": false}})).unwrap();
+        let snapshot = crate::script::source::SourceSnapshot::plugin(runner).unwrap();
+        let check = super::super::typed_settings::validate_runner(
+            &snapshot,
+            &mut settings,
+            "@test:runner/runner",
+            "build",
+        )
+        .unwrap();
+        assert!(check.untranslated.is_empty());
+        game.input.overrides = Some(PluginLaunchOverrides {
+            settings,
+            config: None,
+        });
+        // korrid fills sharedSettings from the runner check: vsync is not in it.
+        let composition =
+            game.composition(serde_json::to_value(&check.untranslated).unwrap(), None);
+        let prepared = game.prepare(&composition).unwrap();
+        assert_eq!(prepared.plan.ini_updates.len(), 1);
+        super::super::native_config_transaction::Transaction::begin(
+            &game.account,
+            prepared.native_writes(),
+        )
+        .unwrap()
+        .finish()
+        .unwrap();
+        assert_eq!(
+            fs::read(&game.ini).unwrap(),
+            utf16(&format!(
+                "{SECTION}\r\nbUseVSync=False\r\nResolutionSizeX=1280\r\n"
+            ))
+        );
+        // A runner that does not declare it leaves it to the adapter.
+        let mut settings =
+            serde_json::from_value(json!({"video": {"vsync": true, "fps-limit": 30}})).unwrap();
+        let check = super::super::typed_settings::validate_runner(
+            &crate::script::source::SourceSnapshot::plugin(RUNNER).unwrap(),
+            &mut settings,
+            "@test:runner/runner",
+            "build",
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(&check.untranslated).unwrap(),
+            json!({"video": {"vsync": true, "fps-limit": 30}})
+        );
+    }
+
+    #[test]
+    fn game_facts_list_the_install_breadth_first_and_the_manifest_files() {
+        let root = tempfile::tempdir().unwrap();
+        let install = root.path().join("common/HOT WHEELS UNLEASHED");
+        for dir in [
+            "Engine/Binaries/ThirdParty",
+            "hotwheels/Binaries/Win64",
+            "hotwheels/Content/Paks",
+            "deep/a/b/c/d",
+        ] {
+            fs::create_dir_all(install.join(dir)).unwrap();
+        }
+        for file in [
+            "hotwheels.exe",
+            "hotwheels/Binaries/Win64/hotwheels-Win64-Shipping.exe",
+            "hotwheels/Content/Paks/pakchunk0-WindowsNoEditor.pak",
+            "deep/a/b/c/d/too-deep.txt",
+        ] {
+            fs::write(install.join(file), b"").unwrap();
+        }
+        std::os::unix::fs::symlink("/", install.join("link")).unwrap();
+        let saved = root.path().join("pfx/hotwheels/Saved");
+        fs::create_dir_all(saved.join("SaveGames")).unwrap();
+        fs::create_dir_all(saved.join("Config/WindowsNoEditor")).unwrap();
+        fs::write(saved.join("SaveGames/GameUserSettings.ini"), b"").unwrap();
+        fs::write(saved.join("SaveGames/PlayerProfile.sav"), b"").unwrap();
+        fs::write(saved.join("Config/WindowsNoEditor/Engine.ini"), b"").unwrap();
+        let facts = game_facts(&crate::ludusavi::GameLocations {
+            install: install.clone(),
+            locations: vec![
+                (
+                    saved.join("Config/WindowsNoEditor").display().to_string(),
+                    vec!["config".into()],
+                ),
+                (
+                    saved.join("Save*").display().to_string(),
+                    vec!["save".into()],
+                ),
+                (
+                    root.path().join("missing").display().to_string(),
+                    vec!["config".into()],
+                ),
+            ],
+        });
+        assert_eq!(facts.install, install.display().to_string());
+        assert_eq!(
+            &facts.paths[..5],
+            ["Engine/", "deep/", "hotwheels/", "hotwheels.exe", "link"]
+        );
+        assert!(facts
+            .paths
+            .contains(&"hotwheels/Content/Paks/pakchunk0-WindowsNoEditor.pak".to_owned()));
+        assert!(facts.paths.contains(&"deep/a/b/c/".to_owned()));
+        assert!(!facts
+            .paths
+            .iter()
+            .any(|path| path.contains("too-deep") || path.starts_with("link/")));
+        assert_eq!(
+            facts.files,
+            vec![
+                PluginGameFile {
+                    path: saved
+                        .join("Config/WindowsNoEditor/Engine.ini")
+                        .display()
+                        .to_string(),
+                    tags: vec!["config".into()],
+                },
+                PluginGameFile {
+                    path: saved
+                        .join("SaveGames/GameUserSettings.ini")
+                        .display()
+                        .to_string(),
+                    tags: vec!["save".into()],
+                },
+                PluginGameFile {
+                    path: saved
+                        .join("SaveGames/PlayerProfile.sav")
+                        .display()
+                        .to_string(),
+                    tags: vec!["save".into()],
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn game_facts_stay_within_their_bounds() {
+        let root = tempfile::tempdir().unwrap();
+        for index in 0..(GAME_PATH_LIMIT + 10) {
+            fs::write(root.path().join(format!("{index:04}.dat")), b"").unwrap();
+        }
+        let facts = game_facts(&crate::ludusavi::GameLocations {
+            install: root.path().into(),
+            locations: vec![(root.path().display().to_string(), vec!["config".into()])],
+        });
+        assert_eq!(facts.paths.len(), GAME_PATH_LIMIT);
+        assert_eq!(facts.files.len(), GAME_FILE_LIMIT);
+    }
+
+    #[test]
+    fn game_facts_reach_only_a_prepared_launch_with_modifiers() {
+        let facts = PluginGameFacts {
+            install: "/games/Game".into(),
+            paths: vec![],
+            files: vec![],
+        };
+        let with = |composition: &LaunchComposition| -> Vec<String> {
+            vec![
+                "korrid".into(),
+                "plugin-prepare".into(),
+                "/p/plugin.ts".into(),
+                "{}".into(),
+                serde_json::to_string(composition).unwrap(),
+                "release".into(),
+            ]
+        };
+        let mut bare = with(&LaunchComposition::default());
+        add_game_facts(&mut bare, facts.clone()).unwrap();
+        assert_eq!(bare, with(&LaunchComposition::default()));
+        let modified = LaunchComposition {
+            modifiers: vec![ResolvedLaunchModifier {
+                modifier_id: "@test:engine/engine".into(),
+                display_change: None,
+                manifest: "/m/manifest.json".into(),
+                entry: "plugin.ts".into(),
+                settings: Default::default(),
+                config: Default::default(),
+            }],
+            ..Default::default()
+        };
+        let mut command = with(&modified);
+        add_game_facts(&mut command, facts.clone()).unwrap();
+        let composition: LaunchComposition = serde_json::from_str(&command[4]).unwrap();
+        assert_eq!(composition.game, Some(facts));
     }
 }

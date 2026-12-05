@@ -957,7 +957,9 @@ mod tests {
             directories: vec![],
             files: vec![],
             toml_updates: vec![],
+            ini_updates: vec![],
             save_locations: vec![],
+            diagnostics: vec![],
         }
     }
 

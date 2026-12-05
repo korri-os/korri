@@ -1573,6 +1573,19 @@ export interface ProvisionedFile {
 	content: string;
 }
 
+export enum PluginSettingsDiagnosticSeverity {
+	Error = "error",
+	Warning = "warning",
+	Info = "info",
+}
+
+export interface PluginSettingsDiagnostic {
+	code: string;
+	severity: PluginSettingsDiagnosticSeverity;
+	message: string;
+	path?: string[];
+}
+
 /**
  * Legacy launch plan plus the existing provisioned files/directories.
  * Approval authorizes output; this treaty adds no path or argument policy.
@@ -1587,8 +1600,62 @@ export interface PluginLaunchOutput {
 	files?: ProvisionedFile[];
 	/** Native TOML fragments merged at execution, preserving unrelated keys. */
 	tomlUpdates?: ProvisionedFile[];
+	/**
+	 * Native INI fragments (`[Section]` and `key=value` lines) merged at
+	 * execution, as `tomlUpdates` are: each named key changes, everything
+	 * else in the file stays, including its encoding. ADR 0102: the Unreal
+	 * adapter writes `GameUserSettings.ini` with these.
+	 */
+	iniUpdates?: ProvisionedFile[];
 	/** Whole folders under saveRoot, identified by stable runner-declared keys. */
 	saveLocations?: SaveLocation[];
+	/**
+	 * ADR 0057: a setting the plugin could not apply as asked, by path:
+	 * skipped, or rounded to the nearest native value. The same diagnostics
+	 * `settings.validate` returns. korrid reports each error or warning
+	 * with the launch and passes none on to the next modifier. An engine
+	 * adapter (ADR 0102) knows only at compose whether it can translate.
+	 */
+	diagnostics?: PluginSettingsDiagnostic[];
+}
+
+export interface PluginGameFile {
+	/** Absolute. */
+	path: string;
+	/**
+	 * The manifest location's tags as written, such as `save` or `config`
+	 * (`LudusaviLocation.tags`).
+	 */
+	tags: string[];
+}
+
+/**
+ * ADR 0102: the facts an engine adapter detects its engine from, and where
+ * it finds the game's config files. Plugins read no files, so korrid
+ * computes these before compose, from the game's install that discovery
+ * confirms (`ludusavi::install`). No file contents. Consumer: the Unreal
+ * adapter (`@korri:unreal`, korri-plugins).
+ */
+export interface PluginGameFacts {
+	/**
+	 * The install folder, absolute: the Ludusavi manifest's `<base>`
+	 * (`<Steam root>/steamapps/common/<installdir>`).
+	 */
+	install: string;
+	/**
+	 * Paths in `install`, relative, breadth first and by name within a
+	 * folder. A folder's path ends in `/`. At most `GAME_PATH_DEPTH` levels
+	 * and `GAME_PATH_LIMIT` entries; symlinks are listed, never followed.
+	 * The Unreal adapter detects Unreal from them (`Engine/Binaries/`,
+	 * `*/Content/Paks/*.pak`).
+	 */
+	paths: string[];
+	/**
+	 * Existing files in the locations the Ludusavi manifest names for the
+	 * game (ADR 0101), with their location's tags. The Unreal adapter finds
+	 * `GameUserSettings.ini` here.
+	 */
+	files: PluginGameFile[];
 }
 
 /** ADR 0007 and the first launch.compose treaty. Modifiers own their settings. */
@@ -1601,6 +1668,19 @@ export interface PluginComposeInput {
 	config: ModifierConfigAppend;
 	files: Record<string, string>;
 	display?: PluginDisplay;
+	/**
+	 * ADR 0102: Korri's shared settings for this launch that no more
+	 * specific translator takes (today: those the runner does not declare in
+	 * `settings.describe`), as the runner's `overrides.settings` carries
+	 * them. Each value is valid for its shared path. An engine adapter
+	 * translates them into the game's native files.
+	 */
+	sharedSettings?: Record<string, LaunchSettingValue>;
+	/**
+	 * ADR 0102: what korrid found of the game on this device, for an engine
+	 * adapter. Absent when korrid confirms no install.
+	 */
+	game?: PluginGameFacts;
 }
 
 export interface PluginDependency {
@@ -1856,19 +1936,6 @@ export interface PluginSettingsDescribeOutput {
 	shared?: import("./settings").SharedSetting[];
 	schema: LaunchJsonValue;
 	revision: string;
-}
-
-export enum PluginSettingsDiagnosticSeverity {
-	Error = "error",
-	Warning = "warning",
-	Info = "info",
-}
-
-export interface PluginSettingsDiagnostic {
-	code: string;
-	severity: PluginSettingsDiagnosticSeverity;
-	message: string;
-	path?: string[];
 }
 
 export interface PluginSettingsRenderInput {

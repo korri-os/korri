@@ -2757,6 +2757,11 @@ impl HostSessionControl {
         };
         let prepared_plan = crate::launcher::plugin_launch::declared_saves(configured_command)
             .map_err(|message| failure("LocalRouteUnavailable", message))?;
+        // ADR 0057: a setting a runner or modifier skipped or rounded while
+        // it prepared this launch (an engine adapter knows only then).
+        if let Some((_, prepared)) = &prepared_plan {
+            warnings.extend(prepared.warnings.iter().cloned());
+        }
         let sandbox = super::systemd_unit::LaunchSandbox::new(configured_command, environment);
         let mut game_environment = environment.clone();
         if let Some(hooks) = hooks {

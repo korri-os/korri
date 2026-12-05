@@ -427,6 +427,88 @@ pub fn locations(
     })
 }
 
+/// ADR 0102: what an engine adapter may know of a game on this device: its
+/// install folder, which discovery confirms ([`install`]), and the
+/// manifest's file locations that apply to it, resolved in that install.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GameLocations {
+    /// `<base>`: `<Steam root>/steamapps/common/<installdir>`.
+    pub install: PathBuf,
+    /// Each applying file location's resolved path (still a glob when the
+    /// manifest's key is one) and its tags as written.
+    pub locations: Vec<(String, Vec<String>)>,
+}
+
+/// The [`GameLocations`] of `game_id`, or `None` when korrid confirms no
+/// Steam install of it. Without a manifest copy, or with no entry for the
+/// game, the install still counts and `locations` is empty.
+pub fn game_locations(
+    store: &ManifestStore,
+    library: &crate::config::ConfigSnapshot,
+    registry: &crate::plugin::PluginRegistry,
+    private_root: &Path,
+    account_root: &Path,
+    game_id: &str,
+) -> Option<GameLocations> {
+    let item = library.library.get(game_id)?;
+    let (identity, plugin, app_id) =
+        item.releases
+            .iter()
+            .find_map(|release| match release.identity.as_ref()? {
+                LibraryIdentity::Provider { value } => {
+                    let (plugin, _) = value.split_once('/')?;
+                    Some((value.as_str(), plugin, steam_app_id(value)?))
+                }
+                _ => None,
+            })?;
+    let origins = crate::discovery::reconcile::location_origins(private_root, identity).ok()?;
+    let discovered = install::Discovered {
+        library,
+        origins: &origins,
+        registry,
+    };
+    let confirmed = install::find(&discovered, account_root, identity, plugin, app_id).ok()?;
+    let base = confirmed
+        .steam_root
+        .join("steamapps/common")
+        .join(&confirmed.install_dir);
+    let found = store.index().ok().and_then(|index| {
+        index
+            .by_steam_app(app_id)
+            .ok()
+            .flatten()
+            .or_else(|| index.by_title(item.title.as_deref()?).ok().flatten())
+    });
+    let steam = SteamGame {
+        app_id,
+        install: Ok(confirmed),
+    };
+    let locations = found
+        .map(|found| resolve::entry(found, Some(&steam)).locations)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|location| location.kind == LudusaviLocationKind::File)
+        .flat_map(|location| {
+            location
+                .resolved
+                .into_iter()
+                .filter_map(move |resolution| match resolution {
+                    LudusaviResolution::Path {
+                        applies: true,
+                        path,
+                        ..
+                    } => Some((path, location.tags.clone())),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    Some(GameLocations {
+        install: base,
+        locations,
+    })
+}
+
 /// The app id of a Steam provider identity, `@<namespace>:steam/<id>`.
 pub fn steam_app_id(identity: &str) -> Option<u32> {
     let (plugin, reference) = identity.split_once('/')?;

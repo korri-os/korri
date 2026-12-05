@@ -221,14 +221,14 @@ fn inspect_route(
         )
         .map_err(error)?;
     }
-    let mut warnings = super::typed_settings::validate_runner(
+    let runner_check = super::typed_settings::validate_runner(
         &source,
         &mut folded.settings,
         &route.runner_id,
         &build,
     )
-    .map_err(because(LaunchSettingsInvalid))?
-    .warnings;
+    .map_err(because(LaunchSettingsInvalid))?;
+    let mut warnings = runner_check.warnings;
     warnings.extend(resolved.notices.iter().filter_map(|notice| match notice {
         crate::launch_settings::LaunchNotice::SettingSkipped { path, message, .. } => {
             let (setting, id) = match path {
@@ -330,6 +330,7 @@ fn inspect_route(
         args: resolved.args.clone(),
         cwd: resolved.cwd.clone(),
         without_bubblewrap: !super::bubblewrap::wraps(Some(&route.runner_id), resolved.bubblewrap),
+        shared_settings: runner_check.untranslated,
         ..Default::default()
     };
     let resolve_modifiers = |records: &mut crate::config::modifiers::ModifierConfigs,
@@ -382,7 +383,7 @@ fn inspect_route(
     }) {
         let mut persistent = crate::launch_settings::resolve_launch(snapshot, route, None, None)
             .map_err(|e| because(LaunchSettingsInvalid)(e.to_string()))?;
-        super::typed_settings::validate_runner(
+        let persistent_check = super::typed_settings::validate_runner(
             &source,
             &mut persistent.runner.settings,
             &route.runner_id,
@@ -392,6 +393,7 @@ fn inspect_route(
         composition.persistent = Some(PersistentPreparation {
             settings: persistent.runner.settings,
             modifiers: resolve_modifiers(&mut persistent.modifiers, &mut Vec::new())?,
+            shared_settings: persistent_check.untranslated,
         });
     }
     let service_id = crate::launch_settings::resolution::SUNSHINE;

@@ -1365,3 +1365,50 @@ fn the_request_and_answer_keep_their_wire_names() {
         .unwrap();
     assert_eq!(registry["resolved"][0]["_tag"], "registry");
 }
+
+/// ADR 0102: an engine adapter's facts come only from a confirmed install.
+#[test]
+fn game_locations_name_the_confirmed_install_and_the_applying_file_locations() {
+    let account = Account::new();
+    let folder = tempfile::tempdir().unwrap();
+    let store = ManifestStore::at(folder.path().into(), None);
+    let snapshot = library(DEVICE, LIBRARY);
+    let of = |game: &str| {
+        game_locations(
+            &store,
+            &snapshot,
+            &account.registry,
+            &account.private,
+            &account.root,
+            game,
+        )
+    };
+    let base = account.path("steam-engine/steam/steamapps/common/AlphaRacerLocal");
+    // Without a manifest copy the install still counts.
+    assert_eq!(
+        of("alpha-racer"),
+        Some(GameLocations {
+            install: PathBuf::from(&base),
+            locations: vec![],
+        })
+    );
+    std::fs::write(store.manifest_path(), FIXTURE).unwrap();
+    let found = of("alpha-racer").unwrap();
+    assert_eq!(found.install, PathBuf::from(&base));
+    let saves = account
+        .engine_prefix("100/pfx/drive_c/users/steamuser/AppData/Local/alpha/Saved/SaveGames");
+    assert!(found.locations.contains(&(saves, vec!["save".to_owned()])));
+    assert!(found.locations.contains(&(
+        format!("{base}/AlphaRacerLocal.cfg"),
+        vec!["config".to_owned()]
+    )));
+    // Registry keys and unresolved placeholders are not files here.
+    assert!(found
+        .locations
+        .iter()
+        .all(|(path, _)| path.starts_with('/') && !path.contains('<')));
+    // Delta Drive has no appmanifest here; Gamma has no Steam identity.
+    assert_eq!(of("delta-drive"), None);
+    assert_eq!(of("gamma-goty"), None);
+    assert_eq!(of("no-such-game"), None);
+}

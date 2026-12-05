@@ -1,6 +1,7 @@
 pub mod bubblewrap;
 pub mod linux_plugin;
-mod native_config_transaction;
+pub(crate) mod native_config_transaction;
+mod native_ini;
 mod native_toml;
 pub mod plugin_launch;
 pub(crate) mod redaction;

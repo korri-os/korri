@@ -91,14 +91,36 @@ pub(super) fn validate_location(account: &Path, update: &ProvisionedFile) -> Res
     Ok(())
 }
 
-fn checked_file(account: &Path, path: &Path) -> Result<fs::File, String> {
-    validate_location(
-        account,
-        &ProvisionedFile {
-            path: path.display().to_string(),
-            content: String::new(),
-        },
-    )?;
+/// How one native format reads and writes its files. The checks are the
+/// same for every format; only the names in messages, and whether a backup
+/// stays beside the file, differ.
+#[derive(Clone, Copy)]
+pub(super) struct NativeFile {
+    pub label: &'static str,
+    /// A `.bak` copy of each replaced version beside the file. INI targets
+    /// can sit in a cloud-synchronized save folder (Hot Wheels keeps
+    /// `GameUserSettings.ini` in `SaveGames/`), so INI writes keep none.
+    pub backup: bool,
+}
+
+pub(super) const TOML: NativeFile = NativeFile {
+    label: "TOML",
+    backup: true,
+};
+
+fn checked_file(account: &Path, path: &Path, kind: NativeFile) -> Result<fs::File, String> {
+    let label = kind.label;
+    if !account.is_absolute()
+        || !path.starts_with(account)
+        || path == account
+        || path
+            .components()
+            .any(|part| matches!(part, std::path::Component::ParentDir))
+    {
+        return Err(format!(
+            "native {label} updates must stay inside accountRoot"
+        ));
+    }
     let file = fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -106,28 +128,45 @@ fn checked_file(account: &Path, path: &Path) -> Result<fs::File, String> {
         .map_err(|e| e.to_string())?;
     let metadata = file.metadata().map_err(|e| e.to_string())?;
     if !metadata.is_file() {
-        return Err("native TOML updates require an existing regular file, not a symlink".into());
+        return Err(format!(
+            "native {label} updates require an existing regular file, not a symlink"
+        ));
     }
     let root = account.canonicalize().map_err(|e| e.to_string())?;
     let canonical = path.canonicalize().map_err(|e| e.to_string())?;
     if canonical == root || !canonical.starts_with(root) {
-        return Err("native TOML update resolves outside accountRoot".into());
+        return Err(format!(
+            "native {label} update resolves outside accountRoot"
+        ));
     }
     if metadata.uid() != unsafe { libc::geteuid() } {
-        return Err("native TOML file must be owned by the runtime user".into());
+        return Err(format!(
+            "native {label} file must be owned by the runtime user"
+        ));
     }
     Ok(file)
 }
-pub(super) fn read_checked(account: &Path, path: &Path) -> Result<String, String> {
-    let file = checked_file(account, path)?;
-    let mut text = String::new();
+pub(super) fn read_checked_bytes(
+    account: &Path,
+    path: &Path,
+    kind: NativeFile,
+) -> Result<Vec<u8>, String> {
+    let file = checked_file(account, path, kind)?;
+    let mut bytes = Vec::new();
     file.take(MAX_NATIVE_BYTES + 1)
-        .read_to_string(&mut text)
+        .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
-    if text.len() as u64 > MAX_NATIVE_BYTES {
-        return Err("native TOML file exceeds the 1 MiB limit".into());
+    if bytes.len() as u64 > MAX_NATIVE_BYTES {
+        return Err(format!(
+            "native {} file exceeds the 1 MiB limit",
+            kind.label
+        ));
     }
-    Ok(text)
+    Ok(bytes)
+}
+pub(super) fn read_checked(account: &Path, path: &Path) -> Result<String, String> {
+    String::from_utf8(read_checked_bytes(account, path, TOML)?)
+        .map_err(|_| "native TOML file is not UTF-8".to_owned())
 }
 pub(super) fn apply(account: &Path, update: &ProvisionedFile) -> Result<(), String> {
     validate(update)?;
@@ -147,12 +186,12 @@ pub(super) fn apply(account: &Path, update: &ProvisionedFile) -> Result<(), Stri
 
 // Keep the file's readable metadata, including POSIX ACLs. A parent directory's
 // newly inherited ACL must not grant access the original file did not grant.
-fn copy_metadata(source: &fs::File, target: &fs::File) -> Result<(), String> {
+fn copy_metadata(source: &fs::File, target: &fs::File, label: &str) -> Result<(), String> {
     let source_meta = source.metadata().map_err(|e| e.to_string())?;
     if target.metadata().map_err(|e| e.to_string())?.gid() != source_meta.gid()
         && unsafe { libc::fchown(target.as_raw_fd(), u32::MAX, source_meta.gid()) } != 0
     {
-        return Err("cannot preserve the native TOML file group".into());
+        return Err(format!("cannot preserve the native {label} file group"));
     }
     target
         .set_permissions(source_meta.permissions())
@@ -162,7 +201,7 @@ fn copy_metadata(source: &fs::File, target: &fs::File) -> Result<(), String> {
         let bytes = source
             .get_xattr(&name)
             .map_err(|e| e.to_string())?
-            .ok_or("native TOML attributes changed during preparation")?;
+            .ok_or_else(|| format!("native {label} attributes changed during preparation"))?;
         attributes.insert(name, bytes);
     }
     for name in target.list_xattr().map_err(|e| e.to_string())? {
@@ -189,18 +228,32 @@ pub(super) fn write_checked(
     original: &str,
     updated: &str,
 ) -> Result<(), String> {
-    let source = checked_file(account, path)?;
+    write_checked_bytes(account, path, original.as_bytes(), updated.as_bytes(), TOML)
+}
+
+pub(super) fn write_checked_bytes(
+    account: &Path,
+    path: &Path,
+    original: &[u8],
+    updated: &[u8],
+    kind: NativeFile,
+) -> Result<(), String> {
+    let label = kind.label;
+    let source = checked_file(account, path, kind)?;
     let metadata = source.metadata().map_err(|e| e.to_string())?;
     if updated.len() as u64 > MAX_NATIVE_BYTES {
-        return Err("native TOML update exceeds the 1 MiB limit".into());
+        return Err(format!("native {label} update exceeds the 1 MiB limit"));
     }
     if updated == original {
         return Ok(());
     }
-    let parent = path.parent().ok_or("native TOML file has no parent")?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| format!("native {label} file has no parent"))?;
     let suffix = format!("{:016x}", rand::random::<u64>());
-    let temporary = parent.join(format!(".korri-toml-{suffix}.tmp"));
-    let backup = parent.join(format!(".korri-toml-{suffix}.bak"));
+    let stem = label.to_ascii_lowercase();
+    let temporary = parent.join(format!(".korri-{stem}-{suffix}.tmp"));
+    let backup = parent.join(format!(".korri-{stem}-{suffix}.bak"));
     let result = (|| -> Result<(), String> {
         let mut output = fs::OpenOptions::new()
             .create_new(true)
@@ -208,31 +261,29 @@ pub(super) fn write_checked(
             .mode(0o600)
             .open(&temporary)
             .map_err(|e| e.to_string())?;
-        output
-            .write_all(updated.as_bytes())
-            .map_err(|e| e.to_string())?;
-        copy_metadata(&source, &output)?;
+        output.write_all(updated).map_err(|e| e.to_string())?;
+        copy_metadata(&source, &output, label)?;
         output.sync_all().map_err(|e| e.to_string())?;
-        let mut saved = fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .mode(0o600)
-            .open(&backup)
-            .map_err(|e| e.to_string())?;
-        saved
-            .write_all(original.as_bytes())
-            .map_err(|e| e.to_string())?;
-        copy_metadata(&source, &saved)?;
-        saved.sync_all().map_err(|e| e.to_string())?;
+        if kind.backup {
+            let mut saved = fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .mode(0o600)
+                .open(&backup)
+                .map_err(|e| e.to_string())?;
+            saved.write_all(original).map_err(|e| e.to_string())?;
+            copy_metadata(&source, &saved, label)?;
+            saved.sync_all().map_err(|e| e.to_string())?;
+        }
         let current = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
         if !current.is_file()
             || current.dev() != metadata.dev()
             || current.ino() != metadata.ino()
             || current.ctime() != metadata.ctime()
             || current.ctime_nsec() != metadata.ctime_nsec()
-            || read_checked(account, path)? != original
+            || read_checked_bytes(account, path, kind)? != original
         {
-            return Err("native TOML file changed during preparation".into());
+            return Err(format!("native {label} file changed during preparation"));
         }
         fs::rename(&temporary, path).map_err(|e| e.to_string())?;
         fs::File::open(parent)

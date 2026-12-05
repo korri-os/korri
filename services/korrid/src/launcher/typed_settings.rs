@@ -26,6 +26,10 @@ pub struct LaunchWarning {
 pub struct SettingsCheck {
     pub warnings: Vec<LaunchWarning>,
     pub skipped: Vec<(String, String)>,
+    /// Valid shared values the runner does not translate, as a nested tree.
+    /// They reach the launch's engine adapters (ADR 0102); only a runner
+    /// check fills this.
+    pub untranslated: HashMap<String, LaunchSettingValue>,
 }
 
 /// Validate the resolved nested tree and remove only error paths. Warnings do
@@ -101,7 +105,26 @@ fn validate_with_description(
                 .then(|| "plugin-only settings belong under plugin".to_owned())
         } else {
             match korri_settings_treaty::SharedSetting::from_path(&path) {
+                // ADR 0102: the most specific translator of a shared setting
+                // wins: the game's settings map, then the runner, then an
+                // engine adapter. This is the one place that decides it.
+                // A value the runner declares stays with the runner, so an
+                // adapter never sees it. Settings maps do not exist yet
+                // (ADR 0101); when one translates a key, it is removed here
+                // too.
                 Some(setting) if !description.shared.contains(&setting) => {
+                    if crate::launch_settings::store::validate_property(
+                        &setting.property(),
+                        &serde_json::to_value(&value).map_err(|e| e.to_string())?,
+                    )
+                    .is_ok()
+                    {
+                        crate::config::cascade::set_leaf(
+                            &mut check.untranslated,
+                            &path,
+                            Some(value.clone()),
+                        );
+                    }
                     Some(format!("not supported by {id}"))
                 }
                 Some(setting) => crate::launch_settings::store::validate_property(

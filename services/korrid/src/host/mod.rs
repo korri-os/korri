@@ -683,6 +683,44 @@ impl HostRuntime {
         self.library_discovery.as_ref()
     }
 
+    /// ADR 0102: give a launch's modifiers the game's install facts, when
+    /// discovery confirms a Steam install of it (`ludusavi::game_locations`).
+    /// A launch without modifiers, or a game without one, gets none.
+    fn add_game_facts(
+        &self,
+        command: &mut [String],
+        root: &std::path::Path,
+        snapshot: &crate::config::ConfigSnapshot,
+        registry: &crate::plugin::PluginRegistry,
+        game_id: &str,
+        owner: &str,
+    ) -> Result<(), RpcFailure> {
+        if !crate::launcher::plugin_launch::has_modifiers(command) {
+            return Ok(());
+        }
+        let Some(discovery) = self.library_discovery() else {
+            return Ok(());
+        };
+        let Ok(account) = crate::saves::account_root(root, owner) else {
+            return Ok(());
+        };
+        let Some(game) = crate::ludusavi::game_locations(
+            discovery.ludusavi(),
+            snapshot,
+            registry,
+            &self.private_state_root,
+            &account,
+            game_id,
+        ) else {
+            return Ok(());
+        };
+        crate::launcher::plugin_launch::add_game_facts(
+            command,
+            crate::launcher::plugin_launch::game_facts(&game),
+        )
+        .map_err(dynamic_failure)
+    }
+
     /// Reports this host's current readiness as a federation source. The
     /// host answers only for its own device key; a request naming another
     /// device fails so a brain can never attribute one host's readiness to
@@ -1017,6 +1055,14 @@ impl HostRuntime {
             )
             .map_err(crate::game_routes::launch_failure)?;
             self.netplay_launch_input(&mut launch.command, None)?;
+            self.add_game_facts(
+                &mut launch.command,
+                root,
+                &snapshot,
+                &registry,
+                game_id,
+                &owner,
+            )?;
             Ok::<_, RpcFailure>(launch)
         })?;
         let build = registry

@@ -1,6 +1,15 @@
-//! Durable one-launch TOML recovery, using the native writer's before/after bytes.
-//! Receipts belong to accountRoot and are never sent to a plugin or put in argv.
-use super::{native_toml, ProvisionedFile};
+//! Durable one-launch TOML and INI recovery, using the native writer's
+//! before/after text. Receipts belong to accountRoot and are never sent to a
+//! plugin or put in argv.
+//!
+//! A launch's native writes run in two steps that a caller can separate:
+//! [`Transaction::prepare`] recovers what an earlier launch left and takes
+//! this launch's leases, and [`Transaction::apply`] writes. [`Transaction::restore`]
+//! puts one-launch values back. Every runner calls [`Transaction::begin`]
+//! (both steps) before the game starts and [`Transaction::finish`] after it
+//! ends; a Steam Cloud game applies after Steam's launch download and
+//! restores before its exit upload (ADR 0101).
+use super::{native_ini, native_toml, ProvisionedFile};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -21,14 +30,50 @@ const MAX_RECEIPT_BYTES: u64 = 16 * 1024 * 1024;
 /// Counterfactual effects from the same callback and display, not a second key map.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct TemporaryToml {
+pub(crate) struct TemporaryToml {
     pub persistent: ProvisionedFile,
     pub effective: ProvisionedFile,
+}
+
+/// The INI form of [`TemporaryToml`]: each side is one merged fragment.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TemporaryIni {
+    pub persistent: ProvisionedFile,
+    pub effective: ProvisionedFile,
+}
+
+/// Every native configuration write of one launch: the persistent
+/// fragments of the plan, then the one-launch changes on top of them.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct NativeWrites {
+    pub toml: Vec<ProvisionedFile>,
+    pub temporary_toml: Vec<TemporaryToml>,
+    pub ini: Vec<ProvisionedFile>,
+    pub temporary_ini: Vec<TemporaryIni>,
+}
+
+/// The format of a receipt's text. A receipt without one is TOML, as every
+/// receipt was before INI.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum Format {
+    #[default]
+    Toml,
+    Ini,
+}
+
+impl Format {
+    fn is_toml(&self) -> bool {
+        *self == Format::Toml
+    }
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Receipt {
+    #[serde(default, skip_serializing_if = "Format::is_toml")]
+    format: Format,
     original: ProvisionedFile,
     applied: ProvisionedFile,
 }
@@ -38,9 +83,11 @@ struct Lease {
     receipt: PathBuf,
 }
 
-pub(super) struct Transaction {
+pub(crate) struct Transaction {
     account: PathBuf,
+    writes: NativeWrites,
     leases: Vec<Lease>,
+    applied: bool,
     finished: bool,
 }
 
@@ -205,6 +252,38 @@ pub(super) fn changes(
     Ok(result)
 }
 
+/// The INI form of [`changes`]: each target's persistent and effective
+/// fragments, merged in effect order, where any key differs.
+pub(super) fn ini_changes(
+    persistent: &[ProvisionedFile],
+    effective: &[ProvisionedFile],
+) -> Result<Vec<TemporaryIni>, String> {
+    let before = native_ini::grouped(persistent)?;
+    let after = native_ini::grouped(effective)?;
+    let mut result = Vec::new();
+    let empty = Vec::new();
+    for path in before.keys().chain(after.keys()).collect::<BTreeSet<_>>() {
+        if before.contains_key(path) && !after.contains_key(path) {
+            return Err("one-launch native effects must retain their file targets; use an empty INI fragment when clearing settings".into());
+        }
+        let a = before.get(path).unwrap_or(&empty);
+        let b = after.get(path).unwrap_or(&empty);
+        if !native_ini::differences(a, b).is_empty() {
+            result.push(TemporaryIni {
+                persistent: ProvisionedFile {
+                    path: path.clone(),
+                    content: native_ini::render(a),
+                },
+                effective: ProvisionedFile {
+                    path: path.clone(),
+                    content: native_ini::render(b),
+                },
+            });
+        }
+    }
+    Ok(result)
+}
+
 fn directory(account: &Path, create: bool) -> Result<Option<PathBuf>, String> {
     let path = account.join(DIRECTORY);
     match fs::symlink_metadata(&path) {
@@ -345,31 +424,43 @@ fn recover(account: &Path, lease: &Lease) -> Result<(), String> {
     if path.canonicalize().map_err(|e| e.to_string())? != path {
         return Err("native recovery target changed identity".into());
     }
-    let current = native_toml::read_checked(&account, path)?;
-    let restored = restore_text(
-        &receipt.original.content,
-        &receipt.applied.content,
-        &current,
-    )?;
-    native_toml::write_checked(&account, path, &current, &restored)?;
+    match receipt.format {
+        Format::Toml => {
+            let current = native_toml::read_checked(&account, path)?;
+            let restored = restore_text(
+                &receipt.original.content,
+                &receipt.applied.content,
+                &current,
+            )?;
+            native_toml::write_checked(&account, path, &current, &restored)?;
+        }
+        Format::Ini => {
+            let (bytes, current) = native_ini::read_checked(&account, path)?;
+            let restored = native_ini::restore(
+                &receipt.original.content,
+                &receipt.applied.content,
+                &current,
+            );
+            native_ini::write_checked(&account, path, &bytes, &restored)?;
+        }
+    }
     fs::remove_file(&lease.receipt).map_err(|e| e.to_string())?;
     sync_dir(lease.receipt.parent().unwrap())
 }
 
 impl Transaction {
-    pub fn begin(
-        account: &Path,
-        persistent: &[ProvisionedFile],
-        temporary: &[TemporaryToml],
-    ) -> Result<Self, String> {
+    /// Validate, recover every receipt an earlier launch left under
+    /// `account`, and take a lease on each of this launch's targets. Writes
+    /// nothing of this launch.
+    pub(crate) fn prepare(account: &Path, writes: NativeWrites) -> Result<Self, String> {
         if !account.is_absolute() {
             return Err("accountRoot must be absolute".into());
         }
-        for update in persistent {
+        for update in &writes.toml {
             native_toml::validate(update)?;
             native_toml::validate_location(account, update)?;
         }
-        for change in temporary {
+        for change in &writes.temporary_toml {
             if change.persistent.path != change.effective.path {
                 return Err("temporary native file target changed".into());
             }
@@ -377,9 +468,37 @@ impl Transaction {
             native_toml::validate(&change.effective)?;
             native_toml::validate_location(account, &change.effective)?;
         }
+        for update in &writes.ini {
+            native_ini::validate(update)?;
+            native_ini::validate_location(account, update)?;
+        }
+        for change in &writes.temporary_ini {
+            if change.persistent.path != change.effective.path {
+                return Err("temporary native file target changed".into());
+            }
+            native_ini::validate(&change.persistent)?;
+            native_ini::validate(&change.effective)?;
+            native_ini::validate_location(account, &change.effective)?;
+        }
+        let toml_targets: BTreeSet<&str> = writes
+            .toml
+            .iter()
+            .chain(writes.temporary_toml.iter().map(|change| &change.effective))
+            .map(|update| update.path.as_str())
+            .collect();
+        if writes
+            .ini
+            .iter()
+            .chain(writes.temporary_ini.iter().map(|change| &change.effective))
+            .any(|update| toml_targets.contains(update.path.as_str()))
+        {
+            return Err("a native file cannot take both TOML and INI updates".into());
+        }
         let mut transaction = Self {
             account: account.into(),
+            writes,
             leases: Vec::new(),
+            applied: false,
             finished: false,
         };
         // Recovery also runs when this launch authors no settings at all.
@@ -401,15 +520,20 @@ impl Transaction {
                 }
             }
         }
-        if persistent.is_empty() && temporary.is_empty() {
+        let writes = &transaction.writes;
+        let updates: Vec<&ProvisionedFile> = writes
+            .toml
+            .iter()
+            .chain(writes.temporary_toml.iter().map(|change| &change.effective))
+            .chain(writes.ini.iter())
+            .chain(writes.temporary_ini.iter().map(|change| &change.effective))
+            .collect();
+        if updates.is_empty() {
             return Ok(transaction);
         }
         let dir = directory(account, true)?.unwrap();
         let mut targets = BTreeMap::new();
-        for update in persistent
-            .iter()
-            .chain(temporary.iter().map(|change| &change.effective))
-        {
+        for update in updates {
             targets.insert(key(account, update)?, update.path.clone());
         }
         for name in targets.keys() {
@@ -418,15 +542,25 @@ impl Transaction {
             recover(account, &lease)?;
             transaction.leases.push(lease);
         }
-        for update in persistent {
+        Ok(transaction)
+    }
+
+    /// Write this launch's values: persistent fragments directly, one-launch
+    /// changes with a durable receipt first. Applies once.
+    pub(crate) fn apply(&mut self) -> Result<(), String> {
+        if self.applied {
+            return Err("this launch's native configuration is already applied".into());
+        }
+        self.applied = true;
+        let account = self.account.clone();
+        let account = account.as_path();
+        for update in &self.writes.toml {
             native_toml::apply(account, update)?;
         }
-        for change in temporary {
-            if change.persistent.path != change.effective.path {
-                return Err("temporary native file target changed".into());
-            }
-            native_toml::validate(&change.persistent)?;
-            native_toml::validate(&change.effective)?;
+        for update in &self.writes.ini {
+            native_ini::apply(account, update)?;
+        }
+        for change in &self.writes.temporary_toml {
             let path = Path::new(&change.effective.path);
             let original = native_toml::read_checked(account, path)?;
             let mut applied = document(&original)?;
@@ -441,36 +575,81 @@ impl Transaction {
             if applied == original {
                 continue;
             }
-            let name = key(account, &change.effective)?;
-            let lease = transaction
-                .leases
-                .iter()
-                .find(|l| l.receipt.file_stem().and_then(|s| s.to_str()) == Some(&name))
-                .unwrap();
-            let canonical = path
-                .canonicalize()
-                .map_err(|e| e.to_string())?
-                .into_os_string()
-                .into_string()
-                .map_err(|_| "native configuration path must be UTF-8")?;
-            write_receipt(
-                &lease.receipt,
-                &Receipt {
-                    original: ProvisionedFile {
-                        path: canonical.clone(),
-                        content: original.clone(),
-                    },
-                    applied: ProvisionedFile {
-                        path: canonical,
-                        content: applied.clone(),
-                    },
-                },
-            )?;
+            self.write_receipt(Format::Toml, &change.effective, &original, &applied)?;
             native_toml::write_checked(account, path, &original, &applied)?;
         }
+        for change in &self.writes.temporary_ini {
+            let path = Path::new(&change.effective.path);
+            let (bytes, original) = native_ini::read_checked(account, path)?;
+            let mut applied = original.clone();
+            let before = native_ini::grouped(std::slice::from_ref(&change.persistent))?;
+            let after = native_ini::grouped(std::slice::from_ref(&change.effective))?;
+            let empty = Vec::new();
+            let before = before.values().next().unwrap_or(&empty);
+            let after = after.values().next().unwrap_or(&empty);
+            for (section, key, value) in native_ini::differences(before, after) {
+                applied.set(&section, &key, value.as_deref());
+            }
+            if applied == original {
+                continue;
+            }
+            self.write_receipt(
+                Format::Ini,
+                &change.effective,
+                &original.text(),
+                &applied.text(),
+            )?;
+            native_ini::write_checked(account, path, &bytes, &applied)?;
+        }
+        Ok(())
+    }
+
+    fn write_receipt(
+        &self,
+        format: Format,
+        target: &ProvisionedFile,
+        original: &str,
+        applied: &str,
+    ) -> Result<(), String> {
+        let name = key(&self.account, target)?;
+        let lease = self
+            .leases
+            .iter()
+            .find(|l| l.receipt.file_stem().and_then(|s| s.to_str()) == Some(&name))
+            .ok_or("native configuration target has no lease")?;
+        let canonical = Path::new(&target.path)
+            .canonicalize()
+            .map_err(|e| e.to_string())?
+            .into_os_string()
+            .into_string()
+            .map_err(|_| "native configuration path must be UTF-8")?;
+        write_receipt(
+            &lease.receipt,
+            &Receipt {
+                format,
+                original: ProvisionedFile {
+                    path: canonical.clone(),
+                    content: original.into(),
+                },
+                applied: ProvisionedFile {
+                    path: canonical,
+                    content: applied.into(),
+                },
+            },
+        )
+    }
+
+    /// [`Transaction::prepare`], then [`Transaction::apply`]. A failed write
+    /// restores what this launch already wrote.
+    pub(crate) fn begin(account: &Path, writes: NativeWrites) -> Result<Self, String> {
+        let mut transaction = Self::prepare(account, writes)?;
+        transaction.apply()?;
         Ok(transaction)
     }
-    fn restore(&self) -> Result<(), String> {
+
+    /// Put back each one-launch value that still holds what this launch
+    /// wrote. Later edits survive. The leases stay held until `finish`.
+    pub(crate) fn restore(&self) -> Result<(), String> {
         let mut first = None;
         for lease in &self.leases {
             if let Err(error) = recover(&self.account, lease) {
@@ -479,7 +658,9 @@ impl Transaction {
         }
         first.map_or(Ok(()), Err)
     }
-    pub fn finish(mut self) -> Result<(), String> {
+
+    /// Restore and release the leases.
+    pub(crate) fn finish(mut self) -> Result<(), String> {
         let result = self.restore();
         self.finished = true;
         result
@@ -504,6 +685,13 @@ mod tests {
             content: content.into(),
         }
     }
+    fn toml(persistent: &[ProvisionedFile], temporary: &[TemporaryToml]) -> NativeWrites {
+        NativeWrites {
+            toml: persistent.to_vec(),
+            temporary_toml: temporary.to_vec(),
+            ..Default::default()
+        }
+    }
     #[test]
     fn a_temporary_nan_restores_like_other_valid_toml_scalars() {
         let restored = restore_text("value = 1.0\n", "value = nan\n", "value = nan\n").unwrap();
@@ -525,8 +713,11 @@ mod tests {
         .unwrap();
         let base = vec![update(&path, "[video]\nscale = 2\n")];
         let effective = vec![update(&path, "[video]\nscale = 4\nextra = true\n")];
-        let tx =
-            Transaction::begin(root.path(), &base, &changes(&base, &effective).unwrap()).unwrap();
+        let tx = Transaction::begin(
+            root.path(),
+            toml(&base, &changes(&base, &effective).unwrap()),
+        )
+        .unwrap();
         let text = fs::read_to_string(&path)
             .unwrap()
             .replace("volume = 0.5", "volume = 0.75");
@@ -562,13 +753,14 @@ mod tests {
         write_receipt(
             &lease.receipt,
             &Receipt {
+                format: Format::Toml,
                 original: value,
                 applied: update(&path, after),
             },
         )
         .unwrap();
         drop(lease);
-        Transaction::begin(root.path(), &[], &[])
+        Transaction::begin(root.path(), NativeWrites::default())
             .unwrap()
             .finish()
             .unwrap();
@@ -581,13 +773,13 @@ mod tests {
         fs::write(&path, "x = 1\n").unwrap();
         let update = update(&path, "x = 4\n");
         let temp = changes(&[], std::slice::from_ref(&update)).unwrap();
-        let active = Transaction::begin(root.path(), &[], &temp).unwrap();
-        Transaction::begin(root.path(), &[], &[])
+        let active = Transaction::begin(root.path(), toml(&[], &temp)).unwrap();
+        Transaction::begin(root.path(), NativeWrites::default())
             .unwrap()
             .finish()
             .unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "x = 4\n");
-        assert!(Transaction::begin(root.path(), &[update], &[]).is_err());
+        assert!(Transaction::begin(root.path(), toml(&[update], &[])).is_err());
         active.finish().unwrap();
         assert_eq!(fs::read_to_string(path).unwrap(), "x = 1\n");
     }
@@ -598,7 +790,7 @@ mod tests {
         let original = "[video.scale]\nowned = 1\n";
         fs::write(&path, original).unwrap();
         let temp = changes(&[], &[update(&path, "[video]\nscale = 4\n")]).unwrap();
-        assert!(Transaction::begin(root.path(), &[], &temp).is_err());
+        assert!(Transaction::begin(root.path(), toml(&[], &temp)).is_err());
         assert_eq!(fs::read_to_string(path).unwrap(), original);
     }
     #[test]
@@ -612,8 +804,7 @@ mod tests {
         fs::write(&path, "x = 1\n").unwrap();
         let tx = Transaction::begin(
             root.path(),
-            &[],
-            &changes(&[], &[update(&path, "x = 4\n")]).unwrap(),
+            toml(&[], &changes(&[], &[update(&path, "x = 4\n")]).unwrap()),
         )
         .unwrap();
         fs::remove_file(&path).unwrap();
@@ -628,7 +819,7 @@ mod tests {
         fs::write(&a, "x = 1\n").unwrap();
         fs::write(&b, "broken [").unwrap();
         let temp = changes(&[], &[update(&a, "x = 4\n"), update(&b, "x = 4\n")]).unwrap();
-        assert!(Transaction::begin(root.path(), &[], &temp).is_err());
+        assert!(Transaction::begin(root.path(), toml(&[], &temp)).is_err());
         assert_eq!(fs::read_to_string(a).unwrap(), "x = 1\n");
         assert_eq!(fs::read_to_string(b).unwrap(), "broken [");
     }
@@ -645,18 +836,145 @@ mod tests {
         write_receipt(
             &lease.receipt,
             &Receipt {
+                format: Format::Toml,
                 original,
                 applied: update(&path, "x = 4\n"),
             },
         )
         .unwrap();
         drop(lease);
-        Transaction::begin(root.path(), &[], &[])
+        Transaction::begin(root.path(), NativeWrites::default())
             .unwrap()
             .finish()
             .unwrap();
         assert_eq!(fs::read_to_string(path).unwrap(), "x = 1\n");
     }
+    fn utf16(text: &str) -> Vec<u8> {
+        let mut bytes = vec![0xff, 0xfe];
+        for unit in text.encode_utf16() {
+            bytes.extend_from_slice(&unit.to_le_bytes());
+        }
+        bytes
+    }
+    fn ini(persistent: &[ProvisionedFile], effective: &[ProvisionedFile]) -> NativeWrites {
+        NativeWrites {
+            ini: persistent.to_vec(),
+            temporary_ini: ini_changes(persistent, effective).unwrap(),
+            ..Default::default()
+        }
+    }
+    const SECTION: &str = "[/Script/hotwheels.GameSpecificGameUserSettings]";
+
+    #[test]
+    fn a_one_launch_ini_value_returns_to_the_permanent_one_and_keeps_menu_edits() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("GameUserSettings.ini");
+        let original =
+            format!("{SECTION}\r\nResolutionScale=100\r\nbUseVSync=True\r\nAnisotropic=16\r\n");
+        fs::write(&path, utf16(&original)).unwrap();
+        let base = vec![update(&path, &format!("{SECTION}\nbUseVSync=False\n"))];
+        let effective = vec![update(
+            &path,
+            &format!("{SECTION}\nbUseVSync=False\nResolutionScale=50\nAdded=1\n"),
+        )];
+        let tx = Transaction::begin(root.path(), ini(&base, &effective)).unwrap();
+        let during = format!(
+            "{SECTION}\r\nResolutionScale=50\r\nbUseVSync=False\r\nAnisotropic=16\r\nAdded=1\r\n"
+        );
+        assert_eq!(fs::read(&path).unwrap(), utf16(&during));
+        // The game's menu changes another key during the session.
+        fs::write(
+            &path,
+            utf16(&during.replace("Anisotropic=16", "Anisotropic=4")),
+        )
+        .unwrap();
+        tx.finish().unwrap();
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            utf16(&format!(
+                "{SECTION}\r\nResolutionScale=100\r\nbUseVSync=False\r\nAnisotropic=4\r\n"
+            ))
+        );
+        let receipts = fs::read_dir(root.path().join(DIRECTORY))
+            .unwrap()
+            .filter(|e| e.as_ref().unwrap().path().extension().unwrap() == "json")
+            .count();
+        assert_eq!(receipts, 0);
+        // INI writes leave no backup beside the file.
+        assert_eq!(
+            fs::read_dir(root.path())
+                .unwrap()
+                .filter(|e| e.as_ref().unwrap().path().is_file())
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn an_interrupted_ini_launch_is_recovered_before_the_next_one() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("GameUserSettings.ini");
+        let before = "[S]\r\nscale=100\r\nother=1\r\n";
+        let after = "[S]\r\nscale=50\r\nother=1\r\n";
+        // The game crashed with the one-launch value applied; its menu also
+        // changed `other` before it did.
+        fs::write(&path, utf16(&after.replace("other=1", "other=2"))).unwrap();
+        let dir = directory(root.path(), true).unwrap().unwrap();
+        let canonical = path.canonicalize().unwrap();
+        let lease = acquire(&dir, &key(root.path(), &update(&path, "")).unwrap())
+            .unwrap()
+            .unwrap();
+        write_receipt(
+            &lease.receipt,
+            &Receipt {
+                format: Format::Ini,
+                original: update(&canonical, before),
+                applied: update(&canonical, after),
+            },
+        )
+        .unwrap();
+        drop(lease);
+        Transaction::begin(root.path(), NativeWrites::default())
+            .unwrap()
+            .finish()
+            .unwrap();
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            utf16("[S]\r\nscale=100\r\nother=2\r\n")
+        );
+    }
+
+    #[test]
+    fn prepare_writes_nothing_until_apply_and_restore_runs_on_demand() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("GameUserSettings.ini");
+        fs::write(&path, "[S]\nvsync=True\n").unwrap();
+        let effective = vec![update(&path, "[S]\nvsync=False\n")];
+        let mut tx = Transaction::prepare(root.path(), ini(&[], &effective)).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "[S]\nvsync=True\n");
+        tx.apply().unwrap();
+        assert!(tx.apply().is_err(), "a launch applies once");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "[S]\nvsync=False\n");
+        tx.restore().unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "[S]\nvsync=True\n");
+        tx.finish().unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "[S]\nvsync=True\n");
+    }
+
+    #[test]
+    fn one_file_takes_toml_or_ini_updates_not_both() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("Config");
+        fs::write(&path, "").unwrap();
+        let writes = NativeWrites {
+            toml: vec![update(&path, "x = 1\n")],
+            ini: vec![update(&path, "[S]\nx=1\n")],
+            ..Default::default()
+        };
+        assert!(Transaction::begin(root.path(), writes).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "");
+    }
+
     #[test]
     fn corrupt_receipts_are_retained_instead_of_overwritten() {
         let root = tempfile::tempdir().unwrap();
@@ -668,7 +986,7 @@ mod tests {
         fs::write(&receipt, "broken").unwrap();
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&receipt, fs::Permissions::from_mode(0o600)).unwrap();
-        assert!(Transaction::begin(root.path(), &[], &[]).is_err());
+        assert!(Transaction::begin(root.path(), NativeWrites::default()).is_err());
         assert_eq!(fs::read_to_string(receipt).unwrap(), "broken");
     }
 }
