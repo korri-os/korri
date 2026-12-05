@@ -15,6 +15,7 @@
 pub mod account;
 pub mod availability;
 pub mod folder;
+pub mod hold;
 pub mod host;
 pub mod jobs;
 pub mod protocol;

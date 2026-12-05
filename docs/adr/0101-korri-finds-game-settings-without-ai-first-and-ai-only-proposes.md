@@ -58,7 +58,11 @@ shim starts the game; on `exited` the host uploads at once. This needs two
 changes in the engine host and shim: a pause after the launch download that
 waits for korrid, as `cloud_pending` already does, and an upload that is
 separate from `exited`. The implied exit that the host adds when the shim is
-killed must then restore before it uploads.
+killed must then restore before it uploads. korrid cannot know before a
+launch whether the game uses Steam Cloud, so every engine launch holds after
+its launch sync: a game without Steam Cloud, or offline, holds at once, its
+writes move from before the game update to that hold, and its exit stays as
+it was.
 
 Saves follow the same routes. A Steam game without Steam Cloud uses the
 Ludusavi manifest's save paths as its save locations (ADR 0014); Steam

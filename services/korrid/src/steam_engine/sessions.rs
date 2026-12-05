@@ -6,6 +6,12 @@
 //! folder (the session capture snapshots it), a `sync_conflict` writes the
 //! cloud side of a split, and the engine states become the runner's
 //! availability. The shim in the game unit sends the pre-game commands.
+//!
+//! ADR 0101: the host holds the launch sync until `korrid plugin-launch`,
+//! in the game unit, has written the game's settings and released it, and
+//! holds the exit sync's upload until korrid releases it here, in
+//! `finish`, after the game unit has ended: plugin-launch restores the
+//! one-launch values before it ends, so Steam Cloud never uploads them.
 use super::{
     availability::{EngineHealth, Unavailable},
     host::{Channel, EventReader, HostPlan, HostUnits, Mode},
@@ -14,7 +20,7 @@ use super::{
 };
 use crate::saves::{store::NativeSaveStore, types::SnapshotRecord};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
     sync::{
@@ -72,8 +78,11 @@ struct Running {
     game_started: Arc<AtomicBool>,
     /// The launch sync's open question, while it waits for the person.
     question: Arc<Mutex<Option<CloudQuestion>>>,
-    /// Steam answered the launch intent with a question: it knows a session.
+    /// Steam answered the launch intent with a question, or the launch sync
+    /// ran to its hold: Steam may know a session.
     intent: Arc<AtomicBool>,
+    /// Apps whose exit sync waits for korrid's `release` (ADR 0101).
+    exit_holds: Arc<Mutex<BTreeSet<u32>>>,
     /// korrid stopped the game unit itself: no refusal of its own.
     stopped: AtomicBool,
     watcher: Option<JoinHandle<()>>,
@@ -180,6 +189,7 @@ impl Sessions {
         let game_started = Arc::new(AtomicBool::new(false));
         let question = Arc::new(Mutex::new(None));
         let intent = Arc::new(AtomicBool::new(false));
+        let exit_holds = Arc::new(Mutex::new(BTreeSet::new()));
         let watcher = {
             let watch = Watch {
                 launch_id: launch_id.into(),
@@ -195,6 +205,7 @@ impl Sessions {
                 game_started: Arc::clone(&game_started),
                 question: Arc::clone(&question),
                 intent: Arc::clone(&intent),
+                exit_holds: Arc::clone(&exit_holds),
                 asked: 0,
                 conflict: None,
             };
@@ -216,6 +227,7 @@ impl Sessions {
                 game_started,
                 question,
                 intent,
+                exit_holds,
                 stopped: AtomicBool::new(false),
                 watcher: Some(watcher),
             },
@@ -330,9 +342,13 @@ impl Sessions {
         }
     }
 
-    /// After the game unit is gone: wait for the exit sync (or the host's
-    /// own end), read the last events, then stop the host and remove the
-    /// channel. Repeated calls for the same launch do nothing.
+    /// After the game unit is gone: release the held exit syncs, wait for
+    /// the exit sync (or the host's own end), read the last events, then
+    /// stop the host and remove the channel. Repeated calls for the same
+    /// launch do nothing.
+    ///
+    /// ADR 0101: the game unit's plugin-launch restores the one-launch
+    /// values before the unit ends, so here, after it, the upload may run.
     pub fn finish(&self, launch_id: &str, bound: Duration) -> Result<(), String> {
         let Some(mut running) = self
             .running
@@ -340,6 +356,7 @@ impl Sessions {
             .expect("sessions poisoned")
             .remove(launch_id)
         else {
+            self.release_leftover(launch_id, bound);
             return Ok(());
         };
         let _live = Live(&self.live);
@@ -353,15 +370,20 @@ impl Sessions {
             Duration::ZERO
         };
         let deadline = Instant::now() + bound;
-        while !running.exit_synced.load(Ordering::SeqCst)
-            && self.units.active(&running.mode).unwrap_or(false)
-            && Instant::now() < deadline
-        {
+        let channel = Channel::open(&running.channel);
+        loop {
+            // An implied `exited` can reach its hold after this call began.
+            release_exits(&running.exit_holds, &channel, launch_id);
+            if running.exit_synced.load(Ordering::SeqCst)
+                || !self.units.active(&running.mode).unwrap_or(false)
+                || Instant::now() >= deadline
+            {
+                break;
+            }
             std::thread::sleep(POLL);
         }
         // Ask the host to end by itself (it writes the engine's stores),
         // then stop the unit, whose KillSignal is SIGKILL, for what is left.
-        let channel = Channel::open(&running.channel);
         if self.units.active(&running.mode).unwrap_or(false)
             && channel
                 .send_within(Command::Shutdown, Duration::from_secs(2))
@@ -382,6 +404,61 @@ impl Sessions {
         Channel::open(&running.channel)
             .remove()
             .map_err(|error| format!("cannot remove the Steam engine channel: {error}"))
+    }
+
+    /// A host that a previous korrid started, kept while its game ran
+    /// (`host::clean_leftovers`): it ends by itself after its exit sync, but
+    /// that sync's upload waits for korrid (ADR 0101). Release it from the
+    /// host's own events, within `bound`.
+    fn release_leftover(&self, launch_id: &str, bound: Duration) {
+        if !super::host::valid_id(launch_id) {
+            return;
+        }
+        let mode = Mode::Session {
+            launch_id: launch_id.into(),
+        };
+        let dir = mode.channel(&self.launches_root);
+        if !dir.is_dir() {
+            return;
+        }
+        let (mut reader, channel) = (EventReader::new(&dir), Channel::open(&dir));
+        let holds = Mutex::new(BTreeSet::new());
+        let deadline = Instant::now() + bound;
+        loop {
+            for event in reader.read().unwrap_or_default() {
+                match event {
+                    Event::SyncHeld { appid, kind } if kind == "exit" => {
+                        holds.lock().expect("exit holds poisoned").insert(appid);
+                    }
+                    Event::SyncFinished { kind, .. } if kind == "exit" => return,
+                    _ => {}
+                }
+            }
+            release_exits(&holds, &channel, launch_id);
+            if !self.units.active(&mode).unwrap_or(false) || Instant::now() >= deadline {
+                return;
+            }
+            std::thread::sleep(POLL);
+        }
+    }
+}
+
+/// Send `release` for each app whose exit sync the host holds. A line the
+/// host did not take stays for the next try.
+fn release_exits(holds: &Mutex<BTreeSet<u32>>, channel: &Channel, launch_id: &str) {
+    let held = std::mem::take(&mut *holds.lock().expect("exit holds poisoned"));
+    for appid in held {
+        match channel.send_within(Command::Release(appid), Duration::from_secs(2)) {
+            Ok(()) => eprintln!(
+                "korrid steam engine: session {launch_id}: released the exit sync of {appid}"
+            ),
+            Err(error) => {
+                eprintln!(
+                    "korrid steam engine: session {launch_id}: cannot release the exit sync of {appid}: {error}"
+                );
+                holds.lock().expect("exit holds poisoned").insert(appid);
+            }
+        }
     }
 }
 
@@ -407,6 +484,7 @@ struct Watch {
     game_started: Arc<AtomicBool>,
     question: Arc<Mutex<Option<CloudQuestion>>>,
     intent: Arc<AtomicBool>,
+    exit_holds: Arc<Mutex<BTreeSet<u32>>>,
     /// The questions this session asked so far.
     asked: u64,
     /// A `sync_conflict` whose split is not written yet: its app, Steam's
@@ -475,7 +553,9 @@ impl Watch {
             *self.refusal.lock().expect("refusal poisoned") = Some(refusal);
         }
         let ran = match event {
-            Event::SyncFinished { kind, result, .. } => kind == "launch" && result != "conflict",
+            Event::SyncFinished { kind, result, .. } => {
+                kind == "launch" && !matches!(result.as_str(), "conflict" | "hold_expired")
+            }
             Event::Command { command, .. } => command == "exited",
             _ => false,
         };
@@ -509,6 +589,31 @@ impl Watch {
             }
             Event::SyncFinished { kind, .. } if kind == "launch" => {
                 *self.question.lock().expect("question poisoned") = None;
+            }
+            _ => {}
+        }
+        // ADR 0101's holds. plugin-launch releases the launch hold; finish()
+        // releases the exit hold once the game unit is gone.
+        match event {
+            Event::SyncHeld { appid, kind } => {
+                eprintln!(
+                    "korrid steam engine: session {}: the {kind} sync of {appid} waits for korrid",
+                    self.launch_id
+                );
+                if kind == "exit" {
+                    self.exit_holds
+                        .lock()
+                        .expect("exit holds poisoned")
+                        .insert(*appid);
+                } else {
+                    self.intent.store(true, Ordering::SeqCst);
+                }
+            }
+            Event::SyncReleased { appid, kind } if kind == "exit" => {
+                self.exit_holds
+                    .lock()
+                    .expect("exit holds poisoned")
+                    .remove(appid);
             }
             _ => {}
         }
@@ -1216,6 +1321,217 @@ done"#,
         assert_eq!(sessions.cloud_question(), None);
     }
 
+    /// A session host with ADR 0101's holds, as the plugins' engine host
+    /// has them. With `cloud` it downloads before the launch hold and holds
+    /// the exit upload; without it the launch holds at once and the exit
+    /// ends at once. `implied <appid>` stands for the host's own exit when
+    /// the session lock is free (the shim was killed). It writes `download`
+    /// and `upload` to `order`, and every line it got to `received`.
+    fn holding_host(dir: &Path, order: &Path, received: &Path, cloud: bool) -> PathBuf {
+        let (launched, exited) = if cloud {
+            (
+                r#"echo download >> '{order}'; echo '{"event":"sync_held","appid":70,"kind":"launch"}'; result=downloaded"#,
+                r#"echo '{"event":"sync_held","appid":70,"kind":"exit"}'; exit_held=1"#,
+            )
+        } else {
+            (
+                r#"echo '{"event":"sync_held","appid":70,"kind":"launch"}'; result=cloud_disabled"#,
+                r#"echo '{"event":"sync_finished","appid":70,"kind":"exit","result":"cloud_disabled"}'"#,
+            )
+        };
+        let body = format!(
+            r#"exec 3<>"$fifo"
+exit_held=""
+while read -r line <&3; do
+  echo "$line" >> '{received}'
+  case "$line" in
+    "launched "*) {launched} ;;
+    "exited "*) echo '{{"event":"command","command":"exited","appid":70,"queued":false}}'; {exited} ;;
+    "implied "*) echo '{{"event":"command","command":"exited","appid":70,"queued":false,"implied_by_session_end":true}}'; {exited} ;;
+    "release "*)
+      if [ -n "$exit_held" ]; then
+        echo upload >> '{order}'
+        echo '{{"event":"sync_released","appid":70,"kind":"exit"}}'
+        echo '{{"event":"sync_finished","appid":70,"kind":"exit","result":"synchronized"}}'
+      else
+        echo '{{"event":"sync_released","appid":70,"kind":"launch"}}'
+        echo "{{\"event\":\"sync_finished\",\"appid\":70,\"kind\":\"launch\",\"result\":\"$result\"}}"
+      fi ;;
+    shutdown) exit 0 ;;
+  esac
+done"#,
+            launched = launched.replace("{order}", &order.display().to_string()),
+            exited = exited,
+            received = received.display(),
+            order = order.display(),
+        );
+        script_host(dir, &body)
+    }
+
+    fn note(order: &Path, line: &str) {
+        use std::io::Write;
+        let mut file = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(order)
+            .unwrap();
+        writeln!(file, "{line}").unwrap();
+    }
+
+    fn read(path: &Path) -> String {
+        fs::read_to_string(path).unwrap_or_default()
+    }
+
+    fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !done() {
+            assert!(Instant::now() < deadline, "{what}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// One engine launch, korrid's side of ADR 0101: plugin-launch's hold
+    /// (crate::steam_engine::hold, the code the game unit runs) writes at
+    /// the launch hold; the game runs; the shim's `exited`, or the host's
+    /// implied exit when the shim is killed, holds the upload; korrid
+    /// releases it only in finish(), after the game unit (and its restore)
+    /// has ended. Returns the order and the lines the host got.
+    fn one_launch(cloud: bool, killed: bool) -> (String, String) {
+        let temp = tempfile::tempdir().unwrap();
+        let order = temp.path().join("order");
+        let received = temp.path().join("received");
+        let (sessions, plan) = {
+            let launches = temp.path().join("launches");
+            let sessions = Sessions::new(
+                Arc::new(ProcessHostUnits::new(&launches)),
+                &launches,
+                unsafe { libc::geteuid() },
+            );
+            let host = holding_host(temp.path(), &order, &received, cloud);
+            (sessions, plan(host, temp.path()))
+        };
+        sessions.start(LAUNCH, &plan, None).unwrap();
+        let channel = sessions.channel(LAUNCH);
+        let writes = {
+            let order = order.clone();
+            crate::steam_engine::hold::LaunchHold::start(
+                channel.clone(),
+                move || {
+                    note(&order, "write");
+                    Ok(())
+                },
+                || panic!("the writes did not fail"),
+            )
+            .unwrap()
+        };
+        let launched = Instant::now();
+        Channel::open(&channel)
+            .send_within(Command::Launched(70), Duration::from_secs(5))
+            .unwrap();
+        // The shim starts the game at the launch sync's end.
+        wait_until("the launch sync did not end", || {
+            read(&channel.join(super::super::host::EVENTS))
+                .contains(r#""event":"sync_finished","appid":70,"kind":"launch""#)
+        });
+        assert_eq!(sessions.take_refusal(LAUNCH), None, "the game runs");
+        assert!(
+            launched.elapsed() < Duration::from_secs(2),
+            "the launch does not wait: {:?}",
+            launched.elapsed()
+        );
+        note(&order, "game");
+        // The shim's `exited`, or, when the shim was killed, the line that
+        // stands for the host's own implied exit.
+        let line = if killed {
+            "implied 70\n"
+        } else {
+            "exited 70\n"
+        };
+        let mut fifo = fs::OpenOptions::new()
+            .write(true)
+            .open(channel.join(super::super::host::COMMANDS))
+            .unwrap();
+        std::io::Write::write_all(&mut fifo, line.as_bytes()).unwrap();
+        drop(fifo);
+        // The game unit ends: plugin-launch restores, then the unit is gone.
+        assert_eq!(writes.finish().unwrap(), Some(()));
+        std::thread::sleep(5 * POLL);
+        assert!(
+            !read(&order).contains("upload"),
+            "no upload while the game unit runs"
+        );
+        note(&order, "restore");
+        sessions.finish(LAUNCH, Duration::from_secs(10)).unwrap();
+        (read(&order), read(&received))
+    }
+
+    /// ADR 0101: download → korrid writes → the game runs → korrid
+    /// restores → upload.
+    #[test]
+    fn a_steam_cloud_launch_writes_after_the_download_and_uploads_after_the_restore() {
+        let (order, received) = one_launch(true, false);
+        assert_eq!(order, "download\nwrite\ngame\nrestore\nupload\n");
+        assert_eq!(
+            received,
+            "launched 70\nrelease 70\nexited 70\nrelease 70\nshutdown\n"
+        );
+    }
+
+    /// ADR 0101: the shim was killed, so the host implies the exit. Its
+    /// upload still waits for korrid, after the restore.
+    #[test]
+    fn a_killed_shims_implied_exit_uploads_only_after_the_restore() {
+        let (order, received) = one_launch(true, true);
+        assert_eq!(order, "download\nwrite\ngame\nrestore\nupload\n");
+        assert_eq!(
+            received,
+            "launched 70\nrelease 70\nimplied 70\nrelease 70\nshutdown\n"
+        );
+    }
+
+    /// A game with no Steam Cloud (or offline): the launch holds at once, so
+    /// the writes come before the game with no wait, and the exit ends at
+    /// once, as before: nothing waits for a release.
+    #[test]
+    fn a_game_without_steam_cloud_writes_at_once_and_keeps_todays_exit() {
+        let (order, received) = one_launch(false, false);
+        assert_eq!(order, "write\ngame\nrestore\n");
+        assert_eq!(received, "launched 70\nrelease 70\nexited 70\nshutdown\n");
+    }
+
+    /// A host a previous korrid started and kept while its game ran: the
+    /// new korrid still releases its held upload when the game ends.
+    #[test]
+    fn a_leftover_hosts_held_upload_is_released_when_its_game_ends() {
+        let temp = tempfile::tempdir().unwrap();
+        let order = temp.path().join("order");
+        let launches = temp.path().join("launches");
+        let units = Arc::new(ProcessHostUnits::new(&launches));
+        let host = script_host(
+            temp.path(),
+            &format!(
+                r#"echo '{{"event":"sync_held","appid":70,"kind":"exit"}}'
+exec 3<>"$fifo"
+while read -r line <&3; do
+  case "$line" in
+    "release 70") echo upload >> '{order}'; echo '{{"event":"sync_finished","appid":70,"kind":"exit","result":"synchronized"}}'; exit 0 ;;
+  esac
+done"#,
+                order = order.display()
+            ),
+        );
+        let mode = Mode::Session {
+            launch_id: LAUNCH.into(),
+        };
+        Channel::create(&mode.channel(&launches), unsafe { libc::geteuid() }).unwrap();
+        units.start(&plan(host, temp.path()), &mode).unwrap();
+        // The new korrid's sessions never started this host.
+        let sessions = Sessions::new(units.clone(), &launches, unsafe { libc::geteuid() });
+        sessions.finish(LAUNCH, Duration::from_secs(5)).unwrap();
+        assert_eq!(read(&order), "upload\n");
+        units.stop(&mode).unwrap();
+    }
+
     #[test]
     fn an_export_outside_the_channel_is_refused() {
         let temp = tempfile::tempdir().unwrap();
@@ -1233,6 +1549,7 @@ done"#,
             game_started: Arc::default(),
             question: Arc::default(),
             intent: Arc::default(),
+            exit_holds: Arc::default(),
             asked: 0,
             conflict: None,
         };

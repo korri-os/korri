@@ -1020,11 +1020,37 @@ pub fn execute(
     } else {
         None
     };
-    let native_transaction = super::native_config_transaction::Transaction::begin(
-        Path::new(&input.account_root),
-        &output.toml_updates,
-        &temporary_toml,
-    )?;
+    // ADR 0101: a Steam engine launch makes its native writes at the engine
+    // host's launch hold, after Steam Cloud's download; every other launch
+    // makes them now. The game never starts before them.
+    let native_writes = if composition.steam_engine.is_some() && unsafe { libc::getpid() } == 1 {
+        let (account_root, persistent, temporary) = (
+            std::path::PathBuf::from(&input.account_root),
+            output.toml_updates.clone(),
+            temporary_toml.clone(),
+        );
+        NativeWrites::AtHold(crate::steam_engine::hold::LaunchHold::start(
+            crate::steam_engine::hold::channel()?,
+            move || {
+                super::native_config_transaction::Transaction::begin(
+                    &account_root,
+                    &persistent,
+                    &temporary,
+                )
+            },
+            // As the namespace's init: end the launch, so no game starts
+            // without its settings.
+            || unsafe {
+                libc::kill(-1, libc::SIGKILL);
+            },
+        )?)
+    } else {
+        NativeWrites::Now(super::native_config_transaction::Transaction::begin(
+            Path::new(&input.account_root),
+            &output.toml_updates,
+            &temporary_toml,
+        )?)
+    };
     for directory in &output.directories {
         fs::create_dir_all(directory).map_err(|e| e.to_string())?;
     }
@@ -1077,6 +1103,7 @@ pub fn execute(
             }
             None => (run_as_namespace_init(command)?, None),
         };
+        let native_transaction = native_writes.made();
         if !temporary_toml.is_empty() {
             // PID 1's exit would kill these orphans anyway. Reap them before
             // restoring files so no surviving game worker can rewrite them.
@@ -1093,9 +1120,11 @@ pub fn execute(
                 }
             }
         }
-        native_transaction.finish().map_err(|error| {
-            format!("game exited with {status}; native configuration recovery pending: {error}")
-        })?;
+        if let Some(native_transaction) = native_transaction? {
+            native_transaction.finish().map_err(|error| {
+                format!("game exited with {status}; native configuration recovery pending: {error}")
+            })?;
+        }
         if let Some(reason) = refusal {
             // bubblewrap-enter redacted its own environment's values; these
             // are the composition's words and the launch's environment.
@@ -1106,8 +1135,29 @@ pub fn execute(
         }
         std::process::exit(status);
     }
-    native_transaction.finish()?;
+    if let Some(native_transaction) = native_writes.made()? {
+        native_transaction.finish()?;
+    }
     Err(format!("cannot exec composed launch: {}", command.exec()))
+}
+
+/// ADR 0101: when korrid makes a launch's native writes.
+enum NativeWrites {
+    /// Before the game starts: every launch but a Steam engine one.
+    Now(super::native_config_transaction::Transaction),
+    /// At the Steam engine host's launch hold, after Steam Cloud's download.
+    AtHold(crate::steam_engine::hold::LaunchHold<super::native_config_transaction::Transaction>),
+}
+
+impl NativeWrites {
+    /// After the game: the writes to restore, `None` when an engine launch
+    /// never reached its hold, or why the writes at the hold failed.
+    fn made(self) -> Result<Option<super::native_config_transaction::Transaction>, String> {
+        match self {
+            Self::Now(transaction) => Ok(Some(transaction)),
+            Self::AtHold(hold) => hold.finish(),
+        }
+    }
 }
 
 /// Native systemd status survives this process's early exit. It is then read

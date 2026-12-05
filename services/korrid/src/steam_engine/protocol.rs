@@ -7,6 +7,12 @@
 //! `engine_mismatch` and `engine_refused` are the names the parent fixed on
 //! 2026-11-18. korrid reads only the fields below and ignores every other
 //! event and field, so a host may report more than korrid uses.
+//!
+//! ADR 0101's two holds follow the `cloud_pending` precedent: the host
+//! reports a hold for one app (`sync_held`, shaped like `sync_finished`'s
+//! app and kind), waits for one command line (`release <appid>`, shaped
+//! like `retry <appid>`), and confirms it (`sync_released`, as
+//! `cloud_pending_answered`).
 use serde::Deserialize;
 
 /// A Steam app id. The engine's `AppId_t` is a `uint32`.
@@ -27,6 +33,10 @@ pub enum Command {
     Resolve(AppId, Side),
     /// The person's answer to a launch's pending remote operation.
     Answer(AppId, Answer),
+    /// korrid's go-ahead for the app's held sync (ADR 0101): at the launch,
+    /// after the game's settings are written; at the exit, after the
+    /// one-launch values are restored.
+    Release(AppId),
 }
 
 /// What a person chooses when another device's save has not finished
@@ -65,6 +75,7 @@ impl Command {
             Self::Resolve(app, Side::Cloud) => format!("resolve {app} cloud\n"),
             Self::Answer(app, Answer::Retry) => format!("retry {app}\n"),
             Self::Answer(app, Answer::PlayAnyway) => format!("play-anyway {app}\n"),
+            Self::Release(app) => format!("release {app}\n"),
         }
     }
 }
@@ -178,6 +189,18 @@ pub enum Event {
     CloudPendingAnswered {
         appid: AppId,
     },
+    /// The app's sync waits for `release` (ADR 0101). `kind` is `launch`
+    /// (the launch sync is done and the game waits for its settings) or
+    /// `exit` (the upload waits for the one-launch values' restore).
+    SyncHeld {
+        appid: AppId,
+        kind: String,
+    },
+    /// The host took `release` for the app's held sync.
+    SyncReleased {
+        appid: AppId,
+        kind: String,
+    },
     SaveExport {
         appid: AppId,
         archive: String,
@@ -260,6 +283,7 @@ mod tests {
         assert_eq!(Command::Resolve(1, Side::Local).line(), "resolve 1 local\n");
         assert_eq!(Command::Resolve(1, Side::Cloud).line(), "resolve 1 cloud\n");
         assert_eq!(Command::Answer(7, Answer::Retry).line(), "retry 7\n");
+        assert_eq!(Command::Release(7).line(), "release 7\n");
         assert_eq!(
             Command::Answer(7, Answer::PlayAnyway).line(),
             "play-anyway 7\n"
@@ -291,6 +315,30 @@ mod tests {
         assert_eq!(
             parse(r#"{"event":"cloud_pending_answered","appid":7,"answer":"retry"}"#),
             Some(Event::CloudPendingAnswered { appid: 7 })
+        );
+    }
+
+    /// The host's lines for ADR 0101's holds (plugins engine-host
+    /// `held_event` and `Cloud::release`).
+    #[test]
+    fn a_held_sync_and_its_release_parse() {
+        assert_eq!(
+            parse(r#"{"event":"sync_held","appid":584400,"kind":"launch"}"#),
+            Some(Event::SyncHeld {
+                appid: 584400,
+                kind: "launch".into()
+            })
+        );
+        assert_eq!(
+            parse(r#"{"event":"sync_released","appid":7,"kind":"exit"}"#),
+            Some(Event::SyncReleased {
+                appid: 7,
+                kind: "exit".into()
+            })
+        );
+        assert_eq!(
+            parse(r#"{"event":"release_ignored","appid":7}"#),
+            Some(Event::Other)
         );
     }
 

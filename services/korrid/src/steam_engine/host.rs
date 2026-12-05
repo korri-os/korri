@@ -639,20 +639,24 @@ pub mod process_units {
                     .arg("--session-lock")
                     .arg(channel.join(SESSION_LOCK));
             }
-            let child = command
+            // No descriptor of the test runner's: a host left behind can
+            // never hold its output pipe open (a gate run hung 7 hours).
+            command
                 .arg(&plan.engine)
                 .envs(environment(plan))
                 .stdin(std::process::Stdio::null())
                 .stdout(events)
-                .spawn()?;
+                .stderr(std::process::Stdio::null());
+            // Its own process group, which stop() ends as a whole.
+            std::os::unix::process::CommandExt::process_group(&mut command, 0);
+            let child = spawn(command)?;
             self.children.lock().unwrap().insert(mode.unit(), child);
             Ok(())
         }
 
         fn stop(&self, mode: &Mode) -> io::Result<()> {
             if let Some(mut child) = self.children.lock().unwrap().remove(&mode.unit()) {
-                let _ = child.kill();
-                child.wait()?;
+                end(&mut child)?;
             }
             Ok(())
         }
@@ -664,6 +668,73 @@ pub mod process_units {
                 None => false,
             })
         }
+    }
+
+    /// A test that fails before it stops its hosts still ends them.
+    impl Drop for ProcessHostUnits {
+        fn drop(&mut self) {
+            let children = self.children.get_mut().map(std::mem::take);
+            for (_, mut child) in children.unwrap_or_default() {
+                let _ = end(&mut child);
+            }
+        }
+    }
+
+    /// Every test host is started by one thread that lives as long as the
+    /// test process, with PR_SET_PDEATHSIG: when the test process ends,
+    /// however it ends, the kernel kills each host it started. stop() and
+    /// Drop end a test's hosts before that.
+    fn spawn(mut command: Process) -> io::Result<Child> {
+        use std::{
+            os::unix::process::CommandExt,
+            sync::{mpsc, OnceLock},
+        };
+        type Request = (Process, mpsc::Sender<io::Result<Child>>);
+        static SPAWNER: OnceLock<Mutex<mpsc::Sender<Request>>> = OnceLock::new();
+        unsafe {
+            command.pre_exec(|| {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let spawner = SPAWNER
+            .get_or_init(|| {
+                let (requests, received) = mpsc::channel::<Request>();
+                std::thread::Builder::new()
+                    .name("test-host-spawner".into())
+                    .spawn(move || {
+                        for (mut command, reply) in received {
+                            let _ = reply.send(command.spawn());
+                        }
+                    })
+                    .expect("cannot start the test host spawner");
+                Mutex::new(requests)
+            })
+            .lock()
+            .unwrap()
+            .clone();
+        let (reply, answer) = mpsc::channel();
+        spawner
+            .send((command, reply))
+            .map_err(|_| io::Error::other("the test host spawner ended"))?;
+        answer
+            .recv()
+            .map_err(|_| io::Error::other("the test host spawner ended"))?
+    }
+
+    /// SIGKILL to the host's whole process group, as the unit's
+    /// KillMode=control-group, then reap the host.
+    fn end(child: &mut Child) -> io::Result<()> {
+        // An unreaped leader keeps the group's id, so the signal cannot
+        // reach a group that reused it.
+        if child.try_wait()?.is_none() {
+            unsafe {
+                libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL);
+            }
+        }
+        child.wait().map(|_| ())
     }
 }
 
@@ -890,6 +961,57 @@ done"#,
         );
         channel.remove().unwrap();
         assert!(!mode.channel(&launches).exists());
+    }
+
+    /// The live (not zombie) processes of process group `group`.
+    fn group_members(group: u32) -> Vec<u32> {
+        fs::read_dir("/proc")
+            .unwrap()
+            .flatten()
+            .filter_map(|entry| {
+                let pid: u32 = entry.file_name().to_str()?.parse().ok()?;
+                let stat = fs::read_to_string(entry.path().join("stat")).ok()?;
+                // pid (comm) state ppid pgrp ...: comm may hold spaces.
+                let after = &stat[stat.rfind(')')? + 2..];
+                let fields: Vec<&str> = after.split_whitespace().collect();
+                (fields.first() != Some(&"Z") && fields.get(2)? == &group.to_string())
+                    .then_some(pid)
+            })
+            .collect()
+    }
+
+    /// A gate run hung 7 hours on a test host that outlived its test. A
+    /// test that never stops its host still ends it, with everything the
+    /// host started, when its units drop. (A test process that dies ends
+    /// its hosts through PR_SET_PDEATHSIG.)
+    #[test]
+    fn a_test_host_and_its_children_never_outlive_their_units() {
+        let temp = tempfile::tempdir().unwrap();
+        let launches = temp.path().join("launches");
+        let mode = Mode::Session {
+            launch_id: "0123456789abcdef0123456789abcdef".into(),
+        };
+        Channel::create(&mode.channel(&launches), unsafe { libc::geteuid() }).unwrap();
+        let units = process_units::ProcessHostUnits::new(&launches);
+        let mut plan = plan();
+        plan.host_program = script_host(temp.path(), "sleep 30 & wait");
+        units.start(&plan, &mode).unwrap();
+        let group = units.children.lock().unwrap()[&mode.unit()].id();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while group_members(group).len() < 2 {
+            assert!(Instant::now() < deadline, "the host and its sleep");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        drop(units);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !group_members(group).is_empty() {
+            assert!(
+                Instant::now() < deadline,
+                "left: {:?}",
+                group_members(group)
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     /// Review C6: at start korrid ends the hosts and channels a previous
