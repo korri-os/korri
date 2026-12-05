@@ -58,7 +58,8 @@ let
   # Steam runs Windows games through ARM64 Proton-CachyOS with FEX for x86
   # helpers. The RP Mini V2 was accepted with it (2026-10-19). Owner decision
   # 2026-11-23 (ADR 0083): Steam ships on the OnePlus 6 and the Tab S6 too,
-  # with the engine runner as the default.
+  # with the engine runner as the default. Owner decision 2026-12-04: the AYN
+  # Thor too.
   # FEX and Proton are selected with it: Steam's runners name their
   # artifacts and require no exact build of either, so nothing else brings
   # them, and image seeding creates a receipt only for selected packages.
@@ -79,8 +80,9 @@ in
   r36tmax = shared ++ ssh;
   rpminiv2 = shared ++ n64AndDreamcast ++ ds ++ streamingHost ++ ssh ++ steam;
   odin2portal = shared ++ n64AndDreamcast ++ ds ++ streamingHost ++ ssh;
-  # The Portal's SM8550 sibling gets the Portal's set.
-  thor = shared ++ n64AndDreamcast ++ ds ++ streamingHost ++ ssh;
+  # The Portal's SM8550 sibling gets the Portal's set, with Steam since
+  # 2026-12-04 (ADR 0083).
+  thor = shared ++ n64AndDreamcast ++ ds ++ streamingHost ++ ssh ++ steam;
   # The two H700 boards use ROCKNIX's H700 table. Both stream through the
   # H700 hardware H.264 encoder (docs/acceptance/
   # sunshine-korri-rg35xxpro-v4l2m2m-2026-10-22.md and

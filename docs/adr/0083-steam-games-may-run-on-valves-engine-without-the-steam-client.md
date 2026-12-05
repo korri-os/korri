@@ -211,6 +211,11 @@ Owner decisions, 2026-11-23 (korri#518).
   with the saves in it. aka moves first, before the default changes there.
 - Every device runs the current published Gamescope plugin release.
 
+**Owner decision, 2026-12-04: the AYN Thor.** The AYN Thor joins the
+devices that ship Steam. Its image selects `@korri:steam`, `@korri:fex` and
+`@korri:proton`, and the engine runner is the default on it, as on the
+OnePlus 6 and the Tab S6.
+
 ## Steam names FEX and Proton by artifact, not by build
 
 2026-11-23, for the owner decision above that Steam must not fix their

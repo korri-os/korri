@@ -80,6 +80,35 @@ assert lib.all
     "thor"
     "tabs6"
   ];
+# ADR 0083: Steam ships with FEX and Proton on these devices, and on no other
+# product image. Image seeding creates a receipt only for a selected package.
+assert
+  lib.filter (
+    name:
+    lib.any (plugin: lib.elem plugin selectedNames.${name}) [
+      "korri-plugin-steam"
+      "korri-plugin-fex"
+      "korri-plugin-proton"
+    ]
+  ) names == [
+    "rpminiv2"
+    "thor"
+    "tabs6"
+    "op6"
+  ];
+assert lib.all (
+  name:
+  lib.all (plugin: lib.elem plugin selectedNames.${name}) [
+    "korri-plugin-steam"
+    "korri-plugin-fex"
+    "korri-plugin-proton"
+  ]
+) [
+  "rpminiv2"
+  "thor"
+  "tabs6"
+  "op6"
+];
 assert recoveryWithoutDefaults;
 # Gamescope wraps every launch by default on product images, and only where
 # the image seeds its plugin; recovery images seed no plugin and no modifier.
