@@ -915,7 +915,11 @@ let
         pkgs.clang
         pkgs.llvmPackages.libclang
       ];
-      env.LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
+      env = {
+        LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
+        # ADR 0015: the bubblewrap korrid names at build time (package.nix).
+        KORRID_BWRAP = "${pkgs.bubblewrap}/bin/bwrap";
+      };
       script = ''
         export CARGO_TARGET_DIR="$KORRI_ROOT/.cache/korrid-target"
         cd "$KORRI_ROOT/services/korrid"

@@ -28,6 +28,12 @@ pub struct PlaceValues {
     pub gpu: Option<Limits>,
     #[serde(default, skip_serializing_if = "modifiers_empty")]
     pub modifiers: ModifierConfigs,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "super::optional_non_null"
+    )]
+    pub bubblewrap: Option<super::modifiers::BubblewrapConfig>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub services: super::modifiers::ServiceConfigs,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -93,6 +99,7 @@ pub(crate) fn validate_document_shape(yaml: &str) -> Result<(), String> {
             "cpu",
             "gpu",
             "modifiers",
+            "bubblewrap",
             "services",
             "env",
             "cwd",

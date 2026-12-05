@@ -135,12 +135,35 @@ fn setup(root: &Path, record: &str) -> (Vec<String>, PluginLaunchInput, LaunchCo
     (spec.command, input, composition)
 }
 fn cli(command: &[String]) -> Command {
-    let command = korrid::launcher::plugin_launch::prepare_command(command)
-        .expect("host prepares the plan before the unit starts");
+    if command[1] == "plugin-launch" {
+        // A test that changed the prepared handoff itself.
+        let mut process = Command::new(env!("CARGO_BIN_EXE_korrid"));
+        process
+            .env_clear()
+            .args(&command[1..])
+            .env("REMOVED", "must disappear");
+        return process;
+    }
+    // The host prepares the plan before the unit starts. Prepare it in the
+    // korrid binary: a bubblewrap plan names the korrid that prepared it
+    // (ADR 0015), and this test binary is not korrid.
+    let prepared = Command::new(env!("CARGO_BIN_EXE_korrid"))
+        .env_clear()
+        .arg("plugin-prepare")
+        .args(&command[2..])
+        .output()
+        .unwrap();
+    assert!(
+        prepared.status.success(),
+        "host prepares the plan before the unit starts: {}",
+        String::from_utf8_lossy(&prepared.stderr)
+    );
     let mut process = Command::new(env!("CARGO_BIN_EXE_korrid"));
     process
         .env_clear()
-        .args(&command[1..])
+        .arg("plugin-launch")
+        .args(&command[2..5])
+        .arg(String::from_utf8(prepared.stdout).unwrap().trim())
         .env("REMOVED", "must disappear");
     process
 }
@@ -149,6 +172,11 @@ fn plugin_prepare_prints_the_core_handoff_without_declared_effects() {
     let root = tempfile::tempdir().unwrap();
     let (command, input, _) = setup(root.path(), "{enabled: true}");
     let expected = korrid::launcher::plugin_launch::prepare_command(&command).unwrap();
+    // The bubblewrap plan names the korrid that prepared it (ADR 0015).
+    let expected = expected[5].replace(
+        std::env::current_exe().unwrap().to_str().unwrap(),
+        env!("CARGO_BIN_EXE_korrid"),
+    );
     let output = Command::new(env!("CARGO_BIN_EXE_korrid"))
         .env_clear()
         .arg("plugin-prepare")
@@ -163,7 +191,7 @@ fn plugin_prepare_prints_the_core_handoff_without_declared_effects() {
     let record: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(
         record,
-        serde_json::from_str::<serde_json::Value>(&expected[5]).unwrap()
+        serde_json::from_str::<serde_json::Value>(&expected).unwrap()
     );
     assert!(!Path::new(&input.account_root).exists());
 
@@ -334,13 +362,21 @@ fn plugin_launch_execs_the_composed_plan_and_preserves_runner_effects() {
     let plan = prepare(Path::new(&command[2]), &input, &composition).unwrap();
     assert_eq!(plan.command, "/bin/sh");
     assert_eq!(
-        &plan.args[0..4],
-        [
-            "-c",
-            "printf wrapped > wrapped; exec \"$@\"",
-            "wrapper",
-            "/bin/sh"
-        ]
+        &plan.args[0..3],
+        ["-c", "printf wrapped > wrapped; exec \"$@\"", "wrapper"]
+    );
+    // ADR 0015: the modifier wraps bubblewrap, which wraps the runner.
+    let korrid = std::env::current_exe().unwrap().display().to_string();
+    assert_eq!(plan.args[3], korrid);
+    assert_eq!(plan.args[4], "bubblewrap-enter");
+    let runner = plan
+        .args
+        .iter()
+        .position(|v| v == "bubblewrap-exec")
+        .unwrap();
+    assert_eq!(
+        &plan.args[runner - 1..runner + 3],
+        [&korrid, "bubblewrap-exec", "--", "/bin/sh"]
     );
     assert_eq!(plan.env["PRESERVED"], "yes");
     assert_eq!(plan.env_unset, ["REMOVED"]);
@@ -366,6 +402,37 @@ fn plugin_launch_execs_the_composed_plan_and_preserves_runner_effects() {
     );
     assert!(!String::from_utf8_lossy(&result.stderr).contains("very-private"));
 }
+#[test]
+fn a_launch_without_bubblewrap_keeps_the_runner_argv_under_the_modifier() {
+    let root = tempfile::tempdir().unwrap();
+    let (mut command, input, mut composition) = setup(root.path(), "{enabled: true}");
+    composition.without_bubblewrap = true;
+    command[4] = serde_json::to_string(&composition).unwrap();
+    let plan = prepare(Path::new(&command[2]), &input, &composition).unwrap();
+    assert_eq!(plan.command, "/bin/sh");
+    assert_eq!(
+        &plan.args[0..5],
+        [
+            "-c",
+            "printf wrapped > wrapped; exec \"$@\"",
+            "wrapper",
+            "/bin/sh",
+            "-c"
+        ]
+    );
+    assert!(!plan.args.iter().any(|arg| arg.starts_with("bubblewrap-")));
+    let result = cli(&command).output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(Path::new(&input.account_root).join("game-ran")).unwrap(),
+        "game"
+    );
+}
+
 #[test]
 fn steam_provider_launch_composes_the_prepared_session_before_native_exec() {
     let root = tempfile::tempdir().unwrap();
@@ -455,6 +522,30 @@ export const handlers = {'launch.compose': input => {
     assert_eq!(input.provider_ref.as_deref(), Some("401710"));
     let composition: LaunchComposition = serde_json::from_str(&spec.command[4]).unwrap();
     assert_eq!(composition.modifiers.len(), 1);
+    // ADR 0015: Korri's default leaves the Steam runners outside bubblewrap,
+    // and a place that turns it on wins over that default.
+    assert!(composition.without_bubblewrap);
+    let opted_in = decode_config_documents(
+        "locations:\n  '@korri:steam/401710': [{provider: '@korri:steam', ref: '401710'}]\nhost: {modifiers: {'@test:wrapper/main': {enabled: true}}, runners: {'@korri:steam/steam': {bubblewrap: {enabled: true}}}}\n",
+        "library:\n  flinthook:\n    title: Flinthook\n    releases:\n      - id: steam\n        system: steam\n        identity: {kind: provider, value: '@korri:steam/401710'}\n",
+    )
+    .unwrap();
+    let opted_in = launch_route(
+        root.path(),
+        &opted_in,
+        &registry,
+        &route,
+        None,
+        None,
+        None,
+        "f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9",
+    )
+    .unwrap();
+    assert!(
+        !serde_json::from_str::<LaunchComposition>(&opted_in.command[4])
+            .unwrap()
+            .without_bubblewrap
+    );
     let plan = prepare(Path::new(&spec.command[2]), &input, &composition).unwrap();
     assert_eq!(plan.args[3..], ["/bin/sh", "401710"]);
     let home = root
@@ -737,8 +828,9 @@ fn the_final_plan_log_keeps_fixed_typed_and_runner_argv_visible() {
         .find_map(|line| line.strip_prefix("korrid plugin-launch plan: "))
         .unwrap();
     let plan: serde_json::Value = serde_json::from_str(logged).unwrap();
+    let args = plan["args"].as_array().unwrap();
     assert_eq!(
-        plan["args"].as_array().unwrap()[3..12],
+        args[3..12],
         serde_json::json!([
             "--backend",
             "wayland",
@@ -747,13 +839,16 @@ fn the_final_plan_log_keeps_fixed_typed_and_runner_argv_visible() {
             "[redacted]",
             "[redacted]",
             "--",
-            "/bin/sh",
-            "-c"
+            env!("CARGO_BIN_EXE_korrid"),
+            "bubblewrap-enter"
         ])
         .as_array()
         .unwrap()[..]
     );
-    assert!(plan["args"][12].as_str().unwrap().contains("printf game"));
+    // The runner argv stays visible inside bubblewrap's (ADR 0015).
+    let runner = args.iter().position(|v| v == "bubblewrap-exec").unwrap() + 2;
+    assert_eq!(args[runner..runner + 2], ["/bin/sh", "-c"]);
+    assert!(args[runner + 2].as_str().unwrap().contains("printf game"));
     assert!(!stderr.contains("private value"));
     assert!(!stderr.contains("very-private"));
 }

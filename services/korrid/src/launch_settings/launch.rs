@@ -26,6 +26,8 @@ pub struct ResolvedLaunch {
     pub env: BTreeMap<String, Option<String>>,
     pub args: LaunchArgs,
     pub cwd: Option<String>,
+    /// ADR 0015: the most specific place's `bubblewrap.enabled`, if any.
+    pub bubblewrap: Option<bool>,
     pub hooks: ResolvedHooks,
     pub limits: LaunchSettingsResolved,
     pub values: LaunchResolvedSnapshot,
@@ -441,6 +443,7 @@ pub fn resolve_launch(
     let mut env = BTreeMap::new();
     let mut args = LaunchArgs::default();
     let mut cwd = None;
+    let mut bubblewrap = None;
     let mut hooks = ResolvedHooks::default();
     let mut values = HashMap::new();
     for cell in &cells {
@@ -571,6 +574,16 @@ pub fn resolve_launch(
         if let Some(v) = &v.cwd {
             cwd = Some(v.clone());
             put(&mut values, "cwd", LaunchValuePath::Cwd, v, p);
+        }
+        if let Some(enabled) = v.bubblewrap.as_ref().and_then(|v| v.enabled) {
+            bubblewrap = Some(enabled);
+            put(
+                &mut values,
+                "bubblewrap.enabled",
+                LaunchValuePath::BubblewrapEnabled,
+                enabled,
+                p,
+            );
         }
         if let Some(v) = &v.hooks {
             for name in v.use_profiles.iter().flatten() {
@@ -733,6 +746,7 @@ pub fn resolve_launch(
         env,
         args,
         cwd,
+        bubblewrap,
         hooks,
         limits,
         values: LaunchResolvedSnapshot { values },

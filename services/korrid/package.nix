@@ -143,6 +143,9 @@ craneLib.buildPackage (
   // {
     inherit cargoArtifacts;
     passthru = { inherit viewerProbe federationFixture ownerSign; };
+    # ADR 0015: every Linux launch runs under this bubblewrap. korrid names it
+    # at build time, so it is part of korrid's closure, never the host PATH.
+    KORRID_BWRAP = "${pkgs.bubblewrap}/bin/bwrap";
     # Keep reusable compilation outputs separate from the shipped runtime.
     outputs = [
       "out"

@@ -26,6 +26,18 @@ Gamescope stays outside bubblewrap: Gamescope, then bubblewrap, then the game.
 bubblewrap sets `no_new_privs`, so a Gamescope started inside it would lose the
 file capability that gives it real-time priority.
 
+**Owner decision, 2026-12-04: the switch.** A place turns bubblewrap off with
+`bubblewrap: {enabled: false}`. The field is allowed wherever `modifiers` is:
+on the device, a system, a game, a release and a profile, and in their
+`runners.<id>` and `families.<id>` scopes. The most specific place that sets
+`enabled` wins. The `enabled` leaf has the same shape as a launch modifier's
+record, which is how the person turns Gamescope on and off (ADR 0008:
+`modifiers: {"@korri:gamescope/gamescope": {enabled: true}}`). bubblewrap is
+not a plugin, so it has its own field and no contribution ID. When no place
+sets it, korrid wraps every runner except the Steam plugin's runners; a place
+that sets `enabled: true` overrides that default. Korri writes no initial
+value into `device.yaml` and migrates nothing.
+
 ## Considered Options
 
 - **Only launches that declare a bind or overlay.** Smaller risk at first, but

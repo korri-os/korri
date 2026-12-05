@@ -334,6 +334,10 @@ pub struct LaunchComposition {
     pub cwd: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display: Option<PluginDisplay>,
+    /// ADR 0015: true only when `bubblewrap::wraps` said no for this launch.
+    /// Absent means wrapped, so a handoff without it never runs unwrapped.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub without_bubblewrap: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -532,6 +536,9 @@ pub(crate) struct PreparedLaunch {
     runner_argv: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) release_id: Option<String>,
+    /// ADR 0015: the runner argv inside `plan` runs under bubblewrap.
+    #[serde(default)]
+    pub(crate) bubblewrap: bool,
 }
 
 /// Private CLI handoff: evaluate once in the host, before journaling saves.
@@ -665,6 +672,18 @@ fn prepare_with_diagnostics(
     let runner_argv = std::iter::once(plan.command.clone())
         .chain(plan.args.clone())
         .collect();
+    // ADR 0015: wrap the runner before any modifier composes it, so a
+    // modifier such as Gamescope stays outside bubblewrap.
+    let bubblewrap = !composition.without_bubblewrap;
+    if bubblewrap {
+        let korrid = std::env::current_exe()
+            .map_err(|error| format!("cannot name korrid for bubblewrap: {error}"))?;
+        let korrid = korrid
+            .to_str()
+            .ok_or("korrid's path must be UTF-8 for bubblewrap")?;
+        super::bubblewrap::wrap(&mut plan, korrid)?;
+        validate_plan(&plan, &input.account_root)?;
+    }
     let mut display_change = Vec::new();
     for modifier in &composition.modifiers {
         let mut compose = || -> Result<PluginLaunchOutput, String> {
@@ -764,6 +783,7 @@ fn prepare_with_diagnostics(
         display_change,
         runner_argv,
         release_id: None,
+        bubblewrap,
     })
 }
 
@@ -904,6 +924,7 @@ pub fn execute(
         plan: output,
         runner_argv,
         temporary_toml,
+        bubblewrap,
         ..
     } = serde_json::from_str::<PreparedLaunch>(prepared).map_err(|e| e.to_string())?;
     validate_plan(&output, &input.account_root)?;
@@ -968,6 +989,11 @@ pub fn execute(
                 );
             }
         }
+    }
+    // ADR 0015: refuse before any declared effect and before any modifier
+    // starts. Korri never starts the game without bubblewrap instead.
+    if bubblewrap {
+        super::bubblewrap::probe()?;
     }
     let native_transaction = super::native_config_transaction::Transaction::begin(
         Path::new(&input.account_root),

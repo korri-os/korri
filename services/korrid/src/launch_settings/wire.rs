@@ -293,14 +293,20 @@ pub type LaunchJsonValue = serde_json::Value;
 #[serde(tag = "_tag", content = "payload")]
 pub enum LaunchValuePath {
     Editable(LaunchPath),
-    Env { key: String },
+    Env {
+        key: String,
+    },
     ArgsPrepend,
     ArgsAppend,
     Cwd,
     HooksBefore,
     HooksAfter,
     Config,
-    ModifierConfig { id: String },
+    ModifierConfig {
+        id: String,
+    },
+    /// `bubblewrap.enabled` (ADR 0015).
+    BubblewrapEnabled,
 }
 
 #[typeshare]

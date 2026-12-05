@@ -907,7 +907,9 @@ export type LaunchValuePath =
 	| { _tag: "Config", payload?: undefined }
 	| { _tag: "ModifierConfig", payload: {
 	id: string;
-}};
+}}
+	/** `bubblewrap.enabled` (ADR 0015). */
+	| { _tag: "BubblewrapEnabled", payload?: undefined };
 
 export interface LaunchSourcedValue {
 	path: LaunchValuePath;

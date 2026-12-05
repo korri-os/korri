@@ -197,8 +197,14 @@ fn hello_needs_no_authored_ids_or_launch_handler() {
     let prepared = korrid::launcher::plugin_launch::prepare_command(&command).unwrap();
     assert_eq!(prepared[1], "plugin-launch");
     let plan = korrid::launcher::plugin_launch::prepared_plan(&prepared).unwrap();
-    assert_eq!(plan.command, "/nix/store/exact-hello/bin/hello");
-    assert_eq!(plan.args, ["/games/world.hello"]);
+    // ADR 0015: korrid runs the runner's argv under bubblewrap.
+    assert_eq!(plan.args[0], "bubblewrap-enter");
+    assert!(plan.args.ends_with(&[
+        "bubblewrap-exec".into(),
+        "--".into(),
+        "/nix/store/exact-hello/bin/hello".into(),
+        "/games/world.hello".into()
+    ]));
     assert!(plan.env.is_empty());
     assert!(plan.env_unset.is_empty());
     assert!(plan.cwd.is_none());

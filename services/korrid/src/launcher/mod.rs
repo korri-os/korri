@@ -1,3 +1,4 @@
+pub mod bubblewrap;
 pub mod linux_plugin;
 mod native_config_transaction;
 mod native_toml;

@@ -86,6 +86,20 @@ impl<'de> Deserialize<'de> for ModifierConfigs {
     }
 }
 
+/// ADR 0015: the person's switch for bubblewrap at one place. Its `enabled`
+/// leaf is the same as a modifier record's (Gamescope's, ADR 0008); owner
+/// decision 2026-12-04.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct BubblewrapConfig {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional_non_null"
+    )]
+    pub enabled: Option<bool>,
+}
+
 /// Launch services have settings, but neither a switch nor a composition plan.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]

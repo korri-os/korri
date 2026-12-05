@@ -403,7 +403,10 @@ fn snapshot_dry_run_and_schema_defaults_do_not_change_launch_input_and_set_valid
     let input: PluginLaunchInput = serde_json::from_str(&spec.command[3]).unwrap();
     assert!(!input.overrides.unwrap().settings.contains_key("scale"));
     let plan = crate::launcher::plugin_launch::prepared_plan(&spec.command).unwrap();
-    assert_eq!(plan.args, ["before", "default-not-passed", "after"]);
+    assert_eq!(
+        crate::launcher::bubblewrap::runner_args(&plan),
+        ["before", "default-not-passed", "after"]
+    );
     assert_eq!(plan.cwd.as_deref(), Some("/layer"));
     assert_eq!(plan.env["PLUGIN"], "default");
     assert_eq!(plan.env["LAYER"], "authored");
@@ -493,11 +496,12 @@ fn nested_settings_store_clear_remove_defaults_and_warn_skip_use_real_plugin_ope
         .iter()
         .any(|w| w.setting == "plugin.video.array-leaf"));
     let array_plan = crate::launcher::plugin_launch::prepared_plan(&array_launch.command).unwrap();
-    assert!(
-        serde_json::from_str::<serde_json::Value>(&array_plan.args[0]).unwrap()["video"]
-            .get("array-leaf")
-            .is_none()
-    );
+    assert!(serde_json::from_str::<serde_json::Value>(
+        &crate::launcher::bubblewrap::runner_args(&array_plan)[0]
+    )
+    .unwrap()["video"]
+        .get("array-leaf")
+        .is_none());
     let private = tempfile::tempdir().unwrap();
     let lock = std::sync::Mutex::new(());
     let client = ls::helper::Client {
@@ -625,7 +629,10 @@ fn nested_settings_store_clear_remove_defaults_and_warn_skip_use_real_plugin_ope
         .any(|w| w.setting == "plugin.video.fps"));
     let plan = crate::launcher::plugin_launch::prepared_plan(&spec.command).unwrap();
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&plan.args[0]).unwrap(),
+        serde_json::from_str::<serde_json::Value>(
+            &crate::launcher::bubblewrap::runner_args(&plan)[0]
+        )
+        .unwrap(),
         json!({"video":{"codec":"h265"}})
     );
     request.clear = true;
@@ -925,7 +932,10 @@ fn default_launch_skips_shared_values_with_a_warning_instead_of_refusing() {
     assert!(input.overrides.as_ref().unwrap().settings.is_empty());
     let command = crate::launcher::plugin_launch::prepare_command(&launch.command).unwrap();
     let prepared: serde_json::Value = serde_json::from_str(&command[5]).unwrap();
-    assert_eq!(prepared["plan"]["args"], serde_json::json!([game.rom()]));
+    assert_eq!(
+        prepared["runnerArgv"].as_array().unwrap()[1..],
+        [serde_json::json!(game.rom())]
+    );
 }
 
 #[test]
@@ -1111,5 +1121,37 @@ fn a_target_that_is_no_longer_a_file_is_storage_unavailable() {
     assert_eq!(
         diagnostic.cause,
         Some(crate::FailureCause::StorageUnavailable)
+    );
+}
+
+/// ADR 0015: the person's `bubblewrap.enabled` reaches the launch, and with
+/// no place setting every non-Steam runner is wrapped.
+#[test]
+fn a_game_place_turns_bubblewrap_off_for_its_launch() {
+    let mut game = DiscoveredGame::new();
+    let composition = |launch: &LinuxLaunchSpec| -> LaunchComposition {
+        serde_json::from_str(&launch.command[4]).unwrap()
+    };
+    let wrapped = game.launch().unwrap();
+    assert!(!composition(&wrapped).without_bubblewrap);
+    let plan = crate::launcher::plugin_launch::prepared_plan(&wrapped.command).unwrap();
+    assert_eq!(plan.args[0], super::super::bubblewrap::ENTER);
+
+    game.snapshot
+        .library
+        .get_mut(&game.route.playable_id)
+        .unwrap()
+        .place
+        .values
+        .bubblewrap = Some(crate::config::modifiers::BubblewrapConfig {
+        enabled: Some(false),
+    });
+    let plain = game.launch().unwrap();
+    assert!(composition(&plain).without_bubblewrap);
+    let plan = crate::launcher::plugin_launch::prepared_plan(&plain.command).unwrap();
+    assert!(!plan.args.iter().any(|arg| arg.starts_with("bubblewrap-")));
+    assert_ne!(
+        plan.command,
+        std::env::current_exe().unwrap().display().to_string()
     );
 }

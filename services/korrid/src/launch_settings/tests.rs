@@ -1229,3 +1229,54 @@ fn invalid_yaml_setting_leaves_load_and_never_reach_plugins_in_any_place_kind() 
         serde_json::to_value(&config).unwrap();
     }
 }
+
+#[test]
+fn bubblewrap_switch_folds_like_a_modifier_switch_and_the_most_specific_place_wins() {
+    // ADR 0015, owner decision 2026-12-04: `bubblewrap.enabled` at any place
+    // and runner scope, with the leaf of a modifier record.
+    let none = decode_config_documents(DEVICE, LIBRARY).unwrap();
+    let resolved = resolve_launch(&none, &route(), None, None).unwrap();
+    assert_eq!(resolved.bubblewrap, None);
+    assert!(!resolved.values.values.contains_key("bubblewrap.enabled"));
+
+    let device = format!(
+        "host: {{bubblewrap: {{enabled: false}}, runners: {{'{RUNNER}': {{bubblewrap: {{enabled: true}}}}}}}}\nsystems: {{gba: {{bubblewrap: {{enabled: false}}}}}}\n"
+    );
+    let snapshot = decode_config_documents(&device, LIBRARY).unwrap();
+    let resolved = resolve_launch(&snapshot, &route(), None, None).unwrap();
+    // The device's runner scope is more specific than the system's any scope.
+    assert_eq!(resolved.bubblewrap, Some(true));
+    let value = &resolved.values.values["bubblewrap.enabled"];
+    assert_eq!(value.value, json!(true));
+    assert!(matches!(value.path, LaunchValuePath::BubblewrapEnabled));
+    assert!(
+        matches!(&value.source, Some(LaunchSource::Place(LaunchPlace {layer: LaunchLayer::Device, scope: LaunchRunnerScope::Runner(id)})) if id == RUNNER)
+    );
+
+    let mut library: serde_json::Value = serde_yaml::from_str(LIBRARY).unwrap();
+    let game = &mut library["library"]["game"];
+    game["families"] = json!({FAMILY: {"bubblewrap": {"enabled": true}}});
+    game["releases"][0]["bubblewrap"] = json!({"enabled": true});
+    game["profiles"]["quiet"]["bubblewrap"] = json!({"enabled": false});
+    let snapshot = decode_config_documents(&device, &library.to_string()).unwrap();
+    let resolved = resolve_launch(&snapshot, &route(), None, None).unwrap();
+    assert_eq!(resolved.bubblewrap, Some(false));
+    assert!(matches!(
+        &resolved.values.values["bubblewrap.enabled"].source,
+        Some(LaunchSource::Place(LaunchPlace {
+            layer: LaunchLayer::Profile { .. },
+            scope: LaunchRunnerScope::Any
+        }))
+    ));
+
+    for bad in [
+        "host: {bubblewrap: {enabled: false, binds: []}}\n",
+        "host: {bubblewrap: {enabled: null}}\n",
+        "host: {bubblewrap: false}\n",
+        "host: {runners: {'@korri:test/runner': {bubblewrap: {enabled: 1}}}}\n",
+    ] {
+        assert!(decode_config_documents(bad, LIBRARY).is_err(), "{bad}");
+    }
+    // Not a one-launch value.
+    assert!(serde_json::from_value::<LaunchOverride>(json!({"bubblewrap": {}})).is_err());
+}

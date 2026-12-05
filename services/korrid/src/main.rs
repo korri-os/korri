@@ -549,6 +549,20 @@ fn prepare_inherited_listener(listener: &std::os::unix::net::UnixListener) -> Re
 #[tokio::main]
 async fn main() {
     let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
+    // ADR 0015: the two steps around bubblewrap in a wrapped launch. Each one
+    // replaces this process and returns only on failure.
+    if let Some(step) = arguments.first().filter(|argument| {
+        *argument == korrid::launcher::bubblewrap::ENTER
+            || *argument == korrid::launcher::bubblewrap::EXEC
+    }) {
+        let error = if step == korrid::launcher::bubblewrap::ENTER {
+            korrid::launcher::bubblewrap::enter(&arguments[1..])
+        } else {
+            korrid::launcher::bubblewrap::exec(&arguments[1..])
+        };
+        eprintln!("korrid {}: {error}", step.to_string_lossy());
+        std::process::exit(127);
+    }
     if arguments
         .first()
         .is_some_and(|argument| argument == "plugin-prepare")

@@ -26,6 +26,9 @@ pkgs.mkShell {
 
   LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
 
+  # ADR 0015: the bubblewrap korrid names at build time (package.nix).
+  KORRID_BWRAP = "${pkgs.bubblewrap}/bin/bwrap";
+
   # bindgen drives libclang directly and inherits none of the compiler
   # wrapper's include path, so it must be told where the host libc headers
   # live.
