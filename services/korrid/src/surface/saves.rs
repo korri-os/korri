@@ -307,22 +307,24 @@ impl Inner {
         let game_id = self.phase.flow().map(|flow| flow.game.surface_id.clone());
         // Back closed the flow while korrid checked or read: a marked Cancel.
         let cancel = self.action("cancel", "Cancel");
-        let busy_with =
-            |kicker: String, detail: Option<String>, mut actions: Vec<SurfaceAction>, back: bool| SurfaceStatus::Busy {
-                kicker,
-                detail,
-                failure: None,
-                progress: None,
-                steps: None,
-                decline_action_id: back.then(|| cancel.id.clone()),
-                actions: {
-                    if back {
-                        actions.push(cancel.clone());
-                    }
-                    (!actions.is_empty()).then_some(actions)
-                },
-                game_id: game_id.clone(),
-            };
+        let busy_with = |kicker: String,
+                         detail: Option<String>,
+                         mut actions: Vec<SurfaceAction>,
+                         back: bool| SurfaceStatus::Busy {
+            kicker,
+            detail,
+            failure: None,
+            progress: None,
+            steps: None,
+            decline_action_id: back.then(|| cancel.id.clone()),
+            actions: {
+                if back {
+                    actions.push(cancel.clone());
+                }
+                (!actions.is_empty()).then_some(actions)
+            },
+            game_id: game_id.clone(),
+        };
         let busy = |kicker: &str, actions: Vec<SurfaceAction>, back: bool| {
             busy_with(kicker.into(), None, actions, back)
         };

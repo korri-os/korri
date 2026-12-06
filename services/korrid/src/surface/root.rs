@@ -842,7 +842,10 @@ impl Root {
             .find(|game| game.id == id && game.source.is_local)
             .map(|game| launch_subject_for_game(game, current.entries()));
         let (surface_id, title) = match subject {
-            Some(subject) => (subject.entry_id.unwrap_or_else(|| id.clone()), subject.title),
+            Some(subject) => (
+                subject.entry_id.unwrap_or_else(|| id.clone()),
+                subject.title,
+            ),
             None => (id.clone(), id.clone()),
         };
         self.gated_start(AcquisitionGameRef {

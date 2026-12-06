@@ -2400,9 +2400,6 @@ async fn a_launch_is_one_busy_with_one_game_id_from_the_press_until_the_game_run
     }
     watcher.abort();
     let seen = seen.lock().unwrap().clone();
-    for status in &seen {
-        eprintln!("published: {}", serde_json::to_string(status).unwrap());
-    }
     let launch: Vec<&SurfaceStatus> = seen
         .iter()
         .skip_while(|status| !matches!(status, SurfaceStatus::Busy { .. }))
@@ -2423,7 +2420,9 @@ async fn a_launch_is_one_busy_with_one_game_id_from_the_press_until_the_game_run
         "the launch ends when the game runs: {seen:#?}"
     );
     assert!(
-        after.iter().all(|status| **status == SurfaceStatus::Browsing),
+        after
+            .iter()
+            .all(|status| **status == SurfaceStatus::Browsing),
         "once Browsing, the launch never shows again: {seen:#?}"
     );
     let mut steps_seen = Vec::new();
