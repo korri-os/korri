@@ -202,14 +202,6 @@ pub struct PluginLaunchOutput {
     /// Whole folders under saveRoot, identified by stable runner-declared keys.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub save_locations: Vec<crate::saves::types::SaveLocation>,
-    /// ADR 0014: save locations korrid binds over the program's own save
-    /// folders in the launch's bubblewrap mount view (ADR 0015).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub save_binds: Vec<super::binds::SaveBind>,
-    /// Nix store folders korrid binds read-only where the program expects
-    /// them, in the launch's bubblewrap mount view (ADR 0015).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub runtime_binds: Vec<super::binds::RuntimeBind>,
     /// ADR 0057: a setting the plugin could not apply as asked, by path:
     /// skipped, or rounded to the nearest native value. The same diagnostics
     /// `settings.validate` returns. korrid reports each error or warning
@@ -738,19 +730,7 @@ pub fn evaluate_snapshot(
     );
     validate_plan(&plan, &input.account_root, &input.save_root)?;
     validate_save_locations(&input.save_root, &plan.save_locations)?;
-    validate_binds(&input.save_root, &plan)?;
     Ok(plan)
-}
-
-/// The plan's binds (`binds.rs`), after its save locations passed
-/// `validate_save_locations`.
-fn validate_binds(save_root: &str, plan: &PluginLaunchOutput) -> Result<(), String> {
-    super::binds::validate(
-        save_root,
-        &plan.save_locations,
-        &plan.save_binds,
-        &plan.runtime_binds,
-    )
 }
 
 pub(super) fn validate_default_launch(
@@ -803,8 +783,6 @@ fn default_launch(input: &PluginLaunchInput) -> Result<PluginLaunchOutput, Strin
         toml_updates: Vec::new(),
         ini_updates: Vec::new(),
         save_locations: Vec::new(),
-        save_binds: Vec::new(),
-        runtime_binds: Vec::new(),
         diagnostics: Vec::new(),
         applied_settings: Vec::new(),
     })
@@ -1033,7 +1011,6 @@ pub(crate) fn declared_saves(
     let prepared: PreparedLaunch = serde_json::from_str(&command[5]).map_err(|e| e.to_string())?;
     validate_plan(&prepared.plan, &input.account_root, &input.save_root)?;
     validate_save_locations(&input.save_root, &prepared.plan.save_locations)?;
-    validate_binds(&input.save_root, &prepared.plan)?;
     Ok(Some((input, prepared)))
 }
 
@@ -1102,17 +1079,6 @@ fn prepare_with_diagnostics(
     if bubblewrap {
         super::bubblewrap::wrap(&mut plan, &super::bubblewrap::korrid()?)?;
         validate_plan(&plan, &input.account_root, &input.save_root)?;
-    } else if let Some(message) = super::binds::drop_unwrapped(
-        &mut plan.save_locations,
-        &mut plan.save_binds,
-        &mut plan.runtime_binds,
-    ) {
-        warnings.push(super::typed_settings::LaunchWarning {
-            setting: "bubblewrap.enabled".into(),
-            runner_id: input.runner_id.clone(),
-            build: package.display().to_string(),
-            message,
-        });
     }
     // The wrapped runner stays korrid's: every modifier's argv must end with
     // it unchanged, so a modifier can put programs before it but never drop
@@ -1175,16 +1141,6 @@ fn prepare_with_diagnostics(
             // whole-file target.
             validate_plan(&output, &input.account_root, &input.save_root)?;
             validate_save_locations(&input.save_root, &output.save_locations)?;
-            validate_binds(&input.save_root, &output)?;
-            // The binds are the runner's, and already in the wrapped argv,
-            // with the folders of the save locations they name.
-            if output.save_binds != plan.save_binds
-                || output.runtime_binds != plan.runtime_binds
-                || super::bubblewrap::bind_arguments(&output)
-                    != super::bubblewrap::bind_arguments(&plan)
-            {
-                return Err("a modifier cannot change the runner's binds".into());
-            }
             if let Some(child) = &wrapped_child {
                 if !argv(&output).ends_with(child) {
                     return Err(super::bubblewrap::DROPPED.into());
@@ -1458,15 +1414,11 @@ pub fn execute(
     } = prepared;
     validate_plan(&output, &input.account_root, &input.save_root)?;
     validate_save_locations(&input.save_root, &output.save_locations)?;
-    validate_binds(&input.save_root, &output)?;
     if bubblewrap {
         super::bubblewrap::program()?;
-        let binds = super::bubblewrap::bind_arguments(&output);
-        if !super::bubblewrap::holds(&argv(&output), &runner_argv, &binds) {
+        if !super::bubblewrap::holds(&argv(&output), &runner_argv) {
             return Err(super::bubblewrap::DROPPED.into());
         }
-    } else if !output.save_binds.is_empty() || !output.runtime_binds.is_empty() {
-        return Err("binds need bubblewrap, and this launch runs without it".into());
     }
     let mut redaction = LaunchRedaction::from_composition(&composition)?;
     redaction.add_env(output.env.values().cloned());
@@ -1578,13 +1530,6 @@ pub fn execute(
     };
     for directory in &output.directories {
         fs::create_dir_all(directory).map_err(|e| e.to_string())?;
-    }
-    // A save bind's folder exists before bubblewrap binds it, also before
-    // the game's first save.
-    for bind in &output.save_binds {
-        if let Some(location) = output.save_locations.iter().find(|l| l.key == bind.key) {
-            fs::create_dir_all(&location.path).map_err(|e| e.to_string())?;
-        }
     }
     for file in &output.files {
         let path = Path::new(&file.path);

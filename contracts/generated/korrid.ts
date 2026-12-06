@@ -1573,25 +1573,6 @@ export interface ProvisionedFile {
 	content: string;
 }
 
-/**
- * A save location bound over the folder where the program reads and
- * writes its saves.
- */
-export interface SaveBind {
-	/** The key of one of this plan's `saveLocations`. */
-	key: string;
-	/** Where the program expects this save location, as the program sees it. */
-	path: string;
-}
-
-/** A folder of the Nix store, bound read-only where the program expects it. */
-export interface RuntimeBind {
-	/** A path inside `/nix/store`. */
-	source: string;
-	/** Where the program sees it. */
-	path: string;
-}
-
 export enum PluginSettingsDiagnosticSeverity {
 	Error = "error",
 	Warning = "warning",
@@ -1628,16 +1609,6 @@ export interface PluginLaunchOutput {
 	iniUpdates?: ProvisionedFile[];
 	/** Whole folders under saveRoot, identified by stable runner-declared keys. */
 	saveLocations?: SaveLocation[];
-	/**
-	 * ADR 0014: save locations korrid binds over the program's own save
-	 * folders in the launch's bubblewrap mount view (ADR 0015).
-	 */
-	saveBinds?: SaveBind[];
-	/**
-	 * Nix store folders korrid binds read-only where the program expects
-	 * them, in the launch's bubblewrap mount view (ADR 0015).
-	 */
-	runtimeBinds?: RuntimeBind[];
 	/**
 	 * ADR 0057: a setting the plugin could not apply as asked, by path:
 	 * skipped, or rounded to the nearest native value. The same diagnostics
