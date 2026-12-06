@@ -60,15 +60,20 @@ let
   productPluginPublicKey = officialPublishers."@korri".publicKey;
   productPluginNames = names: builtins.filter (lib.hasPrefix "korri-plugin-") names;
   productPluginDirectories = builtins.filter (lib.hasInfix "korri-plugin-host") productConfig.systemd.tmpfiles.rules;
-  publishersJson = config: builtins.fromJSON config.environment.etc."korri-plugin-host/publishers.json".text;
+  publishersJson =
+    config: builtins.fromJSON config.environment.etc."korri-plugin-host/publishers.json".text;
 in
 report "korri-product-module-publishers" (
   invalidPublisherFailures
   ++ [
-    (expectEqual "an owner publisher passes the gate" (check.validate "owner-publisher" withOwnerPublisher) [ ])
-    (expectEqual "an owner publisher joins the official ones" ownerConfig.services.korri.pluginHost.publishers (
-      officialPublishers // { "@review-owner" = ownerPublisher; }
-    ))
+    (expectEqual "an owner publisher passes the gate"
+      (check.validate "owner-publisher" withOwnerPublisher)
+      [ ]
+    )
+    (expectEqual "an owner publisher joins the official ones"
+      ownerConfig.services.korri.pluginHost.publishers
+      (officialPublishers // { "@review-owner" = ownerPublisher; })
+    )
     (expect "an owner publisher's key is trusted" (
       builtins.elem ownerPublisher.publicKey ownerConfig.nix.settings.trusted-public-keys
     ))
@@ -76,18 +81,21 @@ report "korri-product-module-publishers" (
       officialPublishers // { "@review-owner" = ownerPublisher; }
     ))
     (expect "the plugin host is enabled" productPluginHost.enable)
-    (expectEqual "the product has only the official publishers" productPluginHost.publishers officialPublishers)
-    (expectEqual "publishers.json carries the official publishers" (publishersJson productConfig) officialPublishers)
+    (expectEqual "the product has only the official publishers" productPluginHost.publishers
+      officialPublishers
+    )
+    (expectEqual "publishers.json carries the official publishers" (publishersJson productConfig)
+      officialPublishers
+    )
     (expect "the official key is trusted" (
       builtins.elem productPluginPublicKey productConfig.nix.settings.trusted-public-keys
     ))
     (expectEqual "the official catalog URL" productPluginHost.officialCatalogUrl
       (import ../published-plugins.nix).catalogUrl
     )
-    (expectEqual "the only plugin package is the host"
-      (productPluginNames (map lib.getName productConfig.environment.systemPackages))
-      [ "korri-plugin-host" ]
-    )
+    (expectEqual "the only plugin package is the host" (productPluginNames (
+      map lib.getName productConfig.environment.systemPackages
+    )) [ "korri-plugin-host" ])
     (expect "the plugin host package is installed" (
       builtins.elem productPluginHost.package productConfig.environment.systemPackages
     ))
@@ -107,24 +115,29 @@ report "korri-product-module-publishers" (
     )
     # korrid reaches the root plugin host only through this socket. systemd limits
     # it to root and korrid's group; the server also checks korrid's uid.
-    (expectEqual "plugin sockets"
-      (productPluginNames (builtins.attrNames productConfig.systemd.sockets))
-      [ "korri-plugin-admin" ]
+    (expectEqual "plugin sockets" (productPluginNames (
+      builtins.attrNames productConfig.systemd.sockets
+    )) [ "korri-plugin-admin" ])
+    (expectEqual "the admin socket's settings"
+      productConfig.systemd.sockets.korri-plugin-admin.socketConfig
+      {
+        ListenStream = productPluginHost.adminSocket;
+        SocketUser = "root";
+        SocketGroup = productConfig.systemd.services.korrid.serviceConfig.Group;
+        SocketMode = "0660";
+        DirectoryMode = "0755";
+        RemoveOnStop = true;
+        Service = "korri-plugin-admin.service";
+      }
     )
-    (expectEqual "the admin socket's settings" productConfig.systemd.sockets.korri-plugin-admin.socketConfig {
-      ListenStream = productPluginHost.adminSocket;
-      SocketUser = "root";
-      SocketGroup = productConfig.systemd.services.korrid.serviceConfig.Group;
-      SocketMode = "0660";
-      DirectoryMode = "0755";
-      RemoveOnStop = true;
-      Service = "korri-plugin-admin.service";
-    })
     (expectEqual "the admin service accepts only korrid's uid"
       productConfig.systemd.services.korri-plugin-admin.environment.KORRI_PLUGIN_ADMIN_PEER_UID
       (toString productConfig.services.korridLinuxDevice.uid)
     )
-    (expectEqual "the admin service runs as root" productConfig.systemd.services.korri-plugin-admin.serviceConfig.User "root")
+    (expectEqual "the admin service runs as root"
+      productConfig.systemd.services.korri-plugin-admin.serviceConfig.User
+      "root"
+    )
     (expectEqual "the admin service writes where restore writes"
       productConfig.systemd.services.korri-plugin-admin.serviceConfig.ReadWritePaths
       productPluginRestore.serviceConfig.ReadWritePaths
@@ -142,7 +155,9 @@ report "korri-product-module-publishers" (
     ])
     (expect "plugin restore is enabled" productPluginRestore.enable)
     (expectEqual "plugin restore runs at boot" productPluginRestore.wantedBy [ "multi-user.target" ])
-    (expect "plugin restore runs before korrid" (builtins.elem "korrid.service" productPluginRestore.before))
+    (expect "plugin restore runs before korrid" (
+      builtins.elem "korrid.service" productPluginRestore.before
+    ))
     (expect "plugin restore runs after tmpfiles and the firewall" (
       lib.all (unit: builtins.elem unit productPluginRestore.after) [
         "systemd-tmpfiles-setup.service"
@@ -155,9 +170,13 @@ report "korri-product-module-publishers" (
     (expectEqual "plugin restore is a oneshot" productPluginRestore.serviceConfig.Type "oneshot")
     (expectEqual "plugin restore runs as root" productPluginRestore.serviceConfig.User "root")
     # A transient dependency failure at boot must not leave plugins removed (#549).
-    (expectEqual "plugin restore retries on failure" productPluginRestore.serviceConfig.Restart "on-failure")
+    (expectEqual "plugin restore retries on failure" productPluginRestore.serviceConfig.Restart
+      "on-failure"
+    )
     (expectEqual "plugin restore's start limit" productPluginRestore.startLimitBurst 3)
-    (expectEqual "plugin restore's cache" productPluginRestore.environment.XDG_CACHE_HOME "/run/korri-plugin-host")
+    (expectEqual "plugin restore's cache" productPluginRestore.environment.XDG_CACHE_HOME
+      "/run/korri-plugin-host"
+    )
     (expect "plugin restore restarts when publishers.json changes" (
       productPluginRestore.restartTriggers == [
         productConfig.environment.etc."korri-plugin-host/publishers.json".source

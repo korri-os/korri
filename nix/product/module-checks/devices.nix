@@ -119,12 +119,25 @@ report "korri-product-module-devices" [
   # Korrid owns the bounded trust effect even when the removable Sunshine plugin
   # is absent. No streaming unit, device grant, or firewall port follows from
   # these private optional paths.
-  (expectEqual "thor: korrid's stream state root" korridEnvironment.KORRID_STREAM_PRIVATE_STATE_ROOT "/home/korri/.config/sunshine")
-  (expectEqual "thor: korrid's certificate-control directory" korridEnvironment.KORRID_CERTIFICATE_CONTROL_DIRECTORY "/run/korri-certificate-control")
-  (expectEqual "thor: korrid's certificate-control socket" korridEnvironment.KORRID_STREAM_CERTIFICATE_CONTROL_SOCKET "/run/korri-certificate-control/control.sock")
-  (expectEqual "thor: korrid's input-seat socket" korridEnvironment.KORRID_INPUT_SEAT_CONTROL_SOCKET "/run/korri-input-seat/control.sock")
+  (expectEqual "thor: korrid's stream state root" korridEnvironment.KORRID_STREAM_PRIVATE_STATE_ROOT
+    "/home/korri/.config/sunshine"
+  )
+  (expectEqual "thor: korrid's certificate-control directory"
+    korridEnvironment.KORRID_CERTIFICATE_CONTROL_DIRECTORY
+    "/run/korri-certificate-control"
+  )
+  (expectEqual "thor: korrid's certificate-control socket"
+    korridEnvironment.KORRID_STREAM_CERTIFICATE_CONTROL_SOCKET
+    "/run/korri-certificate-control/control.sock"
+  )
+  (expectEqual "thor: korrid's input-seat socket" korridEnvironment.KORRID_INPUT_SEAT_CONTROL_SOCKET
+    "/run/korri-input-seat/control.sock"
+  )
   (expect "thor: TCP 22 is closed" (!(builtins.elem 22 thorFirewallTcpPorts)))
-  (expectEqual "thor: streaming TCP ports are closed" (lib.intersectLists streamingTcpPorts thorFirewallTcpPorts) [ ])
+  (expectEqual "thor: streaming TCP ports are closed"
+    (lib.intersectLists streamingTcpPorts thorFirewallTcpPorts)
+    [ ]
+  )
   (expectEqual "thor: the shell uses the compositor's Wayland display"
     thor.systemd.services.korri-shell.environment.WAYLAND_DISPLAY
     thor.systemd.services.korri-compositor.environment.KORRI_WAYLAND_DISPLAY
@@ -138,15 +151,21 @@ report "korri-product-module-devices" [
   (expect "thor: the shell starts with velvet first" (
     lib.hasInfix "--surfaces velvet," thor.systemd.services.korri-shell.serviceConfig.ExecStart
   ))
-  (expectEqual "thor: korrid address" thor.services.korridLinuxDevice.address requirements.constants.korridAddress)
-  (expect "thor: TCP 39217 is closed" (!(builtins.elem 39217 thor.networking.firewall.allowedTCPPorts)))
+  (expectEqual "thor: korrid address" thor.services.korridLinuxDevice.address
+    requirements.constants.korridAddress
+  )
+  (expect "thor: TCP 39217 is closed" (
+    !(builtins.elem 39217 thor.networking.firewall.allowedTCPPorts)
+  ))
   (expect "thor: UDP 39217 is open" (builtins.elem 39217 thor.networking.firewall.allowedUDPPorts))
   # ADR 0089: local discovery's multicast DNS on every network interface.
   (expect "thor: UDP 5353 is open" (builtins.elem 5353 thor.networking.firewall.allowedUDPPorts))
   (expectEqual "thor: DRM device" thorCompositor.drmDevice "/dev/dri/card0")
   (expectEqual "thor: render device" thorCompositor.renderDevice "/dev/dri/renderD128")
   (expectEqual "thor: main display" thorCompositor.mainDisplay "DSI-2")
-  (expectEqual "thor: first display mode" (builtins.head thorCompositor.displays).mode "1080x1920@120Hz")
+  (expectEqual "thor: first display mode" (builtins.head thorCompositor.displays).mode
+    "1080x1920@120Hz"
+  )
   (expect "thor: local input is on" thorCompositor.localInput.enable)
   (expectEqual "thor: InputPlumber data"
     (map lib.getName thor.services.korriLinuxInput.provider.extraDataPackages)

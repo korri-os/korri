@@ -86,12 +86,14 @@ let
         systemd.services.${case.unit}.serviceConfig.${case.field} = lib.mkForce case.value;
       };
     in
-    expect "native ${case.unit} ${case.field} = ${builtins.toJSON case.value}: the gate reports ${case.unit}" (
-      device.config.systemd.services.${case.unit}.serviceConfig.${case.field} == case.value
-      && builtins.elem (check.systemServiceLivenessFailure nativeName case.unit) (
-        check.validate nativeName device
-      )
-    );
+    expect
+      "native ${case.unit} ${case.field} = ${builtins.toJSON case.value}: the gate reports ${case.unit}"
+      (
+        device.config.systemd.services.${case.unit}.serviceConfig.${case.field} == case.value
+        && builtins.elem (check.systemServiceLivenessFailure nativeName case.unit) (
+          check.validate nativeName device
+        )
+      );
   nativeHookMutation = mutateNative {
     systemd.services.korrid.postStop = lib.mkForce "exit 1";
   };
@@ -170,7 +172,10 @@ report "korri-product-module-native" (
   ++ [
     (expectEqual "the aarch64 reference passes the gate" (check.validate nativeName nativeProduct) [ ])
     # The same product contract holds for every device export.
-    (expectEqual "the aarch64 reference passes the gate under the tabs6 name" (check.validate "tabs6" nativeProduct) [ ])
+    (expectEqual "the aarch64 reference passes the gate under the tabs6 name"
+      (check.validate "tabs6" nativeProduct)
+      [ ]
+    )
     (expect "the aarch64 export requires the aarch64 reference's units" (
       nativeRequirements.requiredUnits == (check.requirementsForSystem "aarch64-linux").requiredUnits
     ))
@@ -240,7 +245,10 @@ report "korri-product-module-native" (
         check.validate nativeName extraNativeAuthority
       )
     ))
-    (expectEqual "the freeze needs exactly one D-Bus package" (builtins.length nativeRequirements.requiredDbusPackages) 1)
+    (expectEqual "the freeze needs exactly one D-Bus package"
+      (builtins.length nativeRequirements.requiredDbusPackages)
+      1
+    )
     (expect "a missing or tampered freeze D-Bus policy is reported" (
       lib.all
         (

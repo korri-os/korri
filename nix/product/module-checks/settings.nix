@@ -63,9 +63,9 @@ let
   realSettingFailures =
     map (
       definition:
-      expect "real variant ${allSettingsName}: ${lib.concatStringsSep "." definition.path} reaches the final config" (
-        valueAt definition.path allSettings.config == definition.value
-      )
+      expect
+        "real variant ${allSettingsName}: ${lib.concatStringsSep "." definition.path} reaches the final config"
+        (valueAt definition.path allSettings.config == definition.value)
     ) allSettingsDefinitions
     ++ [
       (expect "real variant ${allSettingsName}: the gate reports exactly the setting failures" (
@@ -133,13 +133,22 @@ let
     || lib.hasSuffix ":2222" address;
 in
 report "korri-product-module-settings" (
-  lib.concatMap patchedSettingFailures requirements.settings
+  map patchedSettingFailures requirements.settings
   ++ realSettingFailures
   ++ [
     (expectEqual "the reference passes the gate" (check.validate "standalone" standalone) [ ])
-    (expectEqual "another kernel series without a reason breaks the pin" (kernelPinHolds unpinnedWithoutReason.config) [ false ])
-    (expectEqual "another kernel series with a reason keeps the pin" (kernelPinHolds (unpinnedKernel "review-test board needs 6.12").config) [ true ])
-    (expectEqual "the pinned series stays 7.2" unpinnedWithoutReason.config.services.korriProduct.kernel.series "7.2")
+    (expectEqual "another kernel series without a reason breaks the pin"
+      (kernelPinHolds unpinnedWithoutReason.config)
+      [ false ]
+    )
+    (expectEqual "another kernel series with a reason keeps the pin"
+      (kernelPinHolds (unpinnedKernel "review-test board needs 6.12").config)
+      [ true ]
+    )
+    (expectEqual "the pinned series stays 7.2"
+      unpinnedWithoutReason.config.services.korriProduct.kernel.series
+      "7.2"
+    )
     (expectEqual "a system without the product module lacks the marker"
       (check.validateModule "missing-module" withoutProductModule)
       [ (check.missingModuleFailure "missing-module") ]
@@ -147,34 +156,48 @@ report "korri-product-module-settings" (
     # A marker-only lookalike passes the diagnostic hint but fails the complete
     # behavioral contract. Fully reproducing that contract is behaviorally
     # equivalent and outside this non-security evaluation gate.
-    (expectEqual "a marker-only lookalike passes the marker" (check.validateModule "lookalike-marker" lookalikeProductOption) [ ])
+    (expectEqual "a marker-only lookalike passes the marker"
+      (check.validateModule "lookalike-marker" lookalikeProductOption)
+      [ ]
+    )
     (expect "a marker-only lookalike fails exactly the setting contract" (
       lookalikeFailures == expectedFailures "lookalike-marker" lookalikeProductOption
     ))
     (expect "a marker-only lookalike fails" (lookalikeFailures != [ ]))
-    (expectEqual "validateAll reports only the invalid system" (builtins.attrNames fleetFailures) [ "invalid" ])
+    (expectEqual "validateAll reports only the invalid system" (builtins.attrNames fleetFailures) [
+      "invalid"
+    ])
     (expect "a chosen runtime UID reaches the account, the host and korrid, and every setting holds" (
       chosenUid.users.users.korri.uid == 43210
       && chosenUid.services.korriLinuxHost.runtimeUid == 43210
       && chosenUid.systemd.services.korrid.environment.KORRID_RUNTIME_UID == "43210"
       && lib.all (check.settingMatches chosenUid) requirements.settings
     ))
-    (expectEqual "the reference runtime UID is the default"
-      productConfig.users.users.korri.uid
+    (expectEqual "the reference runtime UID is the default" productConfig.users.users.korri.uid
       requirements.constants.runtimeAccount.uid
     )
     (expect "settings include host validation disabled" (
       builtins.elem "host validation disabled" settingNames
     ))
-    (expect "settings include product audio enabled" (builtins.elem "product audio enabled" settingNames))
+    (expect "settings include product audio enabled" (
+      builtins.elem "product audio enabled" settingNames
+    ))
     (expect "requirements carry no device list" (!(requirements ? devices)))
 
     (expectEqual "no sleep states" productConfig.services.korriProduct.sleep.states [ ])
-    (expectEqual "the power key powers off" productConfig.services.logind.settings.Login.HandlePowerKey "poweroff")
-    (expectEqual "the lid switch powers off" productConfig.services.logind.settings.Login.HandleLidSwitch "poweroff")
+    (expectEqual "the power key powers off" productConfig.services.logind.settings.Login.HandlePowerKey
+      "poweroff"
+    )
+    (expectEqual "the lid switch powers off"
+      productConfig.services.logind.settings.Login.HandleLidSwitch
+      "poweroff"
+    )
     # ADR 0094: no battery fact is verified by default; korrid then shows no percent.
     (expectEqual "no battery fact is verified" productConfig.services.korriProduct.battery.verified [ ])
-    (expectEqual "korrid gets no verified battery" productConfig.systemd.services.korrid.environment.KORRID_BATTERY_VERIFIED "[]")
+    (expectEqual "korrid gets no verified battery"
+      productConfig.systemd.services.korrid.environment.KORRID_BATTERY_VERIFIED
+      "[]"
+    )
     (expect "no build machines" (productConfig.nix.buildMachines == [ ]))
     (expect "nix-command is enabled" (
       builtins.elem "nix-command" productConfig.nix.settings.experimental-features

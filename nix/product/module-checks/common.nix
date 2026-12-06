@@ -125,7 +125,11 @@ let
   report =
     name: results: script:
     let
-      failures = lib.concatLists results;
+      # Each result is one assertion's list of messages ([ ] when it holds).
+      failures = lib.concatMap (
+        result:
+        if builtins.isList result then result else throw "${name}: an assertion result is not a list"
+      ) results;
     in
     if failures != [ ] then
       throw "${name}: ${toString (builtins.length failures)} of ${toString (builtins.length results)} assertions failed:\n${builtins.toJSON failures}"

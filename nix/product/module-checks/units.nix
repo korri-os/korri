@@ -302,7 +302,7 @@ let
 
   patchedCaseFailures =
     case:
-    expect "${case.name}: the gate reports ${case.expectedFailure}" (
+    expect "the gate reports: ${case.expectedFailure}" (
       builtins.elem case.expectedFailure (
         check.validate case.name (patchAt standalone case.path case.forcedValue)
       )
@@ -392,8 +392,8 @@ let
 in
 report "korri-product-module-units"
   (
-    lib.concatMap patchedCaseFailures allUnitCases
-    ++ lib.concatLists (lib.mapAttrsToList kindVariantFailures caseKinds)
+    map patchedCaseFailures allUnitCases
+    ++ lib.mapAttrsToList kindVariantFailures caseKinds
     ++ [
       (expectEqual "disabled cases cover every required unit" (builtins.length disabledUnitCases)
         totalRequiredUnits
@@ -417,7 +417,10 @@ report "korri-product-module-units"
         (builtins.length implementationUnitCases)
         (builtins.length requiredUnits.systemServices + builtins.length requiredUnits.userServices)
       )
-      (expectEqual "generated-hook cases cover every required service" (builtins.length generatedHookUnitCases) (builtins.length implementationUnitCases))
+      (expectEqual "generated-hook cases cover every required service"
+        (builtins.length generatedHookUnitCases)
+        (builtins.length implementationUnitCases)
+      )
       (expectEqual "exactly one plugin host user case" (builtins.length pluginHostUserCases) 1)
       (expect "the plugin host user case forces nobody" (
         (builtins.head pluginHostUserCases).forcedValue == "nobody"
@@ -427,7 +430,9 @@ report "korri-product-module-units"
       (expect "real variant: every render-device hook case is reported" (
         lib.all realCasePasses renderDeviceHookCases
       ))
-      (expectEqual "type cases cover every required service" (builtins.length typeUnitCases) (builtins.length implementationUnitCases))
+      (expectEqual "type cases cover every required service" (builtins.length typeUnitCases) (
+        builtins.length implementationUnitCases
+      ))
       (expect "socket-listen cases exist" (socketListenUnitCases != [ ]))
       (expect "socket-listen cases target sockets only" (
         lib.all (case: check.unitClasses.${case.className}.kind == "socket") socketListenUnitCases
@@ -455,9 +460,10 @@ report "korri-product-module-units"
       (expect "suppression cases include system sockets" (
         builtins.any (case: case.className == "systemSockets") suppressionUnitCases
       ))
-      (expectEqual "cleared systemd.packages reports every required package" (
-        check.validate clearedSystemdPackagesName clearedSystemdPackages
-      ) clearedSystemdPackageFailures)
+      (expectEqual "cleared systemd.packages reports every required package"
+        (check.validate clearedSystemdPackagesName clearedSystemdPackages)
+        clearedSystemdPackageFailures
+      )
       (expect "cleared systemd.packages reaches the final config" (
         clearedSystemdPackages.config.systemd.packages == [ ]
       ))
@@ -471,7 +477,9 @@ report "korri-product-module-units"
       (expect "real variant: a same-name failing implementation is reported" (
         realCasePasses sameNameFailingCase
       ))
-      (expect "required services include korrid-identity" (requiredUnit "systemServices" "korrid-identity"))
+      (expect "required services include korrid-identity" (
+        requiredUnit "systemServices" "korrid-identity"
+      ))
       (expect "required services include korri-input-source-guard" (
         requiredUnit "systemServices" "korri-input-source-guard"
       ))

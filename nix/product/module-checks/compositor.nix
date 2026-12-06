@@ -71,16 +71,22 @@ report "korri-product-module-compositor"
       alternateRenderDevice.config.systemd.services.korri-shell.serviceConfig.DeviceAllow
       [ "${alternateRenderDeviceValue} rw" ]
     )
-    (expectEqual "an alternate render node passes the gate" (check.validate alternateRenderDeviceName alternateRenderDevice) [ ])
+    (expectEqual "an alternate render node passes the gate"
+      (check.validate alternateRenderDeviceName alternateRenderDevice)
+      [ ]
+    )
     # Display facts and stream occupancy have one authority: korrid, not a second
     # watched-output list in the idle service. Both devices use the same RPC script.
     (expect "display idle runs the same command with an unwatched display" (
-      idleCommand == withUnwatchedDisplay.config.systemd.services.korri-display-idle.serviceConfig.ExecStart
+      idleCommand
+      == withUnwatchedDisplay.config.systemd.services.korri-display-idle.serviceConfig.ExecStart
     ))
     (expect "display idle reads korri-display-idle-timeout" (
       lib.hasInfix "korri-display-idle-timeout" (builtins.readFile idleCommand)
     ))
-    (expect "display idle does not call swaymsg" (!(lib.hasInfix "swaymsg" (builtins.readFile idleCommand))))
+    (expect "display idle does not call swaymsg" (
+      !(lib.hasInfix "swaymsg" (builtins.readFile idleCommand))
+    ))
   ]
   ''
     test -e ${displayIdleCheck}
