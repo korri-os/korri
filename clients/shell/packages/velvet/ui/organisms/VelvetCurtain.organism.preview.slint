@@ -9,6 +9,18 @@ export component Steps inherits VelvetPreview {
     VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "busy", kicker-size: 93, step-line: "Getting the game ready", progress: "none", solid: true, logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 400, logo-h: 119 }; kicker: []; lines: []; steps: [{ label: "Checking saves", state: "done" }, { label: "Downloading", state: "done" }, { label: "Getting the game ready", state: "now" }, { label: "Starting the game", state: "next" }]; buttons: [{ shown: true, label: "Cancel", focus-id: "x:0", focused: true }]; }
 }
 
+export component Launch inherits VelvetPreview {
+    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "busy", kicker-size: 93, step-line: "Checking other devices", progress: "none", solid: true, logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 400, logo-h: 119 }; kicker: []; lines: []; steps: [{ label: "Checking saves", state: "now" }, { label: "Getting the game ready", state: "next" }, { label: "Starting the game", state: "next" }]; buttons: [{ shown: true, label: "Skip", quiet: true, focus-id: "x:0" }, { shown: true, label: "Cancel", focus-id: "x:1", focused: true }]; }
+}
+
+export component LaunchNoActions inherits VelvetPreview {
+    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "busy", kicker-size: 93, step-line: "Opening your session", progress: "none", solid: true, logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 400, logo-h: 119 }; kicker: []; lines: []; steps: [{ label: "Checking saves", state: "done" }, { label: "Getting the game ready", state: "now" }, { label: "Starting the game", state: "next" }]; buttons: []; }
+}
+
+export component LaunchBare inherits VelvetPreview {
+    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "busy", kicker-size: 93, progress: "none", solid: true, logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 400, logo-h: 119 }; kicker: []; lines: []; steps: [{ label: "Starting Tide Pool…", state: "now" }]; buttons: []; }
+}
+
 export component Progress inherits VelvetPreview {
     VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "busy", kicker-size: 93, progress: "measured", progress-share: 0.528, solid: true, logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 400, logo-h: 119 }; kicker: []; lines: ["Downloading FEX rootfs", "612 MB of 1.2 GB · 6.4 MB/s · 1:30 left"]; steps: []; buttons: [{ shown: true, label: "Cancel", focus-id: "x:0", focused: true }]; }
 }
@@ -30,7 +42,7 @@ export component LibraryProblem inherits VelvetPreview {
 }
 
 export component BusyFailure inherits VelvetPreview {
-    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "busy", kicker-size: 93, progress: "indeterminate", solid: true, logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 400, logo-h: 119 }; kicker: []; lines: ["Korri isn't answering. Try again in a moment."]; steps: []; buttons: [{ shown: true, label: "Cancel", focus-id: "x:0", focused: true }]; }
+    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "busy", kicker-size: 93, progress: "none", solid: true, logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 400, logo-h: 119 }; kicker: []; lines: ["Korri isn't answering. Try again in a moment."]; steps: [{ label: "Starting Tide Pool", state: "now" }]; buttons: [{ shown: true, label: "Cancel", focus-id: "x:0", focused: true }]; }
 }
 
 export component Confirm inherits VelvetPreview {

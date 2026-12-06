@@ -127,20 +127,25 @@ function statusCurtain(state: State, model: Model): CurtainSpec | undefined {
       // zao") does not say which one it starts on.
       const where = game === undefined || (game.launchLocations?.length ?? 0) > 1 ? undefined : whereOf(game)
       const remote = where === undefined || where === "" || where === "This device" || where === "Other devices" ? [] : [`On ${where}`]
-      const stepped = status.steps !== undefined && status.steps.labels.length > 0
+      // A launch's curtain holds one layout from its first frame (the steps, the line under
+      // them, the action row), whatever Korri sends when: a Busy about a game with neither steps
+      // nor a measure stands as one step under way, its detail the line under it.
+      const steps = status.steps !== undefined && status.steps.labels.length > 0 ? status.steps
+        : game !== undefined && progress === undefined ? { labels: [status.kicker], current: 0 } : undefined
+      const stepped = steps !== undefined
       const restates = game !== undefined && startingWords(game.title).includes(status.kicker.trim())
       // Why the work waits, when Korri reports a failure under way: Velvet's sentence, first.
       const failed = status.failure === undefined ? [] : [WORDS.failure(status.failure)]
       const detail = [...failed, ...(status.detail === undefined || stepped ? [] : [status.detail])]
-      const now = stepped ? Math.max(0, Math.min(status.steps!.current, status.steps!.labels.length - 1)) : 0
+      const now = stepped ? Math.max(0, Math.min(steps.current, steps.labels.length - 1)) : 0
       return {
         key: `busy:${status.kicker}:${status.gameId ?? ""}`, kind: "busy",
         ...(game === undefined
           ? { kicker: status.kicker, words: detail }
           : { kicker: game.title, game, words: [...remote, ...(restates ? [] : [status.kicker]), ...detail] }),
-        ...(!stepped ? {} : { steps: status.steps!, stepLine: status.detail ?? status.steps!.labels[now] ?? "" }),
+        ...(!stepped ? {} : { steps, stepLine: status.detail ?? (steps === status.steps ? steps.labels[now] ?? "" : "") }),
         // Steps say where the work is; with neither steps nor a measure the bar only says it is under way.
-        progress: progress === undefined ? (status.steps === undefined ? UNDER_WAY : NO_PROGRESS)
+        progress: progress === undefined ? (stepped ? NO_PROGRESS : UNDER_WAY)
           : progress.total === undefined || progress.total <= 0 ? UNDER_WAY
             : { kind: "measured", fraction: Math.max(0, Math.min(1, progress.done / progress.total)) },
         ...(progress === undefined ? {} : { progressLine: progress.total === undefined ? `${bytes(progress.done)} so far` : `${bytes(progress.done)} of ${bytes(progress.total)}` }),
@@ -269,6 +274,9 @@ export function curtainOf(state: State, model: Model): CurtainSpec | undefined {
   return curtain
 }
 
+/** The stacked buttons a launch's curtain keeps room for: Korri's Skip and Cancel (VelvetCurtain holds the same). */
+export const LAUNCH_ROWS = 2
+
 /** The curtain's gap between its parts, in body sizes (ui/tokens.slint holds the same). */
 export const CURTAIN_GAP_SOLID = 2.2
 export const CURTAIN_GAP = 1.0
@@ -301,7 +309,10 @@ export function curtainLayout(spec: CurtainSpec, plan: Plan): CurtainLayout {
   const row = spec.buttons.reduce((sum, button) => sum + pill(button.label), 0) + Math.max(0, spec.buttons.length - 1) * plan.button * 0.8
   const stack = spec.column === true || plan.narrow || row > plan.curtainW || spec.buttons.some(button => button.note !== undefined)
   // What the window has left for words: the kicker, the name, the bars and the buttons come first.
-  const buttons = spec.buttons.length === 0 ? 0 : stack ? spec.buttons.length * plan.button * (spec.buttons.some(button => button.note !== undefined) ? 3.3 : 2.7) : plan.button * 2.7
+  // A launch keeps the room of its action row (two stacked, one beside) while it has no actions.
+  const launch = spec.kind === "busy" && spec.game !== undefined
+  const count = launch ? Math.max(spec.buttons.length, stack ? LAUNCH_ROWS : 1) : spec.buttons.length
+  const buttons = count === 0 ? 0 : stack ? count * plan.button * (spec.buttons.some(button => button.note !== undefined) ? 3.3 : 2.7) : plan.button * 2.7
   // The column as VelvetCurtain stands it: each part, and the gap between parts. The kicker
   // may take two lines, a problem its mark, and words that do not all fit the two lines
   // that say so. An estimate on the safe side: a line too few shows; a button under the

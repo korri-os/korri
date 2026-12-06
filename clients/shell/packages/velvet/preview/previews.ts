@@ -191,7 +191,7 @@ const one = (component: string, props: string) => `${component} { ${props} }`
     cluster("GlyphsOnly", "home", small(view("home").cluster.leastW + 0.01)),
     cluster("LowGlyphsOnly", "status-low", small(view("status-low").cluster.leastW + 0.01)),
   ])
-  add("organisms", "VelvetCurtain", [curtain("Steps", "busy-steps"), curtain("Progress", "busy-progress"), curtain("Problem", "problem"), curtain("LaunchOption", "problem-launch-option"), curtain("NoSpace", "problem-no-space"), curtain("LibraryProblem", "problem-library"), curtain("BusyFailure", "busy-failure"), curtain("Confirm", "confirm"), curtain("SaveCheck", "save-check"), curtain("SaveInUse", "save-check-in-use"), curtain("ChooseSave", "choose-save"), curtain("Ended", "ended-lost"), curtain("Running", "running")])
+  add("organisms", "VelvetCurtain", [curtain("Steps", "busy-steps"), curtain("Launch", "busy-launch-check"), curtain("LaunchNoActions", "busy-launch-quiet"), curtain("LaunchBare", "busy-launch-bare"), curtain("Progress", "busy-progress"), curtain("Problem", "problem"), curtain("LaunchOption", "problem-launch-option"), curtain("NoSpace", "problem-no-space"), curtain("LibraryProblem", "problem-library"), curtain("BusyFailure", "busy-failure"), curtain("Confirm", "confirm"), curtain("SaveCheck", "save-check"), curtain("SaveInUse", "save-check-in-use"), curtain("ChooseSave", "choose-save"), curtain("Ended", "ended-lost"), curtain("Running", "running")])
   const empty = (name: string, scene: string) => {
     const v = view(scene)
     return { name, body: one("VelvetEmpty", `${FILL} empty: ${l(v.empty)}; cluster: ${l(v.cluster)}; title: ${l(v.emptyTitle)}; lines: ${l(v.emptyLines)}; buttons: ${l(v.emptyButtons)};`) }

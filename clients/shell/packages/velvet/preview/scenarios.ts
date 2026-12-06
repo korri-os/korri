@@ -187,6 +187,21 @@ const saveCheck = (inUse: object[], warnings: object[]) => ({ ...korri.status.sa
 const busyFailure = { ...korri.status.steps, kicker: "Starting Tide Pool", steps: undefined, failure: { code: "KorriNotAnswering" }, gameId: "tide-pool" }
 const busySteps = { ...korri.status.steps, kicker: "Starting Tide Pool", gameId: "tide-pool" }
 const busyProgress = { ...korri.status.progress, gameId: "tide-pool" }
+/**
+ * One launch as korrid publishes it (the Thor, Wario Land 4): every step from its first Busy,
+ * the detail and the actions changing under them. The curtain must not move as they change.
+ */
+const launchSteps = (current: number) => ({ labels: ["Checking saves", "Getting the game ready", "Starting the game"], current })
+const launchAt = (current: number, detail: string, actions: object[]) => ({
+  _tag: "Busy", kicker: "Starting Tide Pool…", detail, steps: launchSteps(current), gameId: "tide-pool",
+  ...(actions.length === 0 ? {} : { actions, declineActionId: "launch:cancel" }),
+})
+const launchCancel = { id: "launch:cancel", label: "Cancel", enabled: true }
+const launchCheck = launchAt(0, "Checking other devices", [{ id: "launch:skip", label: "Skip", enabled: true }, launchCancel])
+const launchNeeds = launchAt(1, "Checking what it needs", [launchCancel])
+const launchQuiet = launchAt(1, "Opening your session", [])
+/** A Busy about a game with nothing but its kicker. */
+const launchBare = { _tag: "Busy", kicker: "Starting Tide Pool…", gameId: "tide-pool" }
 const failedSetting = { _tag: "Problem", settingId: "device-name", message: "That name is already used by another device." }
 const wifiFailed = { ...korri.networkFailed, wifi: { ...korri.networkFailed.wifi, attempt: { _tag: "Failed", ssid: "Attic 5G", message: "The password was not accepted.", passwordRejected: false } } }
 
@@ -331,6 +346,12 @@ const scenarios: Scenario[] = [
   { name: "busy-progress", models: [withStatus(busyProgress)], steps: [] },
   { name: "busy-plain", models: [withStatus({ _tag: "Busy", kicker: "Checking saves" })], steps: [] },
   { name: "busy-failure", models: [withStatus(busyFailure)], steps: [] },
+  { name: "busy-launch-check", models: [withStatus(launchCheck)], steps: [] },
+  { name: "busy-launch-cancel", models: [withStatus(launchNeeds)], steps: [] },
+  { name: "busy-launch-quiet", models: [withStatus(launchQuiet)], steps: [] },
+  { name: "busy-launch-bare", models: [withStatus(launchBare)], steps: [] },
+  // The same launch as its parts arrive: the last frame is the one with no actions left.
+  { name: "busy-launch", models: [withStatus(launchCheck), withStatus(launchNeeds), withStatus(launchQuiet)], steps: ["model 1", "model 2"] },
   { name: "problem", models: [withStatus({ ...korri.status.problem, gameId: "tide-pool", gameTitle: "Tide Pool" })], steps: [] },
   { name: "problem-launch-option", models: [withStatus(launchOption)], steps: [] },
   { name: "problem-no-space", models: [withStatus(noSpace)], steps: [] },

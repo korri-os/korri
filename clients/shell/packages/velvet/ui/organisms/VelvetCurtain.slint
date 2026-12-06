@@ -26,6 +26,8 @@ export component VelvetCurtain inherits Rectangle {
         ? Math.min(self.width * 0.6, self.width - 2 * Tokens.screen.pad-x * u)
         : Math.min(Tokens.screen.curtain-w * u, self.width - 2 * Tokens.screen.pad-x * u);
     property <length> body: Tokens.screen.body * u;
+    // The room of a launch's actions: one row beside each other, two one under the other.
+    property <length> launch-actions: root.curtain.stack ? Tokens.screen.button * u * (2 * 2.8 - 0.5) : Tokens.screen.button * u * 2.3;
     property <bool> in;
     init => { in = true; }
     background: root.curtain.solid ? Tokens.house-down : Tokens.velvet-86;
@@ -162,8 +164,11 @@ export component VelvetCurtain inherits Rectangle {
                 overflow: elide;
             }
         }
-        if root.buttons.length > 0: Rectangle {
-            height: pills.block + root.body * 0.6;
+        // A launch keeps its action row's room while Korri gives it no actions, or fewer than
+        // it had (Skip and Cancel, then Cancel, then none): the curtain never grows or shifts as
+        // they come and go (src/curtain.ts, curtainLayout, keeps the same room: LAUNCH_ROWS).
+        if root.buttons.length > 0 || root.curtain.solid: Rectangle {
+            height: Math.max(pills.block, root.curtain.solid ? root.launch-actions : 0px) + root.body * 0.6;
             pills := VelvetButtons {
                 x: root.curtain.stack ? (parent.width - self.width) / 2 : 0;
                 y: root.body * 0.6;

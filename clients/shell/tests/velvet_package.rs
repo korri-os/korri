@@ -21,6 +21,8 @@
 //! - The backdrop has no seam: the stage's gradients reach every edge of the
 //!   window at every size (no neighbouring pixels more than a few levels
 //!   apart), alone and under the home with no art.
+//! - A launch's curtain stands still: its title and its steps keep their rows
+//!   while the detail and the actions change, at four sizes.
 //! - A system's set shows only that system's games, over the fixture
 //!   korrid's catalog (it filters `MoveCatalog` by `query.systemId`).
 //! - Budgets: logic.js loads well inside one call's budget; every `view()`
@@ -1155,6 +1157,77 @@ fn view_calls_stay_well_inside_the_budget_on_a_slow_clock() {
 /// <name>.floor.png. Without VELVET_FRAMES it does nothing. VELVET_SCENARIOS=DIR
 /// reads the scenarios from DIR instead of the package's own (their pictures
 /// are still package-relative paths).
+/// Where each band of lit rows begins, top down: a title, the steps' segments, a line, a button.
+fn lit_bands(pixels: &[Rgb8Pixel], width: u32) -> Vec<usize> {
+    let lit = |row: &[Rgb8Pixel]| {
+        row.iter()
+            .any(|p| (u32::from(p.r) * 3 + u32::from(p.g) * 6 + u32::from(p.b)) / 10 > 100)
+    };
+    let rows: Vec<bool> = pixels.chunks(width as usize).map(lit).collect();
+    (0..rows.len())
+        .filter(|&y| rows[y] && (y == 0 || !rows[y - 1]))
+        .collect()
+}
+
+/// A launch's curtain holds its layout as its parts arrive (the Thor, 2026-12-06: "the
+/// loading screen builds up vertically"): korrid sends every step from the first Busy, then
+/// the detail and the actions change (Skip and Cancel, Cancel, none). The title and the
+/// steps stand on the same rows throughout, at every size.
+#[test]
+fn a_launch_curtain_never_moves_as_its_parts_arrive() {
+    let _cpu = sharing();
+    install();
+    let root = package();
+    let views =
+        korri_shell::package::compile(&korri_shell::package::Package::at(&root).unwrap()).unwrap();
+    let scenario = scenario(&root, "busy-launch");
+    let bare = scenario_model(&root, "busy-launch-bare");
+    for (width, height) in [(1920, 1080), (640, 480), (480, 800), (1280, 720)] {
+        let (mut engine, mut korri) = start(&root, &bare, width, height);
+        let instance = views.surface.create().unwrap();
+        instance
+            .window()
+            .set_size(slint::PhysicalSize::new(width, height));
+        instance.show().unwrap();
+        let mut binder = view::Binder::new(&views.surface);
+        let mut images = ImageCache::new(&root);
+        let mut draw = |engine: &mut engine::Engine| {
+            binder
+                .apply(&instance, &engine.view().unwrap(), &mut images)
+                .unwrap();
+            for _ in 0..4 {
+                render(width, height);
+                settle();
+            }
+            lit_bands(&render(width, height), width)
+        };
+        // A Busy about the game with nothing but its kicker, then the launch's three states.
+        let mut seen = vec![draw(&mut engine)];
+        for model in ["model 0", "model 1", "model 2"] {
+            step(&mut engine, &mut korri, &scenario, model);
+            seen.push(draw(&mut engine));
+        }
+        let first = &seen[1];
+        assert!(
+            first.len() >= 3,
+            "{width}x{height}: a title, the steps and their line: {first:?}"
+        );
+        for bands in &seen {
+            assert_eq!(
+                bands[..2],
+                first[..2],
+                "{width}x{height}: the title and the steps stand still: {seen:?}"
+            );
+        }
+        instance.hide().unwrap();
+    }
+}
+
+/// A scenario's first model.
+fn scenario_model(root: &Path, name: &str) -> Value {
+    scenario(root, name)["models"][0].clone()
+}
+
 #[test]
 fn frames() {
     let _cpu = sharing();

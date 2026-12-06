@@ -125,7 +125,7 @@ shell, `VELVET_FRAMES` (below) through the test harness.
 | No-art cards | `row-no-art`, `lobby-no-art`, `set-no-art`, `detail-no-art` | `VelvetPoster`, `VelvetTile.NoArt` |
 | Empty library, loading, error | `empty`, `empty-no-store`, `loading`, `error` | `pages/VelvetHouse`, `VelvetEmpty` |
 | The house menu | `menu`, `menu-invite` | `VelvetSheet.Menu` |
-| Status: Busy, steps, progress | `busy-plain`, `busy-steps`, `busy-progress`, `busy-failure`, `running`, `ended`, `ended-lost`, `paused-stream` | `VelvetCurtain`, `VelvetSteps`, `VelvetBar` |
+| Status: Busy, steps, progress | `busy-plain`, `busy-steps`, `busy-progress`, `busy-failure`, `busy-launch-check`, `busy-launch-cancel`, `busy-launch-quiet`, `busy-launch-bare`, `busy-launch`, `running`, `ended`, `ended-lost`, `paused-stream` | `VelvetCurtain`, `VelvetSteps`, `VelvetBar` |
 | Problem, Confirm, SaveCheck, ChooseSave | `problem`, `problem-launch-option`, `problem-no-space`, `problem-library`, `confirm`, `confirm-steam-cloud` (a Steam engine launch that waits on another device's save, ADR 0083), `save-check`, `save-check-in-use`, `choose-save` | `VelvetCurtain` |
 | Settings and every interaction | `settings`, `settings-choice`, `settings-text`, `settings-text-symbols`, `settings-secret`, `settings-destructive`, `settings-saving`, `settings-problem`, `settings-foot` | `pages/VelvetList.Settings`, `VelvetRow`, `VelvetKeyboard` |
 | Wi-Fi and hidden networks | `wifi`, `wifi-password`, `wifi-hidden`, `wifi-failed`, `wifi-none` | `VelvetList.Wifi`, `VelvetSignal` |
@@ -295,6 +295,14 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   save check's Confirm: "In use on zao" or "Save may not load", since when
   and each warning, Korri's Launch anyway and Cancel, focus and Back on
   Cancel. `test/failures.test.ts`.
+- A launch's curtain (a Busy about a game) holds one layout from its first
+  frame: the game's mark, the steps, the line under them, and the room of
+  the action row (one row, two when stacked: Korri's Skip and Cancel),
+  whether Korri's actions are there or not. A Busy about a game with no
+  steps and no measure stands as one step under way. The detail and the
+  actions swap in place; a step lights with `t-focus` (none when motion is
+  reduced). `a_launch_curtain_never_moves_as_its_parts_arrive`
+  (`velvet_package.rs`) holds the title and the steps to their rows.
 - `FocusGame` whenever the game in focus changes; the detail's More and
   `options` list `model.focusedGame.actions`.
 - Focus (contract 8.4): every target carries `focused`, `focusRegion` and a

@@ -23,6 +23,8 @@ export component VelvetSteps inherits Rectangle {
         border-radius: self.height / 2;
         background: step.state == "next" ? Tokens.light-20 : Tokens.house-light;
         opacity: step.state == "now" ? root.breath : 1;
+        // A step that is done lights in place; reduced motion lands it at once.
+        animate background { duration: Tokens.t-focus; }
     }
     Text {
         x: 0;
