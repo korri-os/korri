@@ -764,9 +764,7 @@ impl SaveSync {
         });
     }
 
-    async fn check(self: Arc<Self>, flow: Flow) {
-        let operation = self.bump();
-        self.publish(Phase::Checking(flow.clone()));
+    async fn check(self: Arc<Self>, flow: Flow, operation: u64) {
         let answer = tokio::time::timeout(self.check_limit, async {
             ask!(
                 self.korrid,
@@ -926,11 +924,16 @@ impl SaveSync {
         if !self.idle() {
             return;
         }
-        tokio::spawn(Arc::clone(self).check(Flow {
+        // The check's Busy is in place before this returns, so the launch
+        // that planned its steps publishes them with the check's detail.
+        let flow = Flow {
             game,
             proceed: Some(proceed),
             abandon,
-        }));
+        };
+        let operation = self.bump();
+        self.publish(Phase::Checking(flow.clone()));
+        tokio::spawn(Arc::clone(self).check(flow, operation));
     }
 
     /// The split choice for one game, from the review: no launch follows.

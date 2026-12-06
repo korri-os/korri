@@ -348,8 +348,13 @@ impl RunnerChooser {
             inner.active = None;
             inner.generation
         };
-        let content = self.blank("Reading installed runners…");
-        self.publish(SurfaceRunnerChoice::Loading(content));
+        // Play reads the runners without showing the chooser: it opens only
+        // when the person has to choose, or to say what went wrong. A game
+        // whose runner is decided goes straight to the launch's Busy.
+        if intent == Intent::Inspect {
+            let content = self.blank("Reading installed runners…");
+            self.publish(SurfaceRunnerChoice::Loading(content));
+        }
         if intent == Intent::Launch {
             let status = self
                 .korrid
@@ -410,15 +415,15 @@ impl RunnerChooser {
             GameRouteSelection::Selected(runner_id) => Some(runner_id.clone()),
             GameRouteSelection::Choose => None,
         };
-        self.show(record);
-        if intent == Intent::Launch {
-            if let Some(runner_id) = selected {
-                // A holder with one runner selected prepares the stream as it
-                // always did, at this device's shape.
-                let runner_id = host.is_none().then_some(runner_id);
-                Box::pin(self.launch(runner_id, operation)).await;
-            }
+        if let (Intent::Launch, Some(runner_id)) = (intent, selected) {
+            self.lock().snapshot = Some(record);
+            // A holder with one runner selected prepares the stream as it
+            // always did, at this device's shape.
+            let runner_id = host.is_none().then_some(runner_id);
+            Box::pin(self.launch(runner_id, operation)).await;
+            return;
         }
+        self.show(record);
     }
 
     fn published_actions(&self) -> Vec<SurfaceAction> {

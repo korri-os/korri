@@ -407,6 +407,8 @@ pub struct Root {
     /// until its plan ends or the person cancels it. Between two steps no
     /// part owns the status; the launch is still Busy with this game.
     launching: std::sync::Mutex<Option<AcquisitionGameRef>>,
+    /// The last detail the launch under way said, kept between its parts.
+    launch_detail: std::sync::Mutex<Option<String>>,
     presentation: std::sync::Mutex<Presentation>,
     pub launchables: Arc<Launchables>,
     pub network: Arc<NetworkOnboarding>,
@@ -770,6 +772,7 @@ impl Root {
                 launch_plan: std::sync::Mutex::new(None),
                 planning: std::sync::atomic::AtomicBool::new(false),
                 launching: std::sync::Mutex::new(None),
+                launch_detail: std::sync::Mutex::new(None),
                 presentation: std::sync::Mutex::new(Presentation::Catalog {
                     retained_failure: None,
                 }),
@@ -1717,16 +1720,20 @@ impl Root {
     fn gate(self: &Arc<Self>, game: AcquisitionGameRef, done: StartDone) {
         crate::launch_timeline::begin(&game.id);
         *self.launching.lock().expect("launching poisoned") = Some(game.clone());
+        *self.launch_detail.lock().expect("launch detail poisoned") = None;
+        // Nothing is published while the steps are read: the launch's first
+        // Busy names every step it plans (amendment A4), so the curtain is
+        // whole from its first frame.
         self.planning
             .store(true, std::sync::atomic::Ordering::SeqCst);
-        (self.notify)();
         let root = Arc::clone(self);
         tokio::spawn(async move {
             let plan = root.plan_launch(&game).await;
             *root.launch_plan.lock().expect("launch plan poisoned") = Some(plan);
             root.planning
                 .store(false, std::sync::atomic::Ordering::SeqCst);
-            (root.notify)();
+            // The save check publishes its Busy before `launch` returns: the
+            // plan and the check's words arrive in one publication.
             let weak = Arc::downgrade(&root);
             let gate_game = game.clone();
             let gate_done = Arc::clone(&done);
@@ -1744,6 +1751,7 @@ impl Root {
                 finish(&done, None)
             });
             root.saves.launch(save_ref(&game), proceed, abandon);
+            (root.notify)();
         });
     }
 
@@ -1781,15 +1789,15 @@ impl Root {
                 },
             }
         };
-        let (peers, needs_download) = tokio::join!(peers, needs);
+        let runner_steps = self
+            .korrid
+            .launch_steps(game.id.clone(), game.runner_id.clone());
+        // The three reads are independent: the press waits for the longest.
+        let (peers, needs_download, runner_steps) = tokio::join!(peers, needs, runner_steps);
         // A peer whose last contact failed is not in reach; the save check
         // spends at most its reach budget on it.
         let peer_in_reach = matches!(&peers, crate::PeerListOutcome::Ok(list)
             if list.peers.iter().any(|peer| !matches!(peer.state, crate::PeerListState::Failed)));
-        let runner_steps = self
-            .korrid
-            .launch_steps(game.id.clone(), game.runner_id.clone())
-            .await;
         LaunchPlan::with_runner_steps(
             &game.id,
             peer_in_reach,
@@ -1862,15 +1870,19 @@ impl Root {
                 return status;
             }
             // One gate has finished and the next part has not begun yet:
-            // the launch goes on, so it stays Busy with the same game. A
-            // launch that waits for a Steam sign-in shows that instead.
-            let under_way =
-                plan.is_some() || self.planning.load(std::sync::atomic::Ordering::SeqCst);
-            if status == SurfaceStatus::Browsing && under_way && !self.steam.waiting() {
+            // the launch goes on, so it stays Busy with the same game and
+            // the words it last said. A launch that waits for a Steam
+            // sign-in shows that instead. While its steps are still read
+            // the launch publishes nothing: its first Busy names them.
+            if status == SurfaceStatus::Browsing && plan.is_some() && !self.steam.waiting() {
                 if let Some(game) = self.launching.lock().expect("launching poisoned").as_ref() {
                     return SurfaceStatus::Busy {
                         kicker: launch_kicker(&game.title),
-                        detail: None,
+                        detail: self
+                            .launch_detail
+                            .lock()
+                            .expect("launch detail poisoned")
+                            .clone(),
                         failure: None,
                         progress: None,
                         steps: plan.as_ref().map(LaunchPlan::surface_steps),
@@ -1899,6 +1911,17 @@ impl Root {
                 }
             }
         }
+        // A launch's detail line never goes blank between its parts.
+        let detail = match plan.as_ref() {
+            Some(_) => {
+                let mut last = self.launch_detail.lock().expect("launch detail poisoned");
+                if detail.is_some() {
+                    last.clone_from(&detail);
+                }
+                last.clone()
+            }
+            None => detail,
+        };
         SurfaceStatus::Busy {
             kicker,
             detail,

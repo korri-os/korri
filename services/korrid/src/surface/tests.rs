@@ -2266,7 +2266,9 @@ async fn launch_runner_steps_flow(known: bool) {
 /// save check, the download gate and the start it never shows Browsing, it
 /// names the game by one id, and its kicker names the game by its title. The
 /// game is a local record with a local catalog copy and a saved runner, as
-/// Wario Land 4 is on the Thor: the press goes through the runner chooser.
+/// Wario Land 4 is on the Thor: the press reads its runners, and the chooser
+/// never shows, not even loading. The first Busy already names every step and
+/// says what is under way, and no later Busy leaves either out.
 #[tokio::test]
 async fn a_launch_is_one_busy_with_one_game_id_from_the_press_until_the_game_runs() {
     let mut outcomes = idle_outcomes(0);
@@ -2342,16 +2344,24 @@ async fn a_launch_is_one_busy_with_one_game_id_from_the_press_until_the_game_run
 
     // Every publish, as the watch would carry it.
     let seen = Arc::new(std::sync::Mutex::new(Vec::<SurfaceStatus>::new()));
+    let choices = Arc::new(std::sync::Mutex::new(Vec::<korri_surface_treaty::SurfaceRunnerChoice>::new()));
     let watcher = {
         let hub = Arc::clone(&hub);
         let seen = Arc::clone(&seen);
+        let choices = Arc::clone(&choices);
         let mut changes = hub.subscribe();
         tokio::spawn(async move {
             while changes.changed().await.is_ok() {
-                let status = hub.model("velvet").unwrap().status;
+                let model = hub.model("velvet").unwrap();
                 let mut seen = seen.lock().unwrap();
-                if seen.last() != Some(&status) {
-                    seen.push(status);
+                if seen.last() != Some(&model.status) {
+                    seen.push(model.status);
+                }
+                let mut choices = choices.lock().unwrap();
+                if let Some(choice) = model.runner_choice {
+                    if choices.last() != Some(&choice) {
+                        choices.push(choice);
+                    }
                 }
             }
         })
@@ -2425,12 +2435,29 @@ async fn a_launch_is_one_busy_with_one_game_id_from_the_press_until_the_game_run
             .all(|status| **status == SurfaceStatus::Browsing),
         "once Browsing, the launch never shows again: {seen:#?}"
     );
+    let choices = choices.lock().unwrap().clone();
+    assert!(
+        choices
+            .iter()
+            .all(|choice| *choice == korri_surface_treaty::SurfaceRunnerChoice::Closed),
+        "a saved runner never opens the chooser: {choices:#?}"
+    );
+    let Some(SurfaceStatus::Busy {
+        steps: Some(first_steps),
+        detail: Some(_),
+        ..
+    }) = launch.first()
+    else {
+        panic!("the first Busy names its steps and its detail: {seen:#?}")
+    };
+    assert_eq!(first_steps.current, 0, "{seen:#?}");
     let mut steps_seen = Vec::new();
     for status in &launch {
         let SurfaceStatus::Busy {
             kicker,
             game_id,
             steps,
+            detail,
             ..
         } = status
         else {
@@ -2442,17 +2469,19 @@ async fn a_launch_is_one_busy_with_one_game_id_from_the_press_until_the_game_run
             "one game id: {seen:#?}"
         );
         assert_eq!(kicker, "Starting Wario Land 4…", "{seen:#?}");
-        if let Some(steps) = steps {
-            assert_eq!(
-                steps.labels,
-                [
-                    "Checking saves",
-                    "Getting the game ready",
-                    "Starting the game"
-                ]
-            );
-            steps_seen.push(steps.current);
-        }
+        assert!(detail.is_some(), "the detail never goes blank: {seen:#?}");
+        let Some(steps) = steps else {
+            panic!("every Busy of the launch names its steps: {seen:#?}")
+        };
+        assert_eq!(
+            steps.labels,
+            [
+                "Checking saves",
+                "Getting the game ready",
+                "Starting the game"
+            ]
+        );
+        steps_seen.push(steps.current);
     }
     assert!(
         steps_seen.windows(2).all(|pair| pair[0] <= pair[1]),
