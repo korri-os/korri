@@ -128,7 +128,10 @@ fi
 [[ -n "$korri" ]] || { echo 'korri CLI not found on the device' >&2; exit 1; }
 for _ in $(seq 1 120); do
   pid=$(systemctl show -P MainPID korrid)
-  if [[ "$pid" != 0 ]] && runuser -u "$peer_user" -- env KORRI_CLI_SOCKET="$socket" "$korri" status >/tmp/korrid-dev-status 2>&1; then
+  # `korri status` exits 1 while a part of the state is unknown (for example
+  # no live session), so the daemon line, not the exit code, says korrid answers.
+  runuser -u "$peer_user" -- env KORRI_CLI_SOCKET="$socket" "$korri" status >/tmp/korrid-dev-status 2>&1 || true
+  if [[ "$pid" != 0 ]] && grep -q '^Daemon: running' /tmp/korrid-dev-status; then
     exe=$(readlink "/proc/$pid/exe")
     echo "korrid answers: pid $pid, executable $exe"
     head -n 5 /tmp/korrid-dev-status
