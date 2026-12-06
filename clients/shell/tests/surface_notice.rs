@@ -51,8 +51,8 @@ fn the_notice_fits_unclipped_at_every_size() {
     let definition = notice::compile().unwrap();
     let long = "a".repeat(64);
     let cases = [
-        ("short", Notice::new("pico", Reason::Stuck, Some("zone"))),
-        ("one", Notice::new("zone", Reason::Memory, None)),
+        ("short", Notice::new("velvet", Reason::Stuck, Some("probe"))),
+        ("one", Notice::new("velvet", Reason::Memory, None)),
         ("long", Notice::new(&long, Reason::NotStarted, Some(&long))),
     ];
     let mut wrong = Vec::new();
