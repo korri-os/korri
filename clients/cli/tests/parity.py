@@ -61,14 +61,12 @@ MAPPINGS = {
 # Surface-owned preferences have no shared RPC or agreed command yet. Do not
 # invent one to make this inventory green (see PARITY.md, schema unresolved).
 KNOWN_GAPS = {
-    "pico.font": None,
-    "zone.look": None,
+    "velvet.motion": None,
 }
 
 # Surface preference keys, as the native packages declare them.
 PREFERENCES = {
-    "pico.font": "clients/shell/packages/pico/src/pico-font-preference.ts",
-    "zone.look": "clients/shell/packages/zone/logic.ts",
+    "velvet.motion": "clients/shell/packages/velvet/src/update.ts",
 }
 
 # The ID constants each producer defines. Other string constants there are

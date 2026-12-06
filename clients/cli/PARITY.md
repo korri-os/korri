@@ -59,8 +59,7 @@ producer the korrid port came from.
 | `launch:reload`, `launch:retry`, `launch-device:retry` | `launch-settings show [--game GAME]`; explicitly repeat a failed command | No automatic conflict retry |
 | `launch:runner` | `play GAME --runner ID`; `launch-settings runner ID --game GAME` | One-launch choice vs persisted choice |
 | `launch:cancel` | Exit / do not submit a command | Navigation only |
-| Pico `pico.font` (native package preference) | **No CLI command; schema unresolved** | The package declares it; korrid stores it per surface (`app.surface.preferences`) |
-| Zone `zone.look` (native package preference) | **No CLI command; schema unresolved** | The package declares it; korrid stores it per surface (`app.surface.preferences`) |
+| Velvet `velvet.motion` (native package preference) | **No CLI command; schema unresolved** | The package declares it; korrid stores it per surface (`app.surface.preferences`) |
 | File-only values and runner facts (not in the list), unavailable GPU row `launch:row:gpu` | `launch-settings show [layer] [scope]` | Read-only facts; hooks, environment, arguments, working directory and raw config remain file-authored exceptions |
 
 Layer flags: Device by default, `--system SYSTEM`, `--game GAME`,
@@ -153,7 +152,8 @@ gate already does. No new persisted schema, RPC, field, setting key or device
 operation was added by this audit. Existing-RPC gaps in reserved files are
 reported rather than worked around with duplicate modules. Three browser-local
 preference gaps need shared producer decisions: surface selection, Pico's font
-and Zone's look. Their device-wide storage and authority contracts are
+and Zone's look (Pico and Zone went in #666; Velvet's motion preference is in
+the same state). Their device-wide storage and authority contracts are
 unresolved; no new exception to ADR 0031 is assumed. Read-only information gaps
 (address/free storage) and power calls are separate producer work, not hidden
 parity claims.

@@ -77,7 +77,7 @@ class SelectionTest(unittest.TestCase):
                 "parity",
             },
             "clients/shell/src/shell.rs": {"shell"},
-            "clients/shell/packages/zone/logic.ts": {"shell", "parity"},
+            "clients/shell/packages/velvet/src/update.ts": {"shell", "parity", "velvet"},
             "services/korrid/src/main.rs": {
                 "fmt",
                 "treaty",
@@ -141,9 +141,8 @@ class SelectionTest(unittest.TestCase):
     def test_known_frontend_changes_select_no_rust_compilation(self):
         rust = {"cli", "korrid", "inputd", "limitsd"}
         for path in [
-            "surfaces/zone/src/plan/options.ts",
-            "clients/shell/packages/pico/main.slint",
-            "clients/shell/packages/zone/logic.ts",
+            "clients/shell/packages/velvet/main.slint",
+            "clients/shell/packages/velvet/src/update.ts",
         ]:
             with self.subTest(path=path):
                 selected = ci.affected([path])
@@ -342,7 +341,7 @@ class SelectionTest(unittest.TestCase):
 
 class AggregateTest(unittest.TestCase):
     def setUp(self):
-        self.selection = ci.plan("affected", ["surfaces/zone/src/index.ts"], "test")
+        self.selection = ci.plan("affected", ["clients/shell/packages/velvet/logic.js"], "test")
         self.needs = {"select": {"result": "success"}}
         self.needs.update(
             {
@@ -357,7 +356,7 @@ class AggregateTest(unittest.TestCase):
     def test_failure_skip_cancel_or_missing_selected_result_fails(self):
         for result in ["failure", "skipped", "cancelled", None, ""]:
             needs = copy.deepcopy(self.needs)
-            needs["zone"]["result"] = result
+            needs["velvet"]["result"] = result
             with self.subTest(result=result), self.assertRaises(ValueError):
                 ci.aggregate(self.selection, needs)
 
@@ -365,7 +364,7 @@ class AggregateTest(unittest.TestCase):
         for change in ["missing", "extra", "unexpected_success"]:
             needs = copy.deepcopy(self.needs)
             if change == "missing":
-                del needs["zone"]
+                del needs["velvet"]
             elif change == "extra":
                 needs["unknown"] = {"result": "success"}
             else:

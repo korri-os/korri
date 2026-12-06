@@ -22,11 +22,9 @@ LANES = (
     "korrid",
     "inputd",
     "limitsd",
-    "zone",
-    "pico",
     "velvet",
 )
-SURFACES = {"zone"}
+SURFACES = set()
 # Inputs of the existing cache tests. Shared Nix
 # trust/composition and unfamiliar helpers select all lanes in the requested profile.
 CACHE_POLICY_INPUTS = {
@@ -51,8 +49,7 @@ PARITY_INPUTS = {
     "services/korrid/src/surface/settings_model.rs",
     "services/korrid/src/surface/plugins.rs",
     "services/korrid/src/surface/launch_model.rs",
-    "clients/shell/packages/pico/src/pico-font-preference.ts",
-    "clients/shell/packages/zone/logic.ts",
+    "clients/shell/packages/velvet/src/update.ts",
 }
 # File formats currently produced/consumed by the presentation areas below.
 # An unfamiliar format cannot acquire a frontend-only exemption by location.
@@ -116,8 +113,6 @@ def affected(paths):
             # The shell's own crate, packages, vendored Slint and proofs. Its
             # Nix files and lock already selected every lane above and below.
             selected.add("shell")
-            if path.startswith("clients/shell/packages/pico/"):
-                selected.add("pico")
             if path.startswith("clients/shell/packages/velvet/") or path == "clients/shell/tests/velvet_package.rs":
                 selected.add("velvet")
         elif path.startswith("surfaces/"):

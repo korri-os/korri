@@ -296,7 +296,7 @@ class WorkflowContractTest(unittest.TestCase):
 
     def test_architecture_lint_apps_declare_the_node_launcher_runtime(self):
         tasks = (ROOT / "nix/tasks.nix").read_text()
-        for surface in ["zone", "pico"]:
+        for surface in ["velvet"]:
             with self.subTest(surface=surface):
                 task = tasks.split(f"    {surface}-check = {{", 1)[1].split(
                     "\n    };", 1
@@ -305,11 +305,11 @@ class WorkflowContractTest(unittest.TestCase):
                 self.assertIn("pkgs.bun", inputs)
                 self.assertIn("pkgs.nodejs", inputs)
 
-    def test_zone_font_builder_receives_the_locked_native_package_source(self):
+    def test_velvet_drawing_builder_receives_the_locked_native_package_source(self):
         task = (
             (ROOT / "nix/tasks.nix")
             .read_text()
-            .split("    zone-check = {", 1)[1]
+            .split("    velvet-check = {", 1)[1]
             .split("    };", 1)[0]
         )
         self.assertIn('env.NIX_PATH = "nixpkgs=${pkgs.path}";', task)
