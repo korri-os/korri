@@ -13,7 +13,7 @@ use slint::platform::{Platform, WindowAdapter};
 use slint::ComponentHandle;
 use std::{cell::Cell, cell::RefCell, collections::BTreeMap, path::Path, rc::Rc, time::Duration};
 
-/// Zone's or Pico's frames through a press sequence, with the cut-off on or off,
+/// A real package's frames through a press sequence, with the cut-off on or off,
 /// each on a thread of its own (Slint's platform and clock are per thread).
 fn package_frames(surface: &str, cutoff: bool, preferences: &[(&str, &str)]) -> Vec<Vec<u8>> {
     package_frames_full(surface, cutoff, preferences, false)
@@ -84,15 +84,8 @@ fn assert_same_frames(name: &str, preferences: &[(&str, &str)]) {
 }
 
 #[test]
-fn zone_through_presses_draws_the_same_pixels_with_and_without_the_cut_off() {
-    for look in ["modern", "retro"] {
-        assert_same_frames("zone", &[("zone.look", look)]);
-    }
-}
-
-#[test]
-fn pico_through_presses_draws_the_same_pixels_with_and_without_the_cut_off() {
-    assert_same_frames("pico", &[]);
+fn velvet_through_presses_draws_the_same_pixels_with_and_without_the_cut_off() {
+    assert_same_frames("velvet", &[]);
 }
 
 thread_local! {
@@ -114,7 +107,7 @@ impl Platform for Manual {
     }
 }
 
-/// Three cards under an animated position, as Zone's band: the first two
+/// Three cards under an animated position, as a surface's band of cards: the first two
 /// resize with the animation, the third only moves; every size goes through
 /// functions of the animated value.
 const BAND: &str = r#"

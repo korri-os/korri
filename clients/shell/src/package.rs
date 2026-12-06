@@ -8,7 +8,7 @@
 //!   fonts/, art/ anything else, referenced only from inside the folder
 //! ```
 //!
-//! The folder name is the surface id korrid knows (`pico`, `zone`).
+//! The folder name is the surface id korrid knows (`velvet`).
 
 use anyhow::{bail, Context, Result};
 use slint_interpreter::{Compiler, ComponentDefinition};
@@ -18,7 +18,7 @@ pub const VIEW: &str = "main.slint";
 pub const LOGIC: &str = "logic.js";
 
 /// A surface id: the package folder's name. Lowercase letters, digits and
-/// dashes, like the existing `pico` and `zone`.
+/// dashes, like the existing `velvet`.
 pub fn valid_id(id: &str) -> bool {
     (1..=64).contains(&id.len())
         && id
@@ -90,7 +90,7 @@ pub struct Views {
 pub fn compile(package: &Package) -> Result<Views> {
     let mut compiler = Compiler::default();
     // The shell runs a definition from its lowered tree; the compiler's object
-    // trees (about 40 MB for Zone) go with the compilation result.
+    // trees (about 40 MB for a large package) go with the compilation result.
     compiler.set_retain_type_loaders(false);
     let result = pollster::block_on(compiler.build_from_path(package.dir.join(VIEW)));
     let diagnostics: Vec<String> = result.diagnostics().map(|d| d.to_string()).collect();
@@ -120,19 +120,19 @@ mod tests {
 
     #[test]
     fn ids_are_folder_names() {
-        assert!(valid_id("pico"));
-        assert!(valid_id("zone-2"));
-        assert!(!valid_id("Zone"));
+        assert!(valid_id("velvet"));
+        assert!(valid_id("velvet-2"));
+        assert!(!valid_id("Velvet"));
         assert!(!valid_id("../x"));
         assert!(!valid_id(""));
     }
 
     /// The compiler's object trees are not kept with the views: the definition runs
-    /// from its lowered tree, and the trees were about 40 MB of Zone's heap.
+    /// from its lowered tree, and the trees were about 40 MB of a large package's heap.
     #[test]
     #[should_panic(expected = "without compiler state")]
     fn compiled_views_keep_no_object_tree() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("packages/zone");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("packages/velvet");
         let views = compile(&Package::at(&dir).unwrap()).unwrap();
         let _ = views.surface.root_component();
     }

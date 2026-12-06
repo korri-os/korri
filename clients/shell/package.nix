@@ -29,8 +29,7 @@ pkgs.rustPlatform.buildRustPackage {
   version = "0.0.0";
 
   # The repository root: the treaty crate (contracts/surface) is a path
-  # dependency. The pico8 palette test reads Pico's own palette, in
-  # packages/pico.
+  # dependency.
   src = lib.fileset.toSource {
     root = ../..;
     fileset = lib.fileset.unions [

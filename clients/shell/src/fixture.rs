@@ -862,7 +862,7 @@ mod tests {
         // The list of systems is of the whole list, not of this query.
         assert_eq!(model["systems"], expected);
         // Another surface keeps its own query.
-        assert_eq!(read(&korrid, "zone")["catalog"]["total"], 4);
+        assert_eq!(read(&korrid, "probe")["catalog"]["total"], 4);
     }
 
     #[test]

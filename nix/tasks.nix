@@ -66,7 +66,7 @@ let
         cd "$KORRI_ROOT"
         for task in ci-plan-check korri-nix-cache-check \
           korrid-fmt-check korrid-treaty-check \
-          cli-parity-check cli-check korrid-host-check inputd-check limitsd-check zone-check pico-check velvet-check \
+          cli-parity-check cli-check korrid-host-check inputd-check limitsd-check velvet-check \
           shell-check korri-published-plugins-check; do
           nix run ".#$task"
         done
@@ -769,43 +769,6 @@ let
       '';
     };
 
-    pico-check = {
-      description = "Run Pico's native package checks: its gates, behaviour tests, previews and focus walk at five sizes, typecheck, and logic.js freshness.";
-      usageSuffix = " -- [bun test arguments]";
-      runtimeInputs = [
-        pkgs.bun
-        pkgs.nodejs
-        pkgs.diffutils
-        pkgs.cargo
-        pkgs.rustc
-        pkgs.stdenv.cc
-        pkgs.pkg-config
-        pkgs.fontconfig
-      ];
-      # The probe renders with the shell's software renderer; fontique opens
-      # fontconfig at run time.
-      env.LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [ pkgs.fontconfig.lib ];
-      script = ''
-        cd "$KORRI_ROOT/clients/shell"
-        bun install --frozen-lockfile --ignore-scripts
-        # The headless probe the preview and focus tests run (examples/surface-probe.rs).
-        export CARGO_TARGET_DIR="$KORRI_ROOT/.cache/shell-target"
-        cargo build --locked --release --features fixture --example surface-probe
-        export PICO_PROBE="$CARGO_TARGET_DIR/release/examples/surface-probe"
-        bun test "$@" packages/pico/test
-        bun run pico:typecheck
-        # logic.js is the bundle of logic.ts: it must be the one committed.
-        committed=$(mktemp)
-        cp packages/pico/logic.js "$committed"
-        bun run pico:build >/dev/null
-        if ! cmp -s "$committed" packages/pico/logic.js; then
-          cp "$committed" packages/pico/logic.js
-          echo "packages/pico/logic.js is stale: run bun run pico:build in clients/shell" >&2
-          exit 1
-        fi
-      '';
-    };
-
     velvet-check = {
       description = "Run Velvet's native package checks: its gates, plan, behaviour and contrast tests, typecheck, and the freshness of logic.js, the drawings, the scenarios and the previews.";
       usageSuffix = " -- [bun test arguments]";
@@ -856,32 +819,6 @@ let
       ];
       script = ''
         exec bash "$KORRI_ROOT/clients/shell/dev-device.sh" "$@"
-      '';
-    };
-
-    zone-check = {
-      description = "Run Zone's native package checks: its gates, plan and contrast tests, typecheck, and logic.js freshness.";
-      usageSuffix = " -- [bun test arguments]";
-      runtimeInputs = [
-        pkgs.bun
-        pkgs.nodejs
-        pkgs.diffutils
-      ];
-      env.NIX_PATH = "nixpkgs=${pkgs.path}";
-      script = ''
-        cd "$KORRI_ROOT/clients/shell"
-        bun install --frozen-lockfile --ignore-scripts
-        bun test "$@" packages/zone/test
-        bun run zone:typecheck
-        # logic.js is the bundle of logic.ts: it must be the one committed.
-        committed=$(mktemp)
-        cp packages/zone/logic.js "$committed"
-        bun run zone:build >/dev/null
-        if ! cmp -s "$committed" packages/zone/logic.js; then
-          cp "$committed" packages/zone/logic.js
-          echo "packages/zone/logic.js is stale: run bun run zone:build in clients/shell" >&2
-          exit 1
-        fi
       '';
     };
 

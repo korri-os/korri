@@ -51,7 +51,7 @@ pub struct Notice {
 /// with an ellipsis, so the notice fits a 320x240 window; the log keeps the whole id.
 pub const NAME_CHARS: usize = 20;
 
-/// A surface id as a person reads it: `pico` is "Pico".
+/// A surface id as a person reads it: `velvet` is "Velvet".
 pub fn display_name(id: &str) -> String {
     let mut chars = id.chars();
     let name: String = match chars.next() {
@@ -197,17 +197,17 @@ mod tests {
 
     #[test]
     fn names_the_surface_and_the_reason_in_plain_words() {
-        let notice = Notice::new("pico", Reason::Stuck, Some("zone"));
-        assert_eq!(notice.heading(), "Pico stopped responding");
+        let notice = Notice::new("velvet", Reason::Stuck, Some("probe"));
+        assert_eq!(notice.heading(), "Velvet stopped responding");
         assert_eq!(
             notice.detail(),
-            "Pico was still working after 2 seconds, so Korri closed it."
+            "Velvet was still working after 2 seconds, so Korri closed it."
         );
         let labels: Vec<String> = notice.actions().into_iter().map(|(l, _)| l).collect();
-        assert_eq!(labels, ["Try Pico again", "Use Zone"]);
+        assert_eq!(labels, ["Try Velvet again", "Use Probe"]);
         assert_eq!(
-            Notice::new("pico", Reason::Memory, None).detail(),
-            "Pico used more than 64 MiB, so Korri closed it."
+            Notice::new("velvet", Reason::Memory, None).detail(),
+            "Velvet used more than 64 MiB, so Korri closed it."
         );
         assert_eq!(
             display_name(&"a".repeat(20)),
@@ -221,7 +221,7 @@ mod tests {
 
     #[test]
     fn up_down_confirm_and_back_choose() {
-        let mut notice = Notice::new("pico", Reason::Error, Some("zone"));
+        let mut notice = Notice::new("velvet", Reason::Error, Some("probe"));
         assert_eq!(notice.press(Button::Up), None);
         assert_eq!(notice.focused, 0);
         assert_eq!(notice.press(Button::Down), None);
@@ -232,26 +232,26 @@ mod tests {
         }
         assert_eq!(
             notice.press(Button::Confirm),
-            Some(Choice::Use("zone".into()))
+            Some(Choice::Use("probe".into()))
         );
         assert_eq!(notice.press(Button::Up), None);
         assert_eq!(
             notice.press(Button::Confirm),
-            Some(Choice::Retry("pico".into()))
+            Some(Choice::Retry("velvet".into()))
         );
-        assert_eq!(notice.press(Button::Back), Some(Choice::Use("zone".into())));
+        assert_eq!(notice.press(Button::Back), Some(Choice::Use("probe".into())));
     }
 
     #[test]
     fn with_no_other_surface_only_try_again() {
-        let mut notice = Notice::new("pico", Reason::Stuck, None);
+        let mut notice = Notice::new("velvet", Reason::Stuck, None);
         assert_eq!(notice.actions().len(), 1);
         assert_eq!(notice.press(Button::Down), None);
         assert_eq!(notice.focused, 0);
         assert_eq!(notice.press(Button::Back), None);
         assert_eq!(
             notice.press(Button::Confirm),
-            Some(Choice::Retry("pico".into()))
+            Some(Choice::Retry("velvet".into()))
         );
     }
 }

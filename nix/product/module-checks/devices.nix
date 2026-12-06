@@ -92,7 +92,7 @@ let
   shellArguments =
     label: device:
     expect "${label}: the shell runs the product's arguments" (
-      lib.hasSuffix " --installed --placement fullscreen --surfaces velvet,pico,zone" device.config.systemd.services.korri-shell.serviceConfig.ExecStart
+      lib.hasSuffix " --installed --placement fullscreen --surfaces velvet" device.config.systemd.services.korri-shell.serviceConfig.ExecStart
     );
 in
 report "korri-product-module-devices" [
@@ -145,11 +145,11 @@ report "korri-product-module-devices" [
   (expectEqual "thor: label" thor.services.korriLinuxHost.label "thor")
   (expectEqual "thor: relays" thor.services.korriLinuxHost.relays requirements.constants.relays)
 
-  # Every product device opens Pico (Phase 2 of Pico on Korri).
+  # Every product device opens Velvet (#424), the only surface (#666).
   (expectEqual "the product surface" requirements.constants.surfaceId "velvet")
   (expectEqual "thor: start surface" thor.services.korri.shell.startSurface "velvet")
-  (expect "thor: the shell starts with velvet first" (
-    lib.hasInfix "--surfaces velvet," thor.systemd.services.korri-shell.serviceConfig.ExecStart
+  (expect "thor: the shell starts with velvet only" (
+    lib.hasSuffix "--surfaces velvet" thor.systemd.services.korri-shell.serviceConfig.ExecStart
   ))
   (expectEqual "thor: korrid address" thor.services.korridLinuxDevice.address
     requirements.constants.korridAddress

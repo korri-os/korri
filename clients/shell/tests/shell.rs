@@ -404,14 +404,14 @@ fn preferences_round_trip_through_korrid() {
 #[test]
 fn a_refused_declaration_keeps_the_current_surface() {
     let behaviour = Behaviour {
-        refuse_declare: vec!["pico".into()],
+        refuse_declare: vec!["velvet".into()],
         ..Default::default()
     };
-    let mut rig = rig(&["probe", "pico"], 12, behaviour);
+    let mut rig = rig(&["probe", "velvet"], 12, behaviour);
     rig.until("probe placed", |r| r.fixture.declarations().len() == 2);
     rig.key(Key::F2);
     assert_eq!(rig.shell.current_id(), Some("probe"));
-    // The failed switch declared pico; probe is declared again so korrid
+    // The failed switch declared velvet; probe is declared again so korrid
     // puts its displays back.
     let ids: Vec<String> = rig
         .fixture
@@ -419,12 +419,12 @@ fn a_refused_declaration_keeps_the_current_surface() {
         .iter()
         .map(|d| d["surfaceId"].as_str().unwrap().to_owned())
         .collect();
-    assert_eq!(ids, ["probe", "probe", "pico", "probe"]);
+    assert_eq!(ids, ["probe", "probe", "velvet", "probe"]);
     assert!(
         rig.shell
             .log()
             .iter()
-            .any(|l| l.contains("pico not loaded") && l.contains("app.surface.declare")),
+            .any(|l| l.contains("velvet not loaded") && l.contains("app.surface.declare")),
         "{:?}",
         rig.shell.log()
     );
@@ -638,31 +638,33 @@ fn the_overlay_follows_the_presentation() {
 
 #[test]
 fn switching_replaces_the_surface_after_its_first_frame_and_fonts_do_not_pile_up() {
-    let mut rig = rig(&["pico", "zone"], 12, Behaviour::default());
-    assert_eq!(rig.shell.current_id(), Some("pico"));
-    assert_eq!(fonts::registered_faces("Pico Tiny5"), 1);
+    let mut rig = rig(&["velvet", "probe"], 12, Behaviour::default());
+    assert_eq!(rig.shell.current_id(), Some("velvet"));
+    let velvet_faces = fonts::registered_faces("Archivo");
+    assert!(velvet_faces > 0, "Velvet registers its Archivo faces");
     rig.key(Key::F2);
-    rig.until("zone shown, pico retired", |r| {
-        r.shell.current_id() == Some("zone") && r.shell.retiring() == 0
+    rig.until("probe shown, velvet retired", |r| {
+        r.shell.current_id() == Some("probe") && r.shell.retiring() == 0
     });
     assert_eq!(Headless::live_windows(), 1);
+    assert_eq!(fonts::registered_faces("Pico Tiny5"), 1);
     for _ in 0..6 {
         rig.key(Key::F2);
         rig.until("switched", |r| r.shell.retiring() == 0);
     }
-    assert_eq!(rig.shell.current_id(), Some("zone"));
+    assert_eq!(rig.shell.current_id(), Some("probe"));
     // Each package compiled once: later loads reuse its views.
     assert_eq!(rig.shell.compilations(), 2);
     // Each font file is registered once, however often its surface loads.
     assert_eq!(fonts::registered_faces("Pico Tiny5"), 1);
-    assert_eq!(fonts::registered_faces("Anton"), 1);
+    assert_eq!(fonts::registered_faces("Archivo"), velvet_faces);
 }
 
 /// Amendment A5: a call over the 50 ms budget is a performance defect, logged once per
 /// surface and message type; the surface keeps running.
 #[test]
 fn a_slow_call_keeps_the_surface_and_is_logged_once() {
-    let mut rig = rig(&["pico", "probe"], 12, Behaviour::default());
+    let mut rig = rig(&["velvet", "probe"], 12, Behaviour::default());
     rig.key(Key::F2);
     rig.until("probe", |r| {
         r.shell.current_id() == Some("probe") && r.shell.retiring() == 0
@@ -689,7 +691,7 @@ fn a_slow_call_keeps_the_surface_and_is_logged_once() {
 /// its notice instead of switching. Nothing switches until the person chooses.
 #[test]
 fn a_stuck_call_unloads_at_two_seconds_and_shows_the_notice() {
-    let mut rig = rig(&["pico", "probe"], 12, Behaviour::default());
+    let mut rig = rig(&["velvet", "probe"], 12, Behaviour::default());
     rig.key(Key::F2);
     rig.until("probe", |r| {
         r.shell.current_id() == Some("probe") && r.shell.retiring() == 0
@@ -705,7 +707,7 @@ fn a_stuck_call_unloads_at_two_seconds_and_shows_the_notice() {
     let notice = rig.shell.notice().unwrap().clone();
     assert_eq!(notice.reason, Reason::Stuck);
     assert_eq!(notice.heading(), "Probe stopped responding");
-    assert_eq!(labels(&notice), ["Try Probe again", "Use Pico"]);
+    assert_eq!(labels(&notice), ["Try Probe again", "Use Velvet"]);
     assert_eq!(rig.notice_string("heading"), "Probe stopped responding");
     assert!(rig
         .shell
@@ -736,7 +738,7 @@ fn a_stuck_call_unloads_at_two_seconds_and_shows_the_notice() {
 /// Amendment A5: a throw shows the notice; down and confirm use the other surface.
 #[test]
 fn a_crash_shows_the_notice_and_the_choice_switches() {
-    let mut rig = rig(&["pico", "probe"], 12, Behaviour::default());
+    let mut rig = rig(&["velvet", "probe"], 12, Behaviour::default());
     rig.key(Key::F2);
     rig.until("probe", |r| {
         r.shell.current_id() == Some("probe") && r.shell.retiring() == 0
@@ -761,8 +763,8 @@ fn a_crash_shows_the_notice_and_the_choice_switches() {
         "moving the focus chooses nothing"
     );
     rig.shell.press(Button::Confirm);
-    rig.until("pico", |r| {
-        r.shell.current_id() == Some("pico") && r.shell.notice().is_none()
+    rig.until("velvet", |r| {
+        r.shell.current_id() == Some("velvet") && r.shell.notice().is_none()
     });
     rig.settle();
     assert_eq!(Headless::live_windows(), 1);
@@ -770,7 +772,7 @@ fn a_crash_shows_the_notice_and_the_choice_switches() {
 
 #[test]
 fn back_on_the_notice_uses_the_other_surface() {
-    let mut rig = rig(&["pico", "probe"], 12, Behaviour::default());
+    let mut rig = rig(&["velvet", "probe"], 12, Behaviour::default());
     rig.key(Key::F2);
     rig.until("probe", |r| r.shell.current_id() == Some("probe"));
     rig.key(Key::M); // probe allocates without end on menu
@@ -782,7 +784,7 @@ fn back_on_the_notice_uses_the_other_surface() {
         .iter()
         .any(|l| l.contains("probe unloaded (memory)")));
     rig.shell.press(Button::Back);
-    rig.until("pico", |r| r.shell.current_id() == Some("pico"));
+    rig.until("velvet", |r| r.shell.current_id() == Some("velvet"));
 }
 
 /// With no other surface the notice offers "try again" only, and back does nothing.
@@ -819,7 +821,7 @@ fn labels(notice: &Notice) -> Vec<String> {
 /// interrupted, its thread joined) without waiting for its budget.
 #[test]
 fn a_switch_while_the_logic_runs_drops_that_logic() {
-    let mut rig = rig(&["pico", "probe"], 12, Behaviour::default());
+    let mut rig = rig(&["velvet", "probe"], 12, Behaviour::default());
     rig.key(Key::F2);
     rig.until("probe", |r| {
         r.shell.current_id() == Some("probe") && r.shell.retiring() == 0
@@ -831,12 +833,12 @@ fn a_switch_while_the_logic_runs_drops_that_logic() {
         "the press waited on logic"
     );
     rig.shell.switch();
-    rig.until("pico after the switch", |r| {
-        r.shell.current_id() == Some("pico") && r.shell.retiring() == 0
+    rig.until("velvet after the switch", |r| {
+        r.shell.current_id() == Some("velvet") && r.shell.retiring() == 0
     });
     assert!(started.elapsed() < Duration::from_secs(2));
     rig.settle();
-    assert_eq!(rig.shell.current_id(), Some("pico"));
+    assert_eq!(rig.shell.current_id(), Some("velvet"));
     assert!(
         !rig.shell.log().iter().any(|l| l.contains("unloaded")),
         "the retired logic's outcome is ignored: {:?}",
@@ -846,7 +848,7 @@ fn a_switch_while_the_logic_runs_drops_that_logic() {
 
 #[test]
 fn native_gamepad_input_moves_and_l1_r1_switches() {
-    let mut rig = rig(&["probe", "pico"], 12, Behaviour::default());
+    let mut rig = rig(&["probe", "velvet"], 12, Behaviour::default());
     let connection = rig.fixture.connection();
     let queue = rig.queue.clone();
     let _input = korri_shell::input::native::NativeInput::start(
@@ -871,7 +873,7 @@ fn native_gamepad_input_moves_and_l1_r1_switches() {
         report,
     ]);
     rig.until("switched by L1+R1", |r| {
-        r.shell.current_id() == Some("pico")
+        r.shell.current_id() == Some("velvet")
     });
 }
 
@@ -1078,37 +1080,8 @@ fn a_focus_blip_keeps_native_dpad_down_moving_velvet_focus() {
 }
 
 #[test]
-fn zone_pages_a_10000_game_catalog_and_keeps_its_focus() {
-    let mut rig = rig(&["zone"], 10_000, Behaviour::default());
-    assert_eq!(rig.int("total"), 10_000.0);
-    // A person moves one card at a time; korrid answers between presses.
-    for _ in 0..60 {
-        rig.shell.press(Button::Right);
-        rig.settle();
-    }
-    assert!(rig.int("first-index") > 0.0, "the window moved");
-    let focus = rig.int("first-index") + rig.int("focused-card");
-    assert_eq!(
-        focus, 60.0,
-        "60 presses from the first game (Zone's start) reach the 61st"
-    );
-    let moves = rig.requests("MoveCatalog");
-    assert!(
-        !moves.is_empty()
-            && moves
-                .iter()
-                .all(|m| m["from"]["_tag"] == "Around" && m["count"] == 50)
-    );
-    let focus_reports = rig.requests("FocusGame");
-    assert_eq!(
-        focus_reports.last().unwrap()["gameId"],
-        json!(catalog::games(&verify::fixture().1, 10_000)[60]["id"])
-    );
-}
-
-#[test]
 fn ticks_arrive_each_second_with_idle_time_that_a_press_and_a_switch_reset() {
-    let mut rig = rig(&["probe", "pico"], 12, Behaviour::default());
+    let mut rig = rig(&["probe", "velvet"], 12, Behaviour::default());
     // Amendment A1: once a second, the time since the last press or load.
     rig.until("first tick", |r| r.int("ticks") >= 1.0);
     let first = rig.int("idle-ms");
@@ -1128,7 +1101,7 @@ fn ticks_arrive_each_second_with_idle_time_that_a_press_and_a_switch_reset() {
     // A switch away and back loads the probe again: its count starts over.
     rig.until("idle again", |r| r.int("idle-ms") >= 1_800.0);
     rig.key(Key::F2);
-    rig.until("pico", |r| r.shell.current_id() == Some("pico"));
+    rig.until("velvet", |r| r.shell.current_id() == Some("velvet"));
     rig.key(Key::F2);
     rig.until("probe again", |r| r.shell.current_id() == Some("probe"));
     // The reloaded probe counts from zero: a loaded machine may already have delivered
@@ -1147,7 +1120,7 @@ const SLACK_MS: f64 = 1_800.0;
 
 #[test]
 fn resized_comes_before_the_first_view_and_follows_every_window_change() {
-    let mut rig = rig(&["probe", "pico"], 12, Behaviour::default());
+    let mut rig = rig(&["probe", "velvet"], 12, Behaviour::default());
     // A2 (8.1): one Resized right after init, before the first view.
     assert_eq!(rig.int("views-before-first-resize"), 0.0);
     assert_eq!(rig.int("resizes"), 1.0);
@@ -1168,7 +1141,7 @@ fn resized_comes_before_the_first_view_and_follows_every_window_change() {
     assert_eq!(rig.int("resizes"), 2.0);
     // A switch loads again: its first Resized again precedes its first view.
     rig.key(Key::F2);
-    rig.until("pico", |r| r.shell.current_id() == Some("pico"));
+    rig.until("velvet", |r| r.shell.current_id() == Some("velvet"));
     rig.key(Key::F2);
     rig.until("probe again", |r| r.shell.current_id() == Some("probe"));
     assert_eq!(rig.int("resizes"), 1.0);

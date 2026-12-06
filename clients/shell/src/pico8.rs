@@ -1,6 +1,7 @@
 //! The PICO-8 palette quantiser, ported unchanged from
-//! `surfaces/pico/src/pico8-remap.ts`, removed with the web Pico (its palette is
-//! `packages/pico/src/pico-palette.ts`). Contract 3.8: `{"$image": url,
+//! `surfaces/pico/src/pico8-remap.ts`, removed with the web Pico (its palette was
+//! `packages/pico/src/pico-palette.ts`, removed with the Pico package at the tag
+//! `pico-zone-final`). Contract 3.8: `{"$image": url,
 //! "pico8": "flat" | "vivid"}`. The arithmetic follows the TypeScript: channel
 //! values stay in floating point between the vivid lift and the distance, and
 //! only the final palette entry is written back.
@@ -152,17 +153,5 @@ mod tests {
         quantize(&mut vivid, Mode::Vivid);
         assert_eq!(hex(&flat), "#5f574f");
         assert_ne!(hex(&vivid), "#5f574f");
-    }
-
-    #[test]
-    fn palette_matches_pico_palette_ts_byte_for_byte() {
-        let source = include_str!("../packages/pico/src/pico-palette.ts");
-        let hexes: Vec<String> = source
-            .lines()
-            .filter_map(|line| line.split('"').nth(3).filter(|h| h.starts_with('#')))
-            .map(str::to_owned)
-            .collect();
-        let ours: Vec<String> = PALETTE.iter().map(|rgb| hex(rgb)).collect();
-        assert_eq!(hexes, ours);
     }
 }

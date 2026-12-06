@@ -1,7 +1,7 @@
 //! The view binder brings a changed array's model up to date in place
 //! (`view::update_rows`): rows whose JSON did not change keep their repeater
 //! instances, changed rows are replaced, rows are added or removed at the end.
-//! Zone and Pico draw the same pixels as with a new model for every changed
+//! Velvet draws the same pixels as with a new model for every changed
 //! array (the shell before), frame by frame through presses.
 
 use korri_shell::bench::{self, Options};
@@ -55,19 +55,10 @@ fn assert_same(name: &str, presses: &str, preferences: &[(&str, &str)]) {
 }
 
 #[test]
-fn zone_draws_the_same_with_models_kept_and_with_new_models() {
+fn velvet_draws_the_same_with_models_kept_and_with_new_models() {
     assert_same(
-        "zone",
-        "right,right,left,down,right,up,left,options,down,confirm",
-        &[("zone.look", "modern")],
-    );
-}
-
-#[test]
-fn pico_draws_the_same_with_models_kept_and_with_new_models() {
-    assert_same(
-        "pico",
-        "right,right,down,right,up,left,confirm,back,down",
+        "velvet",
+        "right,right,left,down,right,up,left,down,confirm,back,down",
         &[],
     );
 }

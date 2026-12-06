@@ -159,8 +159,8 @@ mod tests {
             r#"{"_tag":"Tick","idleMs":31000}"#
         );
         assert_eq!(
-            preference_stored("zone.look").to_string(),
-            r#"{"_tag":"PreferenceStored","key":"zone.look"}"#
+            preference_stored("velvet.motion").to_string(),
+            r#"{"_tag":"PreferenceStored","key":"velvet.motion"}"#
         );
     }
 
@@ -180,9 +180,9 @@ mod tests {
         );
         assert_eq!(
             remembered(
-                &json!({"_tag": "RememberPreference", "key": "pico.font", "value": "tiny5"})
+                &json!({"_tag": "RememberPreference", "key": "velvet.motion", "value": "reduced"})
             ),
-            Some(("pico.font".into(), "tiny5".into()))
+            Some(("velvet.motion".into(), "reduced".into()))
         );
         let secret =
             request(&json!({"_tag": "ConnectWifi", "networkId": 3, "password": "hunter2"}))

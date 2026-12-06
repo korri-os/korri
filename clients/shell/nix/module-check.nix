@@ -49,7 +49,7 @@ let
     (evaluate {
       services.korri.shell = {
         enable = true;
-        startSurface = "zone";
+        startSurface = "velvet";
       };
     }).config;
   invalidNode =
@@ -154,8 +154,8 @@ assert builtins.elem credentialService daemon.partOf;
 assert builtins.elem "--installed" argv;
 assert builtins.elem "${installed}/packages" argv;
 assert builtins.elem "${installed}/cache" argv;
-assert builtins.elem "pico,velvet,zone" argv;
-assert builtins.elem "zone,pico,velvet" (
+assert builtins.elem "velvet" argv;
+assert builtins.elem "velvet" (
   lib.splitString " " started.systemd.services.korri-shell.serviceConfig.ExecStart
 );
 pkgs.runCommand "korri-shell-module-check" { } ''
@@ -163,11 +163,7 @@ pkgs.runCommand "korri-shell-module-check" { } ''
   grep -F 'Restart=on-failure' ${pkgs.writeText "korri-shell.service" unit}
   # Build-time install: one passing summary per package and the index.
   test -s ${installed}/cache/index.json
-  test -s ${installed}/cache/surfaces/pico.json
-  test -s ${installed}/cache/surfaces/zone.json
   test -s ${installed}/cache/surfaces/velvet.json
-  grep -q '"pass": true' ${installed}/cache/surfaces/pico.json
-  grep -q '"pass": true' ${installed}/cache/surfaces/zone.json
   grep -q '"pass": true' ${installed}/cache/surfaces/velvet.json
   export RUNTIME_DIRECTORY="$TMPDIR/credentials"
   mkdir -m 700 "$RUNTIME_DIRECTORY"

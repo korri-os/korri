@@ -1,10 +1,10 @@
-//! Memory across switches: compiling, creating and dropping both real
-//! packages' components 20 times must not grow by a font file per round
-//! (Zone's Anton is 123 KiB). `--nocapture` prints each step.
+//! Memory across switches: compiling, creating and dropping the real
+//! package's components 20 times must not grow by a font file per round
+//! (a package font is about 100 KiB). `--nocapture` prints each step.
 
 use korri_shell::{
     backend::headless::Headless,
-    engine, fonts, memory,
+    engine, memory,
     package::{self, Package},
 };
 use slint::ComponentHandle;
@@ -29,13 +29,13 @@ fn trim() {
 }
 
 #[test]
-fn memory_stays_flat_over_20_rounds_of_both_packages() {
+fn memory_stays_flat_over_20_rounds_of_the_package() {
     // As korri-shell's main does: without it a freed frame buffer pair can
     // stay in the heap and show as one 2.5 MiB step in a random round.
     memory::fix_mmap_threshold();
     Headless::install();
-    let zone = Package::at(&Path::new(env!("CARGO_MANIFEST_DIR")).join("packages/zone")).unwrap();
-    let pico = Package::at(&Path::new(env!("CARGO_MANIFEST_DIR")).join("packages/pico")).unwrap();
+    let velvet =
+        Package::at(&Path::new(env!("CARGO_MANIFEST_DIR")).join("packages/velvet")).unwrap();
     let report = |label: &str, f: &mut dyn FnMut()| {
         for _ in 0..3 {
             f();
@@ -63,44 +63,21 @@ fn memory_stays_flat_over_20_rounds_of_both_packages() {
             "{label} grows {lowest} KiB per round in each of three measurements"
         );
     };
-    report("compile zone+pico", &mut || {
-        drop(package::compile(&zone).unwrap());
-        drop(package::compile(&pico).unwrap());
+    report("compile", &mut || {
+        drop(package::compile(&velvet).unwrap());
     });
-    let zone_views = package::compile(&zone).unwrap();
-    let pico_views = package::compile(&pico).unwrap();
+    let views = package::compile(&velvet).unwrap();
     report("create+show+drop", &mut || {
-        for views in [&zone_views, &pico_views] {
-            let c = views.surface.create().unwrap();
-            c.show().unwrap();
-            Headless::render();
-            c.hide().unwrap();
-            drop(c);
-        }
+        let c = views.surface.create().unwrap();
+        c.show().unwrap();
+        Headless::render();
+        c.hide().unwrap();
+        drop(c);
     });
     report("create+drop (no show)", &mut || {
-        for views in [&zone_views, &pico_views] {
-            drop(views.surface.create().unwrap());
-        }
+        drop(views.surface.create().unwrap());
     });
-    report("zone create+show+drop", &mut || {
-        let c = zone_views.surface.create().unwrap();
-        c.show().unwrap();
-        Headless::render();
-        c.hide().unwrap();
-    });
-    report("pico create+show+drop", &mut || {
-        let c = pico_views.surface.create().unwrap();
-        c.show().unwrap();
-        Headless::render();
-        c.hide().unwrap();
-    });
-    eprintln!(
-        "faces registered: Anton {}, Pico Tiny5 {}",
-        fonts::registered_faces("Anton"),
-        fonts::registered_faces("Pico Tiny5")
-    );
-    let source = zone.logic_source().unwrap();
+    let source = velvet.logic_source().unwrap();
     report("engine load", &mut || {
         drop(
             engine::Engine::load(

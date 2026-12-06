@@ -579,8 +579,8 @@ mod tests {
 
     const COUNTER: &str = r#"
       globalThis.surface = {
-        preferences: { "zone.look": { mark: "device", initial: "modern" } },
-        init: (model, prefs) => ({ n: new Map([["n", 0]]), look: prefs["zone.look"], total: model.total }),
+        preferences: { "velvet.motion": { mark: "device", initial: "full" } },
+        init: (model, prefs) => ({ n: new Map([["n", 0]]), look: prefs["velvet.motion"], total: model.total }),
         update: (state, message, model) => {
           if (message._tag === "Pressed" && message.button === "right") {
             const n = new Map(state.n); n.set("n", n.get("n") + 1);
@@ -592,18 +592,18 @@ mod tests {
       };"#;
 
     fn prefs(look: &str) -> BTreeMap<String, String> {
-        BTreeMap::from([("zone.look".to_owned(), look.to_owned())])
+        BTreeMap::from([("velvet.motion".to_owned(), look.to_owned())])
     }
 
     #[test]
     fn keeps_non_json_state_inside_and_returns_requests() -> Result<(), Violation> {
         let mut engine = Engine::load(COUNTER, cpu_limits())?;
-        assert_eq!(engine.declaration()["zone.look"].initial, "modern");
+        assert_eq!(engine.declaration()["velvet.motion"].initial, "full");
         engine.set_model(r#"{"total": 3}"#)?;
-        engine.init(&prefs("retro"))?;
+        engine.init(&prefs("reduced"))?;
         assert_eq!(
             engine.view()?,
-            json!({"position": 0, "look": "retro", "total": 3})
+            json!({"position": 0, "look": "reduced", "total": 3})
         );
         let requests = engine.update(&json!({"_tag": "Pressed", "button": "right"}))?;
         assert_eq!(requests, vec![json!({"_tag": "FocusGame", "gameId": "1"})]);
@@ -843,10 +843,10 @@ mod tests {
     #[test]
     fn declarations_follow_contract_3_6() {
         assert!(
-            check_declaration(&json!({"pico.font": {"mark": "shared", "initial": "tiny5"}}))
+            check_declaration(&json!({"velvet.motion": {"mark": "device", "initial": "full"}}))
                 .is_ok()
         );
-        assert!(check_declaration(&json!({"Pico": {"mark": "shared", "initial": ""}})).is_err());
+        assert!(check_declaration(&json!({"Velvet": {"mark": "shared", "initial": ""}})).is_err());
         assert!(check_declaration(&json!({"a": {"mark": "cloud", "initial": ""}})).is_err());
         assert!(
             check_declaration(&json!({"a": {"mark": "device", "initial": "x".repeat(257)}}))

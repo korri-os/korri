@@ -28,7 +28,7 @@ fn a_reused_definition_draws_what_a_fresh_compile_draws() {
     Headless::install();
     Headless::manual_clock();
     Headless::freeze_motion();
-    for id in ["zone", "pico"] {
+    for id in ["velvet"] {
         let package = Package::at(
             &Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("packages")

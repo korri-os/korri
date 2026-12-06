@@ -24,8 +24,7 @@ let
       "wss://nos.lol"
       "wss://nostr.oxtr.dev"
     ];
-    # Every product device opens Velvet (#424). Pico and Zone stay installed
-    # and selectable: the shell lists every other installed surface after it.
+    # Every product device opens Velvet (#424), the only surface since #666.
     surfaceId = "velvet";
     korridAddress = "127.0.0.1:39217";
     publishers = {
@@ -253,7 +252,7 @@ in
       "korri"
       "shell"
       "startSurface"
-    ] constants.surfaceId "zone")
+    ] constants.surfaceId null)
     (lockedSettingWithTestValue "all-interface korrid peer bind address" [
       "services"
       "korridLinuxDevice"

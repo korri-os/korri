@@ -351,8 +351,6 @@ pub fn run(app: AndroidApp, bootstrap: Bootstrap, host: Box<dyn Host>) -> anyhow
     let mut shell = Shell::new(
         vec![
             Package::at(&package.join("velvet"))?,
-            Package::at(&package.join("pico"))?,
-            Package::at(&package.join("zone"))?,
         ],
         brain,
         backend.clone(),
@@ -566,7 +564,6 @@ fn rendered_frame(shell: &Shell) -> Rendered {
     };
     // Each surface names its library count and cursor differently.
     let (count, selected) = match surface.as_str() {
-        "pico" => (int(home_field("total")), int(home_field("selected-index"))),
         // Velvet's row is the library window home shows.
         "velvet" => (
             match shell.surface_property("home-row") {
