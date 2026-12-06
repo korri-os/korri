@@ -26,8 +26,8 @@ What it does:
    and the evaluated korrid devshell. `.gitignore` decides what is copied.
 2. It builds `cargo build --profile dev-device --bin korrid` inside the
    korrid devshell on the builder. The `dev-device` profile
-   (`Cargo.toml`) is `dev` without debug info, with `opt-level = 1` for korrid
-   and 2 for its dependencies.
+   (`Cargo.toml`) is `dev` without debug info, with `opt-level = 0` for korrid
+   and 2 for its dependencies. The binary is about 189 MB.
 3. It checks on the device that the ELF interpreter, every library the
    binary loads and the `KORRID_BWRAP` path exist. It copies a missing path
    from the builder with `nix copy`, or stops.
@@ -37,6 +37,10 @@ What it does:
    arguments through and adds no environment for korrid, so the unit's own
    `Environment=` stays in force. Then it restarts korrid and waits until
    `korri status` answers and the running executable is the dev binary.
+
+Measured on 2026-12-06 with fuji and the Thor: the first run took 27 min 44 s
+(every dependency compiles once). A run after a one-line change took 53 s:
+36 s cargo build, 2 s copy, 4 s restart, 4 s until `korri status` answers.
 
 A reboot clears `/run`, so the signed korrid runs again. `--revert` does the
 same now. Only `korrid.service` changes: `korrid-identity.service` and the

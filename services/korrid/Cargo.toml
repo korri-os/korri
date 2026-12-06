@@ -141,14 +141,15 @@ opt-level = 3
 
 # ADR 0085: the incremental build that `nix run .#korrid-dev-device` copies to
 # a device. No debug info, so the binary copies quickly (a `dev` build with
-# debug info is 1.26 GB). korrid's own crate gets light optimisation so an
-# incremental rebuild stays short; its dependencies, which rebuild rarely,
-# get more. Never a release build: it keeps the `dev` debug assertions.
+# debug info is 1.26 GB; this one is 189 MB). korrid's own crate is not
+# optimised, so an incremental rebuild on fuji takes about 36 s (opt-level 1
+# took 9 min 43 s). Its dependencies, which rebuild rarely, are optimised.
+# Never a release build: it keeps the `dev` debug assertions.
 [profile.dev-device]
 inherits = "dev"
 debug = false
 strip = "debuginfo"
-opt-level = 1
+opt-level = 0
 
 [profile.dev-device.package."*"]
 opt-level = 2
