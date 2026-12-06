@@ -63,7 +63,10 @@ the game library file?"
   the device; the location points at it. Korri does not build, sign or
   deliver it.
 - **The plugin goes once the entry works.** When a game's entry passes on a
-  device, that game's plugin is removed there.
+  device, that game's plugin is turned off there. Production Korri cannot
+  remove plugins yet (its lifecycle policy refuses every removal), so
+  removal waits for that gap to close. An entry passes when the game
+  launches through it and ends cleanly.
 - **No second copy of Korri's checks.** Wrapper jobs that repeat what Korri
   already does (re-hashing the release at launch, a one-session lock) are
   dropped. Korri identifies the release by hash when it finds it and
@@ -114,3 +117,8 @@ the game library file?"
   screen size can move.
 - **Breath of the Wild keeps its plugin**, which holds both its Linux and
   its Android route.
+- **ICO's settings map** covers window mode, vsync, render scale, MSAA,
+  aspect ratio, FPS limit, master/music/effects volume and language. ICO's
+  launcher sets `preset = "custom"` whenever the preset is missing or
+  `"original"`, because ICO ignores its video keys under the original
+  preset.
