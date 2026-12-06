@@ -11,6 +11,7 @@ let
     name = "velvet-preview";
     runtimeInputs = [
       pkgs.slint-viewer
+      pkgs.bun
       pkgs.coreutils
     ];
     text = ''
@@ -26,16 +27,20 @@ let
       state="''${1:-pages/VelvetBrowse.page.preview.slint:Home}"
       shift $(( $# > 0 ? 1 : 0 ))
       file="''${state%%:*}"
-      component=()
-      [[ $state == *:* ]] && component=(--component "''${state#*:}")
+      component=""
+      [[ $state == *:* ]] && component="''${state#*:}"
       [[ $file == /* ]] || file="$velvet/$file"
       if [[ ! -f $file ]]; then
         echo "no preview file $file: pick a *.preview.slint under $velvet" >&2
         exit 2
       fi
+      # The state with the logic's plan for the window's size, as the shell
+      # gives main.slint (preview/screen.ts).
+      wrapper=$(mktemp -d /tmp/velvet-preview.XXXXXX)/state.slint
+      bun "$velvet/preview/screen.ts" "$file" "$component" "''${VELVET_PREVIEW_SIZE:-1280x720}" >"$wrapper"
       # Velvet's imports are relative and its fonts are imported by
       # ui/tokens.slint, so the package root as include path is all it needs.
-      exec slint-viewer --auto-reload -I "$velvet" "''${component[@]}" "$file" "$@"
+      exec slint-viewer --auto-reload -I "$velvet" "$wrapper" "$@"
     '';
   };
 in
