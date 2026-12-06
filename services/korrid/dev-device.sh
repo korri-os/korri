@@ -1,0 +1,334 @@
+#!/usr/bin/env bash
+# korrid-dev-device: run a development korrid on a device (ADR 0085).
+#
+# Builds korrid incrementally on an aarch64 builder, copies the binary to
+# /run/korrid-dev/korrid on the device and starts it through a systemd drop-in
+# in /run/systemd/system/korrid.service.d/dev.conf. A reboot or --revert
+# removes both, and the signed bundle's korrid runs again. Nothing is compiled
+# on this machine or on the device. The script writes only below /run on the
+# device, plus Nix store paths that korrid needs (nix copy from the builder).
+#
+# Usage: nix run .#korrid-dev-device -- [--host HOST] [--port PORT]
+#          [--builder fuji|yari|USER@HOST] [--revert] [--dry-run]
+set -euo pipefail
+
+host=thor.local
+port=2222
+builder=fuji
+mode=deploy
+
+usage() {
+  sed -n '11,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+}
+
+while (($#)); do
+  case "$1" in
+    --host) host="${2:?--host needs a value}"; shift 2 ;;
+    --port) port="${2:?--port needs a value}"; shift 2 ;;
+    --builder) builder="${2:?--builder needs a value}"; shift 2 ;;
+    --revert) mode=revert; shift ;;
+    --dry-run) mode=dry-run; shift ;;
+    -h | --help) usage; exit 0 ;;
+    *) echo "korrid-dev-device: unknown argument: $1" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
+# The builders accept Nix's remote-build user, not the zao login name.
+case "$builder" in
+  *@*) builder_ssh="$builder" ;;
+  *) builder_ssh="simon@$builder" ;;
+esac
+device_ssh="root@$host"
+
+ssh_options=(-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15)
+# shellcheck disable=SC2029 # remote commands expand here on purpose
+on_builder() { ssh "${ssh_options[@]}" "$builder_ssh" "$@"; }
+on_device() { ssh "${ssh_options[@]}" -p "$port" "$device_ssh" "$@"; }
+
+remote_root='korri-dev'
+dropin_dir=/run/systemd/system/korrid.service.d
+dropin=$dropin_dir/dev.conf
+dev_dir=/run/korrid-dev
+dev_bin=$dev_dir/korrid
+
+step_names=()
+step_seconds=()
+step_started=0
+step_name=''
+step() {
+  step_end
+  step_name="$1"
+  step_started=$(date +%s.%N)
+  printf '\n== %s\n' "$step_name"
+}
+step_end() {
+  if [[ -n "$step_name" ]]; then
+    local now
+    now=$(date +%s.%N)
+    step_names+=("$step_name")
+    step_seconds+=("$(awk -v a="$step_started" -v b="$now" 'BEGIN { printf "%.1f", b - a }')")
+    step_name=''
+  fi
+}
+report_times() {
+  step_end
+  printf '\n%-44s %8s\n' 'step' 'seconds'
+  local i total=0
+  for i in "${!step_names[@]}"; do
+    printf '%-44s %8s\n' "${step_names[$i]}" "${step_seconds[$i]}"
+    total=$(awk -v a="$total" -v b="${step_seconds[$i]}" 'BEGIN { printf "%.1f", a + b }')
+  done
+  printf '%-44s %8s\n' 'total' "$total"
+}
+fail() {
+  echo "korrid-dev-device: $*" >&2
+  exit 1
+}
+
+# Wait until korrid answers its CLI socket as the peer user that the unit
+# allows (KORRID_CLI_PEER_UID), and print the running executable.
+wait_for_korrid() {
+  local expect="$1"
+  on_device bash -s -- "$expect" <<'DEVICE'
+set -euo pipefail
+expect="$1"
+environment=$(systemctl show -P Environment korrid)
+value() { tr ' ' '\n' <<<"$environment" | sed -n "s/^$1=//p" | head -n 1; }
+peer_uid=$(value KORRID_CLI_PEER_UID)
+socket=$(value KORRID_CLI_SOCKET)
+peer_user=$(id -nu "$peer_uid")
+korri=$(command -v korri || true)
+if [[ -z "$korri" ]]; then
+  korri=$(ls /run/current-system/sw/bin/korri 2>/dev/null || true)
+fi
+[[ -n "$korri" ]] || { echo 'korri CLI not found on the device' >&2; exit 1; }
+for _ in $(seq 1 120); do
+  pid=$(systemctl show -P MainPID korrid)
+  if [[ "$pid" != 0 ]] && runuser -u "$peer_user" -- env KORRI_CLI_SOCKET="$socket" "$korri" status >/tmp/korrid-dev-status 2>&1; then
+    exe=$(readlink "/proc/$pid/exe")
+    echo "korrid answers: pid $pid, executable $exe"
+    head -n 5 /tmp/korrid-dev-status
+    rm -f /tmp/korrid-dev-status
+    case "$expect" in
+      dev) [[ "$exe" == /run/korrid-dev/korrid ]] || { echo "expected /run/korrid-dev/korrid, got $exe" >&2; exit 1; } ;;
+      signed) [[ "$exe" == /nix/store/* ]] || { echo "expected a /nix/store korrid, got $exe" >&2; exit 1; } ;;
+    esac
+    exit 0
+  fi
+  sleep 0.5
+done
+echo 'korrid did not answer `korri status` within 60 s' >&2
+cat /tmp/korrid-dev-status >&2 || true
+systemctl --no-pager status korrid >&2 || true
+exit 1
+DEVICE
+}
+
+if [[ "$mode" == revert ]]; then
+  step "revert: remove drop-in and $dev_dir, restart"
+  on_device bash -s <<DEVICE
+set -euo pipefail
+rm -f $dropin
+rmdir $dropin_dir 2>/dev/null || true
+systemctl daemon-reload
+systemctl restart korrid
+rm -rf $dev_dir
+DEVICE
+  step "revert: wait for the signed korrid"
+  wait_for_korrid signed
+  report_times
+  exit 0
+fi
+
+: "${KORRI_ROOT:?KORRI_ROOT is not set}"
+cd "$KORRI_ROOT"
+
+step "sync working tree to $builder_ssh:~/$remote_root"
+on_builder "mkdir -p ~/$remote_root"
+# .gitignore rules decide what is source. The builder keeps its own scratch
+# .git and its .cache (cargo target dir, devshell environment) across runs.
+rsync -a --delete --info=stats0 \
+  -e "ssh ${ssh_options[*]}" \
+  --filter=':- .gitignore' \
+  --exclude='.git' --exclude='/.cache/' --exclude='target/' \
+  ./ "$builder_ssh:$remote_root/"
+
+step "build korrid (profile dev-device) on $builder_ssh"
+build_log=$(mktemp)
+trap 'rm -f "$build_log"' EXIT
+on_builder bash -s -- "$remote_root" <<'BUILDER' | tee "$build_log"
+set -euo pipefail
+root="$HOME/$1"
+cd "$root"
+exec 9>"$HOME/.korri-dev.lock"
+flock 9
+# A scratch Git index, so the flake sees new files and skips .cache. It is
+# never pushed; commits are not needed for a flake to read a dirty tree.
+if [[ ! -d .git ]]; then
+  git init -q
+  git -c user.name=korrid-dev-device -c user.email=korrid-dev-device@localhost \
+    commit -q --allow-empty -m 'korrid-dev-device scratch'
+fi
+git add -A
+# Evaluate the korrid devshell again only when the files that define it change.
+key=$(cat flake.nix flake.lock services/korrid/devshell.nix services/korrid/proseql-source.nix | sha256sum | cut -c1-16)
+env_dir="$root/.cache/korrid-dev-device"
+env_file="$env_dir/devshell-$key.sh"
+mkdir -p "$env_dir"
+if [[ ! -s "$env_file" ]]; then
+  echo "evaluating the korrid devshell ($key)"
+  nix print-dev-env "$root#korrid" >"$env_file.tmp"
+  mv "$env_file.tmp" "$env_file"
+fi
+export KORRI_ROOT="$root"
+# shellcheck disable=SC1090
+source "$env_file"
+# The devshell's shellHook sets CARGO_TARGET_DIR="$KORRI_ROOT/.cache/korrid-target".
+target="${CARGO_TARGET_DIR:-$root/.cache/korrid-target}"
+cd services/korrid
+cargo build --profile dev-device --bin korrid
+bin="$target/dev-device/korrid"
+interp=$(readelf -l "$bin" | sed -n 's/.*Requesting program interpreter: \(.*\)]/\1/p')
+[[ -n "$interp" ]] || { echo 'no ELF interpreter in the binary' >&2; exit 1; }
+echo "KDD bin $bin"
+echo "KDD size $(stat -c %s "$bin")"
+echo "KDD sha256 $(sha256sum "$bin" | cut -d' ' -f1)"
+echo "KDD interp $interp"
+echo "KDD bwrap ${KORRID_BWRAP:-}"
+if [[ -z "${KORRID_BWRAP:-}" ]] || ! grep -qaF "$KORRID_BWRAP" "$bin"; then
+  echo 'the binary does not carry KORRID_BWRAP; wrapped launches would refuse' >&2
+  exit 1
+fi
+top() { sed -n 's|^\(/nix/store/[^/]*\).*|\1|p'; }
+{
+  echo "$interp"
+  echo "$KORRID_BWRAP"
+  # The loader resolves every DT_NEEDED entry the way it will on the device.
+  "$interp" --list "$bin" | grep -o '/nix/store/[^ ]*'
+} | top | sort -u | sed 's/^/KDD need /'
+if "$interp" --list "$bin" | grep -q 'not found'; then
+  echo 'the binary needs a library the builder cannot resolve' >&2
+  exit 1
+fi
+BUILDER
+step_end
+
+grep_field() { sed -n "s/^KDD $1 //p" "$build_log" | head -n 1; }
+remote_bin=$(grep_field bin)
+size=$(grep_field size)
+sha=$(grep_field sha256)
+interp=$(grep_field interp)
+bwrap=$(grep_field bwrap)
+mapfile -t needs < <(sed -n 's/^KDD need //p' "$build_log")
+[[ -n "$remote_bin" && -n "$size" && -n "$sha" ]] || fail "the build printed no binary"
+printf '\nbinary: %s (%s bytes, %s MiB)\nsha256: %s\ninterpreter: %s\nKORRID_BWRAP: %s\n' \
+  "$remote_bin" "$size" "$((size / 1048576))" "$sha" "$interp" "$bwrap"
+printf 'store paths the binary needs:\n'
+printf '  %s\n' "${needs[@]}"
+
+# The unit's own ExecStart (its fragment, never a drop-in). korri-bundle-launch
+# execs the bundle's korrid with every argument after the component name, and
+# for korrid it adds no environment (services/inputd/src/bundle_launch.rs), so
+# the drop-in replaces only ExecStart and keeps the unit's Environment=.
+dropin_text() {
+  local args="$1"
+  cat <<EOF
+# korrid-dev-device (ADR 0085): a development korrid, not a release build.
+# /run is cleared on reboot; \`nix run .#korrid-dev-device -- --revert\` removes it now.
+[Service]
+ExecStart=
+ExecStart=$dev_bin${args:+ $args}
+EOF
+}
+launcher_args() {
+  # $1: the fragment's ExecStart value. Prints the arguments korrid gets.
+  local -a words
+  read -r -a words <<<"$1"
+  [[ "$1" != *[\"\'\\]* ]] || fail "unit ExecStart uses quoting this script does not parse: $1"
+  case "${words[0]##*/}" in
+    korri-bundle-launch)
+      [[ "${words[1]:-}" == korrid ]] || fail "unit ExecStart launches ${words[1]:-nothing}, not korrid"
+      echo "${words[*]:2}" ;;
+    korrid) echo "${words[*]:1}" ;;
+    *) fail "unit ExecStart is neither korri-bundle-launch nor korrid: $1" ;;
+  esac
+}
+
+if [[ "$mode" == dry-run ]] && ! on_device true 2>/dev/null; then
+  printf '\n-- dry run: %s is not reachable; nothing on the device was checked.\n' "$device_ssh"
+  printf 'Device checks it would run:\n'
+  printf '  test -e %s\n' "${needs[@]}"
+  printf '  %s --list %s.new   (no "not found")\n' "$interp" "$dev_bin"
+  printf 'Drop-in it would write to %s, for the module ExecStart\n' "$dropin"
+  # shellcheck disable=SC2016 # literal backticks
+  printf '`korri-bundle-launch korrid` (services/korrid/nixos-module.nix):\n\n'
+  dropin_text ''
+  report_times
+  exit 0
+fi
+
+step "check store paths on $device_ssh"
+missing=()
+for path in "${needs[@]}"; do
+  if on_device test -e "$path"; then
+    echo "present  $path"
+  else
+    echo "missing  $path"
+    missing+=("$path")
+  fi
+done
+# shellcheck disable=SC2016 # expands on the device
+fragment=$(on_device 'sed -n "s/^ExecStart=//p" "$(systemctl show -P FragmentPath korrid)" | tail -n 1')
+[[ -n "$fragment" ]] || fail "korrid.service on the device has no ExecStart"
+args=$(launcher_args "$fragment")
+echo "unit ExecStart: $fragment"
+
+if [[ "$mode" == dry-run ]]; then
+  printf '\n-- dry run: would nix copy %s missing path(s), copy the binary and write %s:\n\n' \
+    "${#missing[@]}" "$dropin"
+  dropin_text "$args"
+  report_times
+  exit 0
+fi
+
+if ((${#missing[@]})); then
+  step "nix copy ${#missing[@]} missing closure(s) builder -> device"
+  # Relayed through this machine; nothing is built. root on the device is a
+  # trusted Nix user, so the builder's paths are accepted as they are.
+  NIX_SSHOPTS="-p $port" nix copy \
+    --from "ssh-ng://$builder_ssh" --to "ssh-ng://$device_ssh" "${missing[@]}" ||
+    fail "could not copy ${missing[*]} to the device; korrid would not start there"
+fi
+
+step "copy binary to $device_ssh:$dev_bin (zstd)"
+current=$(on_device "sha256sum $dev_bin 2>/dev/null | cut -d' ' -f1" || true)
+if [[ "$current" == "$sha" ]]; then
+  echo "the device already has this binary"
+else
+  if ! on_device command -v zstd >/dev/null; then
+    fail "zstd is not on the device"
+  fi
+  on_builder "zstd -q -c -T0 -3 '$remote_bin'" |
+    on_device bash -c "'set -euo pipefail
+      install -d -m 0755 $dev_dir
+      zstd -q -d -c > $dev_bin.new
+      chmod 0755 $dev_bin.new'"
+  on_device bash -s -- "$sha" "$interp" <<DEVICE
+set -euo pipefail
+got=\$(sha256sum $dev_bin.new | cut -d' ' -f1)
+[[ "\$got" == "\$1" ]] || { echo "copy corrupted: \$got != \$1" >&2; exit 1; }
+if "\$2" --list $dev_bin.new | grep 'not found'; then
+  echo 'the binary needs a library the device does not have' >&2
+  exit 1
+fi
+mv -f $dev_bin.new $dev_bin
+DEVICE
+fi
+
+step "write drop-in, daemon-reload, restart korrid"
+dropin_text "$args" | on_device "install -d -m 0755 $dropin_dir && cat > $dropin.new && mv -f $dropin.new $dropin && systemctl daemon-reload && systemctl restart korrid"
+
+step "wait for korrid to answer"
+wait_for_korrid dev
+
+report_times

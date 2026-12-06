@@ -678,6 +678,22 @@ let
       '';
     };
 
+    korrid-dev-device = {
+      description = "ADR 0085: build korrid incrementally on fuji, run it on a device through a /run override; --revert restores the signed korrid.";
+      usageSuffix = " -- [--host thor.local] [--port 2222] [--builder fuji|yari] [--revert] [--dry-run]";
+      runtimeInputs = [
+        pkgs.nix
+        pkgs.openssh
+        pkgs.rsync
+        pkgs.gawk
+        pkgs.gnused
+        pkgs.gnugrep
+      ];
+      script = ''
+        exec bash "$KORRI_ROOT/services/korrid/dev-device.sh" "$@"
+      '';
+    };
+
     inputd-plugins-prepare = {
       description = "Read the exact native Sunshine plugin signed by the product's bound publisher.";
       runtimeInputs = [
