@@ -26,6 +26,15 @@ first slice is built inside korrid to prove it. The plugin's shape (which
 operation answers a game's locations, and how a manifest without a fixed
 hash arrives, since an artifact needs one) is decided with that move.
 
+**Owner decisions, 2026-12-06:**
+
+- **One target reference.** Ludusavi corrections and settings maps name a
+  file or registry key the same way: Ludusavi's pattern form with
+  placeholders, resolved by korrid.
+- **Corrections live in the library entry**, beside the game's settings map,
+  and wait for library sync as maps do.
+- **The plugin move waits** until library entries run games on the Thor.
+
 An AI "auto configure" action reads what these routes found, the device's
 hardware and the web. It may propose settings maps, values for this device,
 fixes to the save/config split, and launch options (arguments, environment
