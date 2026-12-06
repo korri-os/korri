@@ -149,8 +149,9 @@ cmd=$(tr '\0' ' ' <"/proc/$pid/cmdline")
 echo "korri-shell runs: pid $pid"
 echo "  executable: $exe"
 echo "  command: $cmd"
-journal=$(journalctl "_SYSTEMD_INVOCATION_ID=$invocation" --no-pager -o cat | grep -v 'ElementHandle API' || true)
-[[ -z $journal ]] || { echo '  journal since start:'; sed 's/^/    /' <<<"$journal"; }
+# Leave out Slint's debug-info notice and the per-event lines of KORRI_INPUT_TRACE.
+journal=$(journalctl "_SYSTEMD_INVOCATION_ID=$invocation" --no-pager -o cat | grep -vE 'ElementHandle API|^INPUT_TRACE ' || true)
+[[ -z $journal ]] || { echo '  journal since start (last 20 lines):'; tail -n 20 <<<"$journal" | sed 's/^/    /'; }
 case $expect in
   dev)
     [[ $cmd == *"--packages $packages "* ]] || { echo "expected --packages $packages" >&2; exit 1; } ;;
@@ -360,8 +361,10 @@ fi
 step "copy packages to $device_ssh:$dev_packages"
 # The image's other packages, as the image has them (mtimes at 1 s), then
 # Velvet from this tree with its own mtimes. The index records both.
-on_device "set -euo pipefail; install -d -m 0700 -o korri-shell -g korri-shell $dev_root; install -d -m 0755 $dev_packages
-  rsync -a --delete --exclude=/velvet/ $image_packages/ $dev_packages/"
+others=$(on_device "set -euo pipefail; install -d -m 0700 -o korri-shell -g korri-shell $dev_root; mkdir -p $dev_packages
+  rsync -a --no-owner --no-group --delete --itemize-changes --exclude=/velvet/ $image_packages/ $dev_packages/")
+others_state=same
+if [[ -n "$others" ]]; then others_state=changed; echo "the image's other packages changed in $dev_packages"; fi
 rsync -a --delete --no-owner --no-group --info=stats0 \
   -e "ssh ${ssh_options[*]} ${device_options[*]}" \
   --filter=':- .gitignore' --exclude='node_modules/' \
@@ -370,16 +373,23 @@ on_device "chown -R korri-shell:korri-shell $dev_root"
 
 step "verify packages on the device (korri-shell install)"
 # As the shell's own user, as the unit runs it; install renders headless.
-on_device bash -s -- "$shell_bin" "$dev_packages" "$dev_cache" <<'DEVICE'
+# Velvet always; the other packages only when they or the verifying binary
+# changed, since install keeps the index entries of packages it skips.
+on_device bash -s -- "$shell_bin" "$dev_packages" "$dev_cache" "$others_state" "$dev_root/verified-by" <<'DEVICE'
 set -euo pipefail
+verifier=$(sha256sum "$1" | cut -d' ' -f1)
+only=(--surfaces velvet)
+if [[ $4 == changed || ! -s $3/index.json || $(cat "$5" 2>/dev/null) != "$verifier" ]]; then only=(); fi
+rm -f "$5"
 out=$(runuser -u korri-shell -- env -i HOME=/var/lib/korri-shell PATH=/run/current-system/sw/bin \
-  "$1" install --packages "$2" --cache "$3" 2>&1 | grep -v 'ElementHandle API')
+  "$1" install --packages "$2" --cache "$3" "${only[@]}" 2>&1 | grep -v 'ElementHandle API')
 echo "$out"
 grep -qE '^velvet pass$' <<<"$out" || { echo 'velvet did not pass verification; the drop-in is unchanged' >&2; exit 1; }
 if grep -vE ' pass$' <<<"$out"; then
   echo 'a package did not pass verification; the drop-in is unchanged' >&2
   exit 1
 fi
+echo "$verifier" >"$5"
 DEVICE
 
 step "write drop-in, daemon-reload, restart korri-shell"
