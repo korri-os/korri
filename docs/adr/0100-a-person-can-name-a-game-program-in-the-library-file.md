@@ -104,3 +104,13 @@ the game library file?"
 - **Entries are added and edited with a `korri` CLI command**, which checks
   the entry before it saves it. Hand edits to `catalog/library.yaml` stay
   possible.
+- **A game's remaining jobs stay in its own launcher**, which is the
+  entry's program: config defaults written once, a ROM copy, symlink checks,
+  a special loader. Korri gains no new feature for them.
+- **The Uncharted games move too.** One plugin chose among three programs
+  by runner; with one entry per release, each game is a plain entry.
+- **An entry may also refer to `{displayWidth}` and `{displayHeight}`**, the
+  display facts Korri already gives plugins, so the games that pass the
+  screen size can move.
+- **Breath of the Wild keeps its plugin**, which holds both its Linux and
+  its Android route.
