@@ -1,0 +1,164 @@
+# Shared fixture for the product module checks (issue #667). Each check imports
+# this file and forces only the systems its assertions read; Nix evaluates the
+# rest lazily, so a check about publishers never evaluates the Thor.
+{
+  pkgs,
+  nixpkgs,
+  korri,
+  productModule,
+}:
+let
+  inherit (pkgs) lib;
+  defaultSystem = pkgs.stdenv.hostPlatform.system;
+  # Share the independent reference evaluations across the hostile cases.
+  # These are the two platforms exercised below, not candidate package sets.
+  references =
+    lib.genAttrs
+      (lib.unique [
+        defaultSystem
+        "aarch64-linux"
+      ])
+      (
+        system:
+        import ../reference.nix {
+          inherit
+            nixpkgs
+            korri
+            productModule
+            system
+            ;
+        }
+      );
+  referenceForSystem = system: references.${system};
+  reference = referenceForSystem defaultSystem;
+  check = import ../check-lib.nix {
+    inherit
+      lib
+      korri
+      referenceForSystem
+      defaultSystem
+      ;
+  };
+  standalone = reference.product;
+
+  valueAt = path: lib.attrByPath path null;
+
+  wrongValue =
+    requirement:
+    if requirement ? testValue then
+      requirement.testValue
+    else if builtins.isBool requirement.expected then
+      !requirement.expected
+    else if builtins.isInt requirement.expected then
+      requirement.expected + 1
+    else if builtins.isString requirement.expected then
+      requirement.expected + "-review-test"
+    else if builtins.isList requirement.expected then
+      requirement.expected ++ [ "review-test" ]
+    else
+      throw "product requirement ${requirement.name} needs an explicit testValue";
+
+  # A real NixOS variant: every definition goes through the module system at
+  # priority zero, stronger than the product's own mkForce.
+  forceManyAt =
+    device: definitions:
+    device.extendModules {
+      modules = map (
+        definition: lib.setAttrByPath definition.path (lib.mkOverride 0 definition.value)
+      ) definitions;
+    };
+  forceAt =
+    path: value:
+    forceManyAt standalone [
+      {
+        inherit path value;
+      }
+    ];
+
+  # The evaluated system with one final value replaced and everything else
+  # shared. check-lib's validate reads only `config`, `options` and `pkgs`, so
+  # this tests the gate itself against a single changed value without paying
+  # for a new NixOS evaluation per case. The real-variant cases in each check
+  # prove that the module system delivers such a value to the final config.
+  setAt =
+    path: value: attrs:
+    if path == [ ] then
+      value
+    else
+      let
+        name = builtins.head path;
+      in
+      attrs // { ${name} = setAt (builtins.tail path) value (attrs.${name} or { }); };
+  patchAt =
+    device: path: value:
+    device // { config = setAt path value device.config; };
+
+  # Collect assertion failures instead of stopping at the first. A throw or an
+  # `assert` inside a condition is caught and reported under its label; other
+  # evaluation errors still stop the check with Nix's own message.
+  expect =
+    label: condition:
+    let
+      attempted = builtins.tryEval (builtins.deepSeq condition condition);
+    in
+    if !attempted.success then
+      [ "${label} (evaluation threw)" ]
+    else if attempted.value == true then
+      [ ]
+    else
+      [ label ];
+  # Like expect, and the message carries both values. Use it only for values
+  # that convert to JSON (no functions).
+  expectEqual =
+    label: actual: expected:
+    let
+      attempted = builtins.tryEval (builtins.deepSeq [ actual expected ] (actual == expected));
+    in
+    if !attempted.success then
+      [ "${label} (evaluation threw)" ]
+    else if attempted.value then
+      [ ]
+    else
+      [ "${label}: got ${builtins.toJSON actual}, expected ${builtins.toJSON expected}" ];
+
+  # Fail once with every failure, or build `name` with `script` when all pass.
+  report =
+    name: results: script:
+    let
+      failures = lib.concatLists results;
+    in
+    if failures != [ ] then
+      throw "${name}: ${toString (builtins.length failures)} of ${toString (builtins.length results)} assertions failed:\n${builtins.toJSON failures}"
+    else
+      pkgs.runCommand name { } ''
+        ${script}
+        touch "$out"
+      '';
+in
+{
+  inherit
+    lib
+    pkgs
+    korri
+    defaultSystem
+    referenceForSystem
+    reference
+    check
+    standalone
+    valueAt
+    wrongValue
+    forceManyAt
+    forceAt
+    setAt
+    patchAt
+    expect
+    expectEqual
+    report
+    ;
+  inherit (check) requirements requiredUnits;
+  withoutProductModule = reference.bare;
+  productConfig = standalone.config;
+  armReference = referenceForSystem "aarch64-linux";
+  thor = korri.nixosConfigurations.thor;
+  tabs6 = korri.nixosConfigurations.tabs6;
+}
