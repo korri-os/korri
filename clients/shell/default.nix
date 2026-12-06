@@ -61,6 +61,7 @@ let
       type = "app";
       program = "${program}/bin/${name}";
     };
+  velvetDev = import ./nix/velvet-dev.nix { inherit pkgs makeApp; };
 in
 {
   inherit package;
@@ -81,9 +82,9 @@ in
     nix run .#shell-run -- ARGS
         Run korri-shell from the checkout (needs korrid's credential and address; see clients/shell/README.md).
     nix run .#shell-proof -- SCENARIO OUT_DIR [GAMES]
-        The real window under Xvfb over the fixture korrid: cpu, switch, large, tour or perf.'';
+        The real window under Xvfb over the fixture korrid: cpu, switch, large, tour or perf.${velvetDev.help}'';
 
-  apps = {
+  apps = velvetDev.apps // {
     shell-check = makeApp {
       name = "shell-check";
       description = "Check the native shell.";
