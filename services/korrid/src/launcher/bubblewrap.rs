@@ -150,13 +150,13 @@ pub fn korrid() -> Result<String, String> {
 
 /// Wrap the runner's plan, with the binds it declares. The plan's binds
 /// must have passed `binds::validate`.
-pub fn wrap(plan: &mut PluginLaunchOutput, korrid: &str) -> Result<(), String> {
-    wrap_with(plan, korrid, program()?);
+pub fn wrap(plan: &mut PluginLaunchOutput, save_root: &str, korrid: &str) -> Result<(), String> {
+    wrap_with(plan, save_root, korrid, program()?);
     Ok(())
 }
 
-pub(crate) fn wrap_with(plan: &mut PluginLaunchOutput, korrid: &str, bwrap: &str) {
-    let binds = bind_arguments(plan);
+pub(crate) fn wrap_with(plan: &mut PluginLaunchOutput, save_root: &str, korrid: &str, bwrap: &str) {
+    let binds = bind_arguments(plan, save_root);
     let argv: Vec<String> = std::iter::once(std::mem::take(&mut plan.command))
         .chain(std::mem::take(&mut plan.args))
         .collect();
@@ -166,8 +166,13 @@ pub(crate) fn wrap_with(plan: &mut PluginLaunchOutput, korrid: &str, bwrap: &str
 }
 
 /// The bubblewrap arguments of a plan's binds.
-pub(crate) fn bind_arguments(plan: &PluginLaunchOutput) -> Vec<String> {
-    super::binds::arguments(&plan.save_locations, &plan.save_binds, &plan.runtime_binds)
+pub(crate) fn bind_arguments(plan: &PluginLaunchOutput, save_root: &str) -> Vec<String> {
+    super::binds::arguments(
+        save_root,
+        &plan.save_locations,
+        &plan.save_binds,
+        &plan.runtime_binds,
+    )
 }
 
 /// Wrap a whole command, as for a host.toml game.
@@ -298,11 +303,14 @@ impl Report {
         redaction
             .add_env(std::env::vars_os().map(|(_, value)| value.to_string_lossy().into_owned()));
         let reason = super::redaction::status_text(&redaction.text(reason), REFUSAL_CHARS);
-        eprintln!("korrid {ENTER}: {reason}");
         let sent = self
             .0
             .is_some_and(|mut stream| stream.write_all(reason.as_bytes()).is_ok());
+        // plugin-launch logs and publishes what it heard, after its own
+        // redaction with the composition's words. Without it this process
+        // publishes the reason itself.
         if !sent {
+            eprintln!("korrid {ENTER}: {reason}");
             super::plugin_launch::notify_failure(&reason);
         }
     }
@@ -657,6 +665,44 @@ fn environment_block() -> Vec<u8> {
 /// The most environment `bubblewrap-exec` accepts.
 const ENVIRONMENT_BYTES: u64 = 16 << 20;
 
+/// bubblewrap's options, exactly as `wrapped_argv` builds them: the mount
+/// view, the two capabilities only when `bubblewrap-exec` gets binds, then
+/// this korrid's `bubblewrap-exec`. No other bubblewrap option passes.
+fn korri_shape(rest: &[OsString], korrid: &OsStr) -> Result<(), String> {
+    let refused = || format!("{ENTER} passes only Korri's own bubblewrap options");
+    let view = mount_view();
+    let caps = bind_capabilities();
+    let is = |arguments: &[OsString], expected: &[String]| {
+        arguments.len() == expected.len()
+            && arguments
+                .iter()
+                .zip(expected)
+                .all(|(a, b)| a.as_bytes() == b.as_bytes())
+    };
+    if rest.len() < view.len() || !is(&rest[..view.len()], &view) {
+        return Err(refused());
+    }
+    let rest = &rest[view.len()..];
+    let (with_caps, rest) = if rest.len() >= caps.len() && is(&rest[..caps.len()], &caps) {
+        (true, &rest[caps.len()..])
+    } else {
+        (false, rest)
+    };
+    let [separator, program, exec, tail @ ..] = rest else {
+        return Err(refused());
+    };
+    if separator != OsStr::new("--") || program.as_os_str() != korrid || exec != OsStr::new(EXEC) {
+        return Err(refused());
+    }
+    let binds = tail
+        .first()
+        .is_some_and(|flag| flag == OsStr::new(super::binds::SAVE_ROOT));
+    if binds != with_caps {
+        return Err(refused());
+    }
+    Ok(())
+}
+
 fn supervise(arguments: &[OsString]) -> Result<i32, String> {
     let Some((bwrap, rest)) = arguments.split_first() else {
         return Err(format!("usage: korrid {ENTER} BWRAP ARGS..."));
@@ -665,6 +711,8 @@ fn supervise(arguments: &[OsString]) -> Result<i32, String> {
     if bwrap.as_bytes() != expected.as_bytes() {
         return Err(format!("{ENTER} starts only {expected}"));
     }
+    let korrid = std::env::current_exe().map_err(|error| cannot_start(&error.to_string()))?;
+    korri_shape(rest, korrid.as_os_str())?;
     // Block before anything starts, so no stop is lost or kills this process.
     // korrid's main blocked SIGTERM already; this keeps the step whole.
     block(&[libc::SIGTERM, libc::SIGCHLD]).map_err(|e| cannot_start(&e.to_string()))?;
@@ -929,25 +977,51 @@ impl Watch {
     }
 }
 
-/// One bind for `bubblewrap-exec` to make.
-struct Bind<'a> {
-    source: &'a OsStr,
-    target: &'a OsStr,
-    read_only: bool,
-}
-
 fn utf8(path: &OsStr) -> Result<&str, String> {
     path.to_str()
         .ok_or_else(|| "a bind's paths must be UTF-8".to_owned())
 }
 
-/// Make the binds, then drop every capability, also from the bounding set,
-/// so the program starts with none, as without binds.
-fn bind_and_drop(binds: &[Bind]) -> Result<(), String> {
-    for bind in binds {
-        super::binds::mount(utf8(bind.source)?, utf8(bind.target)?, bind.read_only)?;
+/// Open and check the binds, bind them from those open folders, then drop
+/// every capability, also from the bounding set, and check that none is
+/// left. With no binds only the drop and the check run.
+fn bind_and_drop(
+    save_root: Option<&OsStr>,
+    binds: &[(bool, &OsStr, &OsStr)],
+) -> Result<(), String> {
+    if !binds.is_empty() {
+        let save_root = utf8(save_root.ok_or("binds need --save-root")?)?;
+        let requests = binds
+            .iter()
+            .map(|(read_only, source, target)| {
+                Ok(super::binds::Request {
+                    source: utf8(source)?,
+                    target: utf8(target)?,
+                    read_only: *read_only,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let opened = super::binds::open_all(save_root, &requests)?;
+        super::binds::bind_all(&opened)?;
     }
-    drop_capabilities()
+    drop_capabilities()?;
+    no_capability_left()
+}
+
+/// After the drop, the process holds no capability in any set.
+fn no_capability_left() -> Result<(), String> {
+    let status = std::fs::read_to_string("/proc/self/status")
+        .map_err(|error| format!("cannot check the capabilities: {error}"))?;
+    for line in status.lines() {
+        if let Some((name, value)) = line.split_once(':') {
+            if matches!(name, "CapInh" | "CapPrm" | "CapEff" | "CapBnd" | "CapAmb")
+                && value.trim().trim_start_matches('0') != ""
+            {
+                return Err(format!("a capability is left after the drop: {line}"));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn drop_capabilities() -> Result<(), String> {
@@ -960,7 +1034,10 @@ fn drop_capabilities() -> Result<(), String> {
     // CAP_SETPCAP, linux/capability.h.
     let setpcap: libc::c_ulong = 8;
     for capability in (0..=last).filter(|c| *c != setpcap).chain([setpcap]) {
-        if unsafe { libc::prctl(libc::PR_CAPBSET_DROP, capability, 0, 0, 0) } != 0 {
+        // Only what the set holds: dropping needs CAP_SETPCAP, which a
+        // launch without binds never had, with an empty set.
+        let held = unsafe { libc::prctl(libc::PR_CAPBSET_READ, capability, 0, 0, 0) } == 1;
+        if held && unsafe { libc::prctl(libc::PR_CAPBSET_DROP, capability, 0, 0, 0) } != 0 {
             return Err(failed("the capability bounding set"));
         }
     }
@@ -1014,18 +1091,21 @@ pub fn exec(arguments: &[OsString]) -> i32 {
         127
     };
     let mut binds = Vec::new();
+    let mut save_root = None;
     let mut arguments = arguments;
+    if let [flag, root, rest @ ..] = arguments {
+        if flag.to_str() == Some(super::binds::SAVE_ROOT) {
+            save_root = Some(root.as_os_str());
+            arguments = rest;
+        }
+    }
     while let [flag, source, target, rest @ ..] = arguments {
         let read_only = match flag.to_str() {
             Some(super::binds::WRITABLE) => false,
             Some(super::binds::READ_ONLY) => true,
             _ => break,
         };
-        binds.push(Bind {
-            source,
-            target,
-            read_only,
-        });
+        binds.push((read_only, source.as_os_str(), target.as_os_str()));
         arguments = rest;
     }
     let [separator, program, rest @ ..] = arguments else {
@@ -1058,15 +1138,15 @@ pub fn exec(arguments: &[OsString]) -> i32 {
         return 127;
     }
     let mut stream = unsafe { UnixStream::from_raw_fd(socket) };
-    if !binds.is_empty() {
-        if let Err(reason) = bind_and_drop(&binds) {
-            // bubblewrap-enter redacts and publishes the reason.
-            let failure = format!(
-                "Korri could not bind the runner's folders, so Korri did not start the game: {reason}"
-            );
-            let _ = stream.write_all(format!("failed {failure}\n").as_bytes());
-            return 127;
-        }
+    if let Err(reason) = bind_and_drop(save_root, &binds) {
+        // bubblewrap-enter and plugin-launch redact and publish the reason.
+        let failure = if binds.is_empty() {
+            format!("Korri could not drop the launch's capabilities, so Korri did not start the game: {reason}")
+        } else {
+            format!("Korri could not bind the runner's folders, so Korri did not start the game: {reason}")
+        };
+        let _ = stream.write_all(format!("failed {failure}\n").as_bytes());
+        return 127;
     }
     let mut answer = String::new();
     let mut reader = std::io::BufReader::new(&stream);
@@ -1197,6 +1277,7 @@ mod tests {
         let mut wrapped = plan("/nix/store/x-mgba/bin/mgba", &["-f", "/roms/a b.gba"]);
         wrap_with(
             &mut wrapped,
+            "/saves",
             "/nix/store/k/bin/korrid",
             "/nix/store/b/bin/bwrap",
         );
@@ -1237,7 +1318,7 @@ mod tests {
             key: "save".into(),
             path: "/games/save".into(),
         }];
-        wrap_with(&mut bound, "/k/korrid", "/b/bwrap");
+        wrap_with(&mut bound, "/saves", "/k/korrid", "/b/bwrap");
         assert_eq!(
             bound.args,
             [
@@ -1253,6 +1334,8 @@ mod tests {
                 "--",
                 "/k/korrid",
                 "bubblewrap-exec",
+                "--save-root",
+                "/saves",
                 "--bind",
                 "/saves/save",
                 "/games/save",
@@ -1265,6 +1348,127 @@ mod tests {
         // Outside bubblewrap-enter nothing is bound and nothing starts.
         let arguments: Vec<OsString> = bound.args[12..].iter().map(OsString::from).collect();
         assert_eq!(exec(&arguments), 127);
+    }
+
+    #[test]
+    fn enter_passes_only_korris_own_bubblewrap_options() {
+        let k = OsStr::new("/k/korrid");
+        let argv = |items: &[&str]| -> Vec<OsString> { items.iter().map(OsString::from).collect() };
+        let plain = argv(&[
+            "--dev-bind",
+            "/",
+            "/",
+            "--",
+            "/k/korrid",
+            "bubblewrap-exec",
+            "--",
+            "/bin/game",
+        ]);
+        assert!(korri_shape(&plain, k).is_ok());
+        let bound = argv(&[
+            "--dev-bind",
+            "/",
+            "/",
+            "--cap-add",
+            "CAP_SYS_ADMIN",
+            "--cap-add",
+            "CAP_SETPCAP",
+            "--",
+            "/k/korrid",
+            "bubblewrap-exec",
+            "--save-root",
+            "/s",
+            "--bind",
+            "/s/a",
+            "/g",
+            "--",
+            "/bin/game",
+        ]);
+        assert!(korri_shape(&bound, k).is_ok());
+        for refused in [
+            // Another bubblewrap option, before or after the mount view.
+            argv(&[
+                "--bind",
+                "/x",
+                "/y",
+                "--dev-bind",
+                "/",
+                "/",
+                "--",
+                "/k/korrid",
+                "bubblewrap-exec",
+                "--",
+                "/bin/game",
+            ]),
+            argv(&[
+                "--dev-bind",
+                "/",
+                "/",
+                "--ro-bind",
+                "/x",
+                "/y",
+                "--",
+                "/k/korrid",
+                "bubblewrap-exec",
+                "--",
+                "/bin/game",
+            ]),
+            // Capabilities without binds, or another capability.
+            argv(&[
+                "--dev-bind",
+                "/",
+                "/",
+                "--cap-add",
+                "CAP_SYS_ADMIN",
+                "--cap-add",
+                "CAP_SETPCAP",
+                "--",
+                "/k/korrid",
+                "bubblewrap-exec",
+                "--",
+                "/bin/game",
+            ]),
+            argv(&[
+                "--dev-bind",
+                "/",
+                "/",
+                "--cap-add",
+                "ALL",
+                "--",
+                "/k/korrid",
+                "bubblewrap-exec",
+                "--save-root",
+                "/s",
+                "--",
+                "/bin/game",
+            ]),
+            // Binds without the capabilities, or another program inside.
+            argv(&[
+                "--dev-bind",
+                "/",
+                "/",
+                "--",
+                "/k/korrid",
+                "bubblewrap-exec",
+                "--save-root",
+                "/s",
+                "--",
+                "/bin/game",
+            ]),
+            argv(&["--dev-bind", "/", "/", "--", "/bin/sh", "-c", "true"]),
+            argv(&[
+                "--dev-bind",
+                "/",
+                "/",
+                "--",
+                "/other/korrid",
+                "bubblewrap-exec",
+                "--",
+                "/bin/game",
+            ]),
+        ] {
+            assert!(korri_shape(&refused, k).is_err(), "{refused:?}");
+        }
     }
 
     #[test]

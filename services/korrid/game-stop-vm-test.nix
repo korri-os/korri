@@ -296,6 +296,7 @@ pkgs.testers.runNixOSTest {
             "${pkgs.coreutils}/bin/readlink /proc/self/ns/mnt > /home/korri/view-mnt; "
             "${pkgs.coreutils}/bin/readlink /proc/self/ns/user > /home/korri/view-user; "
             "${pkgs.coreutils}/bin/id -u > /home/korri/view-uid; "
+            "${pkgs.gnugrep}/bin/grep -E '^(CapInh|CapPrm|CapEff|CapBnd|CapAmb|NoNewPrivs):' /proc/self/status > /home/korri/view-caps; "
             "${pkgs.coreutils}/bin/test -c /dev/null && ${pkgs.coreutils}/bin/test -w /dev/null || exit 81; "
             "printf ok > /tmp/view-tmp && ${pkgs.coreutils}/bin/cat /tmp/view-tmp > /home/korri/view-tmp; "
             "${pkgs.coreutils}/bin/touch /nix/store/view-write 2>/dev/null && exit 82; "
@@ -310,6 +311,10 @@ pkgs.testers.runNixOSTest {
         assert machine.succeed(f"readlink /proc/{main}/ns/mnt").strip() != machine.succeed("cat /home/korri/view-mnt").strip()
         assert machine.succeed(f"readlink /proc/{main}/ns/user").strip() != machine.succeed("cat /home/korri/view-user").strip()
         assert machine.succeed("cat /home/korri/view-uid").strip() == "1000"
+        # Without binds bubblewrap-exec still drops and checks: no capability.
+        caps = dict(line.split(":\t") for line in machine.succeed("cat /home/korri/view-caps").strip().splitlines())
+        assert all(caps[name] == "0000000000000000" for name in ("CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb")), caps
+        assert caps["NoNewPrivs"] == "1", caps
         assert machine.succeed("cat /home/korri/view-tmp").strip() == "ok"
         assert stop_seconds("view") < 4
 

@@ -1100,7 +1100,7 @@ fn prepare_with_diagnostics(
     // modifier such as Gamescope stays outside bubblewrap.
     let bubblewrap = !composition.without_bubblewrap;
     if bubblewrap {
-        super::bubblewrap::wrap(&mut plan, &super::bubblewrap::korrid()?)?;
+        super::bubblewrap::wrap(&mut plan, &input.save_root, &super::bubblewrap::korrid()?)?;
         validate_plan(&plan, &input.account_root, &input.save_root)?;
     } else if let Some(message) = super::binds::drop_unwrapped(
         &mut plan.save_locations,
@@ -1180,8 +1180,8 @@ fn prepare_with_diagnostics(
             // with the folders of the save locations they name.
             if output.save_binds != plan.save_binds
                 || output.runtime_binds != plan.runtime_binds
-                || super::bubblewrap::bind_arguments(&output)
-                    != super::bubblewrap::bind_arguments(&plan)
+                || super::bubblewrap::bind_arguments(&output, &input.save_root)
+                    != super::bubblewrap::bind_arguments(&plan, &input.save_root)
             {
                 return Err("a modifier cannot change the runner's binds".into());
             }
@@ -1461,7 +1461,7 @@ pub fn execute(
     validate_binds(&input.save_root, &output)?;
     if bubblewrap {
         super::bubblewrap::program()?;
-        let binds = super::bubblewrap::bind_arguments(&output);
+        let binds = super::bubblewrap::bind_arguments(&output, &input.save_root);
         if !super::bubblewrap::holds(&argv(&output), &runner_argv, &binds) {
             return Err(super::bubblewrap::DROPPED.into());
         }

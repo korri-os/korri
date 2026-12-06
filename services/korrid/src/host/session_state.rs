@@ -4362,7 +4362,7 @@ impl HostSessionControl {
         // `Stopping` and refuses, so no freezer change interleaves with
         // the stop. Both halves of the stop path consistently run the
         // helper without the mutex.
-        let stopped = self.backend.stop(&launch_id);
+        let stopped = self.backend.stop_observed(&launch_id);
         let mut state = self.lock_state();
         let outcome = (|| {
             // Even guard-drop input/freezer reconciliation belongs to the launch
@@ -4459,6 +4459,14 @@ impl HostSessionControl {
             if seat_stop_failed {
                 *state = ActiveState::RecoveryBlocked;
                 return HostSessionStop::RecoveryBlocked;
+            }
+            // The unit had failed before the stop reached it, and stopping it
+            // erased its status: the failure the backend saw is the one left.
+            if let Ok(Some(error)) = stopped
+                .as_ref()
+                .map(|seen| seen.as_ref().filter(|e| e.refusal))
+            {
+                return self.end_failed_stop(&mut state, launch_id, error.clone());
             }
             match self.backend.state(&launch_id) {
                 Ok(LaunchUnitState::Completed) => self.complete_stop(&mut state, launch_id),

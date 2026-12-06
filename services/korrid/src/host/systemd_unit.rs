@@ -279,6 +279,12 @@ pub trait LaunchUnitBackend: Send + Sync {
     /// a stop. Success may acknowledge a queued job, not completion; callers
     /// must observe the exact unit before completing the session.
     fn stop(&self, launch_id: &str) -> Result<(), LaunchUnitError>;
+    /// `stop`, and the failure the backend saw before it stopped the unit,
+    /// when the unit had failed already. Stopping a failed unit erases its
+    /// status, so a refusal that raced the stop lives on only here (#660).
+    fn stop_observed(&self, launch_id: &str) -> Result<Option<LaunchUnitError>, LaunchUnitError> {
+        self.stop(launch_id).map(|()| None)
+    }
     fn freeze(&self, launch_id: &str) -> Result<(), LaunchUnitError>;
     fn thaw(&self, launch_id: &str) -> Result<(), LaunchUnitError>;
     fn live_launch_ids(&self) -> Result<Vec<String>, LaunchUnitError>;
@@ -3137,6 +3143,10 @@ impl LaunchUnitBackend for SystemdLaunchUnitBackend {
     /// know the unit completed tolerate the `Failed` result by re-reading
     /// state, as before.
     fn stop(&self, launch_id: &str) -> Result<(), LaunchUnitError> {
+        self.stop_observed(launch_id).map(|_| ())
+    }
+
+    fn stop_observed(&self, launch_id: &str) -> Result<Option<LaunchUnitError>, LaunchUnitError> {
         self.invalidate_observations()?;
         // ADR 0083: the end of a Steam engine session korrid stops is not
         // the session program's refusal.
@@ -3144,8 +3154,8 @@ impl LaunchUnitBackend for SystemdLaunchUnitBackend {
             sessions.stopping(launch_id);
         }
         let (needs_thaw, failed) = match self.state(launch_id) {
-            Ok(state) => (state.needs_thaw_before_stop(), false),
-            Err(error) if error.kind == LaunchUnitErrorKind::UnitFailed => (false, true),
+            Ok(state) => (state.needs_thaw_before_stop(), None),
+            Err(error) if error.kind == LaunchUnitErrorKind::UnitFailed => (false, Some(error)),
             Err(error) => return Err(error),
         };
         if needs_thaw {
@@ -3161,12 +3171,12 @@ impl LaunchUnitBackend for SystemdLaunchUnitBackend {
         self.invalidate_observations()?;
         // Stop does not reset a failed service. Release its retained exit
         // metadata only after the caller captured the failure.
-        if failed {
+        if failed.is_some() {
             self.require_success(&self.systemctl, &Self::reset_failed_arguments(launch_id)?)?;
         } else {
             // A queued stop can still be running. Keep its diagnostics and
             // exit-status inode until the completion journal consumes them.
-            return Ok(());
+            return Ok(None);
         }
         super::launch_diagnostics::cleanup(&self.diagnostics_root.join(launch_id)).map_err(
             |error| {
@@ -3175,7 +3185,8 @@ impl LaunchUnitBackend for SystemdLaunchUnitBackend {
                     format!("cannot clean game stderr: {error}"),
                 )
             },
-        )
+        )?;
+        Ok(failed)
     }
 
     fn freeze(&self, launch_id: &str) -> Result<(), LaunchUnitError> {
@@ -4117,6 +4128,71 @@ mod startup_diagnostic_tests {
                 .unwrap(),
             Some(plan)
         );
+    }
+
+    /// #660, against real systemd (root only; the korrid-game-stop VM runs
+    /// it): a refusal fails the unit after korrid saw it stopping and before
+    /// the stop reads it. Stopping the failed unit erases its StatusText, so
+    /// the stop hands back what it saw first.
+    #[test]
+    #[ignore = "needs root and a running systemd"]
+    fn real_systemd_stop_hands_back_a_refusal_that_failed_the_unit_first() {
+        let id = format!("{:032x}", rand::random::<u128>());
+        let unit = format!("korri-game-{id}.service");
+        let systemctl =
+            PathBuf::from(std::env::var_os("KORRI_TEST_SYSTEMCTL").unwrap_or("systemctl".into()));
+        let systemd_run = PathBuf::from(
+            std::env::var_os("KORRI_TEST_SYSTEMD_RUN").unwrap_or("systemd-run".into()),
+        );
+        let notify = std::env::var("KORRI_TEST_SYSTEMD_NOTIFY").unwrap_or("systemd-notify".into());
+        let started = std::process::Command::new(&systemd_run)
+            .args([
+                &format!("--unit={unit}"),
+                "--service-type=exec",
+                "--property=NotifyAccess=all",
+                "/bin/sh",
+                "-c",
+                // The main process says why, as plugin-launch does, and lives on
+                // until systemd has taken the status.
+                &format!("{notify} --status='plugin-launch: bubblewrap cannot start, so Korri did not start the game: test'; read -t 1 _ <> <(:); exit 1"),
+            ])
+            .status()
+            .unwrap();
+        assert!(started.success());
+        let show = |property: &str| {
+            let output = std::process::Command::new(&systemctl)
+                .args(["show", &unit, &format!("--property={property}"), "--value"])
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&output.stdout).trim().to_owned()
+        };
+        for _ in 0..100 {
+            if show("ActiveState") == "failed" {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert_eq!(show("ActiveState"), "failed");
+        let backend = SystemdLaunchUnitBackend::new(
+            systemd_run,
+            systemctl.clone(),
+            // Unused by a stop; the backend refuses root as the game user.
+            1000,
+            1000,
+        )
+        .unwrap();
+        let seen = backend
+            .stop_observed(&id)
+            .unwrap()
+            .expect("the failure seen before the stop");
+        assert!(seen.refusal, "{seen:?}");
+        assert!(
+            seen.message.ends_with("Korri did not start the game: test"),
+            "{}",
+            seen.message
+        );
+        // The stop collected the unit: its status is gone from systemd.
+        assert_eq!(show("LoadState"), "not-found");
     }
 
     #[test]

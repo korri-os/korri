@@ -111,43 +111,67 @@ permissions.
 
 For a plan with binds, bubblewrap gives `korrid bubblewrap-exec`
 `CAP_SYS_ADMIN` and `CAP_SETPCAP` in the namespace's own user namespace
-(`--cap-add`). For that short time `bubblewrap-exec`, korrid's own code,
-holds `CAP_SYS_ADMIN` over the namespace's user and mount namespaces only,
-not over the host. Three rules keep that stage closed to the game:
+(`--cap-add`).
 
+- `bubblewrap-enter` passes bubblewrap only Korri's own options:
+  `--dev-bind / /`, the two `--cap-add` exactly when `bubblewrap-exec` gets
+  binds, then this korrid's `bubblewrap-exec`. Anything else is refused.
 - bubblewrap and `bubblewrap-exec` start with an empty environment. The
-  launch's environment (a runner's or a modifier's `LD_PRELOAD` included)
-  reaches `bubblewrap-exec` over its channel from `bubblewrap-enter` only
-  after every capability is gone, and applies at the program's exec.
-- Each bind's paths are the ones korrid validated, with symlinks resolved.
-  `bubblewrap-exec` opens them one folder at a time from `/`, each name with
-  `openat` and `O_PATH | O_NOFOLLOW`, needing only search permission, and
-  makes a missing target folder the same way. (`openat2` is not usable: the
-  game unit's `RestrictSUIDSGID=` filter answers it with `ENOSYS`.) A folder swapped for a symlink after
-  validation is refused. It binds from those descriptors: `open_tree`
-  copies the source with every mount inside it, `mount_setattr` makes the
-  whole copy `nodev` (as bubblewrap's `--bind` was) and, for a runtime bind,
-  read-only, and `move_mount` attaches it at the opened target. This needs
-  Linux 5.12.
-- It then drops the bounding set, the ambient set and every capability, and
-  only then asks to start the program. The program starts with no
-  capability and `no_new_privs`, as without binds.
+  launch's environment reaches `bubblewrap-exec` over its channel only after
+  the capability drop, and applies at the program's exec.
+- `bubblewrap-exec` opens each bind's folders once and binds from those open
+  folders. A save bind's source opens from saveRoot, a runtime bind's from
+  `/nix/store`, a target from `/`, one name at a time with `openat` and
+  `O_PATH | O_NOFOLLOW` (search permission only; a missing target folder is
+  made the same way). Not `openat2`: the game unit's `RestrictSUIDSGID=`
+  filter answers it with `ENOSYS`. A symlink anywhere is refused. The
+  boundaries are checked on the open folders' identities: a target is not
+  saveRoot, inside or above it, not under `/nix/store`, `/proc`, `/dev` or
+  `/sys`, and does not share or nest with another target. Right before each
+  bind, every held folder is checked to still be the one its parent holds
+  under its name. `open_tree` copies the source with every mount inside it,
+  `mount_setattr` makes the whole copy `nodev` (as bubblewrap's `--bind` was)
+  and, for a runtime bind, read-only, and `move_mount` attaches it at the
+  open target. This needs Linux 5.12. The prepare-time `binds::validate` on
+  the declared strings stays as the early refusal; the open folders decide.
+- Then, with or without binds, it drops the bounding set, the ambient set and
+  every capability, checks that none is left, and only then asks to start
+  the program. The program starts with no capability and `no_new_privs`.
 
-A launch without binds gets no capability, as before. When a bind fails, the
-launch fails with `Korri could not bind the runner's folders, so Korri did
-not start the game: <reason>`, through the same channel as a bubblewrap
-refusal, redacted by `bubblewrap-enter` and plugin-launch.
+When a bind fails, the launch fails with `Korri could not bind the runner's
+folders, so Korri did not start the game: <reason>`, through the same
+channel as a bubblewrap refusal. plugin-launch logs and publishes it after
+its redaction; `bubblewrap-enter` logs and publishes only when no
+plugin-launch hears it (a host.toml game).
+
+**The boundary is the game user, not this helper.** The game unit allows
+unprivileged user namespaces, because bubblewrap needs them. So any process
+of the game can already `unshare --user --map-root-user --mount` and hold
+`CAP_SYS_ADMIN` over a fresh mount namespace without Korri. Capabilities in
+such a namespace give no DAC override on files owned by users it does not
+map, such as korrid's `/var/lib/korri`. Code that the launch's environment
+loads into `bubblewrap-enter`, which runs as the game user without
+capabilities, therefore gains nothing the game does not have. A modifier
+(Gamescope) starts `bubblewrap-enter` and hands it its own environment, which
+the game needs (Gamescope's `DISPLAY`), so Korri cannot keep the launch's
+environment out of `bubblewrap-enter`. If the game unit ever forbids
+unprivileged user namespaces to game code (for example
+`RestrictNamespaces=user` applied after bubblewrap starts), this reasoning
+fails and `bubblewrap-enter` must start from a Korri-built environment.
 
 korrid keeps a refusal as the launch's failure, with its reason, also when
 it saw the unit `deactivating` first (systemd reports `deactivating`
-between a failed main process's exit and `failed`) and when the refusal
-races an End. A refusal is plugin-launch's `STATUS=plugin-launch: …` on a
-unit whose main process exited. Every process of the game unit runs as the
-same user, so a game process can send that status too, as the Steam engine
-shim does for its conflict refusal. That is the limit of this signal: a
-game can already label its own failed launch, and this only lets that label
-outlast a stop that raced it. It reaches only that game's own session
-outcome. A trusted refusal channel is a follow-up.
+between a failed main process's exit and `failed`), when the refusal races
+an End, and when the unit had failed before the End's stop read it:
+stopping a failed unit erases its status, so the stop hands back the failure
+it saw (`stop_observed`). A refusal is plugin-launch's
+`STATUS=plugin-launch: …` on a unit whose main process exited. Every
+process of the game unit runs as the same user, so a game process can send
+that status too, as the Steam engine shim does for its conflict refusal.
+That is the limit of this signal: a game can already label its own failed
+launch, and this only lets that label outlast a stop that raced it. It
+reaches only that game's own session outcome. A trusted refusal channel is
+a follow-up.
 
 Considered: a second user and mount namespace that `bubblewrap-exec` makes
 itself, with no capability from bubblewrap. It worked on aka too, but it adds
