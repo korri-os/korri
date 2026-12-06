@@ -702,21 +702,11 @@ let
 
     korrid-config-review = {
       description = "Explain fixed local config initialization, checkpoint load, and last-known-good retention.";
-      needsProseql = true;
-      runtimeInputs = [
-        rustToolchain
-        pkgs.clang
-        pkgs.llvmPackages.libclang
-      ];
-      env = {
-        CC_x86_64_unknown_linux_gnu = "${pkgs.clang}/bin/clang";
-        HOST_CC = "${pkgs.clang}/bin/clang";
-        LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
-      };
+      # The script enters the `korrid` devshell, which owns the compiler
+      # environment of .cache/korrid-target (services/korrid/devshell.nix).
+      runtimeInputs = [ pkgs.nix ];
       usageSuffix = " -- [storage-root]";
       script = ''
-        export CARGO_TARGET_DIR="$KORRI_ROOT/.cache/korrid-target"
-        export KORRI_CONFIG_REVIEW_IN_SHELL=1
         exec "$KORRI_ROOT/services/korrid/config-snapshot-review.sh" "$@"
       '';
     };
@@ -738,21 +728,14 @@ let
 
     korrid-test = {
       description = "Run the korrid host test suite.";
-      needsProseql = true;
-      runtimeInputs = [
-        rustToolchain
-        pkgs.clang
-        pkgs.llvmPackages.libclang
-      ];
-      env = {
-        LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
-        # ADR 0015: the bubblewrap korrid names at build time (package.nix).
-        KORRID_BWRAP = "${pkgs.bubblewrap}/bin/bwrap";
-      };
+      # Run in the `korrid` devshell, as korrid-check does. Both share
+      # .cache/korrid-target, so they must share its compiler environment:
+      # any difference (CC, BINDGEN_EXTRA_CLANG_ARGS) makes cargo rebuild
+      # ring, bindgen, rquickjs-sys and others on every switch.
+      runtimeInputs = [ pkgs.nix ];
       script = ''
-        export CARGO_TARGET_DIR="$KORRI_ROOT/.cache/korrid-target"
         cd "$KORRI_ROOT/services/korrid"
-        exec cargo test "$@"
+        exec nix develop "$KORRI_ROOT#korrid" --command cargo test "$@"
       '';
     };
 
