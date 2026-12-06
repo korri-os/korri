@@ -216,6 +216,12 @@
             korri = self;
             hostPackage = pluginHost.packages.korri-plugin-host;
           })
+          # korri-product-module-{settings,units,native,publishers,compositor,devices}
+          // (import ./nix/product/module-checks {
+            inherit pkgs nixpkgs;
+            korri = self;
+            productModule = nixosModules.korri-product;
+          })
           // {
             korri-viewer-picture = viewer.pictureCheck;
             korri-viewer-io = viewer.ioCheck;
@@ -237,11 +243,6 @@
               configurations = self.nixosConfigurations;
             };
             korri-display-idle = import ./nix/product/display-idle-check.nix { inherit pkgs; };
-            korri-product-module = import ./nix/product/module-check.nix {
-              inherit pkgs nixpkgs;
-              korri = self;
-              productModule = nixosModules.korri-product;
-            };
             korri-product-image-plugins = import ./nix/product/image-plugins-check.nix {
               inherit pkgs;
               devices = {

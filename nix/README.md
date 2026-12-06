@@ -58,10 +58,15 @@ separate choices.
 
 ## Checks
 
-`checks.<system>.korri-product-module` evaluates the product independently,
-forces each contractual setting and every derived system or user unit away from
-its required final value in a real extended NixOS configuration, and verifies
-the complete exact gate failure set. Unit cases cover disablement, activation
+The `checks.<system>.korri-product-module-*` checks
+(`product/module-checks/`, one per topic: settings, units, native,
+publishers, compositor, devices) evaluate the product independently. They
+force each contractual setting and every derived system or user unit away
+from its required final value and verify the gate's failure set. Each case
+replaces its one value in the evaluated reference, so no other change can hide
+a missing detection; one real extended NixOS configuration per mutation kind
+forces all cases of the kind at once and proves the values reach the final
+configuration. Each check reports every failing assertion. Unit cases cover disablement, activation
 links, conditions and assertions, socket listeners, drop-in strategy, package
 contributions, generated-hook identity, and the complete exact systemd
 `serviceConfig` authority/runtime/sandbox contract. Hardware paths and other
