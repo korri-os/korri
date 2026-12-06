@@ -149,6 +149,54 @@ hand-made entry is needed.
 No step writes a raw block device, the GPT, LUN 1 to 5, or any firmware
 partition, changes the bootloader state, or writes EFI variables.
 
+## Fast development loop
+
+For OS-layer changes (NixOS settings and systemd units) during development.
+Releases keep the procedure above. The owner accepted live activation for
+this loop on 2026-12-06 (recorded as a guess).
+
+```sh
+nix run .#thor-dev-switch -- [--host THOR] [--port PORT] [--boot] [--dry-run]
+```
+
+`nix/devices/thor/dev-switch.sh` does these steps and prints the time of
+each:
+
+1. Builds the toplevel in yari's store (`--eval-store auto --store
+   ssh-ng://simon@yari`; fuji when yari does not answer). Zao only evaluates.
+2. Signs, in that store, every closure path that has no
+   `korri-cache-zao-1` signature, with `~/.config/korri/cache-key.secret`
+   on zao. That is the key the Thor trusts (`nix/cache/identity.nix`); it
+   never leaves zao.
+3. Runs the read-only checks above on the Thor (model, `/boot`, `/`,
+   `THOR_*` labels) and stops on a mismatch.
+4. `nix copy --from ssh-ng://simon@yari --to ssh-ng://root@thor.local:2222`.
+5. Sets `system-thor-previous` and `system`, then runs
+   `switch-to-configuration switch` and prints the units it stopped,
+   started, restarted or reloaded. It then selects the new Korri bundle if
+   the active one differs.
+
+It refuses a live switch when `kernel`, `initrd`, `kernel-modules`,
+`firmware`, `dtbs` or `kernel-params` differ from `/run/current-system`. Then
+use `--boot`: it runs `switch-to-configuration boot` and prints the reboot
+and bundle commands. Both write only the system profiles and the ESP's boot
+entries, like the manual procedure. `--dry-run` builds and signs, prints the
+copy, the boot parts and the activation commands, and contacts only the
+builder.
+
+Measured from zao on 2026-12-06, `--dry-run`, one changed commit (13 paths
+rebuilt):
+
+| Step | Time |
+|---|---|
+| Evaluate on zao and build on yari | 22.9 s |
+| Sign (12 new signatures in a 1633-path closure) | 3.1 s |
+| Whole app | 28.0 s |
+| `nix run` wall clock, with the app's own evaluation | 37.8 s |
+
+The first signing of a closure that yari never held signed takes longer:
+1542 signatures took 204 s. Copy and activation are not measured yet.
+
 ## SM8550 modules
 
 The Thor's SM8550 modules came from the retired Odin 2 Portal on 2026-12-06
