@@ -66,7 +66,15 @@ the game library file?"
   device, that game's plugin is turned off there. Production Korri cannot
   remove plugins yet (its lifecycle policy refuses every removal), so
   removal waits for that gap to close. An entry passes when the game
-  launches through it and ends cleanly.
+  launches through it and ends cleanly, and the first session leaves the
+  existing saves restorable byte for byte.
+- **A converted game keeps its save location.** The CLI refuses to save an
+  entry for a game whose plugin used a different save location, so existing
+  saves carry straight over.
+- **A settings-map row has four parts:** the Korri setting, the target file
+  (the shared target reference), the key in that file (section and name),
+  and the conversion (its kind, with its table or factor). The file's format
+  follows Korri's existing TOML and INI writers.
 - **No second copy of Korri's checks.** Wrapper jobs that repeat what Korri
   already does (re-hashing the release at launch, a one-session lock) are
   dropped. Korri identifies the release by hash when it finds it and
