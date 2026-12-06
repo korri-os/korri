@@ -31,7 +31,7 @@ Manual runs can use the same source SHA with `full` and `probe`, for example
 `probe_paths=["services/korrid/src/surface/settings_model.rs"]`. Other useful
 probes are `docs/agents/domain.md`, `clients/shell/packages/pico/src/pico-font-preference.ts`,
 `services/korrid/src/main.rs`, `contracts/generated/korrid.ts`,
-`nix/devices/rpminiv2/kernel/default.nix`, and `flake.lock`.
+`nix/devices/thor/sm8550/kernel/default.nix`, and `flake.lock`.
 Host timing runs do not cancel each other. New automatic Host runs cancel older
 validation runs for the same event/ref. Published acceptance keeps its original
 concurrency/cache behavior and does not accept the Host's mode or `source_sha`
@@ -94,7 +94,7 @@ consumers. New documentation is unknown until reviewed, not silently skipped.
 | Lane | App / retained coverage |
 | --- | --- |
 | `policy` (always) | `ci-plan-check`: selector/aggregate edge cases, workflow topology and syntax, shell lint, real Typeshare drift behavior. |
-| `cache` | `korri-nix-cache-check` and `rpminiv2-delivery-check`: cache protocol/read tests, workflow snapshot preparation tests and `checks.<system>.rpminiv2-delivery` workflow safety/failure propagation. These validate locally and do not publish or prefetch production closures. |
+| `cache` | `korri-nix-cache-check`: cache protocol/read tests and workflow snapshot preparation tests. It validates locally and does not publish or prefetch production closures. |
 | `fmt` | `korrid-fmt-check`: Rust formatting without compilation. |
 | `treaty` | `korrid-treaty-check`: generate into a temporary file, compare without repairing drift, then check local and pinned plugin declarations. |
 | `shell` | `shell-check`: the native shell's fmt, clippy and tests with the fixture korrid. |
@@ -205,8 +205,7 @@ two stamped packages. It can cost two cold builds and does not run on every PR.
 The coordinator can reuse its proof only when the packaging inputs match exactly.
 
 Run all documented validation lanes and the real-binary packaging proof once on
-the combined source. This also runs `korri-nix-cache-check` and the existing
-`rpminiv2-delivery` check once each:
+the combined source. This also runs `korri-nix-cache-check` once:
 
 ```sh
 nix run .#ci-full-check
