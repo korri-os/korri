@@ -40,3 +40,22 @@ the game library file?"
   yet. The pilot games must ground them (AGENTS.md, schema guard).
 - `catalog/library.yaml` does not sync between devices yet (ADR 0018), so an
   entry made on one device stays there until library sync exists.
+
+## Owner decisions, 2026-12-06
+
+- **The program belongs to a release**, not to the game. Native builds,
+  recomps above all, support one exact release, identified by its hashes,
+  and a new game version can need a new build.
+- **The entry names a device-local executable location**, not a path. Korri's
+  existing executable `Location` holds the path on each device. When library
+  sync arrives, the entry stays the same on every device; only the location
+  differs.
+- **Saves reach Korri the way they do for a plugin.** The entry names a save
+  location under the save root and hands it to the program through the
+  entry's own arguments or environment. Korri refuses an entry that names a
+  program and no save location, so a game added by entry can never run with
+  its saves silently unsynced. A program that only writes saves to a fixed
+  path keeps its plugin for now.
+- **Done for this work:** on the AYN Thor, several native games run from
+  library entries instead of plugins, with saves syncing, and Korri's
+  settings applied where possible.
