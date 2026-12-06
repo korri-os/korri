@@ -3379,32 +3379,32 @@ mod tests {
 
     #[test]
     fn preference_rules() {
-        assert!(valid_preference_key("pico.font"));
+        assert!(valid_preference_key("velvet.motion"));
         assert!(valid_preference_key(&"a".repeat(32)));
         assert!(!valid_preference_key(&"a".repeat(33)));
         assert!(!valid_preference_key(""));
-        assert!(!valid_preference_key("Zone.look"));
-        assert!(!valid_preference_key("zone_look"));
+        assert!(!valid_preference_key("Velvet.motion"));
+        assert!(!valid_preference_key("velvet_motion"));
         let mut declarations = SurfacePreferenceDeclarations::new();
         declarations.insert(
-            "zone.look".into(),
+            "velvet.motion".into(),
             SurfacePreferenceDeclaration {
                 mark: SurfacePreferenceMark::Shared,
-                initial: "modern".into(),
+                initial: "full".into(),
             },
         );
         assert_eq!(check_preference_declarations(&declarations), Ok(()));
         assert_eq!(
-            check_preference_value(&declarations, "zone.look", "retro"),
+            check_preference_value(&declarations, "velvet.motion", "reduced"),
             Ok(SurfacePreferenceMark::Shared)
         );
         assert_eq!(
-            check_preference_value(&declarations, "zone.look", &"x".repeat(257)),
-            Err(PreferenceRefusal::ValueTooLong("zone.look".into()))
+            check_preference_value(&declarations, "velvet.motion", &"x".repeat(257)),
+            Err(PreferenceRefusal::ValueTooLong("velvet.motion".into()))
         );
         assert_eq!(
-            check_preference_value(&declarations, "zone.other", "x"),
-            Err(PreferenceRefusal::Undeclared("zone.other".into()))
+            check_preference_value(&declarations, "velvet.other", "x"),
+            Err(PreferenceRefusal::Undeclared("velvet.other".into()))
         );
         for index in 0..16 {
             declarations.insert(

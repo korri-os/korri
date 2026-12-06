@@ -150,7 +150,7 @@ pub fn surface_unavailable() -> RpcFailure {
     )
 }
 
-/// `surface_id` is the package folder id (`pico`, `zone`).
+/// `surface_id` is the package folder id (`velvet`).
 pub fn check_surface_id(surface_id: &str) -> Result<(), RpcFailure> {
     let valid = (1..=64).contains(&surface_id.len())
         && surface_id.bytes().all(|byte| {

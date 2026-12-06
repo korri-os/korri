@@ -1817,38 +1817,38 @@ async fn merged_remote_card_confirm_resume_and_end_name_the_exact_launch() {
 async fn preferences_follow_the_declaration() {
     let (hub, _, _directory) = hub_with(idle_outcomes(0));
     let remember = |value: &str| SurfaceRequest::RememberPreference {
-        key: "zone.look".into(),
+        key: "velvet.motion".into(),
         value: value.into(),
     };
     assert_eq!(
-        hub.request("zone", remember("retro")).unwrap_err().code,
+        hub.request("velvet", remember("reduced")).unwrap_err().code,
         "SurfaceNotDeclared"
     );
     assert_eq!(
-        hub.preferences("zone").unwrap_err().code,
+        hub.preferences("velvet").unwrap_err().code,
         "SurfaceNotDeclared"
     );
     hub.declare(
-        "zone",
+        "velvet",
         [(
-            "zone.look".to_owned(),
+            "velvet.motion".to_owned(),
             SurfacePreferenceDeclaration {
                 mark: SurfacePreferenceMark::Shared,
-                initial: "modern".into(),
+                initial: "full".into(),
             },
         )]
         .into(),
         Default::default(),
     )
     .unwrap();
-    assert_eq!(hub.preferences("zone").unwrap()["zone.look"], "modern");
-    hub.request("zone", remember("retro")).unwrap();
-    assert_eq!(hub.preferences("zone").unwrap()["zone.look"], "retro");
+    assert_eq!(hub.preferences("velvet").unwrap()["velvet.motion"], "full");
+    hub.request("velvet", remember("reduced")).unwrap();
+    assert_eq!(hub.preferences("velvet").unwrap()["velvet.motion"], "reduced");
     assert_eq!(
         hub.request(
-            "zone",
+            "velvet",
             SurfaceRequest::RememberPreference {
-                key: "zone.other".into(),
+                key: "velvet.other".into(),
                 value: "x".into()
             }
         )
@@ -1865,17 +1865,17 @@ async fn preferences_follow_the_declaration() {
 async fn a_second_declare_places_the_new_window_and_keeps_preferences() {
     let declarations = || -> korri_surface_treaty::SurfacePreferenceDeclarations {
         [(
-            "zone.look".to_owned(),
+            "velvet.motion".to_owned(),
             SurfacePreferenceDeclaration {
                 mark: SurfacePreferenceMark::Shared,
-                initial: "modern".into(),
+                initial: "full".into(),
             },
         )]
         .into()
     };
     let window = |id: &str| json!({ "_tag": "Ok", "payload": [{ "panes": [id] }] });
     let shown = |hub: &Arc<SurfaceHub>| {
-        hub.model("zone").unwrap().windows.map(|windows| {
+        hub.model("velvet").unwrap().windows.map(|windows| {
             windows
                 .into_iter()
                 .flat_map(|window| window.panes)
@@ -1888,13 +1888,13 @@ async fn a_second_declare_places_the_new_window_and_keeps_preferences() {
         let mut outcomes = idle_outcomes(1);
         outcomes.insert("app.surface.displays".into(), first.clone());
         let (hub, outcomes, _directory) = hub_with(outcomes);
-        hub.declare("zone", declarations(), Some(stage_and_floor()))
+        hub.declare("velvet", declarations(), Some(stage_and_floor()))
             .unwrap();
         hub.request(
-            "zone",
+            "velvet",
             SurfaceRequest::RememberPreference {
-                key: "zone.look".into(),
-                value: "retro".into(),
+                key: "velvet.motion".into(),
+                value: "reduced".into(),
             },
         )
         .unwrap();
@@ -1910,7 +1910,7 @@ async fn a_second_declare_places_the_new_window_and_keeps_preferences() {
             .lock()
             .unwrap()
             .insert("app.surface.displays".into(), window("new-window"));
-        hub.declare("zone", declarations(), Some(stage_and_floor()))
+        hub.declare("velvet", declarations(), Some(stage_and_floor()))
             .unwrap();
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert_eq!(
@@ -1918,7 +1918,7 @@ async fn a_second_declare_places_the_new_window_and_keeps_preferences() {
             Some(vec!["new-window".to_owned()]),
             "after {first}"
         );
-        assert_eq!(hub.preferences("zone").unwrap()["zone.look"], "retro");
+        assert_eq!(hub.preferences("velvet").unwrap()["velvet.motion"], "reduced");
     }
 }
 
@@ -6838,7 +6838,7 @@ mod installs_tests;
 async fn idle_power_warning_reaches_each_surface_and_cancel_and_input_clear_it() {
     use crate::idle_power::{Decision, IdlePower, CANCEL_ACTION};
     use std::time::Instant;
-    for surface in ["pico", "zone", "velvet"] {
+    for surface in ["velvet"] {
         for request in [
             SurfaceRequest::ReportActivity,
             SurfaceRequest::RunAction {

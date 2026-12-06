@@ -6,7 +6,8 @@
 //! cursor stays valid when games are added elsewhere: korrid finds the game
 //! again by id, and falls back to the key when the game itself went away.
 //!
-//! The orders match Pico's `pico-library-view.ts`: `korri` keeps Korri's
+//! The orders match the retired Pico's `pico-library-view.ts` (tag
+//! `pico-zone-final`): `korri` keeps Korri's
 //! order, `title` sorts by title, `mostPlayed` by recorded playtime and
 //! `recent` by newest session end. A game without the field sorts last, in
 //! Korri's order. Every sort is stable.

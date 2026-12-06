@@ -194,40 +194,40 @@ mod tests {
     fn values_need_a_declaration_and_merge_over_initial_values() {
         let directory = tempfile::tempdir().unwrap();
         let store = PreferenceStore::new(directory.path().join("private"));
-        assert_eq!(store.values("zone").unwrap_err().code, "SurfaceNotDeclared");
+        assert_eq!(store.values("velvet").unwrap_err().code, "SurfaceNotDeclared");
         assert_eq!(
             store
-                .remember("zone", "zone.look", "retro")
+                .remember("velvet", "velvet.motion", "reduced")
                 .unwrap_err()
                 .code,
             "SurfaceNotDeclared"
         );
         store
             .declare(
-                "zone",
+                "velvet",
                 [(
-                    "zone.look".to_owned(),
-                    declaration(SurfacePreferenceMark::Shared, "modern"),
+                    "velvet.motion".to_owned(),
+                    declaration(SurfacePreferenceMark::Shared, "full"),
                 )]
                 .into(),
             )
             .unwrap();
-        assert_eq!(store.values("zone").unwrap()["zone.look"], "modern");
-        store.remember("zone", "zone.look", "retro").unwrap();
-        assert_eq!(store.values("zone").unwrap()["zone.look"], "retro");
+        assert_eq!(store.values("velvet").unwrap()["velvet.motion"], "full");
+        store.remember("velvet", "velvet.motion", "reduced").unwrap();
+        assert_eq!(store.values("velvet").unwrap()["velvet.motion"], "reduced");
         // A fresh store reads the same file: the value survives restart.
         let reopened = PreferenceStore::new(directory.path().join("private"));
         reopened
             .declare(
-                "zone",
+                "velvet",
                 [(
-                    "zone.look".to_owned(),
-                    declaration(SurfacePreferenceMark::Shared, "modern"),
+                    "velvet.motion".to_owned(),
+                    declaration(SurfacePreferenceMark::Shared, "full"),
                 )]
                 .into(),
             )
             .unwrap();
-        assert_eq!(reopened.values("zone").unwrap()["zone.look"], "retro");
+        assert_eq!(reopened.values("velvet").unwrap()["velvet.motion"], "reduced");
         let path = directory
             .path()
             .join("private")
@@ -235,7 +235,7 @@ mod tests {
         let stored: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(
             stored,
-            serde_json::json!({"zone": {"zone.look": {"mark": "shared", "value": "retro"}}})
+            serde_json::json!({"velvet": {"velvet.motion": {"mark": "shared", "value": "reduced"}}})
         );
         assert_eq!(
             fs::metadata(&path).unwrap().permissions().mode() & 0o777,
@@ -249,27 +249,27 @@ mod tests {
         let store = PreferenceStore::new(directory.path());
         store
             .declare(
-                "pico",
+                "velvet",
                 [(
-                    "pico.font".to_owned(),
-                    declaration(SurfacePreferenceMark::Device, "pico"),
+                    "velvet.motion".to_owned(),
+                    declaration(SurfacePreferenceMark::Device, "full"),
                 )]
                 .into(),
             )
             .unwrap();
         assert_eq!(
-            store.remember("pico", "pico.other", "x").unwrap_err().code,
+            store.remember("velvet", "velvet.other", "x").unwrap_err().code,
             "PreferenceRefused"
         );
         assert_eq!(
             store
-                .remember("pico", "pico.font", &"x".repeat(257))
+                .remember("velvet", "velvet.motion", &"x".repeat(257))
                 .unwrap_err()
                 .code,
             "PreferenceRefused"
         );
         store
-            .remember("pico", "pico.font", &"x".repeat(256))
+            .remember("velvet", "velvet.motion", &"x".repeat(256))
             .unwrap();
         let too_many: SurfacePreferenceDeclarations = (0..17)
             .map(|index| {
@@ -280,7 +280,7 @@ mod tests {
             })
             .collect();
         assert_eq!(
-            store.declare("pico", too_many).unwrap_err().code,
+            store.declare("velvet", too_many).unwrap_err().code,
             "PreferenceRefused"
         );
     }
