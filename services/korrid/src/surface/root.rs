@@ -830,6 +830,7 @@ impl Root {
             if let Some(entry) = streamed_entry(&current, &id, &host) {
                 *self.launch_plan.lock().expect("launch plan poisoned") =
                     Some(LaunchPlan::new(&id, false, false));
+                *self.launch_detail.lock().expect("launch detail poisoned") = None;
                 self.launchables.confirm_streamed(entry, runner_id);
             }
             return None;
@@ -1670,6 +1671,7 @@ impl Root {
             }
             *self.launch_plan.lock().expect("launch plan poisoned") =
                 Some(LaunchPlan::new(&game.id, false, false));
+            *self.launch_detail.lock().expect("launch detail poisoned") = None;
             self.launchables.confirm_entry(chosen);
             return;
         }
@@ -1828,6 +1830,7 @@ impl Root {
 
     fn end_plan(&self) {
         *self.launch_plan.lock().expect("launch plan poisoned") = None;
+        *self.launch_detail.lock().expect("launch detail poisoned") = None;
         *self.launching.lock().expect("launching poisoned") = None;
         (self.notify)();
     }
@@ -1866,6 +1869,7 @@ impl Root {
             });
             if over {
                 *plan = None;
+                *self.launch_detail.lock().expect("launch detail poisoned") = None;
                 *self.launching.lock().expect("launching poisoned") = None;
                 return status;
             }
