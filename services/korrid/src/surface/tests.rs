@@ -7153,4 +7153,59 @@ mod peer_facts_and_art {
         );
         assert_eq!(mixed[0].media.as_ref().map(Vec::len), Some(3));
     }
+
+    /// The Thor and ibuki, 2026-12-06. The Thor links its Wario Land 4 to a
+    /// private plugin, so its `identity` is that provider item, and it lists
+    /// the release's hash beside it. ibuki has no provider link and lists
+    /// the hash. Both copies are one release, so they fold into one card,
+    /// and the Thor's card, which has no art, shows ibuki's art.
+    #[test]
+    fn a_provider_linked_copy_folds_with_a_peer_copy_of_the_same_release() {
+        let hash = "sha256:d16c7bf6e62bb84049fff1b387108fbd1e6e2cd38ca994ab5310dd9cbf9ba414";
+        let (cover, hero) = (asset("a", "jpg"), asset("c", "png"));
+        let mut ibuki = json!({ "id": "wario-land-4-ue", "title": "Wario Land 4",
+            "host": "ibuki", "supportsRunnerSelection": true, "source": source("ibuki"),
+            "identity": { "kind": "hash", "value": hash },
+            "system": "Game Boy Advance", "systemId": "gba", "coverAssetId": cover,
+            "media": [
+                { "kind": "picture", "assetId": cover, "width": 600, "height": 900 },
+                { "kind": "picture", "assetId": hero, "width": 1920, "height": 620 },
+            ] });
+        let thor = json!({ "id": "wario-land-4", "title": "Wario Land 4",
+            "system": "Game Boy Advance", "systemId": "gba",
+            "identity": { "kind": "provider",
+                "value": { "provider": "@simonwjackson:wario-land-4", "ref": "wario-land-4" } },
+            "releaseIdentity": { "kind": "hash", "value": hash } });
+        let folded = cards(vec![ibuki.clone()], Some(thor.clone()));
+        assert_eq!(folded.len(), 1);
+        let card = &folded[0];
+        assert_eq!(card.id, "local-game:wario-land-4");
+        assert_eq!(card.system_id.as_deref(), Some("gba"));
+        assert_eq!(
+            card.cover_art_url.as_deref(),
+            Some(format!("/game-assets/{cover}").as_str())
+        );
+        assert_eq!(card.media.as_ref().map(Vec::len), Some(2));
+        assert_eq!(
+            card.subtitle.as_deref(),
+            Some("Game Boy Advance · Also on ibuki")
+        );
+
+        // The same rule from ibuki's side: the Thor's copy arrives as a peer
+        // copy with both identities and folds with ibuki's own hash copy.
+        let mut thor_as_peer = thor;
+        for (key, value) in [
+            ("host", json!("thor")),
+            ("supportsRunnerSelection", json!(true)),
+            ("source", source("thor")),
+        ] {
+            thor_as_peer[key] = value;
+        }
+        ibuki.as_object_mut().unwrap().remove("host");
+        ibuki.as_object_mut().unwrap().remove("source");
+        ibuki.as_object_mut().unwrap().remove("supportsRunnerSelection");
+        let from_ibuki = cards(vec![thor_as_peer], Some(ibuki));
+        assert_eq!(from_ibuki.len(), 1);
+        assert_eq!(from_ibuki[0].id, "local-game:wario-land-4-ue");
+    }
 }
