@@ -2,7 +2,7 @@
 # DPU resource-cleanup series, which a two-display board needs.
 #
 # The Portal kernel leaves 0000-version-0010-msm-resource-cleanup.patch out
-# (../../odin2portal/kernel/default.nix), because the copy at the pinned rev
+# (../sm8550/kernel/default.nix), because the copy at the pinned rev
 # 1178bc22 hung the Portal at DPU start. That copy writes through an
 # uninitialised pointer: patch 1/7 sets `cstate->num_mixers` before `cstate`
 # is assigned in dpu_crtc_assign_resources(). ROCKNIX fixed it in 9416eec2c2
@@ -32,7 +32,7 @@
 # patches; it is inserted at that point here.
 {
   lib,
-  odinKernel,
+  sm8550Kernel,
   # linuxPackagesFor re-invokes this function through `override`.
   features ? { },
   ...
@@ -44,7 +44,7 @@ let
   sha256 = "56cad9f7929bd322c8a513607d4850e53ffc75c04b02237b0ffb5a5b7cdd6d2d";
 in
 assert builtins.hashFile "sha256" patch == sha256;
-(odinKernel.override { inherit features; }).overrideAttrs (previous: {
+(sm8550Kernel.override { inherit features; }).overrideAttrs (previous: {
   patches =
     let
       split = lib.partition (p: baseNameOf p < name) previous.patches;

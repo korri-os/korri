@@ -87,7 +87,7 @@ in
   mangohud = callPackage ./mangohud { };
 
   inputplumberData =
-    (import ../../../base/inputplumber-data.nix {
+    (import ../../../../base/inputplumber-data.nix {
       inherit pkgs inputplumber;
       name = "inputplumber-ayn-sm8550-data-2026-09-04";
       src = ./inputplumber;

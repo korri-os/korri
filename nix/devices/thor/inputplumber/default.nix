@@ -10,7 +10,7 @@
 let
   src = runCommand "inputplumber-ayn-thor-src" { } ''
     mkdir -p $out/devices
-    cp -r ${../../odin2portal/rocknix/inputplumber/capability_maps} $out/capability_maps
+    cp -r ${../sm8550/rocknix/inputplumber/capability_maps} $out/capability_maps
     cp ${./devices}/02-ayn-thor-controller.yaml $out/devices/
   '';
 in

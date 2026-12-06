@@ -68,7 +68,6 @@
       thor = import ./nix/devices/thor {
         inherit nixpkgs;
         korri = self;
-        odin = odin2portal;
       };
       h700 = import ./nix/devices/h700 {
         inherit nixpkgs;

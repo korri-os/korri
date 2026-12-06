@@ -23,13 +23,13 @@ let
   pkgs = mkPkgs "aarch64-linux";
   crossPkgs = (mkPkgs "x86_64-linux").pkgsCross.aarch64-multiplatform;
 
-  kernel = pkgs.callPackage ./kernel { };
-  kernelCross = crossPkgs.callPackage ./kernel { };
+  kernel = pkgs.callPackage ../thor/sm8550/kernel { };
+  kernelCross = crossPkgs.callPackage ../thor/sm8550/kernel { };
   rescueKernel = pkgs.callPackage ./kernel-rescue-7.0.2 { };
   rescueKernelCross = crossPkgs.callPackage ./kernel-rescue-7.0.2 { };
-  firmware = pkgs.callPackage ./firmware { };
-  firmwareCross = crossPkgs.callPackage ./firmware { };
-  rocknix = pkgs.callPackage ./rocknix {
+  firmware = pkgs.callPackage ../thor/sm8550/firmware { };
+  firmwareCross = crossPkgs.callPackage ../thor/sm8550/firmware { };
+  rocknix = pkgs.callPackage ../thor/sm8550/rocknix {
     inputplumber = korri.packages.aarch64-linux.inputplumber-korri;
   };
 
@@ -49,7 +49,7 @@ let
         inherit korri;
         device = "odin2portal";
       })
-      ./sd-image.nix
+      ../thor/sm8550/sd-image.nix
       ./memory.nix
       ./hardware.nix
       ./owner-publisher.nix
@@ -70,5 +70,5 @@ in
   sdImage = configuration.config.system.build.sdImage;
   moduleCheck = pkgs: import ./module-check.nix { inherit pkgs configuration; };
   inputplumberData =
-    pkgs: inputplumber: (pkgs.callPackage ./rocknix { inherit inputplumber; }).inputplumberData;
+    pkgs: inputplumber: (pkgs.callPackage ../thor/sm8550/rocknix { inherit inputplumber; }).inputplumberData;
 }

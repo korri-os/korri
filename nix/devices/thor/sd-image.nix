@@ -49,7 +49,7 @@ let
   hibernates = false;
 in
 {
-  imports = [ ../odin2portal/sd-image.nix ];
+  imports = [ ./sm8550/sd-image.nix ];
 
   # The Portal's Linux 7.0.2 rescue entry is Portal history: that kernel was
   # its last known good build before 7.2. The Thor has no such history.

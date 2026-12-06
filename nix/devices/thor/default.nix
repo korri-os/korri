@@ -1,26 +1,26 @@
 # AYN Thor composition.
 #
-# The Thor is the Odin 2 Portal's SM8550 sibling with two AMOLED screens. Like
-# the Portal, it keeps its Android install: this image lives on a microSD card
-# and boots through the U-Boot AYN ships in `loader_a`. Nothing here writes to
-# internal storage or to a firmware partition.
+# The Thor keeps its Android bootloader: this image boots through the U-Boot
+# AYN ships in `loader_a`, from an SD card or from the owner's internal
+# THOR_ESP / THOR_ROOT partitions. Nothing here writes to a firmware
+# partition.
 #
-# Shared with the Portal, by import rather than by copy:
-#   - the kernel package and its .config (../odin2portal/kernel), cross-built
-#     from x86_64 for the same memory reason as the Portal, plus one DPU patch
-#     series the Portal leaves out (./kernel/kernel.nix);
-#   - the firmware package (../odin2portal/firmware), with variant = "thor";
-#   - the ROCKNIX SM8550 userspace harvest (../odin2portal/rocknix);
-#   - the SD image and platform policy (../odin2portal/sd-image.nix), with the
-#     Thor's labels, DTB and host name forced over the Portal's.
+# The SM8550 parts the Thor shares with every AYN SM8550 board live in
+# ./sm8550 (moved from the retired Odin 2 Portal on 2026-12-06, #642):
+#   - the ROCKNIX SM8550 kernel package and its .config (./sm8550/kernel),
+#     cross-built from x86_64 because the aarch64 builder cannot spare the
+#     ~30 GB a kernel compile needs, plus one DPU patch series
+#     (./kernel/kernel.nix);
+#   - the firmware package (./sm8550/firmware);
+#   - the ROCKNIX SM8550 userspace harvest (./sm8550/rocknix);
+#   - the SD image and platform policy (./sm8550/sd-image.nix and
+#     ./sm8550/platform-policy.nix), with the Thor's labels, DTB and host
+#     name in ./sd-image.nix.
 # Thor-only: the DTB (./kernel), the InputPlumber composite (./inputplumber),
 # the UCM profile (./audio) and the display/input/USB facts (./hardware.nix).
 {
   nixpkgs,
   korri,
-  # The evaluated ../odin2portal composition, shared so its packages are
-  # the same derivations the Portal uses.
-  odin,
 }:
 
 let
@@ -33,12 +33,19 @@ let
   pkgs = mkPkgs "aarch64-linux";
   crossPkgs = (mkPkgs "x86_64-linux").pkgsCross.aarch64-multiplatform;
 
-  kernel = pkgs.callPackage ./kernel/kernel.nix { odinKernel = odin.kernel; };
-  kernelCross = crossPkgs.callPackage ./kernel/kernel.nix { odinKernel = odin.kernelCross; };
-  dtb = pkgs.callPackage ./kernel { odinKernel = odin.kernel; };
-  dtbCross = crossPkgs.callPackage ./kernel { odinKernel = odin.kernelCross; };
-  firmware = pkgs.callPackage ../odin2portal/firmware { variant = "thor"; };
-  firmwareCross = crossPkgs.callPackage ../odin2portal/firmware { variant = "thor"; };
+  # The ROCKNIX SM8550 kernel the Thor kernel and DTB build on.
+  sm8550Kernel = pkgs.callPackage ./sm8550/kernel { };
+  sm8550KernelCross = crossPkgs.callPackage ./sm8550/kernel { };
+  rocknix = pkgs.callPackage ./sm8550/rocknix {
+    inputplumber = korri.packages.aarch64-linux.inputplumber-korri;
+  };
+
+  kernel = pkgs.callPackage ./kernel/kernel.nix { inherit sm8550Kernel; };
+  kernelCross = crossPkgs.callPackage ./kernel/kernel.nix { sm8550Kernel = sm8550KernelCross; };
+  dtb = pkgs.callPackage ./kernel { inherit sm8550Kernel; };
+  dtbCross = crossPkgs.callPackage ./kernel { sm8550Kernel = sm8550KernelCross; };
+  firmware = pkgs.callPackage ./sm8550/firmware { variant = "thor"; };
+  firmwareCross = crossPkgs.callPackage ./sm8550/firmware { variant = "thor"; };
   inputplumberData =
     pkgs: inputplumber: pkgs.callPackage ./inputplumber { inherit inputplumber; };
 
@@ -46,10 +53,10 @@ let
     system = "aarch64-linux";
     specialArgs = {
       inherit korri;
-      # The Portal's sd-image.nix and platform-policy.nix take these names.
+      # ./sm8550/sd-image.nix and ./sm8550/platform-policy.nix take these names.
       odinKernel = kernelCross;
       odinFirmware = firmwareCross;
-      odinRocknix = odin.rocknix;
+      odinRocknix = rocknix;
       odinUcm = ./audio;
       thorDtb = dtbCross;
       thorInputplumberData = inputplumberData pkgs korri.packages.aarch64-linux.inputplumber-korri;

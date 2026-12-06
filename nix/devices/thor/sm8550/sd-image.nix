@@ -36,7 +36,7 @@
 
 {
   imports = [
-    (import ../../formats/sd-card.nix { gpt = true; })
+    (import ../../../formats/sd-card.nix { gpt = true; })
     ./platform-policy.nix
   ];
 

@@ -26,7 +26,7 @@
 # exception. On 7.2 at ROCKNIX 1178bc22 this series stopped the Portal during
 # early DPU startup: an uninitialised pointer in patch 1/7, which ROCKNIX
 # fixed in 9416eec2c2. The Portal has not run the fixed series, so it stays
-# out here; the Thor kernel (../../thor/kernel/kernel.nix) adds it.
+# out here; the Thor kernel (../../kernel/kernel.nix) adds it.
 #
 # ROCKNIX applies patches in this order: mainline, Linux 7.3, and device
 # (PKG_PATCH_DIRS in packages/linux/package.mk, then the device directory).

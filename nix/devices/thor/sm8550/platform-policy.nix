@@ -57,7 +57,7 @@ let
 in
 {
   imports = [
-    ../../base/fan-control.nix
+    ../../../base/fan-control.nix
   ];
 
   # ROCKNIX's EXTRA_CMDLINE for SM8550 at rev 0864f4c8 (projects/ROCKNIX/devices/SM8550/

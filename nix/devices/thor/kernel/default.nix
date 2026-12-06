@@ -26,7 +26,7 @@
   perl,
   bc,
   python3Minimal,
-  odinKernel,
+  sm8550Kernel,
 }:
 
 let
@@ -39,7 +39,7 @@ let
 in
 stdenv.mkDerivation {
   pname = "thor-dtb";
-  inherit (odinKernel) version src patches;
+  inherit (sm8550Kernel) version src patches;
   __structuredAttrs = true;
 
   depsBuildBuild = [ buildPackages.stdenv.cc ];
@@ -55,7 +55,7 @@ stdenv.mkDerivation {
 
   postPatch = ''
     patchShebangs scripts
-    cp ${../../odin2portal/kernel/dts}/qcs8550-ayn-common.dtsi arch/arm64/boot/dts/qcom/
+    cp ${../sm8550/kernel/dts}/qcs8550-ayn-common.dtsi arch/arm64/boot/dts/qcom/
     cp ${./dts}/${dtbName}.dts arch/arm64/boot/dts/qcom/
     # Korri's lid-wake fix, appended so the ROCKNIX file stays unchanged.
     chmod u+w arch/arm64/boot/dts/qcom/${dtbName}.dts
@@ -65,7 +65,7 @@ stdenv.mkDerivation {
 
   configurePhase = ''
     runHook preConfigure
-    cp ${odinKernel.configfile} .config
+    cp ${sm8550Kernel.configfile} .config
     chmod u+w .config
     make "''${makeFlags[@]}" olddefconfig
     runHook postConfigure
