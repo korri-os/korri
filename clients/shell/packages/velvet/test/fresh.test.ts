@@ -165,8 +165,8 @@ describe("not started, a library where every game is unplayed", () => {
       const model = library(count, "none-played")
       const all = fresh(model)
       const run = new Play(model, 640, 480)
-      // The pick is the first game in Korri's order; the row's last place is the first other one.
-      expect(run.view.home.mark.key).toBe("u0")
+      // The Stage shows the first game in Korri's order; the row's last place is the first other one.
+      expect(run.view.detail.mark.key).toBe("u0")
       run.press("down")
       expect((run.view.homeRow as any[]).filter(tile => tile.kind === "game").at(-1).label).toBe(all[1])
       run.press("down")
@@ -258,8 +258,8 @@ describe("the first one, in Korri's order: what finding it costs", () => {
   test("every game unplayed: the first list shows them, and nothing more is asked", () => {
     const run = new Play(after(0, 300), 640, 480)
     expect(asked(run)).toEqual(["recent:Start", "mostPlayed:Start", "recent:End", "korri:Start", "korri:End", "recent:Start"])
-    // The pick is the first game; the row's last place is the first other one.
-    expect(run.view.home.mark.key).toBe("u0")
+    // The Stage shows the first game; the row's last place is the first other one.
+    expect(run.view.detail.mark.key).toBe("u0")
     expect(rowLast(run)).toBe("Fresh 00001")
   })
 

@@ -26,7 +26,7 @@ import { entryHeading, pageTitle, screenPanel, sheetPanel, shown, stepWords } fr
 import { badgeModules, QUIET, qrPath } from "./account"
 import { cinemaOf, plan, type Plan } from "./plan"
 import type { PanelSpec, RowSpec, State } from "./types"
-import { emptyAt, emptyButtons, panelFocus, panelStacks, split, takesFocus, topLayer } from "./update"
+import { emptyAt, emptyButtons, houseMenu, panelFocus, panelStacks, split, takesFocus, topLayer } from "./update"
 import { caps } from "./phrases"
 
 interface RowView {
@@ -305,8 +305,8 @@ function stageWindow(state: State, model: Model) {
   const home: State = lit === undefined ? state : { ...state, detail: { game: lit, at: 0 }, onMenu: false }
   // Korri's status and Velvet's questions take the Stage, over the page they came from.
   if (top === "curtain") return whole(home, model, size, { stage: true, sideOnly: true })
-  // The detail, with its own sheet or keyboard over it.
-  if (what === "detail") return whole(state, model, size, { stage: true })
+  // The detail, with its own sheet or keyboard over it; the house menu stands on the Floor.
+  if (what === "detail") return whole(state, model, size, houseMenu(state, top) ? { stage: true, elsewhere: true, layersOff: true } : { stage: true })
   if (what === "home" && lists.pick === undefined) return whole(state, model, size, { stage: true })
   // Home's row holds the focus: its game's buttons and the Menu pill take a finger, and up
   // from the row lands on them.
@@ -334,7 +334,7 @@ function floorWindow(state: State, model: Model) {
   const floor: State = shown(behind, model) === "home" && behind.depth === 0 ? { ...behind, depth: 1 } : behind
   // Under home's Stage the row still takes a finger: it gives the focus back to the row.
   const homeDetail = what === "detail" && homeStage(state) && top === "screen"
-  const onStage = top === "curtain" || what === "detail"
+  const onStage = top === "curtain" || (what === "detail" && !houseMenu(state, top))
   return whole(floor, model, size, {
     floor: true,
     elsewhere: onStage && !homeDetail,
@@ -403,7 +403,8 @@ function whole(state: State, model: Model, size: Size, part: Part) {
   const staged: State = lit === undefined ? state : { ...state, detail: { game: lit, at: 0 } }
   const detail = page === "detail" ? detailView(asked, state, model, p, live, stageCinema(state, model, p), homeStage(state) ? menu : undefined)
     : page === "home" && part.floor !== true ? detailView(asked, staged, model, p, live && state.detail !== undefined, cinemaOf(p, p.stageH), menu) : undefined
-  const home = page === "home" ? homeView(asked, state, model, p, live && state.detail === undefined, part.floor !== true) : undefined
+  // The Stage names the game: no name line under the row's focused tile.
+  const home = page === "home" ? homeView(asked, state, model, p, live && state.detail === undefined, false) : undefined
   const set = page === "set" && state.set !== undefined ? setView(asked, state, state.set, model, p, live) : undefined
   const empty = page === "empty" ? emptyView(state, model, p, live) : undefined
   const list = page === "list" && panel !== undefined ? pageView(asked, panel, state, p, live) : undefined

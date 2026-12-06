@@ -324,13 +324,16 @@ export { split }
 export function floorHolds(state: State, model: Model): boolean {
   const top = topLayer(state, model)
   if (top === "curtain") return false
-  // The detail's own sheet and keyboard stand over it, on the Stage.
+  // The detail's own sheet and keyboard stand over it, on the Stage; the house menu is the Floor's.
   const what = shown(state, model)
-  if (what === "detail") return false
+  if (what === "detail") return houseMenu(state, top)
   if (top !== "screen") return true
   if (what === "home") return homeOf(state.lists, model.publishedAt).pick !== undefined
   return true
 }
+
+/** The house menu is open: a sheet of the Floor's wherever it was opened from (ADR 0086). */
+export const houseMenu = (state: State, top: string): boolean => top === "sheet" && state.sheet?.kind === "menu"
 
 /** The size of the window that holds focus: the plan a press moves by. */
 export function focusSize(state: State, model: Model): { readonly width: number; readonly height: number } {
@@ -555,9 +558,10 @@ function settle(state: State, model: Model, out: Request[], tick: boolean): Stat
   if (homeOf(next.lists, model.publishedAt).pick === undefined && next.depth !== 0) next = { ...next, depth: 0 }
   // Home opens on the Stage: the detail of the game in front of the person, Play focused,
   // once the row has it (owner, 2026-11-13: Confirm on home plays).
-  if (next.depth === 0 && next.detail === undefined && next.set === undefined && next.pages.length === 0) {
+  // The Stage over home's row always shows the game the row lights, as the lists settle too.
+  if (next.depth === 0 && next.set === undefined && next.pages.length === 0) {
     const game = litGame(next, model)
-    if (game !== undefined) next = { ...next, detail: { game, at: 0 } }
+    if (game !== undefined && next.detail?.game.id !== game.id) next = { ...next, detail: { game, at: 0 } }
   }
   // The curtain: a new one puts focus on its first button.
   const curtain = curtainOf(next, model)

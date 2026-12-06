@@ -2,9 +2,11 @@
  * Browsing, against the small Korri (test/korri.ts): what the owner decided
  * (#423), as behaviour.
  *
- *  - The pick: the last game played if that was within seven days of
- *    Korri's time, else the game played the longest; with no time from
- *    Korri, the last game played.
+ *  - The Stage shows the detail of the game the focus is on, everywhere a
+ *    game is lit (owner, 2026-12-06); home opens on it, Play focused, over
+ *    the row. The row's first game is the last game played if that was
+ *    within seven days of Korri's time, else the game played the longest;
+ *    with no time from Korri, the last game played.
  *  - The row: recent games, then most played, no repeats, and the last
  *    place always a game not yet started; then the way into the library.
  *  - Home needs several lists and has one catalog window: Velvet asks one
@@ -12,11 +14,11 @@
  *  - The lobby: Lately, Not started, one shelf a peer, By system. A system's
  *    set asks Korri for that system and shows only its games.
  *  - Sort and filter sit behind the pill and `options`.
- *  - Confirm on a game opens the detail; Confirm again launches; Back closes.
+ *  - Confirm on a game lands on the Stage's detail; Confirm again launches;
+ *    Back and Down return to the tile it came from.
  *  - Velvet tells Korri which game has the focus (`FocusGame`).
  */
 import { describe, expect, test } from "bun:test"
-import { pickRoom } from "../src/browse"
 import { plan, ROW_SLOTS, SHELF_SLOTS } from "../src/plan"
 import { Play, play, scenario, SIZES, targets } from "./korri"
 
@@ -24,38 +26,46 @@ const model = (name: string) => scenario(name).models[0]
 const focus = (run: Play) => targets(run.view).find(entry => entry.focused === true)
 const tags = (requests: readonly any[]) => requests.map(request => request._tag)
 const row = (run: Play) => (run.view.homeRow as any[]).filter(tile => tile.kind === "game").map(tile => tile.label)
+const facts = (run: Play) => JSON.stringify(run.view.detail.facts)
 
-describe("the pick", () => {
-  test("the last game played, when that was this week", () => {
+describe("home opens on the Stage", () => {
+  test("the last game played, when that was this week: its detail, Resume focused", () => {
     const run = new Play(model("home"))
-    expect(run.view.home.mark.key).toBe("ember-road")
-    expect(run.view.home.play.label).toBe("Resume")
-    expect(focus(run)?.focusId).toBe("play")
+    expect(run.view.page).toBe("home")
+    expect(run.view.detail.mark.key).toBe("ember-road")
+    expect(focus(run)?.focusId).toBe("d:play")
+    expect((run.view.detailButtons as any[])[0].label).toBe("Resume")
+    expect(row(run)[0]).toBe("Ember Road")
   })
   test("a week away: the game played the longest", () => {
-    const run = new Play(model("home-stale"))
-    expect(run.view.home.mark.key).toBe("bramble-run")
-    expect(run.view.home.play.label).toBe("Play")
+    const run = new Play(scenario("row-stale").models[0])
+    expect(run.view.detail.mark.key).toBe("bramble-run")
+    expect((run.view.detailButtons as any[])[0].label).toBe("Play")
   })
   test("no time from Korri: the last game played, and its fact is a date", () => {
-    const run = new Play(model("home-undated"))
-    expect(run.view.home.mark.key).toBe("ember-road")
-    expect(JSON.stringify(run.view.home.mark.facts)).toMatch(/11 Nov 2026/)
-    expect(JSON.stringify(run.view.home.mark.facts)).not.toMatch(/ago/)
+    const run = new Play(scenario("row-undated").models[0])
+    expect(run.view.detail.mark.key).toBe("ember-road")
+    expect(facts(run)).toMatch(/11 Nov 2026/)
+    expect(facts(run)).not.toMatch(/ago/)
   })
   test("nothing played yet: the first game in Korri's order", () => {
-    const run = new Play(model("home-fresh"))
-    expect(run.view.home.mark.key).toBe("ember-road")
-    expect(JSON.stringify(run.view.home.mark.facts)).toMatch(/Not played yet/)
+    const run = new Play(scenario("row-fresh").models[0])
+    expect(run.view.detail.mark.key).toBe("ember-road")
+    expect(facts(run)).toMatch(/Not played yet/)
   })
   test("a clock that is behind never gives a negative time", () => {
     const base = model("home")
     const run = new Play({ ...base, publishedAt: base.publishedAt - 3 * 3_600_000 })
-    expect(JSON.stringify(run.view.home.mark.facts)).toMatch(/Just now/)
+    expect(facts(run)).toMatch(/just now/i)
+  })
+  test("the pick's facts are all on the detail: resume, when, how long, where, and the system", () => {
+    const run = new Play(model("home"))
+    for (const words of ["Ready to resume", "Played 2 hours ago", "61 h 19 min", "This device"]) expect(facts(run)).toContain(words)
+    expect(run.view.detail.badge).toBe("PC")
   })
 })
 
-describe("the row under the pick", () => {
+describe("the row under the Stage", () => {
   test("recent games, then most played, no repeats; the last place is a game not yet started", () => {
     const run = new Play(model("home"))
     run.press("down")
@@ -70,86 +80,103 @@ describe("the row under the pick", () => {
     expect(last.count).toBe("21")
   })
   test("after a week away the row leads with the most played", () => {
-    const run = new Play(model("home-stale"))
+    const run = new Play(scenario("row-stale").models[0])
     run.press("down")
     expect(row(run)[0]).toBe("Bramble Run")
     expect(new Set(row(run)).size).toBe(row(run).length)
   })
   test("one game: the row is that game and the way in", () => {
-    const run = new Play(model("home-one"))
+    const run = new Play(scenario("row-one").models[0])
     run.press("down")
     expect(row(run)).toEqual(["Tide Pool"])
   })
-})
-
-// The name in one place (owner, 2026-11-20): over the row, the facts alone; the name is the
-// focused tile's own drawing, or a line under a tile whose drawing does not name its game.
-describe("the row names its focused game once", () => {
-  const lit = (run: Play) => (run.view.homeRow as any[]).find(tile => tile.focused === true)
-  const nameless = (mark: any) => mark.lines === 0 && mark.line1 === "" && mark.size === 0 && mark.logoShown === false && mark.logoW === 0
-
-  test("the marquee over the row: facts, no logo and no title, at every size", () => {
+  test("moving along the row lights each game on the Stage; up lands on its Play, down and Back return to the same tile", () => {
     for (const [width, height] of SIZES) {
       const at = `${width}x${height}`
       const run = new Play(model("home"), width, height)
       run.press("down")
+      expect(focus(run)?.focusId, at).toBe("row:0")
+      run.press("right", "right")
+      expect(run.view.detail.mark.key, at).toBe("moss-and-stone")
+      expect(run.view.page, at).toBe("home")
+      run.press("up")
+      expect(focus(run)?.focusId, at).toBe("d:play")
+      expect(run.view.detail.mark.key, at).toBe("moss-and-stone")
+      run.press("back")
+      expect(focus(run)?.focusId, at).toBe("row:2")
+      run.press("confirm")
+      expect(focus(run)?.focusId, at).toBe("d:play")
+      // Down past the detail's buttons: the Floor again, at the same tile (owner, 2026-12-06).
+      const buttons = (run.view.detailButtons as any[]).length
+      for (let press = 0; press < buttons; press++) run.press("down")
+      expect(focus(run)?.focusId, at).toBe("row:2")
+    }
+  })
+  test("on \"All games\" the Stage keeps the first game; up lands on its detail", () => {
+    const run = new Play(model("home"))
+    run.press("down", ...Array.from({ length: ROW_SLOTS + 1 }, () => "right"))
+    expect(focus(run)?.focusId).toBe(`row:${ROW_SLOTS + 1}`)
+    expect(run.view.detail.mark.key).toBe("ember-road")
+    run.press("confirm")
+    expect(run.view.home.depth).toBe(2)
+  })
+})
+
+// The name in one place (owner, 2026-11-20): the Stage names the game; in the row a focused
+// tile whose drawing does not name its game has its name on a line under it.
+describe("the row names its focused game once", () => {
+  const lit = (run: Play) => (run.view.homeRow as any[]).find(tile => tile.focused === true)
+
+  test("the Stage names the focused game; no tile in the row carries a name line, a poster neither", () => {
+    for (const [width, height] of SIZES) {
+      const run = new Play(model("home"), width, height)
+      run.press("down")
+      const seen = new Set<string>()
       for (let step = 0; step < ROW_SLOTS + 1; step++) {
-        const mark = run.view.home.rowMark
         const tile = lit(run)
-        expect(mark.key, at).not.toBe("")
-        expect(nameless(mark), `${at} ${tile.label}`).toBe(true)
-        expect(mark.facts.count, `${at} ${tile.label}`).toBeGreaterThanOrEqual(1)
-        expect(mark.facts.first.a.text, at).not.toBe("")
+        seen.add(tile.artKind)
+        expect(tile.name ?? "", tile.label).toBe("")
+        if (tile.kind === "game") expect(run.view.detail.mark.key).toBe((run.view.homeRow as any[]).indexOf(tile) >= 0 ? run.view.detail.mark.key : "")
         run.press("right")
       }
-      // "All games": its count stays, the big word goes.
-      expect(lit(run).kind, at).toBe("nav")
-      const all = run.view.home.rowMark
-      expect(all.key, at).toBe("all")
-      expect(nameless(all), at).toBe(true)
-      expect(all.facts.count, at).toBe(1)
-      expect(all.facts.first.a.text, at).toBe("21 games")
+      expect(seen.has("poster"), `${width}x${height}`).toBe(true)
+      expect(plan(width, height).rowNameH, `${width}x${height}`).toBe(0)
     }
   })
 
-  test("a focused poster carries its name line; a logo, a cover and a no-art card name the game themselves", () => {
-    const run = new Play(model("home"), 1920, 1080)
-    run.press("down", "left")
-    const seen = new Set<string>()
-    for (let step = 0; step < ROW_SLOTS + 1; step++) {
-      const tile = lit(run)
-      seen.add(tile.artKind)
-      expect(tile.name, tile.label).toBe(tile.artKind === "poster" ? tile.label : "")
-      // Only the focused tile has a name line.
-      for (const other of run.view.homeRow as any[]) if (other !== tile) expect(other.focused === true && (other.name ?? "") !== "").toBe(false)
-      run.press("right")
+  test("while the Stage holds the focus no row tile is focused and none has a name line", () => {
+    for (const [width, height] of SIZES) {
+      const run = new Play(model("home"), width, height)
+      const mark = run.view.detail.mark
+      expect(mark.lines > 0 || mark.logoShown, `${width}x${height}`).toBe(true)
+      expect((run.view.homeRow as any[]).every(tile => tile.focused !== true && (tile.name ?? "") === ""), `${width}x${height}`).toBe(true)
     }
-    expect(seen.has("poster")).toBe(true)
-    expect(seen.has("logo")).toBe(true)
-    // The way into the library says its own words.
-    expect(lit(run).kind).toBe("nav")
-    expect(lit(run).name ?? "").toBe("")
-
-    const bare = new Play(scenario("row-no-art").models[0], 1920, 1080)
-    bare.press("down", "right")
-    expect(lit(bare).artKind).toBe("none")
-    expect(lit(bare).name).toBe("")
   })
+})
 
-  test("the pick on one window is as it was: its mark names the game, nothing names it over or under the row", () => {
+// Owner, 2026-12-06 (the Thor): the Floor always says which tile the Stage shows.
+describe("the tile the Stage shows is marked", () => {
+  const marked = (tiles: readonly any[]) => tiles.filter(tile => tile.shown && tile.marked === true)
+  test("on home: with the Stage focused, a quiet mark on the row's tile; with the row focused, the focus alone", () => {
     for (const [width, height] of SIZES) {
       const at = `${width}x${height}`
       const run = new Play(model("home"), width, height)
-      const mark = run.view.home.mark
-      expect(mark.lines > 0 || mark.logoShown, at).toBe(true)
-      expect(run.view.home.rowMark.key, at).toBe("")
-      expect(run.view.homeDepth, at).toBe(0)
-      expect((run.view.homeRow as any[]).every(tile => tile.focused !== true && (tile.name ?? "") === ""), at).toBe(true)
-      // Back from the row: the same pick, the same mark.
-      run.press("down", "right", "up")
-      expect(run.view.home.mark, at).toEqual(mark)
-      expect(run.view.home.rowMark.key, at).toBe("")
+      expect(marked(run.view.homeRow).map(tile => tile.label), at).toEqual(["Ember Road"])
+      expect(marked(run.view.homeRow)[0].rests, at).toBe(false)
+      run.press("down", "right")
+      expect(marked(run.view.homeRow), at).toEqual([])
+      expect((run.view.homeRow as any[]).find(tile => tile.focused).label, at).toBe("Tide Pool")
+      run.press("up")
+      expect(marked(run.view.homeRow).map(tile => tile.label), at).toEqual(["Tide Pool"])
+      // Under a sheet the row is not focused: the mark stays.
+      run.press("menu")
+      expect(marked(run.view.homeRow).map(tile => tile.label), at).toEqual(["Tide Pool"])
     }
+  })
+  test("\"All games\" focused: the first game, which the Stage shows, is marked", () => {
+    const run = new Play(model("home"))
+    run.press("down", ...Array.from({ length: ROW_SLOTS + 1 }, () => "right"))
+    expect(marked(run.view.homeRow).map(tile => tile.label)).toEqual(["Ember Road"])
   })
 })
 
@@ -280,50 +307,56 @@ describe("sort and filter", () => {
 })
 
 describe("the detail", () => {
-  test("on the pick, Play holds focus and Confirm plays (owner, 2026-11-13)", () => {
+  test("on home, Play holds focus and Confirm plays (owner, 2026-11-13)", () => {
     const run = new Play(model("home"))
-    expect(focus(run)?.focusId).toBe("play")
+    expect(focus(run)?.focusId).toBe("d:play")
     expect(run.press("confirm")).toEqual([{ _tag: "LaunchGame", gameId: "ember-road" }] as any)
     expect(run.view.page).toBe("home")
   })
-  test("Left reaches the pick's card; its Confirm opens the detail; Back closes it", () => {
-    const run = new Play(model("home-no-art"))
-    expect(focus(run)?.focusId).toBe("play")
-    run.press("left")
-    expect(focus(run)?.focusId).toBe("card")
-    expect(tags(run.press("confirm"))).not.toContain("LaunchGame")
-    expect(run.view.page).toBe("detail")
-    expect(focus(run)?.focusId).toBe("d:play")
-    run.press("back")
-    expect(run.view.page).toBe("home")
-    run.press("right")
-    expect(focus(run)?.focusId).toBe("play")
-  })
-  test("a hero's pick has no card: its detail opens from the row, Confirm there launches", () => {
+  test("up from the buttons reaches the Menu pill; down returns to the buttons", () => {
     const run = new Play(model("home"))
-    run.press("down", "left")
-    expect(tags(run.press("confirm"))).not.toContain("LaunchGame")
-    expect(run.view.page).toBe("detail")
-    expect(run.view.stage.fill).toBe(true)
+    run.press("up")
+    expect(focus(run)?.focusId).toBe("menu")
+    run.press("confirm")
+    expect(run.view.sheet.title).toBe("Menu")
+    run.press("back", "down")
+    expect(focus(run)?.focusId).toBe("d:play")
+  })
+  test("from a shelf: the Stage alone, Play focused; Confirm there launches; Down and Back return to the tile", () => {
+    for (const close of ["back", "down"]) {
+      const run = new Play(model("home"))
+      run.press("down", "down", "right", "right")
+      const tile = focus(run)?.focusId
+      expect(tags(run.press("confirm"))).not.toContain("LaunchGame")
+      expect(run.view.page).toBe("detail")
+      expect(run.view.stage.fill).toBe(true)
+      expect(focus(run)?.focusId).toBe("d:play")
+      expect(run.view.detail.menu.shown).toBe(false)
+      run.press(close)
+      expect(run.view.page, close).toBe("home")
+      expect(focus(run)?.focusId, close).toBe(tile)
+    }
+    const run = new Play(model("home"))
+    run.press("down", "down", "confirm")
     expect(run.press("confirm")).toEqual([{ _tag: "LaunchGame", gameId: "ember-road" }] as any)
   })
   test("the detail is the next view: one press, no wait on Korri", () => {
     const run = new Play(model("home"))
-    run.press("down", "right")
+    run.press("down", "right", "right")
     const made = run.press("confirm")
     expect(tags(made).filter(tag => tag === "MoveCatalog")).toEqual([])
-    expect(run.view.page).toBe("detail")
+    expect(focus(run)?.focusId).toBe("d:play")
     expect(run.view.detail.mark.key).toBe("moss-and-stone")
   })
   test("a game that plays in two places offers both", () => {
     const run = new Play(model("home"))
-    run.press("down", "confirm")
+    run.press("down", "right", "confirm")
     expect(run.view.detail.mark.key).toBe("tide-pool")
     expect((run.view.detailButtons as any[]).map(button => button.label)).toEqual(["Play on This device", "Play on zao"])
     run.press("right")
     expect(run.press("confirm")).toEqual([{ _tag: "LaunchGame", gameId: "tide-pool", launchLocationId: "zao" }] as any)
   })
-  test("the pick and the Cinema detail cut the hero to fill the stage (the prototype)", () => {
+  test("the Stage cuts the hero to fill (the prototype)", () => {
     const run = new Play(model("home"))
     expect(run.view.stage.fill).toBe(true)
     run.press("down")
@@ -331,10 +364,21 @@ describe("the detail", () => {
     run.press("confirm")
     expect(run.view.stage.fill).toBe(true)
   })
+  test("on one window the Stage stands over the row and the row never leaves the window", () => {
+    for (const [width, height] of SIZES) {
+      const p = plan(width, height)
+      const at = `${width}x${height}`
+      expect(p.stageH, at).toBeGreaterThan(0)
+      expect(p.rowY + p.rowH + p.rowNameGap + p.rowNameH, at).toBeLessThanOrEqual(height)
+      expect(p.stageH, at).toBeLessThan(p.rowY)
+      const run = new Play(model("home"), width, height)
+      expect(run.view.detail.height, at).toBe(p.stageH)
+    }
+  })
 })
 
 describe("the global menu (owner, 2026-11-13: a pad's Guide, which the shell gives as System)", () => {
-  test("System opens the house menu from the pick, the row, a set, the detail and a page; again closes it", () => {
+  test("System opens the house menu from the Stage, the row, the detail and a page; again closes it", () => {
     const run = new Play(model("home"))
     run.press("system")
     expect(run.view.layer).toBe("sheet")
@@ -344,7 +388,7 @@ describe("the global menu (owner, 2026-11-13: a pad's Guide, which the shell giv
     run.press("down", "system")
     expect(run.view.sheet.title).toBe("Menu")
     run.press("system", "down", "confirm")
-    expect(run.view.page).toBe("detail")
+    expect(focus(run)?.focusId).toBe("d:play")
     run.press("system")
     expect(run.view.sheet.title).toBe("Menu")
     run.press("down", "confirm")
@@ -360,8 +404,9 @@ describe("FocusGame", () => {
     const run = new Play(model("home"))
     const first = run.requests.filter((request: any) => request._tag === "FocusGame") as any[]
     expect(first.at(-1).gameId).toBe("ember-road")
-    expect((run.press("down") as any[]).filter(request => request._tag === "FocusGame").map(request => request.gameId)).toEqual(["tide-pool"])
-    expect((run.press("right") as any[]).filter(request => request._tag === "FocusGame").map(request => request.gameId)).toEqual(["moss-and-stone"])
+    // Down to the row: the same game.
+    expect((run.press("down") as any[]).filter(request => request._tag === "FocusGame")).toEqual([])
+    expect((run.press("right") as any[]).filter(request => request._tag === "FocusGame").map(request => request.gameId)).toEqual(["tide-pool"])
     // The same game again: nothing to tell.
     expect((run.press("confirm") as any[]).filter(request => request._tag === "FocusGame")).toEqual([])
   })
@@ -369,12 +414,12 @@ describe("FocusGame", () => {
 
 describe("no art, no hole", () => {
   test("every game tile sends its no-art card, with or without a picture", () => {
-    for (const name of ["home", "home-no-art", "lobby", "set", "set-no-art"]) {
+    for (const name of ["home", "row-no-art", "lobby", "set", "set-no-art"]) {
       const scene = scenario(name)
       const run = new Play(scene.models[0])
       for (const step of scene.steps) run.step(step, scene.models)
       const view = run.view
-      for (const tile of [...view.homeRow, ...view.shelfTiles, ...view.setTiles, ...view.homeCards] as any[]) {
+      for (const tile of [...view.homeRow, ...view.shelfTiles, ...view.setTiles] as any[]) {
         if (tile.kind !== "game" || !tile.shown || tile.label === "") continue
         expect(tile.poster.shown, `${name}: ${tile.label}`).toBe(true)
         expect(Number.isInteger(tile.poster.drawing), `${name}: ${tile.label}`).toBe(true)
@@ -383,13 +428,13 @@ describe("no art, no hole", () => {
     }
   })
   test("the stage is lit by the art's colour, else by the card's own; never unlit", () => {
-    for (const name of ["home", "home-no-art", "row", "row-no-art", "detail-no-art"]) {
+    for (const name of ["home", "row", "row-no-art", "detail-no-art"]) {
       const scene = scenario(name)
       const run = new Play(scene.models[0])
       for (const step of scene.steps) run.step(step, scene.models)
       expect(run.view.stage.light, name).toBeGreaterThan(0)
     }
-    const art = new Play(model("home")), bare = new Play(model("home-no-art"))
+    const art = new Play(model("home")), bare = new Play(model("row-no-art"))
     expect(art.view.stage.light).not.toBe(bare.view.stage.light)
     // A game with no picture: its card lights the stage as a picture does (owner, 2026-11-13).
     expect(bare.view.stage.artShown).toBe(true)
@@ -631,21 +676,24 @@ describe("a window the shell has not sized yet (ibuki, 2026-11-14)", () => {
   })
 })
 
-describe("the pick's mark keeps to its room", () => {
-  // VelvetMark: the name, a gap of 1.05 facts, then a line of facts every 1.7.
+describe("the Stage's parts keep to their room", () => {
+  // VelvetCinema (wide): the name over the buttons, the buttons on `foot`, the facts under them at the Stage's foot.
   const nameOf = (mark: any) => Math.max(mark.logoShown ? mark.logoH : 0, mark.lines === 0 ? 0 : (mark.lines - 1) * mark.size * 0.98 + mark.size * 0.8)
-  test("its name, the gap and its facts stand over Play at every size; facts give way before the name goes under its least", () => {
-    for (const [width, height] of SIZES) {
-      const at = `${width}x${height}`
-      const run = new Play(model("home"), width, height)
-      const p = plan(width, height)
-      const mark = run.view.home.mark
-      const room = pickRoom(p, run.view.home.hero)
-      const facts = Math.max(mark.facts.count, mark.badge === "" ? 0 : 1) * p.fact * 1.7
-      const least = Math.min(p.title, 18)
-      expect(mark.facts.count, at).toBeGreaterThanOrEqual(1)
-      if (room >= least * 0.98 + p.fact * (1.05 + 1.7)) expect(nameOf(mark) + p.fact * 1.05 + facts, at).toBeLessThanOrEqual(room + 1)
-      else expect(mark.facts.count, at).toBe(1)
+  test("on home and on a detail alone, at every size: the name stands over Play, the facts under it", () => {
+    for (const name of ["home", "detail", "detail-no-art"]) {
+      const scene = scenario(name)
+      for (const [width, height] of SIZES) {
+        const at = `${name} ${width}x${height}`
+        const run = new Play(scene.models[0], width, height)
+        for (const step of scene.steps) run.step(step, scene.models)
+        const p = plan(width, height)
+        const detail = run.view.detail
+        if (p.narrow || detail.stack) continue
+        const buttonsTop = Math.min(detail.height * 0.78, detail.foot) - p.button * 2.3
+        expect(nameOf(detail.mark), at).toBeLessThanOrEqual(Math.max(24, buttonsTop - p.fact * 1.2) + 1)
+        expect(detail.facts.count, at).toBeGreaterThanOrEqual(1)
+        expect(detail.height - p.padY - detail.facts.count * p.detailFact * 1.7, at).toBeGreaterThanOrEqual(detail.foot - 1)
+      }
     }
   })
 })

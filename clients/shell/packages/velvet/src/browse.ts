@@ -823,14 +823,14 @@ export function detailView(asked: Pictures, state: State, model: Model, plan: Pl
   const facts = [...factsOf(game, model.publishedAt, true), ...extra]
   // Cinema (owner, 2026-11-13): no card. The picture lights the stage when there is one; the
   // logo, or the title set large, stands at the left either way.
-  const mark: MarqueeView = marqueeOf(asked, game, { width: cinema.logoW, logoH: cinema.logoH, title: cinema.title, fact: plan.detailFact, mark: true, badge: false }, model.publishedAt, [])
+  const mark: MarqueeView = marqueeOf(asked, game, { width: cinema.logoW, logoH: cinema.logoH, title: cinema.title, fact: plan.detailFact, mark: true, badge: false, room: cinema.logoH }, model.publishedAt, [])
   return {
     detail: {
       shown: true,
       mark,
       stack: detailStacks(buttons, plan),
       badge: game.system ?? "",
-      facts: factLines(facts, plan.detailFact, plan.width - 2 * plan.padX, game.system === undefined ? 0 : plan.detailFact * (1.6 + textWidth(game.system, true))),
+      facts: factLines(facts, plan.detailFact, plan.width - 2 * plan.padX, game.system === undefined ? 0 : plan.detailFact * (1.6 + textWidth(game.system, true)), cinema.factLines),
       note: downloadWords(game, model),
       share: hereShare(game, model) ?? 0,
       progress: hereShare(game, model) !== undefined,

@@ -161,7 +161,7 @@ describe("through the view", () => {
   test("home: Ember Road's background is the stage, in one window and on the Stage of two; the Floor cuts the row's hero to fill", () => {
     for (const [width, height] of [[1920, 1080], [390, 844], [320, 240]] as const) {
       const one = new Play(scenario("home").models[0], width, height)
-      expect(one.view.home.mark.key).toBe("ember-road")
+      expect(one.view.detail.mark.key).toBe("ember-road")
       expect(one.view.stage.art).toMatchObject({ $image: "preview/art/background-ember.png" })
       expect(one.view.stage.fill).toBe(true)
       const two = new Play({ ...scenario("home").models[0], windows: [{ panes: ["stage"] }, { panes: ["floor"] }] }, width, height)
@@ -169,15 +169,15 @@ describe("through the view", () => {
       const stage = globalThis.surface.view(two.state, two.model, 0) as any
       const floor = globalThis.surface.view(two.state, two.model, 1) as any
       expect(stage.stage.art).toMatchObject({ $image: "preview/art/background-ember.png" })
-      // The Floor shows the row, focused on the next game: Tide Pool, a wide hero alone.
-      expect(floor.stage.art).toMatchObject({ $image: "preview/art/hero-tide.png" })
+      // The Floor's light is the Stage's game's, cut to fill.
+      expect(floor.stage.art).toMatchObject({ $image: "preview/art/background-ember.png" })
       expect(floor.stage.fill).toBe(true)
     }
   })
 
   test("the row on a portrait window: Tide Pool's wide hero, cut to fill", () => {
     const run = new Play(scenario("home").models[0], 480, 800)
-    run.press("down")
+    run.press("down", "right")
     expect(run.view.stage.art).toMatchObject({ $image: "preview/art/hero-tide.png" })
     expect(run.view.stage.fill).toBe(true)
   })

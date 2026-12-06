@@ -19,7 +19,7 @@ import { sameGame } from "../src/lists"
 import { Play, scenario, targets } from "./korri"
 
 const art = () => scenario("home").models[0]
-const bare = () => scenario("home-no-art").models[0]
+const bare = () => scenario("row-no-art").models[0]
 const games = (model: any): any[] => model.catalog.games
 const withGames = (model: any, change: (game: any) => any) => ({ ...model, catalog: { _tag: "Ready", games: games(model).map(change) } })
 const MINUTE = 60_000
@@ -31,9 +31,9 @@ describe("artwork published after the lists loaded", () => {
     expect(run.view.stage.key.startsWith("plate:")).toBe(true)
     expect((run.view.homeRow as any[]).filter(tile => tile.kind === "game" && tile.shown).every(tile => tile.artKind === "none")).toBe(true)
     run.swap(art())
-    expect(run.view.home.mark.key).toBe("ember-road")
+    expect(run.view.detail.mark.key).toBe("ember-road")
     expect(run.view.stage.artShown).toBe(true)
-    expect(run.view.home.mark.logoShown).toBe(true)
+    expect(run.view.detail.mark.logoShown).toBe(true)
     run.press("down")
     const row = (run.view.homeRow as any[]).filter(tile => tile.kind === "game" && tile.shown)
     expect(row.find(tile => tile.label === "Moss and Stone").artKind).toBe("poster")
@@ -88,20 +88,20 @@ describe("play facts published after the lists loaded", () => {
   test("a game that becomes resumable: the pick says Resume", () => {
     const model = withGames(art(), game => (game.id === "ember-road" ? { ...game, resumable: false } : game))
     const run = new Play(model)
-    expect(run.view.home.play.label).toBe("Play")
+    expect((run.view.detailButtons as any[])[0].label).toBe("Play")
     run.swap(art())
-    expect(run.view.home.play.label).toBe("Resume")
-    expect(JSON.stringify(run.view.home.mark.facts)).toMatch(/Ready to resume/)
+    expect((run.view.detailButtons as any[])[0].label).toBe("Resume")
+    expect(JSON.stringify(run.view.detail.facts)).toMatch(/Ready to resume/)
   })
 
   test("a game played on another device since: it is the pick", () => {
     const model = art()
     const run = new Play(model)
-    expect(run.view.home.mark.key).toBe("ember-road")
+    expect(run.view.detail.mark.key).toBe("ember-road")
     const later = model.publishedAt + 30 * MINUTE
     run.swap({ ...withGames(model, game => (game.id === "sand-king" ? { ...game, lastPlayedAt: later - MINUTE, playCount: game.playCount + 1 } : game)), publishedAt: later })
-    expect(run.view.home.mark.key).toBe("sand-king")
-    expect(JSON.stringify(run.view.home.mark.facts)).toMatch(/A minute ago/)
+    expect(run.view.detail.mark.key).toBe("sand-king")
+    expect(JSON.stringify(run.view.detail.facts)).toMatch(/a minute ago/i)
   })
 
   test("a download that starts and moves shows in the detail", () => {
@@ -330,7 +330,7 @@ describe("a game Velvet draws changes outside the published window", () => {
 
   test("the reviewer's case: heroes arrive for g0 to g7, and the pick shows its own", () => {
     const run = new Play(library())
-    expect(run.view.home.mark.key).toBe("g0")
+    expect(run.view.detail.mark.key).toBe("g0")
     expect(run.state.lists.kept.recent!.some(game => game.id === "g0")).toBe(false)
     expect(run.view.stage.key).toBe("plate:g0")
     const before = moves(run).length
@@ -378,11 +378,11 @@ describe("a game Velvet draws changes outside the published window", () => {
     expect(tile(run, "shelfTiles", "Zao 1").artKind).toBe("poster")
   })
 
-  test("the open detail of the pick shows its art when it arrives", () => {
+  test("the Stage's open detail shows its art when it arrives", () => {
     const run = new Play(library())
-    // Play holds the pick's focus; its card, Left of it, opens the detail.
-    run.press("left", "confirm")
-    expect(run.view.page).toBe("detail")
+    // Home opens on the Stage: the detail of the first game, Play focused.
+    expect(run.view.page).toBe("home")
+    expect(run.view.detail.shown).toBe(true)
     expect(run.view.detail.mark.key).toBe("g0")
     expect(run.view.stage.key).toBe("plate:g0")
     run.swap(withMedia(["g0"], hero))

@@ -21,25 +21,29 @@ const tap = (run: Play, target: string) => run.deliver({ _tag: "Activated", targ
 const focus = (run: Play) => targets(run.view).find(entry => entry.focused === true)
 
 describe("a tap", () => {
-  test("on a row tile: the focus goes there; again: the detail opens", () => {
+  test("on a row tile: the focus goes there and the Stage shows it; again: the Stage's Play takes the focus", () => {
     const run = home()
     run.deliver({ _tag: "Touched" })
     tap(run, "row:2")
     expect(run.view.page).toBe("home")
     expect(run.view.home.depth).toBe(1)
     expect(focus(run)?.focusId).toBe("row:2")
+    expect(run.view.detail.mark.key).toBe("moss-and-stone")
     expect(run.requests.filter((request: any) => request._tag === "FocusGame").at(-1)).toEqual({ _tag: "FocusGame", gameId: "moss-and-stone" } as any)
     tap(run, "row:2")
-    expect(run.view.page).toBe("detail")
+    expect(focus(run)?.focusId).toBe("d:play")
     expect(run.view.detail.mark.key).toBe("moss-and-stone")
   })
-  test("on Play: what Confirm does, it plays; on the pick's card: its detail", () => {
+  test("on Play: what Confirm does, it plays; from the row too, for the game the Stage shows", () => {
     const run = home()
-    expect(tap(run, "play")).toEqual([{ _tag: "LaunchGame", gameId: "ember-road" }] as any)
+    expect(tap(run, "d:play")).toEqual([{ _tag: "LaunchGame", gameId: "ember-road" }] as any)
     expect(run.view.page).toBe("home")
-    const bare = new Play(scenario("home-no-art").models[0])
-    tap(bare, "card")
-    expect(bare.view.page).toBe("detail")
+    const row = home()
+    tap(row, "row:2")
+    expect(tap(row, "d:play")).toEqual([{ _tag: "LaunchGame", gameId: "moss-and-stone" }] as any)
+    // A tile tapped while the Stage holds the focus takes it back to the row.
+    tap(row, "row:1")
+    expect(focus(row)?.focusId).toBe("row:1")
   })
   test("on the Menu pill: the house menu; on a row of it: that row's page", () => {
     const run = home()
@@ -106,7 +110,7 @@ describe("a drag", () => {
 })
 
 describe("a swipe on the home (owner, 2026-11-13)", () => {
-  test("up moves a level deeper, down a level back: the pick, the row, the library", () => {
+  test("up moves a level deeper, down a level back: the Stage, the row, the library", () => {
     const run = home()
     run.deliver({ _tag: "Dragged", region: "home", by: 1 })
     expect(run.view.home.depth).toBe(1)
@@ -117,7 +121,8 @@ describe("a swipe on the home (owner, 2026-11-13)", () => {
     expect(run.view.home.depth).toBe(1)
     run.deliver({ _tag: "Dragged", region: "home", by: -1 })
     expect(run.view.home.depth).toBe(0)
-    // Down from the pick goes nowhere (the menu is a tap or a button away).
+    expect(focus(run)?.focusId).toBe("d:play")
+    // Down from the Stage goes nowhere (the menu is a tap or a button away).
     run.deliver({ _tag: "Dragged", region: "home", by: -1 })
     expect(run.view.home.depth).toBe(0)
     expect(run.view.layer).toBe("screen")
@@ -142,16 +147,19 @@ describe("a swipe on the home (owner, 2026-11-13)", () => {
 })
 
 describe("the way back", () => {
-  test("a tap on back (Android's gesture arrives as Back) leaves the detail, the row and a list page", () => {
+  test("a tap on back (Android's gesture arrives as Back) leaves the Stage's detail, the lobby and a list page", () => {
     const run = home()
     tap(run, "row:1")
     tap(run, "row:1")
-    expect(run.view.page).toBe("detail")
+    expect(focus(run)?.focusId).toBe("d:place:0")
     tap(run, "back")
     expect(run.view.page).toBe("home")
     expect(run.view.home.depth).toBe(1)
+    expect(focus(run)?.focusId).toBe("row:1")
+    run.press("down")
+    expect(run.view.home.depth).toBe(2)
     tap(run, "back")
-    expect(run.view.home.depth).toBe(0)
+    expect(run.view.home.depth).toBe(1)
     tap(run, "menu")
     tap(run, "m:settings")
     tap(run, "back")

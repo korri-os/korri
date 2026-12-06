@@ -14,7 +14,7 @@ export component PosterFocused inherits VelvetPreview {
 }
 
 export component PosterNamed inherits VelvetPreview {
-    VelvetTile { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: self.height * Tokens.tile-ratio; height: parent.height * 0.7; tile: { shown: true, kind: "game", art-kind: "poster", art: @image-url("../../preview/art/poster-moss.png"), poster: { shown: true, drawing: 35, palette: 21, lines: ["MOSS AND", "STONE"], size: 11.102, ink: 13223636 }, label: "Moss and Stone", focus-id: "row:2", focused: true, at: 2, badge: "SNES", name: "Moss and Stone" };  }
+    VelvetTile { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: self.height * Tokens.tile-ratio; height: parent.height * 0.7; tile: { shown: true, kind: "game", art-kind: "poster", art: @image-url("../../preview/art/poster-moss.png"), poster: { shown: true, drawing: 35, palette: 21, lines: ["MOSS AND", "STONE"], size: 11.102, ink: 13223636 }, label: "Moss and Stone", focus-id: "row:2", focused: true, at: 2, badge: "SNES" };  }
 }
 
 export component Cover inherits VelvetPreview {

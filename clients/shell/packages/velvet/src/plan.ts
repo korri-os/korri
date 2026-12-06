@@ -114,7 +114,10 @@ export interface Plan {
   readonly rowY: number
   readonly rowH: number
   readonly rowGap: number
-  /** The name line under a focused tile whose drawing does not name its game: the gap over it, its height. 0 on the Floor's own window. */
+  /**
+   * The name line under a focused tile: the gap over it, its height. 0: the Stage names the
+   * game wherever the row stands (owner, 2026-12-06), so the row does not name it again.
+   */
   readonly rowNameGap: number
   readonly rowNameH: number
   /** Where the library shows under the shelf; 0 when there is no room. */
@@ -226,8 +229,8 @@ export function plan(width: number, height: number, floor = false): Plan {
   let rowH = floor
     ? Math.round(narrow ? Math.max(100, (W - 2 * padX) / 2.3 / R) : Math.max(100, H * 0.32))
     : Math.round(Math.max(56, Math.min(H * ROW_SHARE, (W - 2 * padX) / (narrow ? 2.6 : 5.2) / R)))
-  // The name line under the focused tile (none on the Floor's own window: the Stage names the game).
-  const rowNameH = floor ? 0 : Math.round(label * 1.5)
+  // No name line under the focused tile: the Stage over the row, or on its own window, names the game.
+  const rowNameH = 0
   let rowY = 0
   if (floor) {
     rowY = padY + growOf(rowH)
@@ -238,7 +241,7 @@ export function plan(width: number, height: number, floor = false): Plan {
     rowH = Math.min(rowH, Math.max(40, Math.round(H * 0.4)))
   }
   const rowGap = gapOf(rowH)
-  const rowNameGap = floor ? 0 : Math.round(rowGap * 0.4)
+  const rowNameGap = 0
   if (!floor) rowY = H - padY - rowNameH - rowNameGap - rowH
   // The Stage stands over the row, clear of its focused tile's growth.
   const stageH = floor ? 0 : Math.max(0, rowY - growOf(rowH) - fs(24, 12))
@@ -348,17 +351,31 @@ export interface Cinema {
   /** Wide: the buttons' foot. Narrow: where the words start. */
   readonly foot: number
   readonly top: number
+  /** Lines of facts the Stage's foot holds (1 to 3): a short Stage keeps one. */
+  readonly factLines: number
 }
+
+/** A line of the detail's facts, in its fact sizes (ui/molecules/VelvetFacts.slint). */
+const FACT_PITCH = 1.7
 
 export function cinemaOf(p: Plan, height: number): Cinema {
   const S = Math.max(1, height)
-  const logoH = p.narrow ? Math.round(Math.max(48, S * 0.12) * 1.25) : Math.round(Math.max(70, S * 0.24) * 1.25)
+  const line = p.detailFact * FACT_PITCH
+  const gap = p.fact * 1.2
+  // Wide: the buttons stand on a share of the Stage, and never so low that one line of facts
+  // cannot stand under them. The facts take the lines left under the buttons, three at most.
+  const foot = Math.round(Math.min(S * DETAIL_FOOT, S - p.padY - line - gap * 0.5))
+  const factLines = p.narrow ? 3 : Math.max(1, Math.min(3, Math.floor((S - p.padY - foot - gap * 0.5) / line)))
+  // The logo stands over the buttons, under the cluster's line: on a short Stage it yields first.
+  const base = p.narrow ? Math.round(Math.max(48, S * 0.12) * 1.25) : Math.round(Math.max(70, S * 0.24) * 1.25)
+  const logoH = p.narrow ? base : Math.max(24, Math.min(base, Math.round(foot - p.button * 2.3 - gap - p.padY * 0.5)))
   return {
     height: S,
     logoH,
     logoW: p.narrow ? Math.round(p.width * 0.9) - p.padX : Math.round(p.width * 0.5),
-    title: Math.round(Math.max(28, (logoH / 1.25) * 0.46) * 1.2),
-    foot: Math.round(S * DETAIL_FOOT),
+    title: Math.round(Math.max(Math.min(28, logoH), (logoH / 1.25) * 0.46) * 1.2),
+    foot,
     top: Math.round(S * DETAIL_TOP),
+    factLines,
   }
 }

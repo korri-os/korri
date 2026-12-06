@@ -47,37 +47,41 @@ describe("one window", () => {
     expect((stage(one).homeRow as unknown[]).length).toBeGreaterThan(0)
   })
 
-  // The name in one place (owner, 2026-11-20): the facts over the row, the name on the tile or under it.
-  test("one window keeps the row's focused game's facts over the row, and no name there", () => {
+  // Owner, 2026-12-06: one way to show a game. On one window the Stage's detail stands over the row.
+  test("one window: the Stage's detail over the row; moving along the row lights each game there", () => {
     const run = opened("home", ONE)
+    let view = stage(run)
+    expect(view.detail.shown).toBe(true)
+    expect(view.detail.height).toBe(view.screen.stageH)
+    expect(focused(view)).toEqual(["d:play"])
+    exitsWithin(view)
     run.press("down", "right")
-    const view = stage(run)
-    expect(view.home.rowMark.key).not.toBe("")
-    expect(view.home.rowMark.key).not.toBe(view.home.mark.key)
-    expect(view.home.rowMark.lines).toBe(0)
-    expect(view.home.rowMark.logoShown).toBe(false)
-    expect(view.home.rowMark.facts.count).toBeGreaterThan(0)
-    expect(view.screen.rowMarkH).toBeGreaterThan(0)
-    // The focused tile here is a poster: its name line says the game.
+    view = stage(run)
     const tile = (view.homeRow as any[]).find(entry => entry.focused === true)
-    expect(tile.artKind).toBe("poster")
-    expect(tile.name).toBe(tile.label)
-    expect(view.screen.rowNameH).toBeGreaterThan(0)
+    expect(view.detail.mark.key).toBe("tide-pool")
+    expect(tile.label).toBe("Tide Pool")
+    // The Stage names the game: no name line under the tile.
+    expect(tile.name).toBe("")
+    expect(view.focusPlan.row.up.to).toBe("detail")
+    expect(view.focusPlan.detail.down.to).toBe("row")
   })
 })
 
 describe("a window each", () => {
-  test("home: the pick on the Stage holds focus; the Floor shows the row under it, no target lit", () => {
+  test("home: the Stage's detail holds focus; the Floor shows the row under it, no target lit, the Stage's game marked", () => {
     const run = opened("home", TWO)
     const s = stage(run)
     const f = floor(run)
-    expect(s.page).toBe("home")
+    expect(s.page).toBe("detail")
     expect(s.homeRow).toEqual([])
     expect(s.shelves).toEqual([])
-    expect(focused(s)).toEqual(["play"])
+    expect(focused(s)).toEqual(["d:play"])
+    expect(s.detail.menu.shown).toBe(true)
     expect(f.page).toBe("home")
     expect(f.homeDepth).toBe(1)
     expect(focused(f)).toEqual([])
+    // The Floor says which tile the Stage shows (owner, 2026-12-06).
+    expect((f.homeRow as any[]).filter(entry => entry.marked === true).map(entry => entry.label)).toEqual(["Ember Road"])
     // A tap on the Floor still lands: it is not elsewhere.
     expect(f.elsewhere).toBe(false)
     expect(f.layer).toBe("screen")
@@ -85,15 +89,16 @@ describe("a window each", () => {
     exitsWithin(f)
   })
 
-  test("Down moves the one focus to the Floor's row; the Stage shows the focused game", () => {
+  test("Down from the detail's buttons moves the one focus to the Floor's row, to the same tile; up goes back", () => {
     const run = opened("home", TWO)
     run.press("down")
     const s = stage(run)
     const f = floor(run)
     expect(focused(s)).toEqual([])
-    expect(s.elsewhere).toBe(true)
     expect(s.page).toBe("detail")
-    expect(focused(f).length).toBe(1)
+    expect(s.detail.mark.key).toBe("ember-road")
+    expect(focused(f)).toEqual(["row:0"])
+    expect((f.homeRow as any[]).filter(entry => entry.marked === true)).toEqual([])
     expect(f.homeDepth).toBe(1)
     // The Floor is sized by its own window.
     expect(f.screen.width).toBe(1240)
@@ -101,27 +106,48 @@ describe("a window each", () => {
     exitsWithin(f)
     // Up goes back to Play, on the Stage.
     run.press("up")
-    expect(focused(stage(run))).toEqual(["play"])
+    expect(focused(stage(run))).toEqual(["d:play"])
     expect(focused(floor(run))).toEqual([])
   })
 
-  test("the detail opens on the Stage with Play focused; the Floor keeps its row, inert; Back returns to the tile", () => {
-    const run = opened("home", TWO)
-    run.press("down", "right")
-    const tile = focused(floor(run))[0]
-    run.press("confirm")
-    const s = stage(run)
-    const f = floor(run)
-    expect(s.page).toBe("detail")
-    expect(s.elsewhere).toBe(false)
-    expect(focused(s).length).toBe(1)
-    expect(f.page).toBe("home")
-    expect(f.elsewhere).toBe(true)
-    expect(focused(f)).toEqual([])
-    expect(f.focusPlan).toEqual({})
-    run.press("back")
-    expect(focused(floor(run))).toEqual([tile])
-    expect(stage(run).elsewhere).toBe(true)
+  test("the detail opens on the Stage with Play focused; the Floor keeps its row with the tile marked; Down and Back return to the tile", () => {
+    for (const close of ["down", "back"]) {
+      const run = opened("home", TWO)
+      run.press("down", "right")
+      const tile = focused(floor(run))[0]
+      run.press("confirm")
+      const s = stage(run)
+      const f = floor(run)
+      expect(s.page).toBe("detail")
+      expect(s.elsewhere).toBe(false)
+      expect(focused(s)).toEqual(["d:place:0"])
+      expect(f.page).toBe("home")
+      expect(focused(f)).toEqual([])
+      expect((f.homeRow as any[]).filter(entry => entry.marked === true).map(entry => entry.focusId)).toEqual([tile])
+      // Tide Pool's two places stand side by side: Down leaves at once.
+      run.press(close)
+      expect(focused(floor(run)), close).toEqual([tile])
+      expect(focused(stage(run)), close).toEqual([])
+    }
+  })
+
+  test("from the lobby and from a set: the Stage's detail; the Floor marks the tile; Down returns to it", () => {
+    for (const name of ["detail", "detail-long-title"]) {
+      const scene = scenario(name)
+      const run = opened(name, TWO)
+      for (const step of scene.steps) run.step(step, scene.models)
+      const f = floor(run)
+      expect(stage(run).page, name).toBe("detail")
+      expect(focused(stage(run)), name).toEqual(["d:play"])
+      expect(focused(f), name).toEqual([])
+      const marked = [...(f.shelfTiles as any[]), ...(f.setTiles as any[])].filter(entry => entry.shown && entry.marked === true)
+      expect(marked.length, name).toBe(1)
+      expect(f.elsewhere, name).toBe(true)
+      run.press("down")
+      const back = floor(run)
+      expect(focused(back).length, name).toBe(1)
+      expect([...(back.shelfTiles as any[]), ...(back.setTiles as any[])].filter(entry => entry.shown && (entry.marked === true)), name).toEqual([])
+    }
   })
 
   test("a set is the Floor's; the Stage shows its focused game", () => {
@@ -168,7 +194,7 @@ describe("a window each", () => {
     expect(floor(run).stage.veil).toBeGreaterThan(stage(run).stage.veil)
   })
 
-  test("a sheet and the keyboard stand on the Floor; the Stage has none", () => {
+  test("the house menu stands on the Floor, from the Stage too; the Stage has none", () => {
     const run = opened("home", TWO)
     run.press("menu")
     expect(floor(run).sheet.shown).toBe(true)
@@ -205,33 +231,23 @@ describe("a window each", () => {
 
   // The Stage is the one place that names the game (owner's report from the Thor: the title
   // showed twice, and while Play held focus the Floor named another game than the Stage).
-  test("the Floor draws no row marquee; the Stage names the focused game", () => {
+  test("the Floor names nothing; the Stage names the focused game", () => {
     const run = opened("home", TWO)
-    // Play on the Stage holds focus: the Stage names the pick, the Floor's row names nothing.
-    const pick = stage(run).home.mark.key
-    expect(pick).not.toBe("")
-    expect(floor(run).home.rowMark.key).toBe("")
-    // Focus on the row: the Stage names the focused tile's game, the Floor still names nothing.
+    const first = stage(run).detail.mark.key
+    expect(first).toBe("ember-road")
     run.press("down", "right")
     const s = stage(run)
     const f = floor(run)
     expect((f.homeRow as any[]).some(entry => entry.focused === true)).toBe(true)
-    expect(s.detail.mark.key).not.toBe("")
-    expect(s.detail.mark.key).not.toBe(pick)
-    expect(f.home.rowMark.key).toBe("")
-    expect(f.home.rowMark.lines).toBe(0)
-    // No name line under the focused tile either: the Stage names it.
+    expect(s.detail.mark.key).toBe("tide-pool")
     expect((f.homeRow as any[]).filter(entry => entry.focused === true).map(entry => entry.name)).toEqual([""])
     expect(f.screen.rowNameH).toBe(0)
-    // No band is kept for it: the row stands at the top of the Floor, and the library under it has the room.
+    // The row stands at the top of the Floor, and the library under it has the room.
     const one = new Play(scenario("home").models[0], 1240, 1080)
-    one.press("down", "right")
     const whole = globalThis.surface.view(one.state, one.model, 0) as any
-    expect(f.screen.rowMarkH).toBe(0)
     expect(f.screen.rowY).toBeLessThan(whole.screen.rowY)
     expect(f.screen.rowY - f.screen.padY).toBeLessThanOrEqual(Math.ceil(f.screen.rowH * 0.08))
     expect(f.screen.peekY).toBeGreaterThan(0)
-    expect(f.screen.peekY).toBeLessThan(whole.screen.peekY)
   })
 
   test("a further window's Resized sizes the Floor and leaves the Stage", () => {
