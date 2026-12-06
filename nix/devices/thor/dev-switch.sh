@@ -2,7 +2,7 @@
 # Fast development loop for Thor OS-layer changes (NixOS settings and systemd
 # units). See "Fast development loop" in nix/devices/thor/README.md.
 #
-#   nix run .#thor-dev-switch -- [--host THOR] [--boot] [--dry-run]
+#   nix run .#thor-dev-switch -- [--host THOR] [--port PORT] [--boot] [--dry-run]
 #
 # 1. Build the Thor toplevel in a builder's store (yari, else fuji). Zao only
 #    evaluates.
@@ -20,10 +20,11 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: nix run .#thor-dev-switch -- [--host THOR] [--boot] [--dry-run]
+Usage: nix run .#thor-dev-switch -- [--host THOR] [--port PORT] [--boot] [--dry-run]
 
-  --host THOR  Thor address for ssh-ng://root@THOR (default 10.42.8.1, the
-               USB gadget address in nix/devices/thor/hardware.nix).
+  --host THOR  Thor address (default thor.local, the Thor's mDNS name;
+               over the USB gadget use 10.42.8.1, nix/devices/thor/hardware.nix).
+  --port PORT  Thor SSH port (default 2222).
   --boot       Install the new generation for the next boot only, then
                reboot by hand. Needed when the kernel, initrd, modules,
                firmware, DTBs or kernel parameters change.
@@ -36,7 +37,8 @@ Environment:
 EOF
 }
 
-host=10.42.8.1
+host=thor.local
+port=2222
 mode=switch
 dry_run=0
 while (($#)); do
@@ -47,6 +49,12 @@ while (($#)); do
       shift 2
       ;;
     --host=*) host="${1#--host=}"; shift ;;
+    --port)
+      [[ $# -ge 2 && "$2" =~ ^[0-9]+$ ]] || { echo "--port needs a number" >&2; exit 2; }
+      port="$2"
+      shift 2
+      ;;
+    --port=*) port="${1#--port=}"; shift ;;
     --boot) mode=boot; shift ;;
     --dry-run) dry_run=1; shift ;;
     -h | --help) usage; exit 0 ;;
@@ -57,7 +65,10 @@ done
 key_file="${KORRI_CACHE_SECRET_KEY:-$HOME/.config/korri/cache-key.secret}"
 read -r -a builders <<<"${KORRI_THOR_BUILDERS:-simon@yari simon@fuji}"
 attr="nixosConfigurations.thor.config.system.build.toplevel"
-thor_ssh=(ssh -o BatchMode=yes -o ConnectTimeout=10 "root@$host")
+[[ "$port" =~ ^[0-9]+$ ]] || { echo "--port needs a number" >&2; exit 2; }
+thor_ssh=(ssh -o BatchMode=yes -o ConnectTimeout=10 -p "$port" "root@$host")
+# Nix reads the SSH port from the store URL's authority (Nix 2.34).
+thor_store="ssh-ng://root@$host:$port"
 
 run_start=$(date +%s.%N)
 step_start=$run_start
@@ -123,9 +134,9 @@ EOF
 }
 
 if ((dry_run)); then
-  step "Dry run: nothing sent to root@$host"
+  step "Dry run: nothing sent to $thor_store"
   echo "    closure: $closure_count paths, $closure_line on the builder; paths already on the Thor are skipped"
-  echo "    copy:    nix copy --from $store --to ssh-ng://root@$host $system"
+  echo "    copy:    nix copy --from $store --to $thor_store $system"
   echo "    check:   live switch only if these match /run/current-system on the Thor:"
   while IFS= read -r line; do echo "             $line"; done <<<"$new_boot"
   echo "    activate ($mode):"
@@ -184,8 +195,8 @@ fi
 step_done "check"
 
 # --- 4. copy -------------------------------------------------------------------
-step "Copy $closure_count paths ($closure_line) from $store to ssh-ng://root@$host"
-nix copy --from "$store" --to "ssh-ng://root@$host" "$system"
+step "Copy $closure_count paths ($closure_line) from $store to $thor_store"
+nix copy --from "$store" --to "$thor_store" "$system"
 step_done "copy"
 
 # --- 5. activate -------------------------------------------------------------
@@ -231,12 +242,12 @@ if [[ -n "$new_bundle" && "$new_bundle" != "$(field bundle)" ]]; then
   else
     echo
     echo "After the reboot, select the new Korri bundle:"
-    echo "    ssh root@$host $bundle_cmd"
+    echo "    ssh -p $port root@$host $bundle_cmd"
   fi
 fi
 
 if [[ "$mode" == boot ]]; then
   echo
-  echo "Installed for the next boot. Reboot the Thor to run it: ssh root@$host systemctl reboot"
+  echo "Installed for the next boot. Reboot the Thor to run it: ssh -p $port root@$host systemctl reboot"
 fi
 echo; echo "Total: $(since "$run_start") s"

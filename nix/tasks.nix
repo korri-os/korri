@@ -581,7 +581,7 @@ let
 
     thor-dev-switch = {
       description = "Build the Thor system on yari (else fuji), sign it there, copy it to the Thor and switch live (--boot for kernel or firmware changes).";
-      usageSuffix = " -- [--host THOR] [--boot] [--dry-run]";
+      usageSuffix = " -- [--host THOR] [--port PORT] [--boot] [--dry-run]";
       runtimeInputs = [
         pkgs.nix
         pkgs.openssh
