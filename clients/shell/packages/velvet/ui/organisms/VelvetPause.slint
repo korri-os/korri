@@ -38,7 +38,7 @@ export component VelvetPause inherits Rectangle {
     // Readouts two to a line: a value (large), its name under it.
     property <int> readout-rows: Math.ceil(readouts.length / 2);
     property <length> value-size: fact * 1.45;
-    property <length> label-size: fact * 0.83;
+    property <length> label-size: Math.max(Tokens.type-floor, fact * 0.83);
     property <length> readout-h: value-size * 1.1 + label-size * 1.5;
     // The head's rhythm (owner, 2026-11-13): the title to the readouts, each line of them,
     // and the readouts to the rows.

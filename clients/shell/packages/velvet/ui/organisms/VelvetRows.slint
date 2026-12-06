@@ -56,7 +56,7 @@ export component VelvetRows inherits Rectangle {
             for r in root.rows: VelvetRow {
                 it: r;
                 // The overlay's tiers: its session's controls larger, a plugin's smaller.
-                size: r.tier == "lead" ? root.size * 1.12 : r.tier == "minor" ? root.size * 0.9 : root.size;
+                size: r.tier == "lead" ? root.size * 1.12 : r.tier == "minor" ? Math.max(Tokens.type-floor, root.size * 0.9) : root.size;
                 inert: root.inert;
                 qr: root.qr;
                 qr-size: root.qr-size;
@@ -109,7 +109,7 @@ export component VelvetRows inherits Rectangle {
         text: "More above";
         color: Tokens.usher;
         font-family: Tokens.text;
-        font-size: root.size * 0.74;
+        font-size: Math.max(Tokens.type-floor, root.size * 0.74);
         overflow: elide;
     }
     if root.filled && root.below: Text {
@@ -119,7 +119,7 @@ export component VelvetRows inherits Rectangle {
         text: "More below";
         color: Tokens.usher;
         font-family: Tokens.text;
-        font-size: root.size * 0.74;
+        font-size: Math.max(Tokens.type-floor, root.size * 0.74);
         overflow: elide;
     }
 }

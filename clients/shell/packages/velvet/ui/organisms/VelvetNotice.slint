@@ -49,7 +49,7 @@ export component VelvetNotice inherits Rectangle {
                 text: root.notice.words;
                 color: Tokens.usher;
                 font-family: Tokens.text;
-                font-size: root.size * 0.86;
+                font-size: Math.max(Tokens.type-floor, root.size * 0.86);
                 overflow: elide;
             }
         }

@@ -21,7 +21,7 @@ export component VelvetKeyboard inherits Rectangle {
     property <length> keys-x: (self.width - keys-w) / 2;
     property <length> keys-y: Tokens.screen.keys-y * u;
     property <length> body: Tokens.screen.body * u;
-    property <length> draft-size: Math.min(Tokens.screen.head * u, keys-y * 0.2);
+    property <length> draft-size: Math.max(Tokens.type-floor, Math.min(Tokens.screen.head * u, keys-y * 0.2));
     property <bool> in;
     init => { in = true; }
     background: Tokens.velvet-86;
@@ -44,7 +44,7 @@ export component VelvetKeyboard inherits Rectangle {
         color: Tokens.usher;
         font-family: Tokens.text;
         font-weight: Tokens.strong-weight;
-        font-size: Math.min(root.body, root.keys-y * 0.14);
+        font-size: Math.max(Tokens.type-floor, Math.min(root.body, root.keys-y * 0.14));
         vertical-alignment: center;
         overflow: elide;
     }
@@ -83,7 +83,7 @@ export component VelvetKeyboard inherits Rectangle {
         text: root.keyboard.note;
         color: Tokens.usher;
         font-family: Tokens.text;
-        font-size: Math.min(root.body * 0.8, root.keys-y * 0.11);
+        font-size: Math.max(Tokens.type-floor, Math.min(root.body * 0.8, root.keys-y * 0.11));
         vertical-alignment: center;
         overflow: elide;
     }

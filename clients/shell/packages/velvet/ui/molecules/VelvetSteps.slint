@@ -33,7 +33,7 @@ export component VelvetSteps inherits Rectangle {
         color: Tokens.usher;
         font-family: Tokens.text;
         font-weight: Tokens.text-weight;
-        font-size: root.size * 0.88;
+        font-size: Math.max(Tokens.type-floor, root.size * 0.88);
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;

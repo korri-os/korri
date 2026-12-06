@@ -108,7 +108,7 @@ export component VelvetRow inherits Rectangle {
         color: Tokens.usher;
         font-family: Tokens.text;
         font-weight: Tokens.text-weight;
-        font-size: root.size * 0.82;
+        font-size: Math.max(Tokens.type-floor, root.size * 0.82);
         vertical-alignment: center;
         overflow: elide;
     }
@@ -121,7 +121,7 @@ export component VelvetRow inherits Rectangle {
         color: root.it.kind == "problem" ? Tokens.house-light : Tokens.usher;
         font-family: Tokens.text;
         font-weight: Tokens.text-weight;
-        font-size: root.size * 0.9;
+        font-size: Math.max(Tokens.type-floor, root.size * 0.9);
         wrap: word-wrap;
     }
     if root.it.kind == "problem": VelvetIcon {
@@ -148,7 +148,7 @@ export component VelvetRow inherits Rectangle {
             text: root.it.label;
             color: Tokens.usher;
             font-family: Tokens.text;
-            font-size: root.size * 0.82;
+            font-size: Math.max(Tokens.type-floor, root.size * 0.82);
             vertical-alignment: center;
             overflow: elide;
         }
@@ -191,7 +191,7 @@ export component VelvetRow inherits Rectangle {
                 color: root.quiet;
                 font-family: Tokens.text;
                 font-weight: Tokens.text-weight;
-                font-size: root.size * 0.9;
+                font-size: Math.max(Tokens.type-floor, root.size * 0.9);
                 vertical-alignment: center;
                 horizontal-alignment: right;
                 overflow: elide;
@@ -228,7 +228,7 @@ export component VelvetRow inherits Rectangle {
                     text: root.it.value;
                     color: root.quiet;
                     font-family: Tokens.text;
-                    font-size: root.size * 0.9;
+                    font-size: Math.max(Tokens.type-floor, root.size * 0.9);
                     vertical-alignment: center;
                     horizontal-alignment: right;
                     overflow: elide;
@@ -255,7 +255,7 @@ export component VelvetRow inherits Rectangle {
         color: root.quiet;
         font-family: Tokens.text;
         font-weight: Tokens.text-weight;
-        font-size: root.size * 0.8;
+        font-size: Math.max(Tokens.type-floor, root.size * 0.8);
         wrap: word-wrap;
     }
     VelvetTap {

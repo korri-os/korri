@@ -219,6 +219,9 @@ export function plan(width: number, height: number, floor = false): Plan {
   const padY = Math.round(Math.max(14, Math.min(H * 0.055, W * 0.055 * PAD_SHARE)))
   const narrow = W / H < NARROW_RATIO
   const R = TILE_RATIO
+  // The type floor (owner, 2026-12-06): the detail's facts are the smallest text Velvet
+  // draws in a window, and no type token stands under them (Tokens.type-floor).
+  const typeFloor = ft(24, 15)
   const fact = ft(26, 15)
   const label = ft(26, 15)
 
@@ -295,14 +298,14 @@ export function plan(width: number, height: number, floor = false): Plan {
 
   const made: Plan = {
     width: W, height: H, k, kt, padX, padY, narrow,
-    title: ft(104, narrow ? 30 : 28), head, body, fact, label, button: ft(32, 17), small: ft(22, 14),
+    title: ft(104, narrow ? 30 : 28), head, body, fact, label, button: ft(32, 17), small: typeFloor,
     stageH,
     rowY, rowH, rowGap, rowNameGap, rowNameH,
     peekY: peek < H - 24 ? peek : 0,
     headY: padY, headH, libTop, shelfLabel, shelfRowY, shelfH, shelfGap, shelfPitch, halo,
     columns, tileW, tileH, gridGap, gridInset, gridRows, poolRows,
     sheetW: Math.round(Math.min(W, Math.max(260, Math.min(W * 0.3, measure(SHEET_MEASURE))))),
-    detailFact: ft(24, 15), detailW,
+    detailFact: typeFloor, detailW,
     stack: narrow,
     pageW, rowHeight, panelBeside, panelW,
     keyW, keyH, keyGap, keysY,

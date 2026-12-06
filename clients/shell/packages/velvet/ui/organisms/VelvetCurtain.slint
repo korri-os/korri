@@ -51,7 +51,7 @@ export component VelvetCurtain inherits Rectangle {
             color: Tokens.usher;
             font-family: Tokens.text;
             font-weight: Tokens.strong-weight;
-            font-size: root.body * 0.9;
+            font-size: Math.max(Tokens.type-floor, root.body * 0.9);
             horizontal-alignment: center;
             overflow: elide;
         }
@@ -109,7 +109,7 @@ export component VelvetCurtain inherits Rectangle {
             text: "More above";
             color: Tokens.usher;
             font-family: Tokens.text;
-            font-size: root.body * 0.74;
+            font-size: Math.max(Tokens.type-floor, root.body * 0.74);
             horizontal-alignment: center;
         }
         if root.lines.length > 0: VerticalLayout {
@@ -130,7 +130,7 @@ export component VelvetCurtain inherits Rectangle {
             text: "More below";
             color: Tokens.usher;
             font-family: Tokens.text;
-            font-size: root.body * 0.74;
+            font-size: Math.max(Tokens.type-floor, root.body * 0.74);
             horizontal-alignment: center;
         }
         if root.steps.length > 0: VelvetSteps {
@@ -156,7 +156,7 @@ export component VelvetCurtain inherits Rectangle {
                 text: root.curtain.progress-line;
                 color: Tokens.usher;
                 font-family: Tokens.text;
-                font-size: root.body * 0.88;
+                font-size: Math.max(Tokens.type-floor, root.body * 0.88);
                 horizontal-alignment: center;
                 vertical-alignment: center;
                 overflow: elide;

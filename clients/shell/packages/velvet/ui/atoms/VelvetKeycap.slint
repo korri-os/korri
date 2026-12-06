@@ -24,7 +24,7 @@ export component VelvetKeycap inherits Rectangle {
         color: root.lit ? Tokens.ink : root.key.quiet ? Tokens.usher : Tokens.house-light;
         font-family: Tokens.text;
         font-weight: root.key.quiet ? Tokens.text-weight : Tokens.strong-weight;
-        font-size: Math.min(root.height * (root.key.quiet ? 0.36 : 0.46), root.width * 0.62);
+        font-size: Math.max(Tokens.type-floor, Math.min(root.height * (root.key.quiet ? 0.36 : 0.46), root.width * 0.62));
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;

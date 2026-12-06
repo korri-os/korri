@@ -19,7 +19,7 @@ export component VelvetFacts inherits Rectangle {
         x: 0;
         y: (root.pitch - self.height) / 2;
         text: root.badge;
-        size: root.size * 0.86;
+        size: Math.max(Tokens.type-floor, root.size * 0.86);
         visible: root.badge != "";
     }
     if root.facts.count > 0: VelvetFactLine {

@@ -79,7 +79,7 @@ export component VelvetPill inherits Rectangle {
                 color: root.filled ? Tokens.ink-quiet : Tokens.usher;
                 font-family: Tokens.text;
                 font-weight: Tokens.text-weight;
-                font-size: root.size * 0.72;
+                font-size: Math.max(Tokens.type-floor, root.size * 0.72);
                 overflow: elide;
             }
         }

@@ -50,6 +50,10 @@ export global Tokens {
     out property <length> unit: 1px;
     // How far a press may move before it is a drag and no longer a tap.
     out property <length> drag-start: 8px;
+    // The type floor (owner, 2026-12-06): no text smaller than the detail's facts in the
+    // same window. A step of the plan's type scale, so it grows with the window; a size a
+    // component derives under a type token is held to it.
+    out property <length> type-floor: screen.detail-fact * unit;
 
     // ---- Floors and measures ----
     // The plan scales everything with the window; these are the few sizes
