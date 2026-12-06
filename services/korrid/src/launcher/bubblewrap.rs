@@ -633,7 +633,29 @@ struct Watch {
     status: Option<i32>,
     reason: Vec<u8>,
     messages: Vec<u8>,
+    /// The program's environment, for `bubblewrap-exec` to apply at its
+    /// final exec only (`environment_block`).
+    environment: Vec<u8>,
 }
+
+/// This process's environment as `bubblewrap-exec` reads it after
+/// `start`: its length as 8 little-endian bytes, then each `KEY=VALUE`
+/// followed by NUL.
+fn environment_block() -> Vec<u8> {
+    let mut entries = Vec::new();
+    for (key, value) in std::env::vars_os() {
+        entries.extend_from_slice(key.as_bytes());
+        entries.push(b'=');
+        entries.extend_from_slice(value.as_bytes());
+        entries.push(0);
+    }
+    let mut block = (entries.len() as u64).to_le_bytes().to_vec();
+    block.extend(entries);
+    block
+}
+
+/// The most environment `bubblewrap-exec` accepts.
+const ENVIRONMENT_BYTES: u64 = 16 << 20;
 
 fn supervise(arguments: &[OsString]) -> Result<i32, String> {
     let Some((bwrap, rest)) = arguments.split_first() else {
@@ -674,10 +696,18 @@ fn supervise(arguments: &[OsString]) -> Result<i32, String> {
     let stderr = unsafe { OwnedFd::from_raw_fd(stderr) };
     let bwrap_pid = {
         let mut command = Command::new(bwrap);
-        command.args(rest).stderr(Stdio::from(capture_write)).env(
-            CHANNEL_ENV,
-            format!("{},{}", theirs.as_raw_fd(), stderr.as_raw_fd()),
-        );
+        // bubblewrap and bubblewrap-exec start with no environment of the
+        // launch: bubblewrap-exec may hold capabilities in the namespace, and
+        // a dynamic loader variable (LD_PRELOAD) would run code there. The
+        // program gets the launch's environment at its own exec.
+        command
+            .args(rest)
+            .stderr(Stdio::from(capture_write))
+            .env_clear()
+            .env(
+                CHANNEL_ENV,
+                format!("{},{}", theirs.as_raw_fd(), stderr.as_raw_fd()),
+            );
         let keep = [theirs.as_raw_fd(), stderr.as_raw_fd()];
         // bubblewrap, its parent process and bubblewrap-exec keep SIGTERM
         // blocked; SIGCHLD is bubblewrap's own again.
@@ -696,7 +726,10 @@ fn supervise(arguments: &[OsString]) -> Result<i32, String> {
     };
     drop(theirs);
     drop(stderr);
-    let mut watch = Watch::default();
+    let mut watch = Watch {
+        environment: environment_block(),
+        ..Watch::default()
+    };
     if let Err(error) = watch.run(bwrap_pid, ours, capture, &signals) {
         // This process stays bubblewrap's parent until bubblewrap ends. The
         // channel is closed now, so a program that has not started ends
@@ -859,9 +892,17 @@ impl Watch {
                 // pending now. A later one reaches the program's process.
                 self.signals(signals, bwrap)?;
                 self.asked = true;
-                let answer: &[u8] = if self.stop { b"stop\n" } else { b"start\n" };
                 // A program process that is gone already needs no answer.
-                let _ = stream.write_all(answer);
+                if self.stop {
+                    let _ = stream.write_all(b"stop\n");
+                } else {
+                    let mut answer = b"start\n".to_vec();
+                    answer.extend_from_slice(&self.environment);
+                    // The environment can exceed the socket's buffer.
+                    let _ = stream.set_nonblocking(false);
+                    let _ = stream.write_all(&answer);
+                    let _ = stream.set_nonblocking(true);
+                }
             } else if let Some(failure) = line.strip_prefix("failed ") {
                 self.exec_failure = Some(failure.to_owned());
             }
@@ -1019,18 +1060,22 @@ pub fn exec(arguments: &[OsString]) -> i32 {
     let mut stream = unsafe { UnixStream::from_raw_fd(socket) };
     if !binds.is_empty() {
         if let Err(reason) = bind_and_drop(&binds) {
+            // bubblewrap-enter redacts and publishes the reason.
             let failure = format!(
                 "Korri could not bind the runner's folders, so Korri did not start the game: {reason}"
             );
             let _ = stream.write_all(format!("failed {failure}\n").as_bytes());
-            eprintln!("korrid {EXEC}: {failure}");
             return 127;
         }
     }
     let mut answer = String::new();
-    let asked = stream.write_all(b"ready\n").is_ok()
-        && std::io::BufRead::read_line(&mut std::io::BufReader::new(&stream), &mut answer).is_ok();
-    if !asked || answer != "start\n" {
+    let mut reader = std::io::BufReader::new(&stream);
+    let asked = (&stream).write_all(b"ready\n").is_ok()
+        && std::io::BufRead::read_line(&mut reader, &mut answer).is_ok();
+    let environment = (asked && answer == "start\n")
+        .then(|| read_environment(&mut reader))
+        .flatten();
+    let Some(environment) = environment else {
         // A stop came before the program started: end before exec, with the
         // status of a program that SIGTERM ended.
         unsafe {
@@ -1039,9 +1084,11 @@ pub fn exec(arguments: &[OsString]) -> i32 {
             libc::raise(libc::SIGTERM);
         }
         return STOP_STATUS;
-    }
+    };
+    drop(reader);
     let mut command = Command::new(program);
-    command.args(rest).env_remove(CHANNEL_ENV);
+    // The launch's environment, only now, after every capability is gone.
+    command.args(rest).env_clear().envs(environment);
     // The default SIGTERM and an empty mask, as for an unwrapped program. A
     // stop pending in this process ends it here, before the program starts.
     unsafe {
@@ -1060,6 +1107,33 @@ pub fn exec(arguments: &[OsString]) -> i32 {
     let _ = stream.write_all(format!("failed {failure}\n").as_bytes());
     eprintln!("korrid {EXEC}: {failure}");
     127
+}
+
+/// The program's environment that `bubblewrap-enter` sends after `start`
+/// (`environment_block`).
+fn read_environment(reader: &mut impl std::io::Read) -> Option<Vec<(OsString, OsString)>> {
+    let mut length = [0u8; 8];
+    reader.read_exact(&mut length).ok()?;
+    let length = u64::from_le_bytes(length);
+    if length > ENVIRONMENT_BYTES {
+        return None;
+    }
+    let mut entries = vec![0u8; length as usize];
+    reader.read_exact(&mut entries).ok()?;
+    Some(
+        entries
+            .split(|byte| *byte == 0)
+            .filter(|entry| !entry.is_empty())
+            .filter_map(|entry| {
+                let at = entry.iter().position(|byte| *byte == b'=')?;
+                Some((
+                    OsStr::from_bytes(&entry[..at]).to_owned(),
+                    OsStr::from_bytes(&entry[at + 1..]).to_owned(),
+                ))
+            })
+            .filter(|(key, _)| key != CHANNEL_ENV)
+            .collect(),
+    )
 }
 
 /// The runner's own arguments inside a wrapped plan, for tests that check

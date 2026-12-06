@@ -228,6 +228,9 @@ enum ActiveState {
         message: String,
         /// What the unit's own status says happened, when korrid knows it.
         cause: Option<crate::FailureCause>,
+        /// The unit said why it failed itself (`LaunchUnitError::refusal`).
+        /// An End that races it does not retire it (#660).
+        refusal: bool,
     },
     NoActive,
     RecoveryPending,
@@ -3147,6 +3150,7 @@ impl HostSessionControl {
                                 launch_id,
                                 message: unit_error.message.clone(),
                                 cause: unit_error.cause.clone(),
+                                refusal: unit_error.refusal,
                             };
                             return Err(closed_at_start(unit_error));
                         }
@@ -3277,6 +3281,7 @@ impl HostSessionControl {
                     launch_id,
                     message: error.message.clone(),
                     cause: error.cause.clone(),
+                    refusal: error.refusal,
                 };
                 Err(closed_at_start(error))
             }
@@ -3443,6 +3448,7 @@ impl HostSessionControl {
                                 launch_id: launch_id.clone(),
                                 message: "The game exited before its first frame.".into(),
                                 cause: None,
+                                refusal: false,
                             }
                         } else {
                             ActiveState::Completed {
@@ -3503,6 +3509,7 @@ impl HostSessionControl {
             launch_id,
             message: error.message,
             cause: error.cause,
+            refusal: error.refusal,
         };
         Ok(())
     }
@@ -3522,6 +3529,7 @@ impl HostSessionControl {
                 launch_id,
                 message: error.message,
                 cause: error.cause,
+                refusal: error.refusal,
             }
         }
     }
@@ -4366,6 +4374,17 @@ impl HostSessionControl {
                 ActiveState::Stopping {
                     launch_id: active, ..
                 } if active == &launch_id => {}
+                ActiveState::Failed {
+                    launch_id: active,
+                    refusal: true,
+                    ..
+                } if active == &launch_id => {
+                    // The unit refused the launch while this stop ran: the
+                    // stop ended nothing, and the refusal keeps its reason.
+                    return HostSessionStop::Completed {
+                        launch_id: launch_id.clone(),
+                    };
+                }
                 ActiveState::Completed { launch_id: active }
                 | ActiveState::Failed {
                     launch_id: active, ..
@@ -4428,7 +4447,7 @@ impl HostSessionControl {
                             return HostSessionStop::AlreadyStopping { launch_id };
                         }
                         Err(error) if error.kind == LaunchUnitErrorKind::UnitFailed => {
-                            return self.complete_failed_stop(&mut state, launch_id);
+                            return self.end_failed_stop(&mut state, launch_id, error);
                         }
                         _ => {}
                     }
@@ -4450,7 +4469,7 @@ impl HostSessionControl {
                     | LaunchUnitState::Stopping,
                 ) => HostSessionStop::AlreadyStopping { launch_id },
                 Err(error) if error.kind == LaunchUnitErrorKind::UnitFailed => {
-                    self.complete_failed_stop(&mut state, launch_id)
+                    self.end_failed_stop(&mut state, launch_id, error)
                 }
                 Err(_) => {
                     *state = ActiveState::RecoveryBlocked;
@@ -4524,6 +4543,7 @@ fn status_from_state(state: &ActiveState) -> HostSessionStatus {
             launch_id,
             message,
             cause,
+            ..
         } => HostSessionStatus::Failed {
             launch_id: launch_id.clone(),
             message: message.clone(),
@@ -4552,6 +4572,24 @@ impl HostSessionControl {
                 launch_id: launch_id.clone(),
             };
             HostSessionStop::Completed { launch_id }
+        }
+    }
+
+    /// A stop whose unit failed: a refusal that raced the stop stays the
+    /// launch's failure with its reason (#660); any other failure ended the
+    /// requested session.
+    fn end_failed_stop(
+        &self,
+        state: &mut ActiveState,
+        launch_id: String,
+        error: LaunchUnitError,
+    ) -> HostSessionStop {
+        if !error.refusal {
+            return self.complete_failed_stop(state, launch_id);
+        }
+        match self.fail_active(state, launch_id.clone(), error) {
+            Ok(()) => HostSessionStop::Completed { launch_id },
+            Err(()) => HostSessionStop::RecoveryBlocked,
         }
     }
 
@@ -4893,6 +4931,7 @@ mod tests {
             launch_id: id.into(),
             message: "runner exited".into(),
             cause: None,
+            refusal: false,
         };
         assert_eq!(
             control.resolve_ended_session().unwrap(),
@@ -5481,6 +5520,53 @@ mod tests {
         }
         // The failure stays until the next launch, and korri status says it.
         assert!(matches!(control.status(), HostSessionStatus::Failed { .. }));
+    }
+
+    /// #660: the unit refuses the launch while korri end's stop runs. The
+    /// end succeeds, and the refusal stays the launch's outcome.
+    #[test]
+    fn a_refusal_that_races_an_end_keeps_its_reason() {
+        let root = tempfile::tempdir().unwrap();
+        let backend = Arc::new(DeterministicBackend::default());
+        let control = HostSessionControl::new(root.path(), backend.clone());
+        let id = prepare(&control, "one").launch_id;
+        let reason = "Korri could not bind the runner's folders, so Korri did not start the game: /games/save: Permission denied";
+        backend.state.lock().unwrap().fails_during_stop =
+            Some((true, format!("plugin-launch: {reason}")));
+        assert_eq!(
+            control.stop(&id),
+            HostSessionStop::Completed {
+                launch_id: id.clone()
+            }
+        );
+        match control.status() {
+            HostSessionStatus::Failed {
+                launch_id, message, ..
+            } => {
+                assert_eq!(launch_id, id);
+                assert!(message.ends_with(reason), "{message}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_requested_stop_then_a_nonzero_exit_stays_completed() {
+        let root = tempfile::tempdir().unwrap();
+        let backend = Arc::new(DeterministicBackend::default());
+        let control = HostSessionControl::new(root.path(), backend.clone());
+        let id = prepare(&control, "one").launch_id;
+        backend.state.lock().unwrap().fails_during_stop =
+            Some((false, "game unit failed with exit status 3".into()));
+        assert_eq!(
+            control.stop(&id),
+            HostSessionStop::Completed {
+                launch_id: id.clone()
+            }
+        );
+        assert!(
+            matches!(control.status(), HostSessionStatus::Completed { launch_id } if launch_id == id)
+        );
     }
 
     #[test]
@@ -6590,6 +6676,9 @@ printf '[{{"success":true}}]'
         failed_units: BTreeMap<String, String>,
         /// A failed unit's StatusText, read by the real systemd parser.
         refused_units: BTreeMap<String, String>,
+        /// The unit fails while the next stop's helper runs: with its own
+        /// StatusText (true) or without a reason (false).
+        fails_during_stop: Option<(bool, String)>,
         stopped: Vec<String>,
         frozen: Vec<String>,
         thawed: Vec<String>,
@@ -6791,6 +6880,14 @@ printf '[{{"success":true}}]'
             state.stopped.push(launch_id.into());
             while state.block_stop {
                 state = self.changed.wait(state).unwrap();
+            }
+            if let Some((refused, text)) = state.fails_during_stop.take() {
+                if refused {
+                    state.refused_units.insert(launch_id.into(), text);
+                } else {
+                    state.failed_units.insert(launch_id.into(), text);
+                }
+                return Ok(());
             }
             if state.stop_fails_when_collected
                 && state.units.get(launch_id) == Some(&LaunchUnitState::Completed)
@@ -7802,6 +7899,28 @@ printf '[{{"success":true}}]'
         assert_eq!(error.kind, LaunchUnitErrorKind::UnitFailed);
         assert!(error.message.contains("@test:wrapper/main"));
         assert!(error.message.contains("width must be a positive integer"));
+    }
+
+    /// ADR 0015 (#660): a refusal is plugin-launch's StatusText on a unit
+    /// whose main process exited. Killed by a signal, the text is kept in
+    /// the message but is not a refusal.
+    #[test]
+    fn a_refusal_needs_an_exited_main_process() {
+        let parse = |code| {
+            SystemdLaunchUnitBackend::parse_unit_state(&BTreeMap::from([
+                ("ActiveState", "failed"),
+                ("ExecMainCode", code),
+                ("ExecMainStatus", "1"),
+                ("StatusText", "plugin-launch: bubblewrap cannot start"),
+            ]))
+            .unwrap_err()
+        };
+        assert!(parse("1").refusal);
+        let killed = parse("2");
+        assert!(!killed.refusal);
+        assert!(killed
+            .message
+            .ends_with("plugin-launch: bubblewrap cannot start"));
     }
 
     #[test]

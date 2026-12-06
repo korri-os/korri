@@ -29,6 +29,33 @@ let
   '';
   # A runner that binds its save location over the folder where its program
   # saves (ADR 0014), as the Metroid Dread plugin does (#660).
+  # A loader preload that records every process it loads into, with that
+  # process's effective capabilities. Korri's capable helper must never load
+  # it; the game must (#660).
+  preload = pkgs.runCommandCC "game-stop-preload" { } ''
+    mkdir -p $out/lib
+    cat > preload.c <<'EOF'
+    #include <fcntl.h>
+    #include <stdio.h>
+    #include <string.h>
+    #include <unistd.h>
+    __attribute__((constructor)) static void mark(void) {
+      char command[512] = {0}, status[8192] = {0};
+      int fd = open("/proc/self/cmdline", O_RDONLY);
+      int length = read(fd, command, sizeof command - 1);
+      close(fd);
+      for (int i = 0; i < length; i++) if (!command[i]) command[i] = ' ';
+      fd = open("/proc/self/status", O_RDONLY);
+      read(fd, status, sizeof status - 1);
+      close(fd);
+      char *effective = strstr(status, "CapEff:");
+      fd = open("/home/korri/preload.log", O_WRONLY | O_APPEND | O_CREAT, 0666);
+      dprintf(fd, "%.24s|%s\n", effective ? effective : "CapEff:\t?", command);
+      close(fd);
+    }
+    EOF
+    $CC -shared -fPIC -o $out/lib/preload.so preload.c
+  '';
   bindSource = pkgs.writeText "game-stop-bind-plugin.ts" ''
     export const name = "game-stop-bind"
     export const handlers = {
@@ -36,10 +63,11 @@ let
         const save = input.saveRoot + "/save"
         return {
           command: input.program, args: ["-c", input.contentPath],
-          env: { KORRI_TEST_TOKEN: "secret-token-660" },
+          env: { KORRI_TEST_TOKEN: "secret-token-660", LD_PRELOAD: "${preload}/lib/preload.so" },
           directories: [save],
           saveLocations: [{ key: "save", kind: "save", path: save }],
           saveBinds: [{ key: "save", path: input.accountRoot + "/game/save" }],
+          runtimeBinds: [{ source: "${preload}/lib", path: input.accountRoot + "/game/lib" }],
         }
       },
     }
@@ -337,6 +365,9 @@ pkgs.testers.runNixOSTest {
         script = (
             f"${pkgs.coreutils}/bin/cat {target}/marker > /home/korri/bind-marker; "
             f"printf written > {target}/from-game; "
+            f"${pkgs.coreutils}/bin/touch {ACCOUNT}/game/lib/written 2>/dev/null && exit 83; "
+            f"${pkgs.coreutils}/bin/test -f {ACCOUNT}/game/lib/preload.so || exit 84; "
+            f"${pkgs.gnugrep}/bin/grep -E ' ({target}|{ACCOUNT}/game/lib) ' /proc/self/mountinfo > /home/korri/bind-mounts; "
             "${pkgs.gnugrep}/bin/grep -E '^(CapInh|CapPrm|CapEff|CapBnd|CapAmb|NoNewPrivs):' /proc/self/status > /home/korri/bind-status"
         )
         prepared = json.loads(start("bound", script, plugin="${bindPlugin}/plugin.ts", account=ACCOUNT, save_root=ACCOUNT + "/saves/game"))
@@ -356,6 +387,19 @@ pkgs.testers.runNixOSTest {
         for name in ("CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb"):
             assert caps[name] == "0000000000000000", caps
         assert caps["NoNewPrivs"] == "1", caps
+        # Both binds are nodev, as bubblewrap's were; the runtime bind is
+        # read-only, the save bind writable.
+        mounts = {line.split()[4]: line.split()[5] for line in machine.succeed("cat /home/korri/bind-mounts").strip().splitlines()}
+        print(f"bound mounts: {mounts}")
+        assert mounts[target].startswith("rw,") and "nodev" in mounts[target].split(","), mounts
+        assert mounts[ACCOUNT + "/game/lib"].startswith("ro,") and "nodev" in mounts[ACCOUNT + "/game/lib"].split(","), mounts
+        # The plan's LD_PRELOAD reaches the game, never bubblewrap or the
+        # capable bubblewrap-exec.
+        loaded = machine.succeed("cat /home/korri/preload.log")
+        print(f"preload: {loaded}")
+        processes = [line.split("|", 1)[1].split() for line in loaded.splitlines()]
+        assert not [p for p in processes if p[0].endswith("/bin/bwrap") or p[1:2] == ["bubblewrap-exec"]], loaded
+        assert any("/bin/sh -c" in line and "CapEff:\t0000000000000000" in line for line in loaded.splitlines()), loaded
         # Only bubblewrap-exec, before it drops them, holds these.
         assert "--cap-add" in prepared["plan"]["args"], prepared["plan"]
 

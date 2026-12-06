@@ -2384,7 +2384,7 @@ impl SystemdLaunchUnitBackend {
                 };
                 Err(LaunchUnitError {
                     cause,
-                    refusal: status.is_some(),
+                    refusal: status.is_some() && code == libc::CLD_EXITED,
                     ..LaunchUnitError::new(LaunchUnitErrorKind::UnitFailed, message)
                 })
             }

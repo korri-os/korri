@@ -174,22 +174,40 @@ pub fn validate(
 /// bubblewrap 0.12 opens every folder above a bind's target for reading
 /// (`ensure_newroot_parents_at`), and the game user may only pass through
 /// the folders above the account root (`/var/lib/korri` is `--x` for it,
-/// issue #660). mount(2) by path needs only that search permission.
+/// issue #660). Walking a path with `O_PATH` needs only search permission.
+///
+/// Each path is the one `validate` checked, with its symlinks resolved.
+/// `bubblewrap-exec` follows no symlink in it, so a folder swapped for a
+/// symlink after validation is refused, never followed.
 pub fn arguments(
     save_locations: &[SaveLocation],
     save_binds: &[SaveBind],
     runtime_binds: &[RuntimeBind],
 ) -> Vec<String> {
+    let resolved = |path: &str| {
+        resolve(Path::new(path))
+            .ok()
+            .and_then(|path| path.to_str().map(str::to_owned))
+            .unwrap_or_else(|| path.to_owned())
+    };
     let mut arguments = Vec::new();
     for bind in save_binds {
         let location = save_locations
             .iter()
             .find(|location| location.key == bind.key)
             .expect("validated save bind names a save location");
-        arguments.extend([WRITABLE.into(), location.path.clone(), bind.path.clone()]);
+        arguments.extend([
+            WRITABLE.into(),
+            resolved(&location.path),
+            resolved(&bind.path),
+        ]);
     }
     for bind in runtime_binds {
-        arguments.extend([READ_ONLY.into(), bind.source.clone(), bind.path.clone()]);
+        arguments.extend([
+            READ_ONLY.into(),
+            resolved(&bind.source),
+            resolved(&bind.path),
+        ]);
     }
     arguments
 }
@@ -198,96 +216,169 @@ pub fn arguments(
 pub(crate) const WRITABLE: &str = "--bind";
 pub(crate) const READ_ONLY: &str = "--ro-bind";
 
-/// The path `/proc/self/fd/N` of an open file, for mount(2).
-fn fd_path(fd: &std::os::fd::OwnedFd) -> std::ffi::CString {
-    use std::os::fd::AsRawFd;
-    std::ffi::CString::new(format!("/proc/self/fd/{}", fd.as_raw_fd())).expect("no NUL")
+// The new mount API (linux/mount.h). The
+// syscall numbers are the same on every architecture Korri builds for.
+const SYS_OPEN_TREE: libc::c_long = 428;
+const SYS_MOVE_MOUNT: libc::c_long = 429;
+const SYS_MOUNT_SETATTR: libc::c_long = 442;
+const OPEN_TREE_CLONE: libc::c_uint = 1;
+const AT_RECURSIVE: libc::c_uint = 0x8000;
+const MOVE_MOUNT_F_EMPTY_PATH: libc::c_uint = 0x4;
+const MOVE_MOUNT_T_EMPTY_PATH: libc::c_uint = 0x40;
+const MOUNT_ATTR_RDONLY: u64 = 0x1;
+const MOUNT_ATTR_NODEV: u64 = 0x4;
+
+#[repr(C)]
+struct MountAttr {
+    attr_set: u64,
+    attr_clr: u64,
+    propagation: u64,
+    userns_fd: u64,
 }
 
-fn open_folder(path: &Path, follow: bool) -> std::io::Result<std::os::fd::OwnedFd> {
-    use std::os::unix::{ffi::OsStrExt, io::FromRawFd};
-    let path = std::ffi::CString::new(path.as_os_str().as_bytes())
-        .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
-    let flags = libc::O_PATH
-        | libc::O_DIRECTORY
-        | libc::O_CLOEXEC
-        | if follow { 0 } else { libc::O_NOFOLLOW };
-    let fd = unsafe { libc::open(path.as_ptr(), flags) };
+fn owned(fd: libc::c_long) -> std::io::Result<std::os::fd::OwnedFd> {
+    use std::os::fd::FromRawFd;
     if fd < 0 {
         return Err(std::io::Error::last_os_error());
     }
-    Ok(unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) })
+    Ok(unsafe { std::os::fd::OwnedFd::from_raw_fd(fd as libc::c_int) })
+}
+
+/// One folder directly inside `parent`, never through a symlink. A single
+/// name with `O_NOFOLLOW`: plain `openat`, because the game unit's
+/// RestrictSUIDSGID= filter answers `openat2` with ENOSYS.
+fn open_child(
+    parent: &std::os::fd::OwnedFd,
+    name: &std::ffi::CStr,
+) -> std::io::Result<std::os::fd::OwnedFd> {
+    use std::os::fd::AsRawFd;
+    if matches!(name.to_bytes(), b"." | b"..") {
+        return Err(std::io::Error::from_raw_os_error(libc::EINVAL));
+    }
+    let fd = unsafe {
+        libc::openat(
+            parent.as_raw_fd(),
+            name.as_ptr(),
+            libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        let error = std::io::Error::last_os_error();
+        // O_NOFOLLOW with O_DIRECTORY answers a symlink with ENOTDIR.
+        let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+        let link = unsafe {
+            libc::fstatat(
+                parent.as_raw_fd(),
+                name.as_ptr(),
+                &mut stat,
+                libc::AT_SYMLINK_NOFOLLOW,
+            )
+        } == 0
+            && stat.st_mode & libc::S_IFMT == libc::S_IFLNK;
+        return Err(if link {
+            std::io::Error::from_raw_os_error(libc::ELOOP)
+        } else {
+            error
+        });
+    }
+    owned(fd as libc::c_long)
+}
+
+/// The folder at an absolute path, opened one component at a time from `/`
+/// with no symlink followed anywhere. Missing folders are made with
+/// `create`, as bubblewrap made a bind's missing target.
+pub(crate) fn open_folder(path: &str, create: bool) -> Result<std::os::fd::OwnedFd, String> {
+    use std::os::fd::AsRawFd;
+    let mut folder = owned(unsafe {
+        libc::open(
+            c"/".as_ptr(),
+            libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
+    } as libc::c_long)
+    .map_err(|error| format!("/: {error}"))?;
+    for component in path.split('/').filter(|part| !part.is_empty()) {
+        let name = std::ffi::CString::new(component)
+            .map_err(|_| format!("{path}: a bind's path must not contain NUL"))?;
+        let opened = match open_child(&folder, &name) {
+            Err(error) if create && error.raw_os_error() == Some(libc::ENOENT) => {
+                let made = unsafe { libc::mkdirat(folder.as_raw_fd(), name.as_ptr(), 0o755) };
+                if made != 0 && std::io::Error::last_os_error().raw_os_error() != Some(libc::EEXIST)
+                {
+                    Err(std::io::Error::last_os_error())
+                } else {
+                    open_child(&folder, &name)
+                }
+            }
+            other => other,
+        };
+        folder = opened.map_err(|error| match error.raw_os_error() {
+            Some(libc::ELOOP) => {
+                format!("{path}: a bind's path must not pass through a symlink")
+            }
+            Some(libc::ENOTDIR) => format!("{path}: a bind's path must be a whole folder"),
+            _ => format!("{path}: {error}"),
+        })?;
+    }
+    Ok(folder)
 }
 
 /// Bind the folder `source` over the folder `target` in this mount
 /// namespace, as `bubblewrap-exec` does before the program starts. It needs
 /// CAP_SYS_ADMIN in the namespace's user namespace and only search
-/// permission on the folders above both paths. A missing target is made,
-/// as bubblewrap made it; a target that is a symlink is refused, as
-/// bubblewrap refuses it.
+/// permission on the folders above both paths.
+///
+/// The bind is a copy of the whole tree at `source`, mounts inside it
+/// included, made `nodev` (as bubblewrap's `--bind` was) and, for a
+/// read-only bind, read-only, all of it, before it is attached at the
+/// folder opened for `target`. Both paths are walked without symlinks.
 pub(crate) fn mount(source: &str, target: &str, read_only: bool) -> Result<(), String> {
-    let failed = |error: std::io::Error| format!("{target}: {error}");
-    let source_fd =
-        open_folder(Path::new(source), true).map_err(|error| format!("{source}: {error}"))?;
-    use std::os::unix::fs::DirBuilderExt;
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o755)
-        .create(target)
-        .map_err(failed)?;
-    let target_fd = open_folder(Path::new(target), false).map_err(|error| {
-        if error.raw_os_error() == Some(libc::ELOOP) {
-            format!("{target}: a bind's path must not be a symlink")
-        } else {
-            failed(error)
-        }
-    })?;
-    let (from, onto) = (fd_path(&source_fd), fd_path(&target_fd));
-    let result = unsafe {
-        libc::mount(
-            from.as_ptr(),
-            onto.as_ptr(),
-            std::ptr::null(),
-            libc::MS_BIND | libc::MS_REC,
-            std::ptr::null(),
+    use std::os::fd::AsRawFd;
+    let source_fd = open_folder(source, false)?;
+    let target_fd = open_folder(target, true)?;
+    let failed = |what: &str| format!("{target}: {what}: {}", std::io::Error::last_os_error());
+    let tree = owned(unsafe {
+        libc::syscall(
+            SYS_OPEN_TREE,
+            source_fd.as_raw_fd(),
+            c"".as_ptr(),
+            OPEN_TREE_CLONE
+                | libc::O_CLOEXEC as libc::c_uint
+                | libc::AT_EMPTY_PATH as libc::c_uint
+                | AT_RECURSIVE,
         )
+    })
+    .map_err(|error| format!("{source}: {error}"))?;
+    let attributes = MountAttr {
+        attr_set: MOUNT_ATTR_NODEV | if read_only { MOUNT_ATTR_RDONLY } else { 0 },
+        attr_clr: 0,
+        propagation: 0,
+        userns_fd: 0,
     };
-    if result != 0 {
-        return Err(failed(std::io::Error::last_os_error()));
+    if unsafe {
+        libc::syscall(
+            SYS_MOUNT_SETATTR,
+            tree.as_raw_fd(),
+            c"".as_ptr(),
+            libc::AT_EMPTY_PATH as libc::c_uint | AT_RECURSIVE,
+            &attributes,
+            std::mem::size_of::<MountAttr>(),
+        )
+    } != 0
+    {
+        return Err(failed("cannot restrict the bind"));
     }
-    if read_only {
-        // The new mount, not the folder under it. A remount in a user
-        // namespace must keep the flags the kernel locked on the source.
-        let mounted = open_folder(Path::new(target), false).map_err(failed)?;
-        let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
-        use std::os::fd::AsRawFd;
-        if unsafe { libc::fstatvfs(mounted.as_raw_fd(), &mut stat) } != 0 {
-            return Err(failed(std::io::Error::last_os_error()));
-        }
-        let kept = [
-            (libc::ST_NOSUID, libc::MS_NOSUID),
-            (libc::ST_NODEV, libc::MS_NODEV),
-            (libc::ST_NOEXEC, libc::MS_NOEXEC),
-            (libc::ST_NOATIME, libc::MS_NOATIME),
-            (libc::ST_NODIRATIME, libc::MS_NODIRATIME),
-            (libc::ST_RELATIME, libc::MS_RELATIME),
-        ]
-        .into_iter()
-        .filter(|(st, _)| stat.f_flag & *st != 0)
-        .fold(0, |flags, (_, ms)| flags | ms);
-        let onto = fd_path(&mounted);
-        let result = unsafe {
-            libc::mount(
-                std::ptr::null(),
-                onto.as_ptr(),
-                std::ptr::null(),
-                libc::MS_REMOUNT | libc::MS_BIND | libc::MS_RDONLY | kept,
-                std::ptr::null(),
-            )
-        };
-        if result != 0 {
-            return Err(failed(std::io::Error::last_os_error()));
-        }
+    if unsafe {
+        libc::syscall(
+            SYS_MOVE_MOUNT,
+            tree.as_raw_fd(),
+            c"".as_ptr(),
+            target_fd.as_raw_fd(),
+            c"".as_ptr(),
+            MOVE_MOUNT_F_EMPTY_PATH | MOVE_MOUNT_T_EMPTY_PATH,
+        )
+    } != 0
+    {
+        return Err(failed("cannot attach the bind"));
     }
     Ok(())
 }
@@ -365,6 +456,44 @@ mod tests {
             arguments(&locations, &binds, &[]),
             ["--bind", locations[0].path.as_str(), game.to_str().unwrap()]
         );
+    }
+
+    #[test]
+    fn a_folder_swapped_for_a_symlink_after_validation_is_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let saves = root.path().join("saves/md");
+        let game = root.path().join("games/md/save");
+        std::fs::create_dir_all(saves.join("save")).unwrap();
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::create_dir_all(root.path().join("elsewhere/save")).unwrap();
+        let locations = [location("save", &saves.join("save"))];
+        let binds = [save("save", &game)];
+        validate(saves.to_str().unwrap(), &locations, &binds, &[]).unwrap();
+        let arguments = arguments(&locations, &binds, &[]);
+        let (source, target) = (arguments[1].clone(), arguments[2].clone());
+        assert!(open_folder(&source, false).is_ok());
+        assert!(open_folder(&target, false).is_ok());
+        // After validation, an ancestor of the target becomes a symlink to a
+        // folder that holds the same names.
+        std::fs::rename(root.path().join("games/md"), root.path().join("moved")).unwrap();
+        std::os::unix::fs::symlink(root.path().join("elsewhere"), root.path().join("games/md"))
+            .unwrap();
+        assert_eq!(
+            open_folder(&target, true).unwrap_err(),
+            format!("{target}: a bind's path must not pass through a symlink")
+        );
+        // The same for the source, and for the target's last folder.
+        std::fs::rename(saves.join("save"), root.path().join("old-save")).unwrap();
+        std::os::unix::fs::symlink(root.path().join("elsewhere/save"), saves.join("save")).unwrap();
+        assert_eq!(
+            open_folder(&source, false).unwrap_err(),
+            format!("{source}: a bind's path must not pass through a symlink")
+        );
+        // A missing target is made, folder by folder, without symlinks.
+        let fresh = root.path().join("fresh/a/b");
+        let fresh = fresh.to_str().unwrap();
+        assert!(open_folder(fresh, true).is_ok());
+        assert!(Path::new(fresh).is_dir());
     }
 
     #[test]
