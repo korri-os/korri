@@ -70,6 +70,9 @@ pub struct LaunchUnitError {
     pub message: String,
     /// What the unit's own status says happened, when korrid knows it.
     pub cause: Option<crate::FailureCause>,
+    /// The failed unit said why itself (plugin-launch's `STATUS=`): the
+    /// game failed on its own, never as the end of a stop korrid asked for.
+    pub refusal: bool,
 }
 
 impl LaunchUnitError {
@@ -78,6 +81,7 @@ impl LaunchUnitError {
             kind,
             message: message.into(),
             cause: None,
+            refusal: false,
         }
     }
 }
@@ -2380,6 +2384,7 @@ impl SystemdLaunchUnitBackend {
                 };
                 Err(LaunchUnitError {
                     cause,
+                    refusal: status.is_some(),
                     ..LaunchUnitError::new(LaunchUnitErrorKind::UnitFailed, message)
                 })
             }

@@ -167,8 +167,14 @@ pub fn validate(
     Ok(())
 }
 
-/// The bubblewrap arguments for a validated plan's binds, after the mount
-/// view. Save binds are writable; runtime binds are read-only.
+/// The `bubblewrap-exec` arguments for a validated plan's binds. Save binds
+/// are writable; runtime binds are read-only.
+///
+/// korrid makes these binds itself inside the namespace, not bubblewrap:
+/// bubblewrap 0.12 opens every folder above a bind's target for reading
+/// (`ensure_newroot_parents_at`), and the game user may only pass through
+/// the folders above the account root (`/var/lib/korri` is `--x` for it,
+/// issue #660). mount(2) by path needs only that search permission.
 pub fn arguments(
     save_locations: &[SaveLocation],
     save_binds: &[SaveBind],
@@ -180,12 +186,110 @@ pub fn arguments(
             .iter()
             .find(|location| location.key == bind.key)
             .expect("validated save bind names a save location");
-        arguments.extend(["--bind".into(), location.path.clone(), bind.path.clone()]);
+        arguments.extend([WRITABLE.into(), location.path.clone(), bind.path.clone()]);
     }
     for bind in runtime_binds {
-        arguments.extend(["--ro-bind".into(), bind.source.clone(), bind.path.clone()]);
+        arguments.extend([READ_ONLY.into(), bind.source.clone(), bind.path.clone()]);
     }
     arguments
+}
+
+/// A bind's flag for `bubblewrap-exec`: writable or read-only.
+pub(crate) const WRITABLE: &str = "--bind";
+pub(crate) const READ_ONLY: &str = "--ro-bind";
+
+/// The path `/proc/self/fd/N` of an open file, for mount(2).
+fn fd_path(fd: &std::os::fd::OwnedFd) -> std::ffi::CString {
+    use std::os::fd::AsRawFd;
+    std::ffi::CString::new(format!("/proc/self/fd/{}", fd.as_raw_fd())).expect("no NUL")
+}
+
+fn open_folder(path: &Path, follow: bool) -> std::io::Result<std::os::fd::OwnedFd> {
+    use std::os::unix::{ffi::OsStrExt, io::FromRawFd};
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+    let flags = libc::O_PATH
+        | libc::O_DIRECTORY
+        | libc::O_CLOEXEC
+        | if follow { 0 } else { libc::O_NOFOLLOW };
+    let fd = unsafe { libc::open(path.as_ptr(), flags) };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) })
+}
+
+/// Bind the folder `source` over the folder `target` in this mount
+/// namespace, as `bubblewrap-exec` does before the program starts. It needs
+/// CAP_SYS_ADMIN in the namespace's user namespace and only search
+/// permission on the folders above both paths. A missing target is made,
+/// as bubblewrap made it; a target that is a symlink is refused, as
+/// bubblewrap refuses it.
+pub(crate) fn mount(source: &str, target: &str, read_only: bool) -> Result<(), String> {
+    let failed = |error: std::io::Error| format!("{target}: {error}");
+    let source_fd = open_folder(Path::new(source), true)
+        .map_err(|error| format!("{source}: {error}"))?;
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o755)
+        .create(target)
+        .map_err(failed)?;
+    let target_fd = open_folder(Path::new(target), false).map_err(|error| {
+        if error.raw_os_error() == Some(libc::ELOOP) {
+            format!("{target}: a bind's path must not be a symlink")
+        } else {
+            failed(error)
+        }
+    })?;
+    let (from, onto) = (fd_path(&source_fd), fd_path(&target_fd));
+    let result = unsafe {
+        libc::mount(
+            from.as_ptr(),
+            onto.as_ptr(),
+            std::ptr::null(),
+            libc::MS_BIND | libc::MS_REC,
+            std::ptr::null(),
+        )
+    };
+    if result != 0 {
+        return Err(failed(std::io::Error::last_os_error()));
+    }
+    if read_only {
+        // The new mount, not the folder under it. A remount in a user
+        // namespace must keep the flags the kernel locked on the source.
+        let mounted = open_folder(Path::new(target), false).map_err(failed)?;
+        let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
+        use std::os::fd::AsRawFd;
+        if unsafe { libc::fstatvfs(mounted.as_raw_fd(), &mut stat) } != 0 {
+            return Err(failed(std::io::Error::last_os_error()));
+        }
+        let kept = [
+            (libc::ST_NOSUID, libc::MS_NOSUID),
+            (libc::ST_NODEV, libc::MS_NODEV),
+            (libc::ST_NOEXEC, libc::MS_NOEXEC),
+            (libc::ST_NOATIME, libc::MS_NOATIME),
+            (libc::ST_NODIRATIME, libc::MS_NODIRATIME),
+            (libc::ST_RELATIME, libc::MS_RELATIME),
+        ]
+        .into_iter()
+        .filter(|(st, _)| stat.f_flag & *st != 0)
+        .fold(0, |flags, (_, ms)| flags | ms);
+        let onto = fd_path(&mounted);
+        let result = unsafe {
+            libc::mount(
+                std::ptr::null(),
+                onto.as_ptr(),
+                std::ptr::null(),
+                libc::MS_REMOUNT | libc::MS_BIND | libc::MS_RDONLY | kept,
+                std::ptr::null(),
+            )
+        };
+        if result != 0 {
+            return Err(failed(std::io::Error::last_os_error()));
+        }
+    }
+    Ok(())
 }
 
 /// ADR 0015: a launch without bubblewrap gets none of its binds. The save

@@ -3454,7 +3454,11 @@ impl HostSessionControl {
                     }
                 }
                 Err(error) if error.kind == LaunchUnitErrorKind::UnitFailed => {
-                    if matches!(state, ActiveState::Stopping { .. }) {
+                    // systemd reports `deactivating` between a failed main
+                    // process's exit and `failed`, so a launch seen stopping
+                    // may never have been asked to stop. A unit that says why
+                    // it failed failed on its own: keep its reason (#660).
+                    if matches!(state, ActiveState::Stopping { .. }) && !error.refusal {
                         self.complete_failed_stop(state, launch_id);
                     } else {
                         let _ = self.fail_active(state, launch_id, error);
@@ -5444,6 +5448,63 @@ mod tests {
         );
     }
 
+    /// #660, measured on aka: systemd reports `deactivating` (stop-sigterm)
+    /// between a failed main process's exit and `failed`, and korrid can
+    /// read the launch as stopping in that gap. A refusal seen next was then
+    /// taken as the end of a requested stop, and `korri status` said the
+    /// launch completed, without its reason.
+    #[test]
+    fn a_refusal_after_the_unit_deactivated_by_itself_is_a_failure_with_its_reason() {
+        let root = tempfile::tempdir().unwrap();
+        let backend = Arc::new(DeterministicBackend::default());
+        let control = HostSessionControl::new(root.path(), backend.clone());
+        let id = prepare(&control, "one").launch_id;
+        backend.insert(&id, LaunchUnitState::Stopping);
+        assert!(
+            matches!(control.status(), HostSessionStatus::Stopping { launch_id, .. } if launch_id == id)
+        );
+        let reason = "bubblewrap cannot start, so Korri did not start the game: bwrap: Can't mkdir parents for /games/save: Permission denied";
+        backend
+            .state
+            .lock()
+            .unwrap()
+            .refused_units
+            .insert(id.clone(), format!("plugin-launch: {reason}"));
+        match control.status() {
+            HostSessionStatus::Failed {
+                launch_id, message, ..
+            } => {
+                assert_eq!(launch_id, id);
+                assert!(message.ends_with(reason), "{message}");
+            }
+            other => panic!("{other:?}"),
+        }
+        // The failure stays until the next launch, and korri status says it.
+        assert!(matches!(
+            control.status(),
+            HostSessionStatus::Failed { .. }
+        ));
+    }
+
+    #[test]
+    fn a_unit_that_fails_while_stopping_without_its_own_reason_still_completes() {
+        let root = tempfile::tempdir().unwrap();
+        let backend = Arc::new(DeterministicBackend::default());
+        let control = HostSessionControl::new(root.path(), backend.clone());
+        let id = prepare(&control, "one").launch_id;
+        backend.insert(&id, LaunchUnitState::Stopping);
+        assert!(matches!(control.status(), HostSessionStatus::Stopping { .. }));
+        backend
+            .state
+            .lock()
+            .unwrap()
+            .failed_units
+            .insert(id.clone(), "game unit failed with signal 9".into());
+        assert!(
+            matches!(control.status(), HostSessionStatus::Completed { launch_id } if launch_id == id)
+        );
+    }
+
     #[test]
     fn handoff_line_names_the_launch_and_the_time_to_its_window() {
         assert_eq!(
@@ -6527,6 +6588,8 @@ printf '[{{"success":true}}]'
     struct BackendState {
         units: BTreeMap<String, LaunchUnitState>,
         failed_units: BTreeMap<String, String>,
+        /// A failed unit's StatusText, read by the real systemd parser.
+        refused_units: BTreeMap<String, String>,
         stopped: Vec<String>,
         frozen: Vec<String>,
         thawed: Vec<String>,
@@ -6672,6 +6735,15 @@ printf '[{{"success":true}}]'
                     message.clone(),
                 ));
             }
+            if let Some(status) = state.refused_units.get(launch_id) {
+                return Err(SystemdLaunchUnitBackend::parse_unit_state(&BTreeMap::from([
+                    ("ActiveState", "failed"),
+                    ("ExecMainCode", "1"),
+                    ("ExecMainStatus", "1"),
+                    ("StatusText", status.as_str()),
+                ]))
+                .expect_err("a failed unit"));
+            }
             Ok(state
                 .units
                 .get(launch_id)
@@ -6748,6 +6820,7 @@ printf '[{{"success":true}}]'
                 ));
             }
             state.failed_units.remove(launch_id);
+            state.refused_units.remove(launch_id);
             state
                 .units
                 .insert(launch_id.into(), LaunchUnitState::Completed);
@@ -11372,6 +11445,7 @@ mod launch_settings_lifecycle_tests {
                         kind: LaunchUnitErrorKind::Failed,
                         message: "restart failed".into(),
                         cause: None,
+                        refusal: false,
                     })
                 } else {
                     Ok(())

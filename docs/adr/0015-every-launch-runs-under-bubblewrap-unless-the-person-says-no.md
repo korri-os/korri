@@ -96,3 +96,34 @@ Not tested: the Odin 2 Portal and the Retroid Pocket Mini V2, a launch
 through korrid with bubblewrap on for the Steam engine runner, and Balatro to
 its first frame.
 
+
+## Binds under folders the game user may only pass through, 2026-12-06 (#660)
+
+korrid makes a plan's declared binds itself, inside the namespace, and not
+bubblewrap. bubblewrap 0.12 opens every folder above a bind's target for
+reading (`ensure_newroot_parents_at`, `openat2` with `O_RDONLY`). The game
+user `korri` may only pass through the folders above the account root:
+`/var/lib/korri` is `drwx--x---` with `user:korri:--x`, and `users/` is
+reachable only through the `korri` group. So every declared bind failed
+with `bwrap: Can't mkdir parents for …: Permission denied` (measured on aka
+with `strace`: `EACCES` at `/var/lib/korri`). Korri keeps those
+permissions.
+
+For a plan with binds, bubblewrap gives `korrid bubblewrap-exec`
+`CAP_SYS_ADMIN` and `CAP_SETPCAP` in the namespace's own user namespace
+(`--cap-add`). `bubblewrap-exec` binds each folder with mount(2) by path,
+which needs only search permission. A read-only bind is remounted
+read-only. It then drops every capability, the bounding set and the ambient
+set included, before it asks to start the program. The program starts with
+no capability and `no_new_privs`, as without binds. For that short time
+`bubblewrap-exec`, korrid's own code, holds `CAP_SYS_ADMIN` over the
+namespace's user and mount namespaces only, not over the host. A launch
+without binds gets no capability, as before. When a bind fails, the launch
+fails with `Korri could not bind the runner's folders, so Korri did not
+start the game: <reason>`, through the same channel as a bubblewrap refusal.
+
+Considered: a second user and mount namespace that `bubblewrap-exec` makes
+itself, with no capability from bubblewrap. It worked on aka too, but it adds
+a namespace layer under every game with binds. Mount points in the game's
+private runtime folder, as the old private wrappers had, do not show the
+program its bind at the declared path.

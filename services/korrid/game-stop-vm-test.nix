@@ -27,6 +27,28 @@ let
     cp ${source} $out/plugin.ts
     echo '{"entry":"plugin.ts","sources":["plugin.ts"]}' > $out/manifest.json
   '';
+  # A runner that binds its save location over the folder where its program
+  # saves (ADR 0014), as the Metroid Dread plugin does (#660).
+  bindSource = pkgs.writeText "game-stop-bind-plugin.ts" ''
+    export const name = "game-stop-bind"
+    export const handlers = {
+      "launch.prepare": input => {
+        const save = input.saveRoot + "/save"
+        return {
+          command: input.program, args: ["-c", input.contentPath],
+          env: { KORRI_TEST_TOKEN: "secret-token-660" },
+          directories: [save],
+          saveLocations: [{ key: "save", kind: "save", path: save }],
+          saveBinds: [{ key: "save", path: input.accountRoot + "/game/save" }],
+        }
+      },
+    }
+  '';
+  bindPlugin = pkgs.runCommand "game-stop-bind-plugin" { } ''
+    mkdir -p $out
+    cp ${bindSource} $out/plugin.ts
+    echo '{"entry":"plugin.ts","sources":["plugin.ts"]}' > $out/manifest.json
+  '';
   # A modifier that puts programs before the game and exits 0 whatever the
   # game does. It passes on an empty environment, except a loader preload
   # whose path must not reach the unit's status. Its unshare leaves the
@@ -115,12 +137,12 @@ pkgs.testers.runNixOSTest {
     # that bubblewrap must start under.
     HARDENED = " -p NotifyAccess=all -p NoNewPrivileges=yes -p CapabilityBoundingSet= -p AmbientCapabilities= -p PrivateTmp=yes -p ProtectKernelModules=yes -p ProtectControlGroups=yes -p ProtectProc=invisible -p RestrictSUIDSGID=yes"
 
-    def start(name, script, native=False, temporary=False, unwrapped=False, modifier=False, extra=HARDENED, then=""):
+    def start(name, script, native=False, temporary=False, unwrapped=False, modifier=False, extra=HARDENED, then="", plugin="${plugin}/plugin.ts", account="/home/korri", save_root="/home/korri/saves"):
         request = {
             "runnerId": "@test:game-stop/sh",
             "program": "${pkgs.bash}/bin/sh", "contentPath": script,
-            "accountRoot": "/home/korri", "saveRoot": "/home/korri/saves",
-            "cacheRoot": "/home/korri/cache", "files": {}, "artifacts": {},
+            "accountRoot": account, "saveRoot": save_root,
+            "cacheRoot": account + "/cache", "files": {}, "artifacts": {},
         }
         composition = {"modifiers": []}
         if unwrapped:
@@ -132,7 +154,7 @@ pkgs.testers.runNixOSTest {
         if temporary:
             request["overrides"] = {"settings": {"video": {"render-scale": 4}}}
             composition["persistent"] = {"settings": {}, "modifiers": []}
-        args = ["${plugin}/plugin.ts", json.dumps(request), json.dumps(composition)]
+        args = [plugin, json.dumps(request), json.dumps(composition)]
         prepared = machine.succeed(shlex.join(["${korrid}/bin/korrid", "plugin-prepare", *args, "fixture"]))
         machine.succeed(unit(name, extra=extra) + " " + shlex.join(["${korrid}/bin/korrid", "plugin-launch", *args, prepared]) + then)
         return prepared
@@ -289,6 +311,66 @@ pkgs.testers.runNixOSTest {
         assert status.startswith("plugin-launch: bubblewrap cannot start, so Korri did not start the game: bwrap: "), status
         machine.fail("test -e /home/korri/refused-ran")
         machine.succeed("systemctl reset-failed refused")
+
+    # Production's permission shape (#660). The game user korri may only pass
+    # through the storage root, which another user owns (/var/lib/korri is
+    # drwx--x--- korrid:korrid with user:korri:--x), and reaches users/ only
+    # through its group (drwxrws--- korrid:korri). bubblewrap 0.12 opens every
+    # folder above a bind's target for reading, so it could not bind there.
+    machine.succeed(
+        "mkdir -p /srv/shape/korri/users/acct/saves/game/save /srv/shape/korri/users/acct/game "
+        "/srv/shape/korri/users/secret-token-660/saves/game /srv/shape/korri/users/secret-token-660/game; "
+        "chown korrid:korrid /srv/shape/korri; chmod 0700 /srv/shape/korri; "
+        "${pkgs.acl.bin}/bin/setfacl -m u:korri:--x /srv/shape/korri; "
+        "chown -R korrid:korri /srv/shape/korri/users; "
+        "find /srv/shape/korri/users -type d -exec chmod 2770 {} +; "
+        "chown root:root /srv/shape/korri/users/secret-token-660/game; chmod 0755 /srv/shape/korri/users/secret-token-660/game; "
+        "printf saved > /srv/shape/korri/users/acct/saves/game/save/marker; "
+        "chown korri:korri /srv/shape/korri/users/acct/saves/game/save/marker"
+    )
+    machine.fail("runuser -u korri -- ls /srv/shape/korri")
+    machine.succeed("runuser -u korri -- ls /srv/shape/korri/users/acct")
+    ACCOUNT = "/srv/shape/korri/users/acct"
+
+    with subtest("a save bind reaches the program at its declared path under production's permissions"):
+        target = ACCOUNT + "/game/save"
+        script = (
+            f"${pkgs.coreutils}/bin/cat {target}/marker > /home/korri/bind-marker; "
+            f"printf written > {target}/from-game; "
+            "${pkgs.gnugrep}/bin/grep -E '^(CapInh|CapPrm|CapEff|CapBnd|CapAmb|NoNewPrivs):' /proc/self/status > /home/korri/bind-status"
+        )
+        prepared = json.loads(start("bound", script, plugin="${bindPlugin}/plugin.ts", account=ACCOUNT, save_root=ACCOUNT + "/saves/game"))
+        machine.wait_until_succeeds("test \"$(systemctl show bound -p ActiveState --value)\" != active", timeout=30)
+        status = machine.succeed("systemctl show bound -p ExecMainStatus -p StatusText").strip()
+        print(f"bound: {status}")
+        assert machine.succeed("systemctl show bound -p ExecMainStatus --value").strip() == "0", status
+        assert machine.succeed("cat /home/korri/bind-marker") == "saved"
+        # The program wrote into the save location, through the bind.
+        assert machine.succeed(f"cat {ACCOUNT}/saves/game/save/from-game") == "written"
+        # The bind lived only in the launch's mount namespace.
+        machine.fail(f"test -e {target}/marker")
+        machine.fail(f"test -e {target}/from-game")
+        # The program starts with no capability and no way to gain one.
+        caps = dict(line.split(":\t") for line in machine.succeed("cat /home/korri/bind-status").strip().splitlines())
+        print(f"bound program: {caps}")
+        for name in ("CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb"):
+            assert caps[name] == "0000000000000000", caps
+        assert caps["NoNewPrivs"] == "1", caps
+        # Only bubblewrap-exec, before it drops them, holds these.
+        assert "--cap-add" in prepared["plan"]["args"], prepared["plan"]
+
+    with subtest("a bind korrid cannot make fails the launch with its reason, redacted"):
+        account = "/srv/shape/korri/users/secret-token-660"
+        start("unbound", "${pkgs.coreutils}/bin/touch /home/korri/unbound-ran", plugin="${bindPlugin}/plugin.ts", account=account, save_root=account + "/saves/game")
+        machine.wait_until_succeeds("test \"$(systemctl show unbound -p ActiveState --value)\" = failed", timeout=30)
+        status = machine.succeed("systemctl show unbound -p StatusText --value").strip()
+        print(f"unbound: {status}")
+        assert status.startswith("plugin-launch: Korri could not bind the runner's folders, so Korri did not start the game: "), status
+        assert "Permission denied" in status and "[redacted]" in status, status
+        assert "secret-token-660" not in status, status
+        assert machine.succeed("systemctl show unbound -p ExecMainStatus --value").strip() == "1"
+        machine.fail("test -e /home/korri/unbound-ran")
+        machine.succeed("systemctl reset-failed unbound")
 
     with subtest("a stop while bubblewrap starts reaches the game or ends the launch before it"):
         # systemd sends SIGTERM once, to the processes that exist then. Stop

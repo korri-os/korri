@@ -9,8 +9,16 @@
 //! The wrapped argv is
 //!
 //! ```text
-//! korrid bubblewrap-enter BWRAP --dev-bind / / BINDS... -- korrid bubblewrap-exec -- PROGRAM ARGS...
+//! korrid bubblewrap-enter BWRAP --dev-bind / / [CAPS...] -- korrid bubblewrap-exec BINDS... -- PROGRAM ARGS...
 //! ```
+//!
+//! A plan with binds gives `bubblewrap-exec` CAP_SYS_ADMIN and CAP_SETPCAP
+//! in the namespace's own user namespace (`CAPS`). `bubblewrap-exec` makes
+//! the binds with mount(2), then drops every capability, including from the
+//! bounding set, before the program starts. bubblewrap cannot make them:
+//! it opens every folder above a bind's target for reading, and the game
+//! user may only pass through the folders above the account root (#660).
+//! The program starts with no capability, as without binds.
 //!
 //! A modifier may put programs before this argv. It may not change or drop
 //! it: korrid refuses a composition whose argv does not end with it.
@@ -107,6 +115,14 @@ pub fn mount_view() -> Vec<String> {
     ["--dev-bind", "/", "/"].map(String::from).to_vec()
 }
 
+/// What `bubblewrap-exec` needs, in the namespace's user namespace only, to
+/// make a plan's binds and then drop them and every other capability.
+fn bind_capabilities() -> Vec<String> {
+    ["--cap-add", "CAP_SYS_ADMIN", "--cap-add", "CAP_SETPCAP"]
+        .map(String::from)
+        .to_vec()
+}
+
 fn unavailable(reason: impl std::fmt::Display) -> String {
     format!("bubblewrap is not available, so Korri did not start the game: {reason}")
 }
@@ -162,8 +178,12 @@ pub fn wrap_command(command: &[String], korrid: &str) -> Result<Vec<String>, Str
 fn wrapped_argv(korrid: &str, bwrap: &str, binds: &[String], argv: &[String]) -> Vec<String> {
     let mut wrapped = vec![korrid.to_owned(), ENTER.to_owned(), bwrap.to_owned()];
     wrapped.extend(mount_view());
+    if !binds.is_empty() {
+        wrapped.extend(bind_capabilities());
+    }
+    wrapped.extend(["--".into(), korrid.into(), EXEC.into()]);
     wrapped.extend_from_slice(binds);
-    wrapped.extend(["--".into(), korrid.into(), EXEC.into(), "--".into()]);
+    wrapped.push("--".into());
     wrapped.extend_from_slice(argv);
     wrapped
 }
@@ -171,16 +191,14 @@ fn wrapped_argv(korrid: &str, bwrap: &str, binds: &[String], argv: &[String]) ->
 /// Whether `argv` ends with the wrapped `runner_argv` and its `binds`: the
 /// runner under this korrid's bubblewrap, with only programs before it.
 pub(crate) fn holds(argv: &[String], runner_argv: &[String], binds: &[String]) -> bool {
-    let Some(start) = argv
-        .len()
-        .checked_sub(runner_argv.len() + binds.len() + mount_view().len() + 7)
-    else {
-        return false;
-    };
-    let tail = &argv[start..];
     let Ok(bwrap) = program() else {
         return false;
     };
+    let length = wrapped_argv("", bwrap, binds, runner_argv).len();
+    let Some(start) = argv.len().checked_sub(length) else {
+        return false;
+    };
+    let tail = &argv[start..];
     let korrid = &tail[0];
     Path::new(korrid).is_absolute()
         && tail == wrapped_argv(korrid, bwrap, binds, runner_argv).as_slice()
@@ -852,6 +870,11 @@ impl Watch {
     }
 
     fn outcome(self) -> Result<i32, String> {
+        // bubblewrap-exec's own reason: a bind it could not make, or a
+        // program that could not start.
+        if let Some(failure) = self.exec_failure {
+            return Err(failure);
+        }
         let status = self.status.unwrap_or(1);
         if !self.asked {
             let reason = reason_text(&self.reason);
@@ -861,22 +884,100 @@ impl Watch {
                 reason
             }));
         }
-        if let Some(failure) = self.exec_failure {
-            return Err(failure);
-        }
         Ok(status)
     }
 }
 
-/// `korrid bubblewrap-exec -- PROGRAM ARGS...`, inside the namespace: ask
-/// `bubblewrap-enter` whether to start, then start the program with the
-/// default SIGTERM and an empty signal mask (std's exec keeps the mask). Returns the exit status for this
-/// process only when the program does not start.
+/// One bind for `bubblewrap-exec` to make.
+struct Bind<'a> {
+    source: &'a OsStr,
+    target: &'a OsStr,
+    read_only: bool,
+}
+
+fn utf8(path: &OsStr) -> Result<&str, String> {
+    path.to_str()
+        .ok_or_else(|| "a bind's paths must be UTF-8".to_owned())
+}
+
+/// Make the binds, then drop every capability, also from the bounding set,
+/// so the program starts with none, as without binds.
+fn bind_and_drop(binds: &[Bind]) -> Result<(), String> {
+    for bind in binds {
+        super::binds::mount(utf8(bind.source)?, utf8(bind.target)?, bind.read_only)?;
+    }
+    drop_capabilities()
+}
+
+fn drop_capabilities() -> Result<(), String> {
+    let failed = |what: &str| format!("cannot drop {what}: {}", std::io::Error::last_os_error());
+    // CAP_SETPCAP drops the others from the bounding set, so it goes last.
+    let last = std::fs::read_to_string("/proc/sys/kernel/cap_last_cap")
+        .ok()
+        .and_then(|text| text.trim().parse::<libc::c_ulong>().ok())
+        .unwrap_or(63);
+    // CAP_SETPCAP, linux/capability.h.
+    let setpcap: libc::c_ulong = 8;
+    for capability in (0..=last).filter(|c| *c != setpcap).chain([setpcap]) {
+        if unsafe { libc::prctl(libc::PR_CAPBSET_DROP, capability, 0, 0, 0) } != 0 {
+            return Err(failed("the capability bounding set"));
+        }
+    }
+    if unsafe { libc::prctl(libc::PR_CAP_AMBIENT, libc::PR_CAP_AMBIENT_CLEAR_ALL, 0, 0, 0) } != 0 {
+        return Err(failed("the ambient capabilities"));
+    }
+    #[repr(C)]
+    struct Header {
+        version: u32,
+        pid: libc::c_int,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct Data {
+        effective: u32,
+        permitted: u32,
+        inheritable: u32,
+    }
+    // _LINUX_CAPABILITY_VERSION_3: two 32-bit words of each set.
+    let header = Header {
+        version: 0x2008_0522,
+        pid: 0,
+    };
+    let data = [Data::default(); 2];
+    if unsafe { libc::syscall(libc::SYS_capset, &header, data.as_ptr()) } != 0 {
+        return Err(failed("the capabilities"));
+    }
+    Ok(())
+}
+
+/// `korrid bubblewrap-exec [--bind|--ro-bind SOURCE TARGET]... -- PROGRAM
+/// ARGS...`, inside the namespace: make the plan's binds and drop every
+/// capability, ask `bubblewrap-enter` whether to start, then start the
+/// program with the default SIGTERM and an empty signal mask (std's exec
+/// keeps the mask). Returns the exit status for this process only when the
+/// program does not start.
 pub fn exec(arguments: &[OsString]) -> i32 {
     let usage = || {
-        eprintln!("korrid {EXEC}: usage: korrid {EXEC} -- PROGRAM ARGS...");
+        eprintln!(
+            "korrid {EXEC}: usage: korrid {EXEC} [--bind|--ro-bind SOURCE TARGET]... -- PROGRAM ARGS..."
+        );
         127
     };
+    let mut binds = Vec::new();
+    let mut arguments = arguments;
+    while let [flag, source, target, rest @ ..] = arguments {
+        let read_only = match flag.to_str() {
+            Some(super::binds::WRITABLE) => false,
+            Some(super::binds::READ_ONLY) => true,
+            _ => break,
+        };
+        binds.push(Bind {
+            source,
+            target,
+            read_only,
+        });
+        arguments = rest;
+    }
     let [separator, program, rest @ ..] = arguments else {
         return usage();
     };
@@ -907,6 +1008,16 @@ pub fn exec(arguments: &[OsString]) -> i32 {
         return 127;
     }
     let mut stream = unsafe { UnixStream::from_raw_fd(socket) };
+    if !binds.is_empty() {
+        if let Err(reason) = bind_and_drop(&binds) {
+            let failure = format!(
+                "Korri could not bind the runner's folders, so Korri did not start the game: {reason}"
+            );
+            let _ = stream.write_all(format!("failed {failure}\n").as_bytes());
+            eprintln!("korrid {EXEC}: {failure}");
+            return 127;
+        }
+    }
     let mut answer = String::new();
     let asked = stream.write_all(b"ready\n").is_ok()
         && std::io::BufRead::read_line(&mut std::io::BufReader::new(&stream), &mut answer).is_ok();
@@ -947,7 +1058,14 @@ pub fn exec(arguments: &[OsString]) -> i32 {
 #[cfg(test)]
 pub(crate) fn runner_args(plan: &PluginLaunchOutput) -> &[String] {
     match plan.args.iter().position(|arg| arg == EXEC) {
-        Some(exec) => &plan.args[exec + 3..],
+        Some(exec) => {
+            let separator = plan.args[exec..]
+                .iter()
+                .position(|arg| arg == "--")
+                .expect("a wrapped argv separates the program");
+            // After the separator: the program, then its arguments.
+            &plan.args[exec + separator + 2..]
+        }
         None => &plan.args,
     }
 }
@@ -1022,6 +1140,48 @@ mod tests {
         assert_eq!(wrapped.env, original.env);
         assert_eq!(wrapped.env_unset, original.env_unset);
         assert_eq!(wrapped.cwd, original.cwd);
+    }
+
+    #[test]
+    fn binds_go_to_bubblewrap_exec_with_the_capabilities_it_needs_for_them() {
+        let mut bound = plan("/bin/game", &["a"]);
+        bound.save_locations = vec![crate::saves::types::SaveLocation {
+            key: "save".into(),
+            kind: crate::saves::types::SaveKind::Save,
+            path: "/saves/save".into(),
+        }];
+        bound.save_binds = vec![super::super::binds::SaveBind {
+            key: "save".into(),
+            path: "/games/save".into(),
+        }];
+        wrap_with(&mut bound, "/k/korrid", "/b/bwrap");
+        assert_eq!(
+            bound.args,
+            [
+                "bubblewrap-enter",
+                "/b/bwrap",
+                "--dev-bind",
+                "/",
+                "/",
+                "--cap-add",
+                "CAP_SYS_ADMIN",
+                "--cap-add",
+                "CAP_SETPCAP",
+                "--",
+                "/k/korrid",
+                "bubblewrap-exec",
+                "--bind",
+                "/saves/save",
+                "/games/save",
+                "--",
+                "/bin/game",
+                "a",
+            ]
+        );
+        assert_eq!(runner_args(&bound), ["a"]);
+        // Outside bubblewrap-enter nothing is bound and nothing starts.
+        let arguments: Vec<OsString> = bound.args[12..].iter().map(OsString::from).collect();
+        assert_eq!(exec(&arguments), 127);
     }
 
     #[test]

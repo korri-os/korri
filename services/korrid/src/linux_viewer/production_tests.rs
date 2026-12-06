@@ -266,6 +266,7 @@ impl LaunchUnitBackend for ViewerUnits {
                 kind: crate::host::LaunchUnitErrorKind::UnitFailed,
                 message: "viewer exited with status 1".into(),
                 cause: None,
+                refusal: false,
             });
         }
         if self
