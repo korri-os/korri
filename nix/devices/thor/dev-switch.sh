@@ -1,0 +1,242 @@
+#!/usr/bin/env bash
+# Fast development loop for Thor OS-layer changes (NixOS settings and systemd
+# units). See "Fast development loop" in nix/devices/thor/README.md.
+#
+#   nix run .#thor-dev-switch -- [--host THOR] [--boot] [--dry-run]
+#
+# 1. Build the Thor toplevel in a builder's store (yari, else fuji). Zao only
+#    evaluates.
+# 2. Sign the closure in that store with this machine's cache key, the key the
+#    Thor already trusts (nix/cache/identity.nix). The key never leaves zao.
+# 3. Copy the closure from the builder to the Thor.
+# 4. Set the system profile and run switch-to-configuration (switch, or boot
+#    with --boot), as in "Manually update the internal system".
+#
+# It writes only the Thor's system profiles and, through
+# switch-to-configuration, the ESP's boot entries. It never writes the GPT, a
+# firmware partition, a raw block device or EFI variables, and never installs
+# a bootloader.
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: nix run .#thor-dev-switch -- [--host THOR] [--boot] [--dry-run]
+
+  --host THOR  Thor address for ssh-ng://root@THOR (default 10.42.8.1, the
+               USB gadget address in nix/devices/thor/hardware.nix).
+  --boot       Install the new generation for the next boot only, then
+               reboot by hand. Needed when the kernel, initrd, modules,
+               firmware, DTBs or kernel parameters change.
+  --dry-run    Build and sign, then print what would be copied and how
+               activation would run. Contacts nothing but the builder.
+
+Environment:
+  KORRI_THOR_BUILDERS     builders to try in order (default "simon@yari simon@fuji")
+  KORRI_CACHE_SECRET_KEY  signing key (default ~/.config/korri/cache-key.secret)
+EOF
+}
+
+host=10.42.8.1
+mode=switch
+dry_run=0
+while (($#)); do
+  case "$1" in
+    --host)
+      [[ $# -ge 2 && -n "$2" ]] || { echo "--host needs a value" >&2; exit 2; }
+      host="$2"
+      shift 2
+      ;;
+    --host=*) host="${1#--host=}"; shift ;;
+    --boot) mode=boot; shift ;;
+    --dry-run) dry_run=1; shift ;;
+    -h | --help) usage; exit 0 ;;
+    *) echo "unknown argument: $1" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
+key_file="${KORRI_CACHE_SECRET_KEY:-$HOME/.config/korri/cache-key.secret}"
+read -r -a builders <<<"${KORRI_THOR_BUILDERS:-simon@yari simon@fuji}"
+attr="nixosConfigurations.thor.config.system.build.toplevel"
+thor_ssh=(ssh -o BatchMode=yes -o ConnectTimeout=10 "root@$host")
+
+run_start=$(date +%s.%N)
+step_start=$run_start
+step() {
+  step_start=$(date +%s.%N)
+  printf '\n==> %s\n' "$*"
+}
+since() { awk -v a="$1" -v b="$(date +%s.%N)" 'BEGIN { printf "%.1f", b - a }'; }
+step_done() { echo "    $1: $(since "$step_start") s"; }
+
+[[ -r "$key_file" ]] || { echo "signing key not readable: $key_file" >&2; exit 1; }
+
+# --- 1. pick a builder and build -------------------------------------------
+step "Choose a builder"
+builder=""
+for candidate in "${builders[@]}"; do
+  if ssh -o BatchMode=yes -o ConnectTimeout=5 "$candidate" true 2>/dev/null; then
+    builder="$candidate"
+    break
+  fi
+  echo "    $candidate unreachable"
+done
+[[ -n "$builder" ]] || { echo "no builder reachable: ${builders[*]}" >&2; exit 1; }
+store="ssh-ng://$builder"
+echo "    builder: $builder"
+step_done "choose"
+
+step "Build $attr in $store"
+system=$(nix build --eval-store auto --store "$store" --no-link --print-out-paths \
+  "$KORRI_ROOT#$attr")
+[[ "$system" == /nix/store/* ]] || { echo "unexpected build result: $system" >&2; exit 1; }
+echo "    $system"
+# Keep the closure on the builder until delivery completes.
+ssh -o BatchMode=yes "$builder" \
+  "mkdir -p .cache/korri && nix-store --realise --add-root .cache/korri/thor-dev-switch-system $system >/dev/null"
+step_done "build"
+
+# --- 2. sign -----------------------------------------------------------------
+step "Sign the closure in $store with $(cut -d: -f1 "$key_file")"
+nix store sign --store "$store" --key-file "$key_file" --recursive "$system"
+step_done "sign"
+
+# Boot-only parts of the new system, read on the builder. A live switch
+# cannot load a new kernel, initrd, module tree, firmware, DTB or command line.
+boot_links=(kernel initrd kernel-modules firmware dtbs kernel-params)
+# Prints NAME=VALUE for each boot part of the system given as $1: the store
+# path a link points to, the content of a plain file (kernel-params), or
+# "missing".
+read_links='root=$1; shift; for l in "$@"; do p=$root/$l; if [ -L "$p" ]; then v=$(readlink -f "$p"); elif [ -f "$p" ]; then v=$(cat "$p"); else v=missing; fi; printf "%s=%s\n" "$l" "$v"; done'
+new_boot=$(ssh -o BatchMode=yes "$builder" bash -s -- "$system" "${boot_links[@]}" <<<"$read_links")
+new_bundle=$(ssh -o BatchMode=yes "$builder" "cat $system/etc/systemd/system/korri-bundle-selector.service" 2>/dev/null \
+  | sed -n 's/^Environment="\{0,1\}KORRI_BUNDLE_INITIAL_PACKAGE=\([^" ]*\).*/\1/p' || true)
+
+closure_line=$(nix path-info --store "$store" --closure-size --human-readable "$system" | awk '{print $2 $3}')
+closure_count=$(nix path-info --store "$store" --recursive "$system" | wc -l)
+
+activate_cmds() {
+  cat <<EOF
+    nix-env -p /nix/var/nix/profiles/system-thor-previous --set \$(readlink -f /run/current-system)
+    nix-env -p /nix/var/nix/profiles/system --set $system
+    env -u NIXOS_INSTALL_BOOTLOADER -u NIXOS_INSTALL_GRUB $system/bin/switch-to-configuration $1
+EOF
+}
+
+if ((dry_run)); then
+  step "Dry run: nothing sent to root@$host"
+  echo "    closure: $closure_count paths, $closure_line on the builder; paths already on the Thor are skipped"
+  echo "    copy:    nix copy --from $store --to ssh-ng://root@$host $system"
+  echo "    check:   live switch only if these match /run/current-system on the Thor:"
+  while IFS= read -r line; do echo "             $line"; done <<<"$new_boot"
+  echo "    activate ($mode):"
+  activate_cmds "$mode"
+  if [[ -n "$new_bundle" ]]; then
+    echo "    bundle:  if /nix/var/nix/gcroots/korri-bundle/active is not $new_bundle,"
+    echo "             korri-bundle-select switch $new_bundle (after the switch, or after the reboot with --boot)"
+  fi
+  echo; echo "Total: $(since "$run_start") s"
+  exit 0
+fi
+
+# --- 3. read-only checks on the Thor (README: before copying anything) -------
+step "Check the Thor at $host (read-only)"
+thor_checks=$(cat <<'EOF'
+set -u
+model=$(tr -d '\0' </proc/device-tree/model)
+echo "model=$model"
+echo "boot=$(findmnt -n -o SOURCE,FSTYPE --mountpoint /boot) $(blkid -p -s LABEL -o value /dev/sda17)"
+echo "root=$(findmnt -n -o SOURCE,FSTYPE --mountpoint /) $(blkid -p -s LABEL -o value /dev/sda18)"
+# Every block device carrying a THOR_* label; only sda17 and sda18 may.
+echo "labels=$(lsblk -rn -o NAME,LABEL | awk '$2 ~ /^THOR_/ {print $1}' | sort | tr '\n' ' ')"
+echo "current=$(readlink -f /run/current-system)"
+echo "bundle=$(readlink -f /nix/var/nix/gcroots/korri-bundle/active 2>/dev/null || true)"
+EOF
+)
+# The boot links last: read_links shifts the arguments.
+thor_state=$("${thor_ssh[@]}" bash -s -- /run/current-system "${boot_links[@]}" \
+  <<<"$thor_checks"$'\n'"$read_links")
+field() { sed -n "s/^$1=//p" <<<"$thor_state"; }
+fail=()
+[[ "$(field model)" == "AYN Thor" ]] || fail+=("model is '$(field model)', not 'AYN Thor'")
+[[ "$(field boot)" == "/dev/sda17 vfat THOR_ESP" ]] || fail+=("/boot is '$(field boot)'")
+[[ "$(field root)" == "/dev/sda18 ext4 THOR_ROOT" ]] || fail+=("/ is '$(field root)'")
+[[ "$(field labels)" == "sda17 sda18 " ]] || fail+=("THOR_* labels on: $(field labels)")
+if ((${#fail[@]})); then
+  printf '    refuse: %s\n' "${fail[@]}" >&2
+  echo "    See \"Manually update the internal system\" in nix/devices/thor/README.md." >&2
+  exit 1
+fi
+current=$(field current)
+echo "    running: $current"
+if [[ "$mode" == switch ]]; then
+  differ=()
+  for l in "${boot_links[@]}"; do
+    new=$(sed -n "s/^$l=//p" <<<"$new_boot")
+    [[ "$new" == "$(field "$l")" ]] || differ+=("$l")
+  done
+  if ((${#differ[@]})); then
+    echo "    refuse live switch: ${differ[*]} differ from the running system." >&2
+    echo "    Run again with --boot, then reboot." >&2
+    exit 1
+  fi
+  echo "    kernel, initrd, modules, firmware, DTBs and kernel parameters unchanged"
+fi
+step_done "check"
+
+# --- 4. copy -------------------------------------------------------------------
+step "Copy $closure_count paths ($closure_line) from $store to ssh-ng://root@$host"
+nix copy --from "$store" --to "ssh-ng://root@$host" "$system"
+step_done "copy"
+
+# --- 5. activate -------------------------------------------------------------
+step "switch-to-configuration $mode"
+if [[ "$current" == "$system" ]]; then
+  echo "    the Thor already runs $system; nothing to activate"
+  step_done "activate"
+  echo; echo "Total: $(since "$run_start") s"
+  exit 0
+fi
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+set +e
+"${thor_ssh[@]}" bash -s -- "$current" "$system" "$mode" <<'EOF' 2>&1 | tee "$log"
+set -eu
+old=$1 new=$2 action=$3
+nix-env -p /nix/var/nix/profiles/system-thor-previous --set "$old"
+nix-env -p /nix/var/nix/profiles/system --set "$new"
+env -u NIXOS_INSTALL_BOOTLOADER -u NIXOS_INSTALL_GRUB "$new/bin/switch-to-configuration" "$action"
+EOF
+status=${PIPESTATUS[0]}
+set -e
+step_done "activate"
+if [[ "$mode" == switch ]]; then
+  echo
+  echo "What changed (from switch-to-configuration):"
+  grep -E '^(stopping|starting|restarting|reloading) the following (user )?units|^the following new units were started' "$log" \
+    | sed 's/^/    /' || echo "    no unit was stopped, started, restarted or reloaded"
+fi
+if ((status != 0)); then
+  echo "switch-to-configuration $mode failed with status $status." >&2
+  echo "Roll back: set the system profile to $current and run its switch-to-configuration boot (README)." >&2
+  exit "$status"
+fi
+
+# A new generation does not select its own Korri bundle (README).
+bundle_cmd="/run/current-system/sw/bin/korri-bundle-select switch $new_bundle /run/current-system/sw/bin/systemctl"
+if [[ -n "$new_bundle" && "$new_bundle" != "$(field bundle)" ]]; then
+  if [[ "$mode" == switch ]]; then
+    step "Select the new Korri bundle"
+    "${thor_ssh[@]}" "test -e $new_bundle && $bundle_cmd"
+    step_done "bundle"
+  else
+    echo
+    echo "After the reboot, select the new Korri bundle:"
+    echo "    ssh root@$host $bundle_cmd"
+  fi
+fi
+
+if [[ "$mode" == boot ]]; then
+  echo
+  echo "Installed for the next boot. Reboot the Thor to run it: ssh root@$host systemctl reboot"
+fi
+echo; echo "Total: $(since "$run_start") s"

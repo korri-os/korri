@@ -579,6 +579,21 @@ let
       '';
     };
 
+    thor-dev-switch = {
+      description = "Build the Thor system on yari (else fuji), sign it there, copy it to the Thor and switch live (--boot for kernel or firmware changes).";
+      usageSuffix = " -- [--host THOR] [--boot] [--dry-run]";
+      runtimeInputs = [
+        pkgs.nix
+        pkgs.openssh
+        pkgs.gawk
+        pkgs.gnused
+        pkgs.gnugrep
+      ];
+      script = ''
+        exec bash "$KORRI_ROOT/nix/devices/thor/dev-switch.sh" "$@"
+      '';
+    };
+
     device-image-dist = {
       description = "Build a pinned SD image from a clean checkout and stage its checksum and source revision.";
       usageSuffix = " -- <flake-package> <output-directory>";
