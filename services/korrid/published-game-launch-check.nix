@@ -26,6 +26,9 @@ korridPackage.overrideAttrs (old: {
   '';
   postInstall = "";
   KORRI_PUBLISHED_MGBA = published.korri-plugin-mgba;
+  # The korrid package itself is a build only (doCheck = false); this check
+  # is its checkPhase.
+  doCheck = true;
   checkPhase = ''
     runHook preCheck
     cargo test --release --locked --offline --test published_game_launch \
