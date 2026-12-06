@@ -71,3 +71,16 @@ the game library file?"
 - **Fixed-path saves keep their plugin** until binds are designed again
   (#662). The first pilot is The Legend of Zelda: Link's Awakening
   (Switch), whose save folder is passed as an argument.
+- **A program may be a launcher.** Link's Awakening's entry starts its
+  existing launcher, which keeps real checks that Korri does not make (the
+  runtime matches the prepared game library; no symlinks in its save and
+  state folders).
+- **An entry refers only to what plugins get.** Its arguments, environment
+  and working folder may use `{contentPath}`, `{accountRoot}`, `{saveRoot}`,
+  `{cacheRoot}` and the entry's own save locations by name. Korri checks
+  every resulting path as it checks plugin output.
+- **One first-party runner plugin, `@korri:native`, turns an entry into a
+  launch.** It is signed and approved like any plugin. korrid gives it the
+  release's entry; the plugin returns the launch plan.
+- **ICO is the second pilot** and proves a settings map, on its plain
+  `.ini` file.
