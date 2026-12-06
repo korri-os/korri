@@ -219,6 +219,13 @@ repositories, and no Korri client ships an outside repository address.
   The host owns facts, effects, and input delivery; the surface owns every
   pixel, including how it presents data Korri does not have. Keep the treaty
   small enough that a surface could ship from another repository unchanged.
+- Design a surface once, as panes, never per screen count (owner, 2026-12-06;
+  ADR 0086). A surface never knows how many displays a device has. It
+  declares panes; korrid places them on one display or several. Each pane's
+  layout is a pure function of its window's size, one focus crosses all
+  panes, and the same pages serve one screen and two. Do not design a
+  single-screen experience and a dual-screen experience, and do not keep two
+  pages that show the same game in two layouts.
 - Surfaces own focus. A package keeps its own focus in its state and moves it
   in `update` on `Pressed { button }` messages (contract sections 2 and 3.2);
   the shell has no focus model. The host's job ends at turning devices into
