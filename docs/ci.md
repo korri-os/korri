@@ -29,7 +29,7 @@ contain these validation scripts. No source values are fetched from a publisher.
 
 Manual runs can use the same source SHA with `full` and `probe`, for example
 `probe_paths=["services/korrid/src/surface/settings_model.rs"]`. Other useful
-probes are `docs/agents/domain.md`, `clients/shell/packages/pico/src/pico-font-preference.ts`,
+probes are `docs/agents/domain.md`, `clients/shell/packages/velvet/src/update.ts`,
 `services/korrid/src/main.rs`, `contracts/generated/korrid.ts`,
 `nix/devices/thor/sm8550/kernel/default.nix`, and `flake.lock`.
 Host timing runs do not cancel each other. New automatic Host runs cancel older
@@ -59,13 +59,12 @@ selection elapsed time, including any bounded fetch; checkout and selector-test
 time remain separate steps in the hosted job timings.
 
 Shell and surface package code under `clients/shell/` selects the `shell` lane,
-and Pico paths also select `pico`, and Velvet paths (its package and
-`clients/shell/tests/velvet_package.rs`) `velvet`, without korrid compilation. The separate Python `parity`
-lane runs only when one of the five producer files read by
+and Velvet paths (its package and `clients/shell/tests/velvet_package.rs`) also
+select `velvet`, without korrid compilation. The separate Python `parity`
+lane runs only when one of the four producer files read by
 `clients/cli/tests/parity.py` changes, or the parity guard itself changes. Those
 files are korrid's `surface/settings_model.rs`, `surface/plugins.rs` and
-`surface/launch_model.rs`, Pico's `pico-font-preference.ts` and Zone's
-`logic.ts`. Unknown surface or package inputs select all lanes within the requested profile; there is no
+`surface/launch_model.rs`, and Velvet's `src/update.ts`. Unknown surface or package inputs select all lanes within the requested profile; there is no
 blanket frontend-directory skip.
 
 Ordinary affected/PR runs intentionally use Inputd's **fast profile**: Rust/core,
@@ -103,7 +102,7 @@ consumers. New documentation is unknown until reviewed, not silently skipped.
 | `korrid` | `korrid-host-check`: pinned fixture hashes, script setup, all Rust tests, config review, dev binaries, socket-activated signer and real surface host RPC smoke. No individual Rust-test selection. |
 | `inputd` | Affected/probe: `inputd-check -- --fast` retains all Rust/core, wasm, portability and deployment-shell checks. Explicit full/scheduled/`ci-full`: default `inputd-check` also retains all eight module/package/VM gates. |
 | `limitsd` | Existing `limitsd-check`: fmt, clippy, real filesystem/socket tests. |
-| `pico`, `zone`, `velvet` | Their surface package check apps, separate from shell tests. |
+| `velvet` | Its surface package check app, separate from shell tests. The `pico` and `zone` lanes went with their packages (#666). |
 
 The separate, unselected published workflow always runs its existing
 `korri-published-plugins-check`: both signed architecture pins, stability,
@@ -156,22 +155,14 @@ tests kill both owned groups before releasing their modeled lock. Otherwise a
 paused fixture can survive cleanup and overwrite the next attempt's marker.
 A real-process regression checks this cleanup; production code is unchanged.
 
-Zone's check supplies the locked `NIX_PATH` to its existing Nix-shebang font
-builder. It does not require a runner channel. Builder failures include stderr;
-the deterministic TrueType/WOFF2 byte comparisons and timeouts are unchanged.
-A focused native-builder replay, including Zone typecheck and lint, is:
+Zone's and Pico's checks went with their packages (#666). The records below
+that name them are history.
 
-```sh
-NIX_PATH= nix run .#zone-check -- --test-name-pattern contrast
-```
-
-Without Bun test arguments, the normal Zone lane still runs every Zone test.
-
-Pico and Zone also declare `pkgs.nodejs` from the locked Nix package set. Bun
-runs the suites, but their architecture tests execute the real
-`node_modules/.bin/oxlint` launcher, whose shebang is `/usr/bin/env node`.
-Bun alone does not supply that executable. The CI contract test guards both
-runtime declarations. No architecture assertion, test deadline, or workflow
+Velvet's check declares `pkgs.nodejs` from the locked Nix package set, as
+Pico's and Zone's did. Bun runs the suites, but an architecture test can
+execute a real `node_modules/.bin` launcher whose shebang is
+`/usr/bin/env node`. Bun alone does not supply that executable. The CI
+contract test guards the runtime declaration. No architecture assertion, test deadline, or workflow
 budget changes. This fixes missing Node, not the separate intermittent
 five-second linter failure.
 

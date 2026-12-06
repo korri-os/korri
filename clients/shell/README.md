@@ -49,10 +49,11 @@ A device installed after this change needs no migration.
 
 ## Package
 
-Zone's package (`packages/zone`, its README) is built from TypeScript:
-`bun install && bun run zone:build` here (`package.json`); its gates run
-with `bun test packages/zone/test`, and `tests/zone_package.rs` draws its
-previews and walks its focus at five sizes.
+Velvet (`packages/velvet`, its README) is the only surface package since
+#666; Pico and Zone went then (tag `pico-zone-final`). It is built from
+TypeScript: `bun install && bun run velvet:build` here (`package.json`); its
+checks run with `nix run .#velvet-check`, and `tests/velvet_package.rs` draws
+its previews and walks its focus at five sizes.
 
 `globalThis.surface = { panes?, arrangement?, preferences, init, update, view, overlay? }`.
 ADR 0086: `panes` names two panes, the first for the main display, and
@@ -64,7 +65,7 @@ which panes each window holds, only to a package that declared them. Window
 from `view(state, model, index)`. Its size reaches the logic as
 `Resized { width, height, window: index }`. It is mapped only while the
 `Surface` window is (never with the gameplay overlay). Velvet declares
-`stage` over `floor`; Zone and Pico declare none.
+`stage` over `floor`.
 
 ## Focus plan
 
@@ -214,8 +215,8 @@ the old one is removed.
 
 The shell compiles a package's `main.slint` the first time the package loads
 and keeps the compiled views until it exits; a later switch back creates the
-surface from them. Zone's compile is most of its load: 0.4 s on a workstation,
-2.6 to 3.6 s on the RG353M.
+surface from them. A compile is most of a load: Zone's, before it went, took
+0.4 s on a workstation and 2.6 to 3.6 s on the RG353M.
 
 The shipped binary is Cargo's `dist` profile (`package.nix`): link-time
 optimised in one unit, the Slint compiler optimised for size. Its code is
@@ -243,18 +244,19 @@ Contract amendment A5 (owner, 2026-11-06) decides what happens at run time:
   `performance defect: <id> <call> for <message> took N ms, …` once per
   surface and message type, then at most one summary line per minute
   (`SLOW_LOG_INTERVAL`). The surface keeps running. Each surface's timing
-  tests guard the budget (Zone's in `tests/zone_package.rs`).
+  tests guard the budget (Velvet's in `tests/velvet_package.rs`).
 - A call still running at `STUCK_LIMIT`, a throw, a broken contract (a wrong
   shape, a refused request or view), or the heap limit unloads the surface.
 - After an unload the shell never switches on its own. It shows its own
   notice (`src/notice.rs`, `src/notice.slint`): the surface and the reason in
-  plain words ("Pico stopped responding"), and the actions "Try Pico again"
-  and "Use Zone" (the previous surface, else the first other package). Up and
-  down move the focus, confirm takes the focused action, back takes the other
-  surface; L1+R1 does nothing while the notice waits. With no other package,
-  the notice offers "try again" only. A choice that does not load shows the
-  notice again ("Zone could not start"). `tests/surface_notice.rs` draws the
-  notice at the five sizes and fails if anything is squeezed or clipped.
+  plain words ("Velvet stopped responding"), and the actions "Try Velvet
+  again" and "Use <other>" (the previous surface, else the first other
+  package). Up and down move the focus, confirm takes the focused action,
+  back takes the other surface; L1+R1 does nothing while the notice waits.
+  With no other package, the notice offers "try again" only; Velvet is the
+  only installed package today, so that is what a device shows. A choice that
+  does not load shows the notice again ("Velvet could not start").
+  `tests/surface_notice.rs` draws the notice at the five sizes and fails if anything is squeezed or clipped.
 
 The logic runs on a thread of its own (`src/logic.rs`). Presses, ticks and
 models go to it as calls, one at a time in order; a `Tick` sent while the last
@@ -310,8 +312,7 @@ store has it. Each step prints its time.
   drawn inside the window. Add `--capture` to save successful frames and their
   semantic-button replay paths beside the failure evidence. `--press` starts
   from a state reached through those real semantic buttons, without changing
-  model facts or their order. Pico's tests use
-  both (`packages/pico/README.md`).
+  model facts or their order.
   `overlay PACKAGE --model FILE --backdrops IMG,…` draws the package's
   Overlay with its alpha kept over each picture (a game frame), and over
   black, as a window without alpha shows it.

@@ -47,8 +47,9 @@ Built from a direction that was drawn outside this folder (its mockup holds
 real box art): Velvet, `velvet/DIRECTION.md`, the surface every product device
 opens since 2026-11 (`clients/shell/packages/velvet`).
 
-Built surfaces, for the comparison: Pico (`surfaces/pico`, layered screens with
-cartridges on a shelf) and Boxbuster (`surfaces/boxbuster`, fixed camera spots
+Retired surfaces, for the comparison: Pico (layered screens with cartridges on
+a shelf; its native package went in #666, tag `pico-zone-final`), Zone (its
+direction is in `zone/`; it went with Pico) and Boxbuster (`surfaces/boxbuster`, fixed camera spots
 in a 3D store). A modern-console / streaming direction is planned as a
 from-scratch rebuild of the retired Shift surface; its first mockup was dropped
 (below) and it has not been redrawn.

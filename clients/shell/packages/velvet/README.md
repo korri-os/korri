@@ -1,8 +1,8 @@
 # Velvet (native surface package)
 
 A dark house, lit by the game in front of you. Velvet is the surface every
-Korri product device opens (#424); Pico and Zone stay installed and
-selectable. The owner's decisions are in #423; the direction, its motion
+Korri product device opens (#424), and the only one since Pico and Zone
+went (#666). The owner's decisions are in #423; the direction, its motion
 table and its capability map are in `docs/design/surfaces/velvet/DIRECTION.md`.
 
 ## Fast loop
