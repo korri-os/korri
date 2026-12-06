@@ -2063,14 +2063,15 @@ async fn a_launch_request_reserves_and_starts_the_exact_local_game() {
     .unwrap();
     let mut busy = None;
     for _ in 0..200 {
+        // The start's own Busy: the one that can cancel the exact launch.
         if let SurfaceStatus::Busy {
             kicker,
-            actions,
+            actions: Some(actions),
             game_id,
             ..
         } = hub.model("pico").unwrap().status
         {
-            busy = Some((kicker, actions, game_id));
+            busy = Some((kicker, Some(actions), game_id));
             break;
         }
         tokio::time::sleep(Duration::from_millis(5)).await;
@@ -2574,7 +2575,8 @@ async fn a_starting_launch_marks_cancel_launch_and_running_it_cancels() {
             ..
         } = hub.model("pico").unwrap().status
         {
-            if kicker == "Starting Game 00001…" {
+            // The start's own Busy marks its cancel.
+            if kicker == "Starting Game 00001…" && decline_action_id.is_some() {
                 decline = Some(decline_action_id);
                 break;
             }
