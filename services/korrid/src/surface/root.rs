@@ -3,7 +3,7 @@
 //! from their facts, and performs each `SurfaceRequest` with the same rules
 //! the portal's `SurfaceHost` methods had.
 
-use super::launch_steps::{LaunchPlan, LaunchStep};
+use super::launch_steps::{launch_kicker, LaunchPlan, LaunchStep};
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use korri_surface_treaty::{
@@ -20,7 +20,10 @@ use super::{
     launchables::driver::SessionStartResult,
     launchables::{
         driver::{Launchables, LaunchablesHooks},
-        state::{is_local_catalog_session, Entry, LaunchablesState, Loaded, Phase},
+        state::{
+            is_local_catalog_session, launch_subject_for_game, Entry, LaunchablesState, Loaded,
+            Phase,
+        },
     },
     model::{
         catalog_games, entry_for_id, entry_for_launch_location, game_actions_for_entry,
@@ -400,6 +403,10 @@ pub struct Root {
     launch_plan: std::sync::Mutex<Option<LaunchPlan>>,
     /// The press's plan is being read: a second press waits for it.
     planning: std::sync::atomic::AtomicBool,
+    /// The game of the launch under way through the gates, from the press
+    /// until its plan ends or the person cancels it. Between two steps no
+    /// part owns the status; the launch is still Busy with this game.
+    launching: std::sync::Mutex<Option<AcquisitionGameRef>>,
     presentation: std::sync::Mutex<Presentation>,
     pub launchables: Arc<Launchables>,
     pub network: Arc<NetworkOnboarding>,
@@ -762,6 +769,7 @@ impl Root {
                 korrid: launchables_korrid,
                 launch_plan: std::sync::Mutex::new(None),
                 planning: std::sync::atomic::AtomicBool::new(false),
+                launching: std::sync::Mutex::new(None),
                 presentation: std::sync::Mutex::new(Presentation::Catalog {
                     retained_failure: None,
                 }),
@@ -824,14 +832,18 @@ impl Root {
             return None;
         }
         let runner_id = runner_id?;
-        let surface_id = local_game_ids_by_surface_id(&current)
-            .into_iter()
-            .find(|(_, korrid_id)| *korrid_id == id)
-            .map(|(surface_id, _)| surface_id)
-            .unwrap_or_else(|| id.clone());
-        let title = match entry_for_id(&current, &surface_id) {
-            Some(Entry::Game { game, .. }) => game.title.clone(),
-            _ => id.clone(),
+        // The chooser speaks korrid ids. The launch names the game as the
+        // start will: by the entry that presents its local catalog copy,
+        // which may be a local record (`local-game:`), and by its title.
+        let subject = current
+            .entries()
+            .iter()
+            .flat_map(|entry| entry.catalog_games())
+            .find(|game| game.id == id && game.source.is_local)
+            .map(|game| launch_subject_for_game(game, current.entries()));
+        let (surface_id, title) = match subject {
+            Some(subject) => (subject.entry_id.unwrap_or_else(|| id.clone()), subject.title),
+            None => (id.clone(), id.clone()),
         };
         self.gated_start(AcquisitionGameRef {
             id,
@@ -1701,8 +1713,10 @@ impl Root {
     /// The save check and its questions first, then the download gate.
     fn gate(self: &Arc<Self>, game: AcquisitionGameRef, done: StartDone) {
         crate::launch_timeline::begin(&game.id);
+        *self.launching.lock().expect("launching poisoned") = Some(game.clone());
         self.planning
             .store(true, std::sync::atomic::Ordering::SeqCst);
+        (self.notify)();
         let root = Arc::clone(self);
         tokio::spawn(async move {
             let plan = root.plan_launch(&game).await;
@@ -1803,6 +1817,7 @@ impl Root {
 
     fn end_plan(&self) {
         *self.launch_plan.lock().expect("launch plan poisoned") = None;
+        *self.launching.lock().expect("launching poisoned") = None;
         (self.notify)();
     }
 
@@ -1821,7 +1836,7 @@ impl Root {
         } = status
         else {
             // The game has taken over, or the start failed: the launch is over.
-            if plan.as_ref().is_some_and(|plan| {
+            let over = plan.as_ref().is_some_and(|plan| {
                 plan.current() == LaunchStep::Start
                     || state
                         .entries()
@@ -1837,8 +1852,30 @@ impl Root {
                                     )
                                 )
                         })
-            }) {
+            });
+            if over {
                 *plan = None;
+                *self.launching.lock().expect("launching poisoned") = None;
+                return status;
+            }
+            // One gate has finished and the next part has not begun yet:
+            // the launch goes on, so it stays Busy with the same game. A
+            // launch that waits for a Steam sign-in shows that instead.
+            let under_way =
+                plan.is_some() || self.planning.load(std::sync::atomic::Ordering::SeqCst);
+            if status == SurfaceStatus::Browsing && under_way && !self.steam.waiting() {
+                if let Some(game) = self.launching.lock().expect("launching poisoned").as_ref() {
+                    return SurfaceStatus::Busy {
+                        kicker: launch_kicker(&game.title),
+                        detail: None,
+                        failure: None,
+                        progress: None,
+                        steps: plan.as_ref().map(LaunchPlan::surface_steps),
+                        actions: None,
+                        decline_action_id: None,
+                        game_id: Some(game.surface_id.clone()),
+                    };
+                }
             }
             return status;
         };
@@ -2070,6 +2107,8 @@ impl Root {
                     if self.acquisition.back() {
                         return;
                     }
+                    // The person ended this launch: it is no longer under way.
+                    *self.launching.lock().expect("launching poisoned") = None;
                     // A launch that waits on a Steam Cloud question ends unplayed.
                     self.steam_cloud.cancelled();
                     self.runner.cancel();

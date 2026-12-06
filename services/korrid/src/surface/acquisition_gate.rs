@@ -302,7 +302,7 @@ impl AcquisitionGate {
             Phase::Checking(launch) => {
                 let cancel = action("cancel", "Cancel");
                 SurfaceStatus::Busy {
-                    kicker: format!("Starting {}…", launch.game.title),
+                    kicker: super::launch_steps::launch_kicker(&launch.game.title),
                     detail: Some("Checking what it needs".into()),
                     failure: None,
                     progress: None,

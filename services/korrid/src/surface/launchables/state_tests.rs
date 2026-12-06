@@ -266,6 +266,36 @@ mod catalog_session_locality {
         assert!(content(&healthy).unavailable_session_status.is_none());
     }
 
+    /// The person ended the game. A status read that timed out while korrid
+    /// finished the session is not a problem: the stop goes on, and the next
+    /// read that answers ends it.
+    #[test]
+    fn a_timed_out_read_while_stopping_keeps_stopping_without_a_problem() {
+        let running = status(
+            json!({ "_tag": "Ok", "payload": { "active": { "launchId": "exact-launch", "gameId": "wl4", "phase": "running" } } }),
+        );
+        let catalog = catalog_of(vec![catalog_game()]);
+        let loaded = LaunchablesState::from_sources(&catalog, Some(&running), None, &[], None);
+        let stopping = loaded.clone().begin_stopping(&now_playing(&loaded));
+        let timeout = status(
+            json!({ "_tag": "Err", "payload": { "code": "StatusTimeout", "message": "session status timed out" } }),
+        );
+        for still in [
+            stopping.clone().with_status_after_stop(&timeout),
+            stopping.clone().with_session_status(&timeout),
+        ] {
+            assert_eq!(tag(&still), "Stopping");
+            assert!(notice(&still).is_none());
+            assert!(content(&still).unavailable_session_status.is_none());
+        }
+        let ended = stopping
+            .with_session_status(&timeout)
+            .with_session_status(&status(json!({ "_tag": "Ok", "payload": {} })));
+        assert_eq!(tag(&ended), "Ready");
+        assert!(notice(&ended).is_none());
+        assert!(!ended.entries().iter().any(Entry::is_now_playing));
+    }
+
     #[test]
     fn treats_session_completed_and_no_active_session_as_authoritative() {
         for code in ["SessionCompleted", "NoActiveSession"] {

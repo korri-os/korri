@@ -2261,6 +2261,180 @@ async fn launch_runner_steps_flow(known: bool) {
     panic!("the handoff never resolved the launch");
 }
 
+/// One launch is one Busy, from the press until the game runs: through the
+/// save check, the download gate and the start it never shows Browsing, it
+/// names the game by one id, and its kicker names the game by its title. The
+/// game is a local record with a local catalog copy and a saved runner, as
+/// Wario Land 4 is on the Thor: the press goes through the runner chooser.
+#[tokio::test]
+async fn a_launch_is_one_busy_with_one_game_id_from_the_press_until_the_game_runs() {
+    let mut outcomes = idle_outcomes(0);
+    outcomes.insert(
+        "app.catalog.snapshot".into(),
+        json!({ "_tag": "Ok", "payload": { "games": [{
+            "id": "wl4", "title": "Wario Land 4", "supportsRunnerSelection": true,
+            "source": { "label": "This device", "isLocal": true } }] } }),
+    );
+    outcomes.insert(
+        "app.local-games.list".into(),
+        json!({ "_tag": "Ok", "payload": { "games": [
+            { "id": "wl4", "title": "Wario Land 4", "system": "GBA" }
+        ] } }),
+    );
+    outcomes.insert(
+        "app.peer.list".into(),
+        json!({ "_tag": "Ok", "payload": { "peers": [
+            { "devicePublicKey": "peer", "label": "aka", "state": "ready", "updatedAt": 1 }
+        ] } }),
+    );
+    outcomes.insert(
+        "app.local-games.routes".into(),
+        json!({ "_tag": "Ok", "payload": {
+            "gameId": "wl4",
+            "routes": [{ "runnerId": "@korri:retroarch/mgba", "familyId": "@korri:retroarch", "systemId": "gba",
+                "runnerBuild": "/nix/store/x-mgba", "program": "retroarch", "warnings": [] }],
+            "selection": { "_tag": "Selected", "runnerId": "@korri:retroarch/mgba" },
+            "gameRunner": "@korri:retroarch/mgba",
+            "systemRunners": {},
+            "revisions": { "device": "d1", "games": "g1" }
+        } }),
+    );
+    outcomes.insert(
+        "app.saves.check".into(),
+        json!({ "_tag": "Ok", "payload": { "warnings": [], "status": "Synced", "inUse": [] } }),
+    );
+    outcomes.insert(
+        "app.session.reserve".into(),
+        json!({ "_tag": "Ok", "payload": { "gameId": "wl4", "launchId": "exact" } }),
+    );
+    outcomes.insert(
+        "app.session.start".into(),
+        json!({ "_tag": "Ok", "payload": { "session": { "gameId": "wl4", "launchId": "exact" }, "warnings": [] } }),
+    );
+    let (hub, outcomes, _directory) = hub_with(outcomes);
+    let model = settled(&hub, "velvet").await;
+    let (_, _, window) = window_ids(&model);
+    assert_eq!(window, ["local-game:wl4"]);
+    assert_eq!(model.status, SurfaceStatus::Browsing);
+
+    // Every publish, as the watch would carry it.
+    let seen = Arc::new(std::sync::Mutex::new(Vec::<SurfaceStatus>::new()));
+    let watcher = {
+        let hub = Arc::clone(&hub);
+        let seen = Arc::clone(&seen);
+        let mut changes = hub.subscribe();
+        tokio::spawn(async move {
+            while changes.changed().await.is_ok() {
+                let status = hub.model("velvet").unwrap().status;
+                let mut seen = seen.lock().unwrap();
+                if seen.last() != Some(&status) {
+                    seen.push(status);
+                }
+            }
+        })
+    };
+    outcomes.lock().unwrap().insert(
+        "app.session.status".into(),
+        json!({ "_tag": "Ok", "payload": { "pendingLaunches": [
+            { "session": { "gameId": "wl4", "launchId": "exact" }, "phase": "committing" }
+        ] } }),
+    );
+    hub.request(
+        "velvet",
+        SurfaceRequest::LaunchGame {
+            game_id: "local-game:wl4".into(),
+            launch_location_id: None,
+        },
+    )
+    .unwrap();
+    // The start is under way once korrid's exact launch is the one shown.
+    let started = |status: &SurfaceStatus| {
+        matches!(status, SurfaceStatus::Busy { actions: Some(actions), .. }
+            if actions.iter().any(|action| action.id == "cancel-launch"))
+    };
+    for _ in 0..400 {
+        if seen.lock().unwrap().iter().any(started) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    // The game takes over the screen.
+    outcomes.lock().unwrap().insert(
+        "app.session.status".into(),
+        json!({ "_tag": "Ok", "payload": { "active": { "launchId": "exact", "gameId": "wl4", "phase": "running", "initialHandoff": "observed" } } }),
+    );
+    for _ in 0..400 {
+        if seen
+            .lock()
+            .unwrap()
+            .iter()
+            .skip_while(|status| !matches!(status, SurfaceStatus::Busy { .. }))
+            .any(|status| *status == SurfaceStatus::Browsing)
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    watcher.abort();
+    let seen = seen.lock().unwrap().clone();
+    let launch: Vec<&SurfaceStatus> = seen
+        .iter()
+        .skip_while(|status| !matches!(status, SurfaceStatus::Busy { .. }))
+        .take_while(|status| **status != SurfaceStatus::Browsing)
+        .collect();
+    let after: Vec<&SurfaceStatus> = seen
+        .iter()
+        .skip_while(|status| !matches!(status, SurfaceStatus::Busy { .. }))
+        .skip(launch.len())
+        .collect();
+    assert!(
+        launch.iter().any(|status| started(status)),
+        "the launch reached the start: {seen:#?}"
+    );
+    assert_eq!(
+        after.first(),
+        Some(&&SurfaceStatus::Browsing),
+        "the launch ends when the game runs: {seen:#?}"
+    );
+    assert!(
+        after.iter().all(|status| **status == SurfaceStatus::Browsing),
+        "once Browsing, the launch never shows again: {seen:#?}"
+    );
+    let mut steps_seen = Vec::new();
+    for status in &launch {
+        let SurfaceStatus::Busy {
+            kicker,
+            game_id,
+            steps,
+            ..
+        } = status
+        else {
+            panic!("the launch is Busy throughout: {seen:#?}")
+        };
+        assert_eq!(
+            game_id.as_deref(),
+            Some("local-game:wl4"),
+            "one game id: {seen:#?}"
+        );
+        assert_eq!(kicker, "Starting Wario Land 4…", "{seen:#?}");
+        if let Some(steps) = steps {
+            assert_eq!(
+                steps.labels,
+                [
+                    "Checking saves",
+                    "Getting the game ready",
+                    "Starting the game"
+                ]
+            );
+            steps_seen.push(steps.current);
+        }
+    }
+    assert!(
+        steps_seen.windows(2).all(|pair| pair[0] <= pair[1]),
+        "{steps_seen:?}"
+    );
+}
+
 #[tokio::test]
 async fn runner_steps_on_a_peer_amend_start_once_and_end_at_handoff() {
     let mut outcomes = idle_outcomes(1);
@@ -4264,7 +4438,7 @@ mod save_sync {
         settle().await;
         let status = sync.status();
         assert!(
-            matches!(&status, Some(SurfaceStatus::Busy { kicker, .. }) if kicker == "Checking other devices…")
+            matches!(&status, Some(SurfaceStatus::Busy { kicker, .. }) if kicker == "Starting Wario Land 4…")
         );
         assert_eq!(declined(&status), Some(action(&status, "Cancel")));
         assert_ne!(declined(&status), Some(action(&status, "Skip")));
@@ -4506,7 +4680,7 @@ mod save_sync {
         settle().await;
         let status = sync.status();
         assert!(
-            matches!(&status, Some(SurfaceStatus::Busy { kicker, game_id: Some(id), .. }) if kicker == "Checking other devices…" && id == "game:wl4")
+            matches!(&status, Some(SurfaceStatus::Busy { kicker, game_id: Some(id), .. }) if kicker == "Starting Wario Land 4…" && id == "game:wl4")
         );
         sync.act(&action(&status, "Skip"));
         settle().await;

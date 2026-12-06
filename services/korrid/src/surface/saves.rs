@@ -307,10 +307,10 @@ impl Inner {
         let game_id = self.phase.flow().map(|flow| flow.game.surface_id.clone());
         // Back closed the flow while korrid checked or read: a marked Cancel.
         let cancel = self.action("cancel", "Cancel");
-        let busy =
-            |kicker: &str, mut actions: Vec<SurfaceAction>, back: bool| SurfaceStatus::Busy {
-                kicker: kicker.into(),
-                detail: None,
+        let busy_with =
+            |kicker: String, detail: Option<String>, mut actions: Vec<SurfaceAction>, back: bool| SurfaceStatus::Busy {
+                kicker,
+                detail,
                 failure: None,
                 progress: None,
                 steps: None,
@@ -323,9 +323,19 @@ impl Inner {
                 },
                 game_id: game_id.clone(),
             };
+        let busy = |kicker: &str, actions: Vec<SurfaceAction>, back: bool| {
+            busy_with(kicker.into(), None, actions, back)
+        };
         Some(match &self.phase {
             Phase::Idle => return None,
-            Phase::Checking(_) => busy("Checking other devices…", vec![self.action("skip", "Skip")], true),
+            // The first step of a launch: the kicker names the game, as every
+            // later step of the same launch does.
+            Phase::Checking(flow) => busy_with(
+                super::launch_steps::launch_kicker(&flow.game.title),
+                Some("Checking other devices".into()),
+                vec![self.action("skip", "Skip")],
+                true,
+            ),
             Phase::Reading(_) => busy("Reading both saves…", Vec::new(), true),
             // The pick is a korrid write under way: Back cancelled nothing.
             Phase::Picking(_) => busy("Continuing from that save…", Vec::new(), false),

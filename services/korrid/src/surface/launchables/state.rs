@@ -1658,6 +1658,14 @@ impl LaunchablesState {
         };
         if !is_authoritative_session_status(status) {
             return match status_failure(status).cloned() {
+                // korrid finishes the session (save capture, hooks, limits)
+                // before it answers a status read, which can take longer
+                // than one read may wait. A read that timed out says nothing
+                // about the stop; the stop's own poll waits up to its
+                // deadline and then says it is still stopping.
+                Some(failure) if failure.code == "StatusTimeout" => {
+                    LaunchablesState::Loaded(loaded)
+                }
                 Some(failure) => {
                     loaded.content.unavailable_session_status = Some(status.clone());
                     let device = stream_holder(&loaded.content.entries);

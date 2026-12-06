@@ -32,6 +32,11 @@ impl LaunchStep {
     }
 }
 
+/// The kicker of a launch under way, through every step until the game runs.
+pub fn launch_kicker(title: &str) -> String {
+    format!("Starting {title}…")
+}
+
 /// One launch's steps and the one running now.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LaunchPlan {

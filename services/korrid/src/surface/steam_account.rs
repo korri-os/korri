@@ -126,6 +126,11 @@ impl SteamAccount {
         self.inner.lock().expect("steam account poisoned")
     }
 
+    /// A launch waits here for the person to sign in.
+    pub fn waiting(&self) -> bool {
+        self.lock().pending.is_some()
+    }
+
     /// Steam's sign-in entry. Absent while no engine runner is here.
     pub fn snapshot(&self) -> Option<SurfaceAccountSignIn> {
         self.state().map(|state| SurfaceAccountSignIn {
