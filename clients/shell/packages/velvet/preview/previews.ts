@@ -226,11 +226,12 @@ const one = (component: string, props: string) => `${component} { ${props} }`
     return { name, body: one(component, `${FILL} title: ${lit(layer)(v.titleLines)}; title-size: ${v.titleSize} * ${U}; cluster: ${lit(layer)(v.cluster)}; readouts: ${lit(layer)(v.readouts)}; rows: ${lit(layer)(v.rows)};`) }
   }
   add("organisms", "VelvetPause", [pause("VelvetPause", "organisms")("Plain", "overlay"), pause("VelvetPause", "organisms")("Groups", "overlay-groups"), pause("VelvetPause", "organisms")("Stream", "overlay-stream")])
-  // The Stage in the height the view gave it: the window's (a detail from a shelf), or the
-  // room over home's row.
+  // The Stage in the preview's own window: the room over home's row (the plan's `stage-h`) for a
+  // detail opened from home, the whole window for one opened from a shelf.
   const cinema = (name: string, scene: string) => {
     const v = view(scene)
-    return { name, body: one("VelvetCinema", `x: 0; y: 0; width: parent.width; height: ${v.detail.height} * ${U}; mark: ${l(v.detail.mark)}; buttons: ${l(v.detailButtons)}; stack: ${v.detail.stack}; foot-facts: ${l(v.detail.facts)}; foot-badge: ${JSON.stringify(v.detail.badge)}; note: ${JSON.stringify(v.detail.note)}; progress: ${v.detail.progress}; share: ${v.detail.share}; foot: ${v.detail.foot}; top: ${v.detail.top};`) }
+    const height = v.page === "home" ? `Tokens.screen.stage-h * ${U}` : "parent.height"
+    return { name, body: one("VelvetCinema", `x: 0; y: 0; width: parent.width; height: ${height}; mark: ${l(v.detail.mark)}; buttons: ${l(v.detailButtons)}; stack: ${v.detail.stack}; foot-facts: ${l(v.detail.facts)}; foot-badge: ${JSON.stringify(v.detail.badge)}; note: ${JSON.stringify(v.detail.note)}; progress: ${v.detail.progress}; share: ${v.detail.share}; foot: ${v.detail.foot}; top: ${v.detail.top};`) }
   }
   add("organisms", "VelvetCinema", [cinema("Home", "home"), cinema("Alone", "detail"), cinema("NoArt", "detail-no-art"), cinema("TwoPlaces", "detail-two-places"), cinema("Installing", "install-running"), cinema("NoRunner", "install-no-runner")])
   const programme = (component: string, layer: Layer) => (name: string, scene: string) => {
