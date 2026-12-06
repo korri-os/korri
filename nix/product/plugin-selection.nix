@@ -57,9 +57,8 @@ let
   ds = select [ "melonds" ];
   # Steam runs Windows games through ARM64 Proton-CachyOS with FEX for x86
   # helpers. The RP Mini V2 was accepted with it (2026-10-19). Owner decision
-  # 2026-11-23 (ADR 0083): Steam ships on the OnePlus 6 and the Tab S6 too,
-  # with the engine runner as the default. Owner decision 2026-12-04: the AYN
-  # Thor too.
+  # 2026-11-23 (ADR 0083): Steam ships on the Tab S6 too, with the engine
+  # runner as the default. Owner decision 2026-12-04: the AYN Thor too.
   # FEX and Proton are selected with it: Steam's runners name their
   # artifacts and require no exact build of either, so nothing else brings
   # them, and image seeding creates a receipt only for selected packages.
@@ -74,30 +73,14 @@ let
   # remains device-owned; with no authorized key nobody can log in.
   ssh = [ plugins.korri-plugin-ssh ];
 in
+# The other devices were retired on 2026-12-06 (#642, tag devices-final).
 {
-  rg353m = shared ++ n64AndDreamcast ++ streamingHost ++ ssh;
-  rgds = shared ++ n64AndDreamcast ++ ds ++ streamingHost ++ ssh;
-  r36tmax = shared ++ ssh;
-  rpminiv2 = shared ++ n64AndDreamcast ++ ds ++ streamingHost ++ ssh ++ steam;
-  odin2portal = shared ++ n64AndDreamcast ++ ds ++ streamingHost ++ ssh;
-  # The Portal's SM8550 sibling gets the Portal's set, with Steam since
-  # 2026-12-04 (ADR 0083).
+  # The Odin 2 Portal's set, with Steam since 2026-12-04 (ADR 0083).
   thor = shared ++ n64AndDreamcast ++ ds ++ streamingHost ++ ssh ++ steam;
-  # The two H700 boards use ROCKNIX's H700 table. Both stream through the
-  # H700 hardware H.264 encoder (docs/acceptance/
-  # sunshine-korri-rg35xxpro-v4l2m2m-2026-10-22.md and
-  # sunshine-korri-rg35xxsp-v4l2m2m-2026-10-22.md).
-  rg35xxsp = shared ++ streamingHost ++ ssh;
-  rg35xxpro = shared ++ streamingHost ++ ssh;
   # The Galaxy Tab S6 (SM8150, Adreno 640) takes the SM8250 handhelds' set,
   # with Steam since 2026-11-23 (ADR 0083). Owner decision 2026-11-19:
   # Sunshine on every device. It encodes on the Venus core through the Xiaomi
   # Pad 5 port's Iris driver (nix/devices/tabs6/kernel/README.md, "Video
   # codec").
   tabs6 = shared ++ n64AndDreamcast ++ ds ++ streamingHost ++ ssh ++ steam;
-  # The OnePlus 6 (SDM845, Adreno 630) spike takes the R36T Max's set: the
-  # shared runners and SSH, and Steam since 2026-11-23 (ADR 0083; the engine
-  # runner's sweeps ran on it). No other runner or the Sunshine encoder has
-  # been tried on it yet (nix/devices/op6/README.md).
-  op6 = shared ++ ssh ++ steam;
 }

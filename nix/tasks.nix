@@ -64,7 +64,7 @@ let
       runtimeInputs = [ pkgs.nix ];
       script = ''
         cd "$KORRI_ROOT"
-        for task in ci-plan-check korri-nix-cache-check rpminiv2-delivery-check \
+        for task in ci-plan-check korri-nix-cache-check \
           korrid-fmt-check korrid-treaty-check \
           cli-parity-check cli-check cli-build-identity-eval-check cli-build-identity-check korrid-host-check inputd-check limitsd-check zone-check pico-check velvet-check \
           shell-check korri-published-plugins-check; do
@@ -540,149 +540,6 @@ let
         exec bash "$KORRI_ROOT/nix/product/published-plugins-check.sh"
       '';
     };
-    rpminiv2-delivery-check = {
-      description = "Check existing delivery workflow safety and deterministic failure propagation without publishing.";
-      runtimeInputs = [ pkgs.nix ];
-      script = ''
-        cd "$KORRI_ROOT"
-        exec nix build --no-link .#checks.${pkgs.stdenv.hostPlatform.system}.rpminiv2-delivery
-      '';
-    };
-    r36tmax-check = {
-      description = "Check the R36T Max console and Korri configurations without deploying.";
-      runtimeInputs = [ pkgs.nix ];
-      script = ''
-        cd "$KORRI_ROOT"
-        exec nix build --no-link \
-          .#checks.${pkgs.stdenv.hostPlatform.system}.r36tmax \
-          .#checks.${pkgs.stdenv.hostPlatform.system}.r36tmax-registry \
-          .#checks.${pkgs.stdenv.hostPlatform.system}.r36tmax-recovery \
-          .#checks.${pkgs.stdenv.hostPlatform.system}.r36tmax-mmc
-      '';
-    };
-    r36tmax-session-check = {
-      description = "Read bounded R36T Max memory and service diagnostics over an existing SSH connection.";
-      usageSuffix = " -- <ssh-target>";
-      runtimeInputs = [ pkgs.openssh ];
-      script = ''
-        target="''${1:?usage: r36tmax-session-check <ssh-target>}"
-        exec ssh -o BatchMode=yes -o ConnectTimeout=10 "$target" \
-          /run/current-system/sw/bin/r36tmax-session-sanity
-      '';
-    };
-    rpminiv2-check = {
-      description = "Check the Retroid Pocket Mini V2 configurations, inputd activity action, volume sandbox VM, and offline image verifier.";
-      runtimeInputs = [ pkgs.nix ];
-      script = ''
-        cd "$KORRI_ROOT"
-        exec nix build --no-link \
-          .#checks.${pkgs.stdenv.hostPlatform.system}.rpminiv2 \
-          .#checks.${pkgs.stdenv.hostPlatform.system}.rpminiv2-inputd-action \
-          .#checks.${pkgs.stdenv.hostPlatform.system}.rpminiv2-volume
-      '';
-    };
-    rpminiv2-update = {
-      description = "Build/sign on Zao and stage a Mini V2 internal-UFS update, inspect status, or restore its previous boot selection. Does not reboot.";
-      usageSuffix = " -- [--status | --rollback] [--expected-system STORE_PATH]";
-      runtimeInputs = [
-        pkgs.python3
-        pkgs.nix
-        pkgs.openssh
-      ];
-      script = ''
-        exec python3 "$KORRI_ROOT/nix/devices/rpminiv2/update/run.py" "$@"
-      '';
-    };
-    rpminiv2-update-check = {
-      description = "Test Mini V2 GRUB ordering, mount refusals, file staging and exact rollback offline.";
-      runtimeInputs = [
-        pkgs.python3
-        pkgs.nix
-        pkgs.util-linux
-        pkgs.shellcheck
-      ];
-      script = ''
-        shellcheck -x -P "$KORRI_ROOT" "$KORRI_ROOT/nix/devices/rpminiv2/update/target.sh"
-        cd "$KORRI_ROOT"
-        RP_MINIV2_TEST_FIRMWARE="$(nix build --no-link --print-out-paths .#checks.${pkgs.stdenv.hostPlatform.system}.rpminiv2-update-firmware)"
-        export RP_MINIV2_TEST_FIRMWARE
-        exec python3 "$KORRI_ROOT/nix/devices/rpminiv2/update/update.test.py"
-      '';
-    };
-    rgds-update = {
-      description = "Build/sign on Zao and stage an RG DS eMMC-root update, inspect status, or restore its previous boot selection. Does not reboot.";
-      usageSuffix = " -- [--status | --rollback] [--expected-system STORE_PATH]";
-      runtimeInputs = [
-        pkgs.python3
-        pkgs.nix
-        pkgs.openssh
-      ];
-      script = ''
-        exec python3 "$KORRI_ROOT/nix/devices/rgds/update/run.py" "$@"
-      '';
-    };
-    rgds-update-check = {
-      description = "Test RG DS production extlinux rendering, root identity, staging, retention and exact rollback offline.";
-      runtimeInputs = [
-        pkgs.python3
-        pkgs.nix
-        pkgs.util-linux
-        pkgs.shellcheck
-      ];
-      script = ''
-        cd "$KORRI_ROOT"
-        shellcheck nix/devices/system-update/target.sh nix/devices/rgds/update/target.sh
-        RGDS_TEST_FIRMWARE="$(nix build --no-link --print-out-paths \
-          --option extra-substituters https://korri-os.github.io/nix-cache/ \
-          --option extra-trusted-public-keys korri-cache-ci-1:iH8gsPMtGrreeuXt2kt6M2ca+y4u/dO+T2km6AUuI8c= \
-          .#checks.${pkgs.stdenv.hostPlatform.system}.rgds-update-firmware)"
-        export RGDS_TEST_FIRMWARE
-        exec python3 "$KORRI_ROOT/nix/devices/rgds/update/update.test.py"
-      '';
-    };
-    rpminiv2-initrd-check = {
-      description = "Build the Mini V2 Korri early module closure and root-time modules; cross-build on x86_64.";
-      runtimeInputs = [ pkgs.nix ];
-      script = ''
-        cd "$KORRI_ROOT"
-        exec nix build --no-link .#checks.${pkgs.stdenv.hostPlatform.system}.rpminiv2-initrd-modules
-      '';
-    };
-    rpminiv2-image-check = {
-      description = "Inspect an uncompressed RP Mini V2 recovery or Korri image without mounting or writing media.";
-      usageSuffix = " -- <image.img> [--profile recovery|korri]";
-      runtimeInputs = [
-        pkgs.python3
-        pkgs.util-linux
-        pkgs.e2fsprogs
-        pkgs.mtools
-        pkgs.dtc
-        pkgs.gptfdisk
-      ];
-      script = ''
-        exec python3 "$KORRI_ROOT/nix/devices/rpminiv2/verify-image.py" "$@"
-      '';
-    };
-    rgds-initrd-check = {
-      description = "Build the RG DS initrd module closure with strict missing-module checks; cross-build on x86_64.";
-      runtimeInputs = [ pkgs.nix ];
-      script = ''
-        cd "$KORRI_ROOT"
-        exec nix build --no-link .#checks.${pkgs.stdenv.hostPlatform.system}.rgds-initrd-modules
-      '';
-    };
-    rgds-image-check = {
-      description = "Inspect an uncompressed RG DS image and its matching U-Boot without mounting or writing media.";
-      usageSuffix = " -- <image.img> <u-boot-rockchip.bin>";
-      runtimeInputs = [
-        pkgs.python3
-        pkgs.util-linux
-        pkgs.e2fsprogs
-      ];
-      script = ''
-        exec python3 "$KORRI_ROOT/nix/devices/rgds/verify-image.py" "$@"
-      '';
-    };
     korri-nix-cache = {
       description = "Publish Korri's own outputs to korri-os/nix-cache as a signed Nix binary cache.";
       usageSuffix = " -- <export|prepare|upload|combine|validate> ...";
@@ -738,30 +595,6 @@ let
       '';
     };
 
-    odin2portal-cross-cache = {
-      description = "Build/export or import Odin Linux cross inputs through a signed, revision-bound Nix cache.";
-      usageSuffix = " -- <export|import> <directory>";
-      runtimeInputs = [
-        pkgs.nix
-        pkgs.git
-        pkgs.coreutils
-      ];
-      script = ''
-        exec bash "$KORRI_ROOT/nix/devices/odin2portal/cross-cache.sh" "$@"
-      '';
-    };
-    odin2portal-cross-cache-check = {
-      description = "Test Odin cross-job cache transfer with real Nix stores and tiny signed fixtures.";
-      runtimeInputs = [
-        pkgs.nix
-        pkgs.git
-        pkgs.coreutils
-        pkgs.python3
-      ];
-      script = ''
-        exec python3 "$KORRI_ROOT/nix/devices/odin2portal/cross-cache.test.py" "$KORRI_ROOT" ${pkgs.path}
-      '';
-    };
     device-image-dist = {
       description = "Build a pinned SD image from a clean checkout and stage its checksum and source revision.";
       usageSuffix = " -- <flake-package> <output-directory>";
@@ -817,14 +650,9 @@ let
           .#checks.${pkgs.stdenv.hostPlatform.system}.korri-sd-card \
           .#checks.${pkgs.stdenv.hostPlatform.system}.korri-sd-firstboot \
           .#checks.${pkgs.stdenv.hostPlatform.system}.korri-inputplumber-data \
-          .#checks.${pkgs.stdenv.hostPlatform.system}.rg353m-inputplumber \
-          .#checks.${pkgs.stdenv.hostPlatform.system}.odin2portal-inputplumber \
-          .#checks.${pkgs.stdenv.hostPlatform.system}.rg353m-usb-gadget \
-          .#checks.${pkgs.stdenv.hostPlatform.system}.rgds \
-          .#checks.${pkgs.stdenv.hostPlatform.system}.rpminiv2 \
-          .#checks.${pkgs.stdenv.hostPlatform.system}.rgds-inputplumber \
-          .#checks.${pkgs.stdenv.hostPlatform.system}.h700 \
-          .#checks.${pkgs.stdenv.hostPlatform.system}.h700-inputplumber
+          .#checks.${pkgs.stdenv.hostPlatform.system}.thor \
+          .#checks.${pkgs.stdenv.hostPlatform.system}.thor-inputplumber \
+          .#checks.${pkgs.stdenv.hostPlatform.system}.tabs6
         # Exercise impure staging on every run without real network credentials.
         if [ -z "''${KORRI_WIFI_ENV:-}" ]; then
           wifi_fixture="$(mktemp)"

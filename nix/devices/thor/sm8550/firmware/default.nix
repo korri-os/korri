@@ -1,4 +1,4 @@
-# Device firmware for the AYN Odin 2 Portal (Qualcomm SM8550 / QCS8550).
+# Device firmware for the AYN Thor (Qualcomm SM8550 / QCS8550).
 #
 # The board needs three classes of firmware:
 #
@@ -16,7 +16,7 @@
 #      copies here would silently degrade WiFi and hardware video decode,
 #      so these are overlaid on top of linux-firmware.
 #
-#   3. AYN-proprietary blobs that exist nowhere in nixpkgs: the Portal ADSP
+#   3. AYN-proprietary blobs that exist nowhere in nixpkgs: the Thor ADSP
 #      images and their JSON manifests, the shared AYN CDSP images, the
 #      AudioReach topologies, the aw883xx speaker-amp calibration, and the
 #      Renesas USB firmware.
@@ -31,8 +31,8 @@
 # (branch next, 2026-05-13), path
 # projects/ROCKNIX/devices/SM8550/filesystem/usr/lib/kernel-overlays/base/lib/firmware.
 #
-# Regenerate the pin list after a ROCKNIX bump with
-# nix/devices/odin2portal/firmware/update-hashes.sh.
+# The Odin 2 Portal's pin generator (firmware/update-hashes.sh) went with the
+# Portal on 2026-12-06 (#642); the tag `devices-final` still has it.
 #
 # A fourth class is the Adreno 740 GPU firmware. The 7.0 msm driver names
 # three files for chip 0x43050a01 (a6xx_catalog.c): a740_sqe.fw,
@@ -43,13 +43,12 @@
 # tree at tag 20260309 -- the first release carrying them -- until the
 # nixpkgs pin catches up, at which point this block deletes itself.
 #
-# The Thor shares this package (nix/devices/thor). `variant` selects the
-# board's own blobs; every other file is common to the AYN SM8550 boards.
+# This package served the Odin 2 Portal too, through a `variant` argument,
+# until 2026-12-06 (#642).
 {
   lib,
   fetchurl,
   runCommand,
-  variant ? "odin2portal",
 }:
 
 let
@@ -92,97 +91,59 @@ let
     }
   ];
 
-  # One board's blobs. The ROCKNIX tree also carries odin2, odin2mini,
-  # ayaneo, and retroid blobs; none of them belong on these boards. The
+  # The Thor's own blobs. The ROCKNIX tree also carries odin2, odin2mini,
+  # odin2portal, ayaneo, and retroid blobs; none of them belong on the Thor. The
   # board's DTS names its ADSP and speaker-amp files (firmware-name).
-  variantFiles = {
-    odin2portal = [
-      {
-        path = "qcom/sm8550/AYN-Odin2-tplg.bin";
-        hash = "sha256-DlMMH+oHZ8IbObsRSfqwHBenxzbnjYSmOAP49Gd4QkE=";
-      }
-      {
-        path = "qcom/sm8550/ayn/odin2portal/adsp.mbn";
-        hash = "sha256-IlmhJGg/YK+O1UcsFgY5FgMWSuyrN5si/OUeP+Q0JmE=";
-      }
-      {
-        path = "qcom/sm8550/ayn/odin2portal/adsp_dtb.mbn";
-        hash = "sha256-cYZcm+BYxP6JA5M98Ps86aKr0VVSTDChaRc3QFSAjqM=";
-      }
-      {
-        path = "qcom/sm8550/ayn/odin2portal/adspr.jsn";
-        hash = "sha256-Zs6FMe+3l50jTg8Oq74Y0Disl9p3GooZT2E9+PByToE=";
-      }
-      {
-        path = "qcom/sm8550/ayn/odin2portal/adsps.jsn";
-        hash = "sha256-EqwvOujO0SqksGs6s6AbxNjv4ckuvqUDwALyCabsF28=";
-      }
-      {
-        path = "qcom/sm8550/ayn/odin2portal/adspua.jsn";
-        hash = "sha256-mCqZhTSV40cmuORGl/360wMzTeCmfL9s3jBsjxcxAAs=";
-      }
-      {
-        path = "qcom/sm8550/ayn/odin2portal/aw883xx_acf.bin";
-        hash = "sha256-pz7P4iOaVut60Vc/o1l3/VdVfPp8IgulQ3+I0lbJB60=";
-      }
-      {
-        path = "qcom/sm8550/ayn/odin2portal/battmgr.jsn";
-        hash = "sha256-voxvujMJCORoP7YoJ2HLCEhaMC1qZuCXIeEC40LycjY=";
-      }
-    ];
-    thor = [
-      # In the ROCKNIX tree AYN-Thor-tplg.bin is a Git symlink to
-      # AYN-Odin2-tplg.bin, and raw.githubusercontent.com serves a symlink as
-      # its 18-byte target name. The kernel then rejected that text as a
-      # topology ("invalid header size ... size 0x12") and no sound card
-      # came up. Fetch the target and install it under the Thor's name.
-      {
-        path = "qcom/sm8550/AYN-Thor-tplg.bin";
-        source = "qcom/sm8550/AYN-Odin2-tplg.bin";
-        hash = "sha256-DlMMH+oHZ8IbObsRSfqwHBenxzbnjYSmOAP49Gd4QkE=";
-      }
-      # The Thor's own ADSP images. Until ROCKNIX 47e077d0 (2026-08-02,
-      # "SM8550: fix charging issues on AYN Thor") these were copies of the
-      # Portal's, and the charger firmware in them held the Thor's USB input
-      # at 1.256 A (11.3 W at 9 V; stock allows 27 W), measured 2026-12-04.
-      # That commit changes only these two files; the .jsn manifests stay.
-      {
-        path = "qcom/sm8550/ayn/thor/adsp.mbn";
-        rev = "47e077d0bbc714abb05afea6b68144b6f28ee19a";
-        hash = "sha256-53GrlnMQvCEBR9XQ+eRVgCw1VkWE0e0m5koutOnCRww=";
-      }
-      {
-        path = "qcom/sm8550/ayn/thor/adsp_dtb.mbn";
-        rev = "47e077d0bbc714abb05afea6b68144b6f28ee19a";
-        hash = "sha256-Zg/Y8gUb0t2GlNGza3C8M5+vbYaw+ARiOV6NIp83ZHc=";
-      }
-      {
-        path = "qcom/sm8550/ayn/thor/adspr.jsn";
-        hash = "sha256-Zs6FMe+3l50jTg8Oq74Y0Disl9p3GooZT2E9+PByToE=";
-      }
-      {
-        path = "qcom/sm8550/ayn/thor/adsps.jsn";
-        hash = "sha256-EqwvOujO0SqksGs6s6AbxNjv4ckuvqUDwALyCabsF28=";
-      }
-      {
-        path = "qcom/sm8550/ayn/thor/adspua.jsn";
-        hash = "sha256-mCqZhTSV40cmuORGl/360wMzTeCmfL9s3jBsjxcxAAs=";
-      }
-      {
-        path = "qcom/sm8550/ayn/thor/aw883xx_acf.bin";
-        hash = "sha256-7LVBkBEHjpF40llj7XiAA8EcLFsSy8+qipjOfv8wKK8=";
-      }
-      {
-        path = "qcom/sm8550/ayn/thor/battmgr.jsn";
-        hash = "sha256-voxvujMJCORoP7YoJ2HLCEhaMC1qZuCXIeEC40LycjY=";
-      }
-    ];
-  };
+  thorFiles = [
+    # In the ROCKNIX tree AYN-Thor-tplg.bin is a Git symlink to
+    # AYN-Odin2-tplg.bin, and raw.githubusercontent.com serves a symlink as
+    # its 18-byte target name. The kernel then rejected that text as a
+    # topology ("invalid header size ... size 0x12") and no sound card
+    # came up. Fetch the target and install it under the Thor's name.
+    {
+      path = "qcom/sm8550/AYN-Thor-tplg.bin";
+      source = "qcom/sm8550/AYN-Odin2-tplg.bin";
+      hash = "sha256-DlMMH+oHZ8IbObsRSfqwHBenxzbnjYSmOAP49Gd4QkE=";
+    }
+    # The Thor's own ADSP images. Until ROCKNIX 47e077d0 (2026-08-02,
+    # "SM8550: fix charging issues on AYN Thor") these were copies of the
+    # Portal's, and the charger firmware in them held the Thor's USB input
+    # at 1.256 A (11.3 W at 9 V; stock allows 27 W), measured 2026-12-04.
+    # That commit changes only these two files; the .jsn manifests stay.
+    {
+      path = "qcom/sm8550/ayn/thor/adsp.mbn";
+      rev = "47e077d0bbc714abb05afea6b68144b6f28ee19a";
+      hash = "sha256-53GrlnMQvCEBR9XQ+eRVgCw1VkWE0e0m5koutOnCRww=";
+    }
+    {
+      path = "qcom/sm8550/ayn/thor/adsp_dtb.mbn";
+      rev = "47e077d0bbc714abb05afea6b68144b6f28ee19a";
+      hash = "sha256-Zg/Y8gUb0t2GlNGza3C8M5+vbYaw+ARiOV6NIp83ZHc=";
+    }
+    {
+      path = "qcom/sm8550/ayn/thor/adspr.jsn";
+      hash = "sha256-Zs6FMe+3l50jTg8Oq74Y0Disl9p3GooZT2E9+PByToE=";
+    }
+    {
+      path = "qcom/sm8550/ayn/thor/adsps.jsn";
+      hash = "sha256-EqwvOujO0SqksGs6s6AbxNjv4ckuvqUDwALyCabsF28=";
+    }
+    {
+      path = "qcom/sm8550/ayn/thor/adspua.jsn";
+      hash = "sha256-mCqZhTSV40cmuORGl/360wMzTeCmfL9s3jBsjxcxAAs=";
+    }
+    {
+      path = "qcom/sm8550/ayn/thor/aw883xx_acf.bin";
+      hash = "sha256-7LVBkBEHjpF40llj7XiAA8EcLFsSy8+qipjOfv8wKK8=";
+    }
+    {
+      path = "qcom/sm8550/ayn/thor/battmgr.jsn";
+      hash = "sha256-voxvujMJCORoP7YoJ2HLCEhaMC1qZuCXIeEC40LycjY=";
+    }
+  ];
 
-  # Sorted by path, so the install order is the one the Portal's single list had.
-  files = lib.sort (a: b: a.path < b.path) (
-    sharedFiles ++ variantFiles.${variant} or (throw "no SM8550 firmware for ${variant}")
-  );
+  # Sorted by path, so the install order does not depend on the list split.
+  files = lib.sort (a: b: a.path < b.path) (sharedFiles ++ thorFiles);
 
   linuxFirmwareTag = "20260309";
   linuxFirmwareBase = "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain";
@@ -234,12 +195,12 @@ let
     install -Dm444 ${file.src} "$out/lib/firmware/${file.path}"
   '') fetched;
 in
-runCommand "${variant}-firmware"
+runCommand "thor-firmware"
   {
     passthru.firmwarePaths = map (file: file.path) (files ++ adrenoFiles);
 
     meta = {
-      description = "AYN ${{ odin2portal = "Odin 2 Portal"; thor = "Thor"; }.${variant}} ADSP, CDSP, Adreno 740, WiFi board, audio topology, and Venus firmware";
+      description = "AYN Thor ADSP, CDSP, Adreno 740, WiFi board, audio topology, and Venus firmware";
       # Proprietary vendor firmware redistributed by ROCKNIX. Fetched by
       # hash, never vendored into this repository.
       license = lib.licenses.unfreeRedistributableFirmware;

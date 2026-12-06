@@ -13,7 +13,7 @@ let
   firmwarePaths = lib.concatMap (p: p.passthru.firmwarePaths or [ ]) boardFirmware;
   sway = compositor.environment.KORRI_SWAY_CONFIG.text;
 in
-# Boot: the Portal kernel, the Thor DTB, the Portal's systemd-boot ESP.
+# Boot: the SM8550 kernel, the Thor DTB, the SM8550 systemd-boot ESP.
 assert c.nixpkgs.hostPlatform.system == "aarch64-linux";
 assert c.networking.hostName == "thor";
 assert c.boot.kernelPackages.kernel.version == "7.3.5";
@@ -53,8 +53,7 @@ assert lib.all (field: c.systemd.services.thor-bottom-panel-replug.${field} == [
 assert lib.hasInfix "echo on > \"$status\"" c.systemd.services.thor-bottom-panel-replug.script;
 assert lib.hasInfix "/sys/class/drm/card0-DSI-1/status" c.systemd.services.thor-bottom-panel-replug.script;
 
-# Removable media only, with labels that cannot match the Portal's internal
-# install or ROCKNIX's.
+# Labels that cannot match the retired Portal's or ROCKNIX's.
 assert c.sdImage.firmwarePartitionName == "THOR_ESP";
 assert c.sdImage.rootVolumeLabel == "THOR_ROOT";
 assert c.fileSystems."/".device == "/dev/disk/by-label/THOR_ROOT";
@@ -187,7 +186,7 @@ assert c.systemd.services.korri-display-idle.enable;
 assert builtins.elem "inputplumber-ayn-thor-data" inputDataNames;
 assert !builtins.elem "inputplumber-ayn-sm8550-data" inputDataNames;
 
-# SM8550 policy shared with the Portal.
+# SM8550 policy (./sm8550/platform-policy.nix).
 assert c.services.korri.clockGovernor.cpuIdleDisable == [ "cpu0/cpuidle/state1" ];
 assert c.services.korri.fanControl.hwmonName == "pwmfan";
 # ADR 0103: the Thor sleeps. Lid and power key suspend; the sound cards close.

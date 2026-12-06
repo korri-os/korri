@@ -506,7 +506,7 @@ let
     ]
     || lib.hasSuffix ":22" address
     || lib.hasSuffix ":2222" address;
-  rg353m = korri.nixosConfigurations.rg353m.config;
+  thor = korri.nixosConfigurations.thor.config;
   # Every After= path from `unit` through NixOS-defined units that reaches one
   # of `targets`. Units a package ships are opaque here, so a package unit that
   # waits for the network must itself be one of the targets.
@@ -532,8 +532,8 @@ let
       [ ]
     else
       lib.concatMap (afterPaths config targets (path ++ [ unit ])) (unitAfter config unit);
-  # The screen and the plugin host start without the network (RG353M,
-  # 2026-10-01: network.target waited for the USB controller until 24 s).
+  # The screen and the plugin host start without the network (on the retired
+  # RG353M, 2026-10-01, network.target waited for the USB controller until 24 s).
   # plymouth-quit.service is a target because its package orders it after
   # systemd-user-sessions.service, which orders after network.target.
   networkWaits =
@@ -553,10 +553,10 @@ let
         "korri-shell.service"
         "korri-plugin-host.service"
       ];
-  rg353mFirewallTcpPorts =
-    rg353m.networking.firewall.allowedTCPPorts
+  thorFirewallTcpPorts =
+    thor.networking.firewall.allowedTCPPorts
     ++ lib.concatMap (interface: interface.allowedTCPPorts or [ ]) (
-      builtins.attrValues rg353m.networking.firewall.interfaces
+      builtins.attrValues thor.networking.firewall.interfaces
     );
   streamingTcpPorts = [
     47984
@@ -568,7 +568,7 @@ let
   # Replay the approved producers independently of the real board, then try
   # hostile final-value edits. The validation name stays the real export name;
   # test labels must not switch a mutation back to the default reference.
-  nativeName = "rpminiv2";
+  nativeName = "thor";
   armReference = referenceForSystem "aarch64-linux";
   nativeProduct = armReference.product;
   nativeRequirements = check.requirementsForDevice nativeName nativeProduct;
@@ -751,7 +751,7 @@ assert
   builtins.fromJSON withOwnerPublisher.config.environment.etc."korri-plugin-host/publishers.json".text
   == (requirements.constants.publishers // { "@review-owner" = ownerPublisher; });
 assert check.validate nativeName nativeProduct == [ ];
-assert check.validate nativeName korri.nixosConfigurations.rpminiv2 == [ ];
+assert check.validate nativeName korri.nixosConfigurations.thor == [ ];
 assert
   nativeRequirements.requiredUnits == (check.requirementsForSystem "aarch64-linux").requiredUnits;
 assert lib.all nativeUnitCasePasses nativeUnitCases;
@@ -795,7 +795,7 @@ assert lib.all
   ];
 assert check.validate nativeName nativeWithoutShell != [ ];
 # The same product contract holds for every device export.
-assert check.validate "rg353m" nativeProduct == [ ];
+assert check.validate "tabs6" nativeProduct == [ ];
 assert lib.all nativeSettingCasePasses nativeOnlySettings;
 assert builtins.elem (check.settingFailure nativeName nativePolicyRequirement) (
   check.validate nativeName extraNativeAuthority
@@ -812,9 +812,7 @@ assert lib.all
     missingNativeDbusPolicy
     tamperedNativeDbusPolicy
   ];
-assert check.validate "rg353m" korri.nixosConfigurations.rg353m == [ ];
-assert check.validate "rg353m-rescue" korri.nixosConfigurations.rg353m-rescue == [ ];
-assert check.validate "rgds-rescue" korri.nixosConfigurations.rgds-rescue == [ ];
+assert check.validate "tabs6" korri.nixosConfigurations.tabs6 == [ ];
 assert
   check.validateModule "missing-module" withoutProductModule == [
     (check.missingModuleFailure "missing-module")
@@ -903,11 +901,9 @@ assert productPluginHost.publishers == requirements.constants.publishers;
 assert productConfig.services.korriProduct.sleep.states == [ ];
 assert productConfig.services.logind.settings.Login.HandlePowerKey == "poweroff";
 assert productConfig.services.logind.settings.Login.HandleLidSwitch == "poweroff";
-assert rg353m.services.korriProduct.sleep.states == [ ];
 # ADR 0094: no battery fact is verified by default; korrid then shows no percent.
 assert productConfig.services.korriProduct.battery.verified == [ ];
 assert productConfig.systemd.services.korrid.environment.KORRID_BATTERY_VERIFIED == "[]";
-assert rg353m.systemd.services.korrid.environment.KORRID_BATTERY_VERIFIED == "[]";
 assert
   builtins.fromJSON productConfig.environment.etc."korri-plugin-host/publishers.json".text
   == requirements.constants.publishers;
@@ -1009,8 +1005,8 @@ assert lib.assertMsg (
   networkWaits productConfig == [ ]
 ) "product units wait for the network: ${builtins.toJSON (networkWaits productConfig)}";
 assert lib.assertMsg (
-  networkWaits rg353m == [ ]
-) "rg353m units wait for the network: ${builtins.toJSON (networkWaits rg353m)}";
+  networkWaits thor == [ ]
+) "thor units wait for the network: ${builtins.toJSON (networkWaits thor)}";
 # Coldplug replays devices and named module events only (udev-coldplug-package.nix).
 assert lib.all
   (
@@ -1027,7 +1023,7 @@ assert lib.all
   )
   [
     productConfig
-    rg353m
+    thor
   ];
 assert
   productPluginRestore.serviceConfig.ExecStart
@@ -1042,44 +1038,44 @@ assert
   productPluginRestore.restartTriggers == [
     productConfig.environment.etc."korri-plugin-host/publishers.json".source
   ];
-assert !rg353m.services.sunshine.enable;
-assert !rg353m.services.sunshine.openFirewall;
-assert !(rg353m.systemd.services ? sunshine);
-assert !(rg353m.systemd.sockets ? korri-certificate-control);
-assert !rg353m.services.korriLinuxInput.provider.sunshine.enableUinputAccess;
+assert !thor.services.sunshine.enable;
+assert !thor.services.sunshine.openFirewall;
+assert !(thor.systemd.services ? sunshine);
+assert !(thor.systemd.sockets ? korri-certificate-control);
+assert !thor.services.korriLinuxInput.provider.sunshine.enableUinputAccess;
 # Korrid owns the bounded trust effect even when the removable Sunshine plugin
 # is absent. No streaming unit, device grant, or firewall port follows from
 # these private optional paths.
 assert
-  rg353m.systemd.services.korrid.environment.KORRID_STREAM_PRIVATE_STATE_ROOT
+  thor.systemd.services.korrid.environment.KORRID_STREAM_PRIVATE_STATE_ROOT
   == "/home/korri/.config/sunshine";
 assert
-  rg353m.systemd.services.korrid.environment.KORRID_CERTIFICATE_CONTROL_DIRECTORY
+  thor.systemd.services.korrid.environment.KORRID_CERTIFICATE_CONTROL_DIRECTORY
   == "/run/korri-certificate-control";
 assert
-  rg353m.systemd.services.korrid.environment.KORRID_STREAM_CERTIFICATE_CONTROL_SOCKET
+  thor.systemd.services.korrid.environment.KORRID_STREAM_CERTIFICATE_CONTROL_SOCKET
   == "/run/korri-certificate-control/control.sock";
 assert
-  rg353m.systemd.services.korrid.environment.KORRID_INPUT_SEAT_CONTROL_SOCKET
+  thor.systemd.services.korrid.environment.KORRID_INPUT_SEAT_CONTROL_SOCKET
   == "/run/korri-input-seat/control.sock";
-assert !(builtins.elem 22 rg353mFirewallTcpPorts);
-assert lib.intersectLists streamingTcpPorts rg353mFirewallTcpPorts == [ ];
+assert !(builtins.elem 22 thorFirewallTcpPorts);
+assert lib.intersectLists streamingTcpPorts thorFirewallTcpPorts == [ ];
 assert
-  rg353m.systemd.services.korri-shell.environment.WAYLAND_DISPLAY
-  == rg353m.systemd.services.korri-compositor.environment.KORRI_WAYLAND_DISPLAY;
-assert rg353m.services.korriLinuxHost.label == "haku";
-assert rg353m.services.korriLinuxHost.relays == requirements.constants.relays;
+  thor.systemd.services.korri-shell.environment.WAYLAND_DISPLAY
+  == thor.systemd.services.korri-compositor.environment.KORRI_WAYLAND_DISPLAY;
+assert thor.services.korriLinuxHost.label == "thor";
+assert thor.services.korriLinuxHost.relays == requirements.constants.relays;
 
 
 # Every product device opens Pico (Phase 2 of Pico on Korri).
 assert requirements.constants.surfaceId == "velvet";
-assert rg353m.services.korri.shell.startSurface == "velvet";
-assert lib.hasInfix "--surfaces velvet," rg353m.systemd.services.korri-shell.serviceConfig.ExecStart;
-assert rg353m.services.korridLinuxDevice.address == requirements.constants.korridAddress;
-assert !(builtins.elem 39217 rg353m.networking.firewall.allowedTCPPorts);
-assert builtins.elem 39217 rg353m.networking.firewall.allowedUDPPorts;
+assert thor.services.korri.shell.startSurface == "velvet";
+assert lib.hasInfix "--surfaces velvet," thor.systemd.services.korri-shell.serviceConfig.ExecStart;
+assert thor.services.korridLinuxDevice.address == requirements.constants.korridAddress;
+assert !(builtins.elem 39217 thor.networking.firewall.allowedTCPPorts);
+assert builtins.elem 39217 thor.networking.firewall.allowedUDPPorts;
 # ADR 0089: local discovery's multicast DNS on every network interface.
-assert builtins.elem 5353 rg353m.networking.firewall.allowedUDPPorts;
+assert builtins.elem 5353 thor.networking.firewall.allowedUDPPorts;
 # Every device runs the same shell arguments; no device passes its own flags.
 assert lib.all
   (
@@ -1088,19 +1084,18 @@ assert lib.all
   )
   [
     standalone
-    korri.nixosConfigurations.rpminiv2
-    korri.nixosConfigurations.rg353m
+    korri.nixosConfigurations.thor
+    korri.nixosConfigurations.tabs6
   ];
 assert
-  rg353m.services.korriLinuxHost.compositor.drmDevice
-  == "/dev/dri/by-path/platform-display-subsystem-card";
-assert rg353m.services.korriLinuxHost.compositor.renderDevice == "/dev/dri/renderD128";
-assert rg353m.services.korriLinuxHost.compositor.mainDisplay == "DSI-1";
-assert (builtins.head rg353m.services.korriLinuxHost.compositor.displays).mode == "640x480@60Hz";
-assert rg353m.services.korriLinuxHost.compositor.localInput.enable;
+  thor.services.korriLinuxHost.compositor.drmDevice == "/dev/dri/card0";
+assert thor.services.korriLinuxHost.compositor.renderDevice == "/dev/dri/renderD128";
+assert thor.services.korriLinuxHost.compositor.mainDisplay == "DSI-2";
+assert (builtins.head thor.services.korriLinuxHost.compositor.displays).mode == "1080x1920@120Hz";
+assert thor.services.korriLinuxHost.compositor.localInput.enable;
 assert
-  map lib.getName rg353m.services.korriLinuxInput.provider.extraDataPackages == [
-    "rg353m-inputplumber-data"
+  map lib.getName thor.services.korriLinuxInput.provider.extraDataPackages == [
+    "inputplumber-ayn-thor-data"
   ];
 # A device may move the runtime account off the default UID. Every product
 # setting follows the choice, and the account and host agree on it.
@@ -1116,25 +1111,25 @@ assert
   && chosen.systemd.services.korrid.environment.KORRID_RUNTIME_UID == "43210"
   && lib.all (check.settingMatches chosen) requirements.settings;
 assert standalone.config.users.users.korri.uid == requirements.constants.runtimeAccount.uid;
-assert !(rg353m.users.users ? gameplay);
-assert !(rg353m.users.groups ? games);
+assert !(thor.users.users ? gameplay);
+assert !(thor.users.groups ? games);
 # Discovery creates 0700 folders; without an explicit mask the game user's
 # named read entry stays ineffective on them.
 assert builtins.elem "A+ /var/lib/korri/games - - - - u:korri:rX,d:u:korri:rX,m::rX,d:m::rX"
-  rg353m.systemd.tmpfiles.rules;
+  thor.systemd.tmpfiles.rules;
 # Per-person save roots inherit access for both writers. No default account
 # is provisioned, and the daemon cannot start before tmpfiles applies the ACL.
-assert builtins.elem "d /var/lib/korri/users 2710 korrid korri -" rg353m.systemd.tmpfiles.rules;
-assert builtins.elem "a+ /var/lib/korri/users - - - - u:korrid:rwx" rg353m.systemd.tmpfiles.rules;
+assert builtins.elem "d /var/lib/korri/users 2710 korrid korri -" thor.systemd.tmpfiles.rules;
+assert builtins.elem "a+ /var/lib/korri/users - - - - u:korrid:rwx" thor.systemd.tmpfiles.rules;
 assert lib.all (
   rule: !(lib.hasPrefix "A+ /var/lib/korri/users" rule)
-) rg353m.systemd.tmpfiles.rules;
+) thor.systemd.tmpfiles.rules;
 assert lib.all (
   rule: !(lib.hasInfix "/var/lib/korri/users" rule) || !(lib.hasInfix ",d:" rule)
-) rg353m.systemd.tmpfiles.rules;
-assert lib.all (rule: !(lib.hasInfix "/users/default" rule)) rg353m.systemd.tmpfiles.rules;
-assert builtins.elem "systemd-tmpfiles-setup.service" rg353m.systemd.services.korrid.after;
-assert builtins.elem "systemd-tmpfiles-setup.service" rg353m.systemd.services.korrid.requires;
+) thor.systemd.tmpfiles.rules;
+assert lib.all (rule: !(lib.hasInfix "/users/default" rule)) thor.systemd.tmpfiles.rules;
+assert builtins.elem "systemd-tmpfiles-setup.service" thor.systemd.services.korrid.after;
+assert builtins.elem "systemd-tmpfiles-setup.service" thor.systemd.services.korrid.requires;
 pkgs.runCommand "korri-product-module-check" { } ''
   test -e ${displayIdleCheck}
   test -x ${sameNameFailingPackage}/${sameNameRelativeExecutable}

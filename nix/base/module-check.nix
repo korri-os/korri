@@ -33,8 +33,6 @@ let
   };
   samePolicy = device: shared device.config == shared base.config;
   profile = base.config.networking.networkmanager.ensureProfiles;
-  rescue = korri.nixosConfigurations.rg353m-rescue.config;
-  normal = korri.nixosConfigurations.rg353m.config;
   # Production device package selections must not install bring-up benchmarks.
   benchmarkPackageNames = [
     "glmark2"
@@ -64,12 +62,6 @@ assert lib.all (
   device:
   lib.all (key: builtins.elem key device.config.nix.settings.trusted-public-keys) cache.publicKeys
 ) (lib.attrValues korri.nixosConfigurations);
-assert rescue.sdImage.rootVolumeLabel != normal.sdImage.rootVolumeLabel;
-assert rescue.sdImage.firmwarePartitionName != normal.sdImage.firmwarePartitionName;
-assert rescue.fileSystems."/".device == "/dev/disk/by-label/${rescue.sdImage.rootVolumeLabel}";
-assert
-  rescue.fileSystems."/boot/firmware".device
-  == "/dev/disk/by-label/${rescue.sdImage.firmwarePartitionName}";
 assert !(base.options ? sdImage);
 assert !(base.options ? isoImage);
 assert base.config.boot.postBootCommands == "";
@@ -94,7 +86,9 @@ assert lib.all (
   && device.config.services.seatd.enable
   && device.config.security.polkit.enable
 ) (lib.attrValues korri.nixosConfigurations);
-assert korri.nixosConfigurations.rg353m.config.services.korri.shell.enable;
+assert lib.all (device: device.config.services.korri.shell.enable) (
+  lib.attrValues korri.nixosConfigurations
+);
 pkgs.runCommand "korri-base-module-check" { } ''
   touch "$out"
 ''

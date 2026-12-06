@@ -36,8 +36,7 @@ gate nix build --keep-going --no-link \
   ".#checks.$system.korri-published-game-launch" \
   ".#checks.$system.korri-published-interface-break" \
   ".#checks.$system.korri-product-image-plugins" \
-  ".#checks.$system.korri-product" \
-  ".#checks.$system.rpminiv2-delivery"
+  ".#checks.$system.korri-product"
 if [[ $system == x86_64-linux ]]; then
   gate nix build --no-link ".#checks.$system.korri-published-plugin-lifecycle"
 else

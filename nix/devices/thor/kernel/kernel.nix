@@ -1,7 +1,7 @@
-# Linux kernel for the AYN Thor: the Odin 2 Portal kernel plus ROCKNIX's
-# DPU resource-cleanup series, which a two-display board needs.
+# Linux kernel for the AYN Thor: the ROCKNIX SM8550 kernel (../sm8550/kernel)
+# plus ROCKNIX's DPU resource-cleanup series, which a two-display board needs.
 #
-# The Portal kernel leaves 0000-version-0010-msm-resource-cleanup.patch out
+# The SM8550 kernel, the retired Odin 2 Portal's until 2026-12-06, leaves 0000-version-0010-msm-resource-cleanup.patch out
 # (../sm8550/kernel/default.nix), because the copy at the pinned rev
 # 1178bc22 hung the Portal at DPU start. That copy writes through an
 # uninitialised pointer: patch 1/7 sets `cstate->num_mixers` before `cstate`

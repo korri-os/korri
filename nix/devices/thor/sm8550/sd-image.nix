@@ -1,8 +1,9 @@
-# SD image for the AYN Odin 2 Portal.
+# The SM8550 boot chain and SD image layout for the AYN Thor. ../sd-image.nix
+# imports it and sets the Thor's labels, DTB and host name. It was the AYN
+# Odin 2 Portal's SD image until the Portal was retired on 2026-12-06 (#642).
 #
 # The device already carries everything needed to boot Linux, so this image
-# writes nothing to internal storage and the Android install is never
-# touched. The chain is:
+# writes nothing to a firmware partition. The chain is:
 #
 #   PBL -> XBL -> ABL (BOOT MODE = Loader) -> loader_a (U-Boot 2025.01) ->
 #   bootefi bootmgr -> EFI/BOOT/BOOTAA64.EFI on this card -> systemd-boot ->
@@ -18,8 +19,8 @@
 #
 # So the boot partition is an ESP carrying systemd-boot. The kernel is
 # already an EFI application (CONFIG_EFI_STUB=y in the ROCKNIX config), and
-# systemd-boot entries carry a `devicetree` line, so the Portal DTB is passed
-# explicitly rather than trusting whatever U-Boot hands over for "AYN Odin 2".
+# systemd-boot entries carry a `devicetree` line, so the board DTB is passed
+# explicitly rather than trusting whatever U-Boot hands over.
 #
 # The ESP is populated at image-build time in the same layout the NixOS
 # systemd-boot builder writes, so the first `nixos-rebuild` on the device
@@ -28,9 +29,8 @@
   config,
   lib,
   pkgs,
-  odinKernel,
-  odinRescueKernel,
-  odinFirmware,
+  thorKernel,
+  thorFirmware,
   ...
 }:
 
@@ -41,8 +41,6 @@
   ];
 
   nixpkgs.hostPlatform = "aarch64-linux";
-  # Mainline suspend is unverified; this device declares no sleep state.
-  services.korriProduct.sleep.states = [ ];
 
   services.korriProduct.kernel.overrideReason = ''
     ROCKNIX moved its SM8550 kernel to 7.3.5 (94dea08b73, 2026-11-17) and
@@ -57,7 +55,7 @@
     # Linux 7.3.5 with the ROCKNIX SM8550 patch queue. Built for aarch64 but
     # compiled on an x86_64 host, because the aarch64 builder cannot spare the
     # ~30 GB a kernel compile needs.
-    kernelPackages = pkgs.linuxPackagesFor odinKernel;
+    kernelPackages = pkgs.linuxPackagesFor thorKernel;
 
     # The AYN device tree puts stdout on serial0, which is not reachable
     # without opening the case. Add the panel so boot messages are visible on
@@ -119,24 +117,6 @@
     };
   };
 
-  # Every new generation carries a Linux 7.0.2 rescue specialisation. This
-  # keeps the known-good kernel, initrd, modules, and DTB available after the
-  # normal generation limit removes generation 3.
-  specialisation.linux-7_0_2-rescue.configuration = {
-    system.nixos.tags = [ "linux-7.0.2-rescue" ];
-    services.korriProduct.kernel.overrideReason = lib.mkForce "rescue entry: the last known-good Odin kernel before 7.2";
-    boot.kernelPackages = lib.mkForce (pkgs.linuxPackagesFor odinRescueKernel);
-    # The DTB lives under the kernel's dtbs/ directory, which is where the
-    # NixOS default for this option points. Forcing the package to the kernel
-    # root made the bootloader builder look for qcom/<board>.dtb one level
-    # too high, and every switch failed with FileNotFoundError while writing
-    # this specialisation's boot entry.
-    hardware.deviceTree = {
-      package = lib.mkForce "${odinRescueKernel}/dtbs";
-      name = lib.mkForce "qcom/${odinRescueKernel.dtbName}.dtb";
-    };
-  };
-
   hardware = {
     # sd-image.nix turns this on, which pulls a generic initrd module list
     # aimed at PC and server hardware (3ware RAID controllers and the like).
@@ -145,17 +125,14 @@
     # explicitly instead.
     enableAllHardware = lib.mkForce false;
 
-    deviceTree = {
-      enable = true;
-      name = "qcom/${odinKernel.dtbName}.dtb";
-    };
+    deviceTree.enable = true;
 
     # Order matters. The option documents that the first package wins on a
     # filename collision, and two of ours are deliberate corrections to
     # linux-firmware rather than additions: the ath12k WCN7850 board-2.bin
     # carries this board's WiFi calibration, and vpu30_p4.mbn is the Venus
     # image AYN ships. mkBefore keeps them ahead of linux-firmware.
-    firmware = lib.mkBefore [ odinFirmware ];
+    firmware = lib.mkBefore [ thorFirmware ];
 
     # linux-firmware still supplies qcom/sm8550/a740_zap.mbn for the Adreno
     # 740 and the ath12k amss.bin/m3.bin, which are byte-identical upstream.
@@ -177,13 +154,9 @@
     usbutils
   ];
 
-  image.baseName = "nixos-odin2portal";
-
   sdImage = {
-    # Distribution staging applies the same lossless release compression as RG353M.
+    # Lossless release compression for distribution staging.
     compressImage = true;
-    firmwarePartitionName = "ODIN2P_ESP";
-    rootVolumeLabel = "ODIN2P_ROOT";
     # Three generations of kernel (30 MiB) plus initrd and DTB.
     firmwareSize = 1024;
 
@@ -251,10 +224,8 @@
   # /boot/firmware for the same partition but leaves it noauto, so only this
   # mount is live.
   fileSystems."/boot" = {
-    device = "/dev/disk/by-label/ODIN2P_ESP";
+    device = "/dev/disk/by-label/${config.sdImage.firmwarePartitionName}";
     fsType = "vfat";
     options = [ "nofail" ];
   };
-
-  networking.hostName = "odin2portal";
 }

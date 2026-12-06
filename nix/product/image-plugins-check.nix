@@ -16,16 +16,8 @@ let
     plugins = lib.genAttrs (builtins.attrNames published) (name: name);
   };
   names = [
-    "rg353m"
-    "rgds"
-    "r36tmax"
-    "rpminiv2"
-    "odin2portal"
     "thor"
-    "rg35xxsp"
-    "rg35xxpro"
     "tabs6"
-    "op6"
   ];
   exactImage =
     name:
@@ -47,9 +39,6 @@ let
     && lib.all (
       package: !(lib.elem (toString package) (map toString config.environment.systemPackages))
     ) selected.${name};
-  recoveryWithoutDefaults =
-    !(lib.hasInfix "korri-image-seed" devices.r36tmax.consoleConfiguration.config.sdImage.populateRootCommands)
-    && !(lib.hasInfix "korri-image-seed" devices.rpminiv2.consoleConfiguration.config.sdImage.populateRootCommands);
 in
 assert lib.all exactImage names;
 # The pack and its runtime each need an approved receipt on every product
@@ -71,15 +60,9 @@ assert lib.all (
 assert lib.all (name: !(lib.elem "korri-plugin-moonlight" selectedNames.${name})) names;
 # The RG DS played Tetris DS through the runtime-installed melonDS plugin.
 # Seed a receipt for the same runner, as on the other DS-capable defaults.
-assert lib.all
-  (name: lib.elem (toString published.korri-plugin-melonds) (map toString selected.${name}))
-  [
-    "rgds"
-    "rpminiv2"
-    "odin2portal"
-    "thor"
-    "tabs6"
-  ];
+assert lib.all (
+  name: lib.elem (toString published.korri-plugin-melonds) (map toString selected.${name})
+) names;
 # ADR 0083: Steam ships with FEX and Proton on these devices, and on no other
 # product image. Image seeding creates a receipt only for a selected package.
 assert
@@ -91,10 +74,8 @@ assert
       "korri-plugin-proton"
     ]
   ) names == [
-    "rpminiv2"
     "thor"
     "tabs6"
-    "op6"
   ];
 assert lib.all (
   name:
@@ -103,13 +84,7 @@ assert lib.all (
     "korri-plugin-fex"
     "korri-plugin-proton"
   ]
-) [
-  "rpminiv2"
-  "thor"
-  "tabs6"
-  "op6"
-];
-assert recoveryWithoutDefaults;
+) names;
 # Gamescope wraps every launch by default on product images, and only where
 # the image seeds its plugin; recovery images seed no plugin and no modifier.
 assert lib.all (
@@ -127,37 +102,15 @@ assert lib.all
     ] devices.${name}.consoleConfiguration.config.systemd.services)
   )
   [
-    "r36tmax"
-    "rpminiv2"
     "tabs6"
   ];
-assert !(lib.elem (toString published.korri-plugin-sunshine) (map toString selected.r36tmax));
 # Key-only SSH ships on every device (owner decision, 2026-09-30).
-assert lib.all
-  (name: lib.elem (toString published.korri-plugin-ssh) (map toString selected.${name}))
-  [
-    "rg353m"
-    "rgds"
-    "r36tmax"
-    "rpminiv2"
-    "odin2portal"
-    "thor"
-    "rg35xxsp"
-    "rg35xxpro"
-    "tabs6"
-  ];
-assert lib.all
-  (name: lib.elem (toString published.korri-plugin-sunshine) (map toString selected.${name}))
-  [
-    "rg353m"
-    "rgds"
-    "rpminiv2"
-    "odin2portal"
-    "thor"
-    "rg35xxsp"
-    "rg35xxpro"
-    "tabs6"
-  ];
+assert lib.all (
+  name: lib.elem (toString published.korri-plugin-ssh) (map toString selected.${name})
+) names;
+assert lib.all (
+  name: lib.elem (toString published.korri-plugin-sunshine) (map toString selected.${name})
+) names;
 pkgs.runCommand "korri-product-image-plugins-check" { } ''
   touch "$out"
 ''

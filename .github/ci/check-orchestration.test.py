@@ -278,8 +278,7 @@ class WorkflowContractTest(unittest.TestCase):
         )
         self.assertIn("inputd-check", task)
         self.assertNotIn("--fast", task)
-        for app in ["korri-nix-cache-check", "rpminiv2-delivery-check"]:
-            self.assertEqual(task.count(app), 1)
+        self.assertEqual(task.count("korri-nix-cache-check"), 1)
         cache = (
             (ROOT / "nix/tasks.nix")
             .read_text()
@@ -294,7 +293,6 @@ class WorkflowContractTest(unittest.TestCase):
             step["run"] for step in workflow["jobs"]["cache"]["steps"] if "run" in step
         ]
         self.assertEqual(commands.count("nix run .#korri-nix-cache-check"), 1)
-        self.assertEqual(commands.count("nix run .#rpminiv2-delivery-check"), 1)
 
     def test_architecture_lint_apps_declare_the_node_launcher_runtime(self):
         tasks = (ROOT / "nix/tasks.nix").read_text()

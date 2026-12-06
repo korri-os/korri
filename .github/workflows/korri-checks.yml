@@ -121,8 +121,6 @@ jobs:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
       - name: Test cache reads and publication protocol without publishing
         run: nix run .#korri-nix-cache-check
-      - name: Check existing delivery workflow safety and failure propagation
-        run: nix run .#rpminiv2-delivery-check
   fmt:
     name: Rust formatting
     needs: select

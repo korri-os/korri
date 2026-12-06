@@ -1,6 +1,7 @@
-# InputPlumber data for the AYN Thor: the Thor composite from this directory
-# with the Portal's capability maps (the same AYN MCU and volume keys). The
-# Portal composite is not included; it matches only "AYN Odin 2 Portal".
+# InputPlumber data for the AYN Thor: the Thor composite and the ROCKNIX
+# SM8550 capability maps (AYN MCU and volume keys), all from this directory.
+# The capability maps came from the retired Odin 2 Portal's ROCKNIX harvest
+# (2026-12-06, #642); the map ids keep their ROCKNIX names.
 {
   pkgs,
   inputplumber,
@@ -10,7 +11,7 @@
 let
   src = runCommand "inputplumber-ayn-thor-src" { } ''
     mkdir -p $out/devices
-    cp -r ${../sm8550/rocknix/inputplumber/capability_maps} $out/capability_maps
+    cp -r ${./capability_maps} $out/capability_maps
     cp ${./devices}/02-ayn-thor-controller.yaml $out/devices/
   '';
 in

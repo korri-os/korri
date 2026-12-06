@@ -36,16 +36,14 @@ let
   # The ROCKNIX SM8550 kernel the Thor kernel and DTB build on.
   sm8550Kernel = pkgs.callPackage ./sm8550/kernel { };
   sm8550KernelCross = crossPkgs.callPackage ./sm8550/kernel { };
-  rocknix = pkgs.callPackage ./sm8550/rocknix {
-    inputplumber = korri.packages.aarch64-linux.inputplumber-korri;
-  };
+  rocknix = pkgs.callPackage ./sm8550/rocknix { };
 
   kernel = pkgs.callPackage ./kernel/kernel.nix { inherit sm8550Kernel; };
   kernelCross = crossPkgs.callPackage ./kernel/kernel.nix { sm8550Kernel = sm8550KernelCross; };
   dtb = pkgs.callPackage ./kernel { inherit sm8550Kernel; };
   dtbCross = crossPkgs.callPackage ./kernel { sm8550Kernel = sm8550KernelCross; };
-  firmware = pkgs.callPackage ./sm8550/firmware { variant = "thor"; };
-  firmwareCross = crossPkgs.callPackage ./sm8550/firmware { variant = "thor"; };
+  firmware = pkgs.callPackage ./sm8550/firmware { };
+  firmwareCross = crossPkgs.callPackage ./sm8550/firmware { };
   inputplumberData =
     pkgs: inputplumber: pkgs.callPackage ./inputplumber { inherit inputplumber; };
 
@@ -53,11 +51,10 @@ let
     system = "aarch64-linux";
     specialArgs = {
       inherit korri;
-      # ./sm8550/sd-image.nix and ./sm8550/platform-policy.nix take these names.
-      odinKernel = kernelCross;
-      odinFirmware = firmwareCross;
-      odinRocknix = rocknix;
-      odinUcm = ./audio;
+      # ./sm8550/sd-image.nix and ./sm8550/platform-policy.nix take these.
+      thorKernel = kernelCross;
+      thorFirmware = firmwareCross;
+      thorRocknix = rocknix;
       thorDtb = dtbCross;
       thorInputplumberData = inputplumberData pkgs korri.packages.aarch64-linux.inputplumber-korri;
     };

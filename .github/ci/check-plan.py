@@ -27,17 +27,15 @@ LANES = (
     "velvet",
 )
 SURFACES = {"zone"}
-# Inputs of the existing cache tests and delivery-workflow check. Shared Nix
+# Inputs of the existing cache tests. Shared Nix
 # trust/composition and unfamiliar helpers select all lanes in the requested profile.
 CACHE_POLICY_INPUTS = {
     ".github/workflows/nix-cache.yml",
-    ".github/workflows/device-images.yml",
     ".github/workflows/fetch-image-plugins.sh",
     ".github/workflows/trust-korri-cache.sh",
     ".github/workflows/prepare-nix-cache.py",
     ".github/workflows/test_prepare_nix_cache.py",
     ".github/workflows/test_fetch_image_plugins.py",
-    "nix/devices/rpminiv2/delivery-workflow-check.py",
     "nix/cache/publish.sh",
     "nix/cache/prepare.test.py",
     "nix/cache/github-cache.py",

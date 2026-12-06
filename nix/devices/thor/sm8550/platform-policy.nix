@@ -1,5 +1,6 @@
 # Runtime policy ROCKNIX applies to the SM8550 that a bare NixOS boot does
-# not. None of this is a kernel patch; the ones in kernel/patches are the
+# not, for the AYN Thor (the Odin 2 Portal used it too until 2026-12-06,
+# #642). None of this is a kernel patch; the ones in kernel/patches are the
 # ROCKNIX kernel queue and are already in. These are the userspace decisions
 # ROCKNIX makes at boot, ported from ROCKNIX rev 1178bc22 (the kernel moved
 # to rev 0864f4c8 on 2026-12-04) and from what legacy measured on this
@@ -11,14 +12,12 @@
   config,
   lib,
   pkgs,
-  odinRocknix,
-  # The board's UCM package function: ./audio here, ../thor/audio on the Thor.
-  odinUcm,
+  thorRocknix,
   ...
 }:
 
 let
-  ucmPackage = pkgs.callPackage odinUcm { };
+  ucmPackage = pkgs.callPackage ../audio { };
   ucmPath = "${ucmPackage}/share/alsa/ucm2";
   sleepStates = config.services.korriProduct.sleep.states;
   runtimeUid = toString config.services.korriProduct.runtimeAccount.uid;
@@ -152,9 +151,9 @@ in
     profileName = "thor-whisper";
   };
 
-  # Audio. The card is `AYNOdin2` (`AYNThor` on the Thor); WirePlumber needs
-  # the board's UCM profile (odinUcm) to build the speaker and headphone
-  # sinks, and it finds it through ALSA_CONFIG_UCM2.
+  # Audio. The card is `AYNThor` (`AYNOdin2` on the retired Portal);
+  # WirePlumber needs the board's UCM profile (../audio) to build the speaker
+  # and headphone sinks, and it finds it through ALSA_CONFIG_UCM2.
   #
   # Verified on device: the profile resolves through the real conf.d lookup,
   # `HiFi` exposes Speaker, Headphones, and DisplayPort, and enabling Speaker
@@ -172,13 +171,13 @@ in
     pulse.enable = true;
     wireplumber.enable = true;
     # ROCKNIX SM8550 quantum floor (rocknix/pipewire/). 960 frames = 20 ms.
-    extraConfig.pipewire."10-sm8550-quantum" = odinRocknix.pipewireQuantum.pipewire;
-    extraConfig.pipewire-pulse."10-sm8550-quantum" = odinRocknix.pipewireQuantum.pipewire-pulse;
+    extraConfig.pipewire."10-sm8550-quantum" = thorRocknix.pipewireQuantum.pipewire;
+    extraConfig.pipewire-pulse."10-sm8550-quantum" = thorRocknix.pipewireQuantum.pipewire-pulse;
   };
 
   # ROCKNIX hwdb: the ft5x06 touch panel reports BTN_TOUCH as EV_KEY, which
   # makes wlroots count it as a keyboard. Mark it touch-only.
-  services.udev.packages = [ odinRocknix.hwdb ];
+  services.udev.packages = [ thorRocknix.hwdb ];
   environment.sessionVariables.ALSA_CONFIG_UCM2 = ucmPath;
   systemd.user.services.pipewire.environment.ALSA_CONFIG_UCM2 = ucmPath;
   systemd.user.services.wireplumber.environment.ALSA_CONFIG_UCM2 = ucmPath;

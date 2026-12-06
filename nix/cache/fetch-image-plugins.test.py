@@ -16,7 +16,7 @@ RECORD = next(record for record in DATA["records"] if record["plugin_id"] == "@k
 
 
 class CatalogPreparationTests(unittest.TestCase):
-    def prepare(self, scenario="success", device="rg353m"):
+    def prepare(self, scenario="success", device="thor"):
         with tempfile.TemporaryDirectory() as temporary:
             work = Path(temporary)
             host = work / "host/bin/korri-plugin"

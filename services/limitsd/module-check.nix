@@ -51,17 +51,17 @@ assert c.systemd.slices.korri-games.sliceConfig.CPUWeight == 100;
 assert c.systemd.slices.korri.sliceConfig.CPUWeight == 100;
 assert c.systemd.slices.korri.sliceConfig.CPUAccounting;
 assert
-  korri.nixosConfigurations.rg353m.config.services.korri.clockGovernor.gpuDevfreqNodes
-  == [ "fde60000.gpu" ];
+  korri.nixosConfigurations.thor.config.services.korri.clockGovernor.gpuDevfreqNodes
+  == [ "3d00000.gpu" ];
 assert
-  korri.nixosConfigurations.rg353m.config.services.korri.limits.gpuDevfreqNodes == [ "fde60000.gpu" ];
-assert korri.nixosConfigurations.rg353m.config.services.korri.limits.defaults.cpu.max == 100;
+  korri.nixosConfigurations.thor.config.services.korri.limits.gpuDevfreqNodes == [ "3d00000.gpu" ];
+assert korri.nixosConfigurations.thor.config.services.korri.limits.defaults.cpu.max == 100;
 assert
-  korri.nixosConfigurations.rg353m.config.systemd.services.korri-limits.environment.LIMITSD_GPU_NODES
-  == "fde60000.gpu";
+  korri.nixosConfigurations.thor.config.systemd.services.korri-limits.environment.LIMITSD_GPU_NODES
+  == "3d00000.gpu";
 assert
-  korri.nixosConfigurations.rg353m.config.systemd.services.korri-clock-governor.environment.KORRI_CLOCK_GPU_NODES
-  == "fde60000.gpu";
+  korri.nixosConfigurations.thor.config.systemd.services.korri-clock-governor.environment.KORRI_CLOCK_GPU_NODES
+  == "3d00000.gpu";
 pkgs.runCommand "korri-limits-module-check" { } ''
   root="$TMPDIR/sys"
   cpu="$root/devices/system/cpu/cpufreq/policy0"

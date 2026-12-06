@@ -1,6 +1,13 @@
-# Linux kernel for the AYN Odin 2 Portal (Qualcomm SM8550 / QCS8550).
+# The ROCKNIX SM8550 Linux kernel the AYN Thor builds on (Qualcomm SM8550 /
+# QCS8550). ../../kernel/kernel.nix adds the Thor's DPU patch series to it,
+# and ../../kernel builds the Thor DTB from its source.
 #
-# The device has no in-tree support. Mainline carries the SoC but not the
+# This package was the AYN Odin 2 Portal kernel until the Portal was retired
+# on 2026-12-06 (#642). It still builds the Portal DTB
+# (qcs8550-ayn-odin2portal, below), because removing it changes the kernel
+# the Thor runs; that is a separate, rebuilt change.
+#
+# The AYN boards have no in-tree support. Mainline carries the SoC but not the
 # board: the AYN device trees, the ICNA3512 panel, the rsinput gamepad, the
 # HTR3212 LED and aw88166 codec changes, and the haptics driver all live in
 # the ROCKNIX SM8550 patch queue. This package rebuilds that kernel under
@@ -22,11 +29,11 @@
 # The queue at this rev carries ROCKNIX's suspend patches (0037, 0123, 0807,
 # 0808, 1006). They do nothing until the system enters a sleep state.
 #
-# The file 0000-version-0010-msm-resource-cleanup.patch.disabled is the one
-# exception. On 7.2 at ROCKNIX 1178bc22 this series stopped the Portal during
-# early DPU startup: an uninitialised pointer in patch 1/7, which ROCKNIX
-# fixed in 9416eec2c2. The Portal has not run the fixed series, so it stays
-# out here; the Thor kernel (../../kernel/kernel.nix) adds it.
+# 0000-version-0010-msm-resource-cleanup.patch is the one exception. On 7.2
+# at ROCKNIX 1178bc22 this series stopped the Portal during early DPU
+# startup: an uninitialised pointer in patch 1/7, which ROCKNIX fixed in
+# 9416eec2c2. The Portal never ran the fixed series, so it stays out here;
+# the Thor kernel (../../kernel/kernel.nix) adds it.
 #
 # ROCKNIX applies patches in this order: mainline, Linux 7.3, and device
 # (PKG_PATCH_DIRS in packages/linux/package.mk, then the device directory).
