@@ -2273,12 +2273,14 @@ async fn a_launch_is_one_busy_with_one_game_id_from_the_press_until_the_game_run
         "app.catalog.snapshot".into(),
         json!({ "_tag": "Ok", "payload": { "games": [{
             "id": "wl4", "title": "Wario Land 4", "supportsRunnerSelection": true,
+            "identity": { "kind": "hash", "value": "sha256:wario" },
             "source": { "label": "This device", "isLocal": true } }] } }),
     );
     outcomes.insert(
         "app.local-games.list".into(),
         json!({ "_tag": "Ok", "payload": { "games": [
-            { "id": "wl4", "title": "Wario Land 4", "system": "GBA" }
+            { "id": "wl4", "title": "Wario Land 4", "system": "GBA",
+                "identity": { "kind": "hash", "value": "sha256:wario" } }
         ] } }),
     );
     outcomes.insert(
@@ -2311,7 +2313,27 @@ async fn a_launch_is_one_busy_with_one_game_id_from_the_press_until_the_game_run
         "app.session.start".into(),
         json!({ "_tag": "Ok", "payload": { "session": { "gameId": "wl4", "launchId": "exact" }, "warnings": [] } }),
     );
-    let (hub, outcomes, _directory) = hub_with(outcomes);
+    // korrid answers after a moment, as it does over its socket, so every
+    // part of the launch publishes before the next begins.
+    let outcomes = Arc::new(std::sync::Mutex::new(outcomes));
+    let base = in_memory_korrid(Arc::clone(&outcomes));
+    let korrid = Korrid::new(Arc::new(move |request: RpcRequest| {
+        let base = base.clone();
+        Box::pin(async move {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+            base.rpc(super::korrid::Mapping::Unreachable, request)
+                .await
+                .map_err(|failure| Refusal::Unreachable(failure.message))
+        })
+    }));
+    let directory = tempfile::tempdir().unwrap();
+    let intent = crate::overlay_intent::OverlayIntent::default();
+    let hub = SurfaceHub::new(
+        korrid,
+        directory.path().join("private"),
+        intent.subscribe(),
+        Arc::default(),
+    );
     let model = settled(&hub, "velvet").await;
     let (_, _, window) = window_ids(&model);
     assert_eq!(window, ["local-game:wl4"]);
@@ -2377,6 +2399,9 @@ async fn a_launch_is_one_busy_with_one_game_id_from_the_press_until_the_game_run
     }
     watcher.abort();
     let seen = seen.lock().unwrap().clone();
+    for status in &seen {
+        eprintln!("published: {}", serde_json::to_string(status).unwrap());
+    }
     let launch: Vec<&SurfaceStatus> = seen
         .iter()
         .skip_while(|status| !matches!(status, SurfaceStatus::Busy { .. }))
