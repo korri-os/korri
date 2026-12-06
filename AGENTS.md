@@ -20,6 +20,10 @@ the `legacy` branch apply here unless this file says so.
 - webOS was dropped on 2026-11-11 (issue #433); the tag `webos-final` marks
   the last commit that carried it, and
   `docs/briefs/2026-11-15-webos-removal-scope.md` records what went.
+- The Pico and Zone surfaces were retired on 2026-12-06 (issue #666); Velvet
+  is the only surface. The tag `pico-zone-final` marks the last commit that
+  carried them, and `docs/briefs/2026-12-06-pico-zone-removal-scope.md`
+  records what went.
 - Every handheld except the AYN Thor and the Galaxy Tab S6 was retired on
   2026-12-06 (issue #642): the Odin 2 Portal, RP Mini V2, RG353M, RG DS,
   R36T Max, RG35XX SP and Pro, and OnePlus 6. The tag `devices-final` marks
@@ -54,7 +58,7 @@ clients/shell/     the host on every Linux device: a native Rust shell that
                    korrid's SurfaceModel to them and their requests back, and
                    delivers semantic buttons from the input korrid gives it
 clients/shell/packages/
-                   the surface packages (Pico, Zone), one per directory, each
+                   the surface packages (Velvet), one per directory, each
                    self-contained and verified at image build time. A package
                    may import contracts/generated/surface.ts (types only) and
                    nothing else from Korri
