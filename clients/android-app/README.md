@@ -46,7 +46,7 @@ Java names in this README (`KorriShellActivity`, `KorriBrainService`,
 | korrid | `korrid::android_app::start` (`services/korrid/src/android/app.rs`), on its own thread, once per process. It serves `http://127.0.0.1:<port>/rpc` with a capability made at start. | none |
 | Network-change notifications | `services/korrid/src/android/network_change.rs`: JNI reads the active network handle and link addresses every 2 s. A change calls iroh's `Endpoint::network_change()`; Korri makes no path choice. | none |
 | The shell | `korri_shell::backend::android::run`: the same loop as the Artemis app's, with a Rust host (`src/host.rs`). Rust gives it the port and the capability; neither crosses JNI, a URL, a file or the log. | Slint's `SlintAndroidJavaHelper` (below) |
-| Surface packages | Velvet, Pico and Zone in the APK's assets, as the Artemis app carries them, verified on the build machine (`clients/shell/nix/installed.nix`). `src/assets.rs` unpacks them under the cache directory at each start. | none |
+| Surface packages | Velvet in the APK's assets (Pico and Zone went in #666), verified on the build machine (`clients/shell/nix/installed.nix`). `src/assets.rs` unpacks it under the cache directory at each start. | none |
 | Logs | `src/logcat.rs` sends the process's standard output and error to logcat (tag `korri`): korrid's and the shell's lines, as the journal holds them on Linux. | none |
 | The stream viewer | `src/viewer.rs` (D10): korrid's `LinuxStreamViewer` over the Rust viewer's `Lifecycle::in_process`, and the stream on the shell's loop. The viewer library (`clients/viewer`) logs with the tag `korri-viewer`. | none |
 
@@ -587,9 +587,9 @@ this NativeActivity window the IME's leash stays hidden (Slint's issue
 #11791). The host takes every such callback off the window's views at each
 resume and focus, and the Toggle keyboard control before each toggle
 (`korri_viewer::soft_keyboard::without_insets_animations`). No surface
-package has a text field that uses Android's keyboard: Velvet and Pico draw
-their own keyboards, and Slint asks for Android's only for its `TextInput`,
-which none of them uses. So no proof shows the keyboard over a shell field.
+package has a text field that uses Android's keyboard: Velvet draws its own
+keyboard, and Slint asks for Android's only for its `TextInput`, which
+Velvet does not use. So no proof shows the keyboard over a shell field.
 
 Pan & zoom runs last in the same proof (`apply LAUNCH CONTROL toggle
 true|false`): on, a pinch of two fingers, sent with `sendevent` to the
@@ -930,7 +930,7 @@ shows it yet: the shell has no view for it, which is design work.
 | The Kotlin standard library | its project's licence, NOTICE and the Boost licence of `MathJVM.kt`, fetched at v2.0.21 |
 | LLVM libc++ and compiler-rt | the NDK toolchain's NOTICE |
 | The Rust standard library (core, alloc, std and the crates they are built from) | the toolchain's own `COPYRIGHT-library.html`, as text (`html-notice.py`) |
-| The surface packages' fonts; Pico's `qrcode` and `dijkstrajs` | `pico-fonts.ts` (read with bun), the font licence files, the vendored licences |
+| Velvet's fonts | the font licence files |
 | 643 Rust crates of the arm64 library (with nightjar-core, 2026-11-18) | `cargo about generate --fail` (`about.toml`, `about.hbs`) |
 | The GNU GPL version 3, the licence of the app, moonlight-common-c, nightjar-core and the Rubylight crates | moonlight-common-c's `LICENSE.txt` |
 

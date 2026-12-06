@@ -323,7 +323,7 @@ def main() -> int:
     checks["apk_activity_is_androids_native_activity"] = "launchable-activity: name='android.app.NativeActivity'" in badging
     checks["apk_has_its_own_package"] = f"package: name='{PACKAGE}'" in badging
     checks["apk_has_both_abis"] = all(f"lib/{abi}/{LIBRARY}" in entries for abi in ("arm64-v8a", "x86_64"))
-    checks["apk_carries_the_packages"] = all(f"assets/surfaces/{id}/main.slint" in entries for id in ("velvet", "pico", "zone"))
+    checks["apk_carries_the_packages"] = all(f"assets/surfaces/{id}/main.slint" in entries for id in ("velvet",))
     for line in entries.splitlines():
         if line.rstrip().endswith(LIBRARY):
             result.setdefault("library_bytes", {})[line.split()[-1]] = int(line.split()[0])

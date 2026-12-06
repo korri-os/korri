@@ -12,7 +12,7 @@
 //! | Artemis (Java) | Here |
 //! | --- | --- |
 //! | `KorriBrainService.ensureRunning` | `korrid::android_app::start`, once per process |
-//! | `copyPackage` for Velvet, Pico and Zone | `assets::unpack` |
+//! | `copyPackage` for Velvet (Pico and Zone went in #666) | `assets::unpack` |
 //! | `shellPort`, `shellCapability`, `shellOrigin`, `shellPackagePath` | `Bootstrap`, in Rust |
 //! | `InputDeviceListener` | `host.rs`: `InputDevice.getDeviceIds()` every 100 ms |
 //! | `applyFullscreen` on create, resume and focus | `host.rs`, on Android's main thread |
@@ -50,7 +50,7 @@ use std::path::PathBuf;
 const VERIFIER_CLASSES: &[u8] = include_bytes!(env!("KORRI_ANDROID_VERIFIER_DEX"));
 
 /// The packages the app carries; the first is the one it opens (#424).
-const SURFACES: [&str; 3] = ["velvet", "pico", "zone"];
+const SURFACES: [&str; 1] = ["velvet"];
 
 #[no_mangle]
 fn android_main(app: AndroidApp) {

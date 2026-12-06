@@ -475,13 +475,13 @@ let
             cp ${built}/elf-${name}.txt .
           '') libs
         )}
-        # The packages exactly as the Artemis app carried them (its
-        # build.gradle's surfaceAssets, at the tag `artemis-final`).
+        # The package as the Artemis app carried it (its build.gradle's
+        # surfaceAssets, at the tag `artemis-final`). Velvet is the only
+        # surface since #666.
         mkdir -p assets/surfaces
         (
           cd ${surfaces}/packages
-          find pico zone velvet -type f \( -name '*.slint' -o -name '*.js' -o -path '*/fonts/*' \) -print
-          find pico zone -type f -path '*/art/*' -print
+          find velvet -type f \( -name '*.slint' -o -name '*.js' -o -path '*/fonts/*' \) -print
         ) | sort -u | while read -r file; do
           install -D -m 0644 "${surfaces}/packages/$file" "assets/surfaces/$file"
         done

@@ -7,7 +7,7 @@
 # - what cargo does not build (the viewer's C parts, Skia's archive and what
 #   it holds, the dexed Kotlin, the NDK's C++ library, Rust's standard
 #   library), and the C code that a crate bundles and builds;
-# - the surface packages' fonts and Pico's vendored scripts;
+# - the surface package's fonts;
 # - the Rust crates of the arm64 library, by cargo-about (about.toml);
 # - the GNU GPL version 3, the licence of the app as a whole.
 #
@@ -105,7 +105,6 @@ pkgs.stdenv.mkDerivation {
     rust
     pkgs.rustPlatform.cargoSetupHook
     pkgs.cargo-about
-    pkgs.bun
     pkgs.python3
   ];
   dontConfigure = true;
@@ -235,22 +234,13 @@ pkgs.stdenv.mkDerivation {
       printf '\n'
       printf "Slint's Java helper (SlintAndroidJavaHelper) is part of the crate\ni-slint-backend-android-activity, under the Rust crates below.\n"
 
-      printf '\n\nFONTS AND SCRIPTS IN THE SURFACE PACKAGES\n'
-      printf "\nPico's faces (clients/shell/packages/pico/src/pico-fonts.ts):\n\n"
-      bun -e '
-        const { PICO_FONTS } = await import(process.argv[1]);
-        for (const font of PICO_FONTS) console.log(`  ''${font.name}, by ''${font.by}: ''${font.license}`);
-      ' ${surfaces}/packages/pico/src/pico-fonts.ts
-      find ${surfaces}/packages/{pico,velvet,zone}/fonts -maxdepth 1 -type f \
+      printf '\n\nFONTS IN THE SURFACE PACKAGE\n'
+      find ${surfaces}/packages/velvet/fonts -maxdepth 1 -type f \
         \( -name '*OFL*.txt' -o -name '*LICENSE*.txt' \) | sort > font-licences.txt
       test -s font-licences.txt
       while read -r file; do
         part "''${file#${surfaces}/packages/}" 'A font licence, which also ships beside its font.' "$file"
       done < font-licences.txt
-      part 'qrcode' "Pico's QR code encoder, vendored unchanged." \
-        ${surfaces}/packages/pico/src/vendor/qrcode/LICENSE
-      part 'dijkstrajs' "Pico's shortest-path search for the QR encoder, vendored unchanged." \
-        ${surfaces}/packages/pico/src/vendor/dijkstrajs/LICENSE.md
 
       printf '\n\nRUST CRATES IN THE LIBRARY\n'
       cat crates.txt
