@@ -588,6 +588,8 @@ let
         pkgs.gawk
         pkgs.gnused
         pkgs.gnugrep
+        pkgs.jq
+        pkgs.findutils
       ];
       script = ''
         exec bash "$KORRI_ROOT/nix/devices/thor/dev-switch.sh" "$@"

@@ -107,8 +107,21 @@ ssh -o BatchMode=yes "$builder" \
 step_done "build"
 
 # --- 2. sign -----------------------------------------------------------------
-step "Sign the closure in $store with $(cut -d: -f1 "$key_file")"
-nix store sign --store "$store" --key-file "$key_file" --recursive "$system"
+key_name=$(cut -d: -f1 "$key_file")
+step "Sign the closure in $store with $key_name"
+# Same signature as `nix store sign --recursive` (README), but the closure is
+# read in one query on the builder and only paths that lack this key's
+# signature are sent: a remote --recursive asks for each of the ~1600 paths
+# over SSH, which took 80 s with nothing to sign.
+closure_json=$(ssh -o BatchMode=yes "$builder" "nix path-info --json --json-format 1 --recursive $system")
+closure_count=$(jq length <<<"$closure_json")
+closure_line=$(jq -r '[.[].narSize] | add / 1048576 | floor | "\(.) MiB"' <<<"$closure_json")
+mapfile -t unsigned < <(jq -r --arg k "$key_name:" \
+  'to_entries[] | select(any(.value.signatures[]?; startswith($k)) | not) | .key' <<<"$closure_json")
+echo "    $closure_count paths, ${#unsigned[@]} without a $key_name signature"
+if ((${#unsigned[@]})); then
+  printf '%s\n' "${unsigned[@]}" | xargs nix store sign --store "$store" --key-file "$key_file"
+fi
 step_done "sign"
 
 # Boot-only parts of the new system, read on the builder. A live switch
@@ -122,8 +135,6 @@ new_boot=$(ssh -o BatchMode=yes "$builder" bash -s -- "$system" "${boot_links[@]
 new_bundle=$(ssh -o BatchMode=yes "$builder" "cat $system/etc/systemd/system/korri-bundle-selector.service" 2>/dev/null \
   | sed -n 's/^Environment="\{0,1\}KORRI_BUNDLE_INITIAL_PACKAGE=\([^" ]*\).*/\1/p' || true)
 
-closure_line=$(nix path-info --store "$store" --closure-size --human-readable "$system" | awk '{print $2 $3}')
-closure_count=$(nix path-info --store "$store" --recursive "$system" | wc -l)
 
 activate_cmds() {
   cat <<EOF
