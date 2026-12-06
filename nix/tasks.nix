@@ -826,6 +826,23 @@ let
       '';
     };
 
+    shell-dev-device = {
+      description = "ADR 0104: run this tree's Velvet (and with --binary an incremental korri-shell from fuji) on a device through a /run override; --revert restores the image's shell.";
+      usageSuffix = " -- [--host thor.local] [--port 2222] [--binary] [--builder fuji|yari] [--screenshot FILE.png] [--revert]";
+      runtimeInputs = [
+        pkgs.nix
+        pkgs.openssh
+        pkgs.rsync
+        pkgs.gawk
+        pkgs.gnused
+        pkgs.gnugrep
+        pkgs.findutils
+      ];
+      script = ''
+        exec bash "$KORRI_ROOT/clients/shell/dev-device.sh" "$@"
+      '';
+    };
+
     zone-check = {
       description = "Run Zone's native package checks: its gates, plan and contrast tests, typecheck, and logic.js freshness.";
       usageSuffix = " -- [bun test arguments]";

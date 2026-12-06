@@ -124,6 +124,23 @@ opt-level = "s"
 [profile.dev.package.rquickjs-sys]
 opt-level = 3
 
+# ADR 0104: the incremental build that `nix run .#shell-dev-device -- --binary`
+# copies to a device. No debug info, so it copies quickly. The shell's own crate
+# gets light optimisation so a rebuild stays short; its dependencies (Slint,
+# FemtoVG, QuickJS), which rebuild rarely and draw every frame, get more.
+# Never the shipped build: that is `dist`.
+[profile.dev-device]
+inherits = "dev"
+debug = false
+strip = "debuginfo"
+opt-level = 1
+
+[profile.dev-device.package."*"]
+opt-level = 2
+
+[profile.dev-device.package.rquickjs-sys]
+opt-level = 3
+
 # Slint 1.18.1's software renderer with layer caching for
 # `cache-rendering-hint: true` (vendor/README.md). Same versions, same API.
 # Android also releases Skia surfaces when its native window terminates.
