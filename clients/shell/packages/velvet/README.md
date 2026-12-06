@@ -5,6 +5,41 @@ Korri product device opens (#424); Pico and Zone stay installed and
 selectable. The owner's decisions are in #423; the direction, its motion
 table and its capability map are in `docs/design/surfaces/velvet/DIRECTION.md`.
 
+## Fast loop
+
+Two development tools for a workstation with a display. They change nothing
+Velvet or the shell does. Times were measured on aka (Xvfb).
+
+| Command | For | Edit to new picture |
+| --- | --- | --- |
+| `nix run .#velvet-preview -- [FILE[:COMPONENT]]` | The look of one component or page: colours, type, sizes, layout in `.slint`. `slint-viewer --auto-reload` on a preview state (default `pages/VelvetBrowse.page.preview.slint:Home`), with the logic's plan for a 1280x720 window (`VELVET_PREVIEW_SIZE=WxH` for another) and Velvet's fonts. | 0.5 to 0.9 s for a colour in `ui/tokens.slint` |
+| `nix run .#velvet-dev -- [SCENARIO]` | The real thing: `logic.ts`, `main.slint`, the shell's renderer and input. Watches this folder; on each change runs `bun run velvet:build`, `korri-shell install` for Velvet, and starts the fixture korrid with `preview/scenarios/<SCENARIO>.json`'s first model (default `home`) and the shell on it again (`preview/dev.sh`). `VELVET_SIZE=WxH` or `fullscreen` sets the window (default 1280x720). | 6 to 7 s: build 0.1 to 0.5 s, install 4 to 5 s, the first frame about 1 s |
+
+Then, before you land, `nix run .#velvet-check` (about 27 s): the gates,
+the tests, and the freshness of `logic.js`, the scenarios and the previews.
+
+- `velvet-preview` reloads only when a file is written in place. An editor
+  or `sed -i` that writes a new file and renames it over the old one is not
+  seen (measured with `sed -i`; the next in-place write is seen again). Set
+  Vim and Neovim to `:set backupcopy=yes`, turn off JetBrains' "Use safe
+  write" (Settings, System Settings), and in Emacs set
+  `(setq backup-by-copying t)`. VS Code writes in place. `velvet-dev`
+  watches the folder, so either kind of save reloads it.
+- `velvet-preview` draws the plan of the size it starts with: resizing the
+  window does not plan again, and a change to `src/plan.ts` needs a restart.
+  nixpkgs' viewer is Slint 1.18.0 with its own renderer, where the shell is
+  1.18.1 with a vendored software renderer: check the final picture in
+  `velvet-dev`.
+- `velvet-dev` plays no scenario steps; press the keys yourself. A failed
+  build or install prints its errors and keeps the last shell running.
+- `velvet-dev` builds the shell and the fixture korrid with cargo into the
+  kept `.cache/shell-target`, the directory `shell-proof` and the shell
+  tests use. After the first build (minutes) that is a no-op of about a
+  second, and an edit to Velvet never rebuilds them: the loop only runs the
+  package build and the install. A Nix package of the shell would build
+  from scratch whenever any source file in its tree changed, which is
+  slower for a repeated loop.
+
 | Path | What |
 | --- | --- |
 | `main.slint` | The binding: `Surface` and `Overlay`. The only file that knows the view. It feeds the `Tokens` global the window's size, the plan, `still` and `touching`, and hands each page plain properties. |
@@ -29,7 +64,7 @@ table and its capability map are in `docs/design/surfaces/velvet/DIRECTION.md`.
 | `src/words/` | Velvet's words for what Korri reports by code: a heading for every attempt, a sentence for every failure, session end and save warning (`en.ts`), keyed by language in `language.ts`. |
 | `fonts/` | Big Shoulders ExtraBold (display, caps) at opsz 72, and at opsz 28 as Big Shoulders Text for display type under 48 px (looser spacing; the fit measures with it); Archivo semi-condensed 400 and 700; their OFL texts; `fonts/source/` the scripts that cut them. |
 | `test/` | The gates and tests (`bun test packages/velvet/test` in `clients/shell`). |
-| `preview/` | `scenarios.ts` → `scenarios/*.json` (178 models with the presses to each screen), `fixtures/korri.json` (Korri's slices), `art/` (self-drawn test pictures and `build.py`), `previews.ts`, `shots.sh` (the real shell under Xvfb), `probe.sh` (the shell's probe over every scenario). |
+| `preview/` | `scenarios.ts` → `scenarios/*.json` (178 models with the presses to each screen), `fixtures/korri.json` (Korri's slices), `art/` (self-drawn test pictures and `build.py`), `previews.ts`, `shots.sh` (the real shell under Xvfb), `probe.sh` (the shell's probe over every scenario), `dev.sh` and `screen.ts` (the fast loop, above). |
 
 ## The plan
 
