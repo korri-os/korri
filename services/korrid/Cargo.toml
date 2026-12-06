@@ -134,6 +134,13 @@ tower = { version = "0.5", features = ["util"] }
 sevenz-rust2 = { version = "0.24.1", default-features = false, features = ["compress", "aes256"] }
 rars = { version = "0.11.0", default-features = false, features = ["write", "encryption"] }
 
+# Line tables only: backtraces keep file and line, but the debug binary drops
+# from 1.26 GB to 0.50 GB and links faster. Dev and test only; release and the
+# Nix package (crane builds release) do not change.
+# docs/briefs/2026-12-06-rust-compile-speed.md
+[profile.dev]
+debug = "line-tables-only"
+
 # Match the embedded interpreter's release optimization in budgeted VM tests.
 # Keep the Rust tests debuggable and leave the sandbox limits unchanged.
 [profile.dev.package.rquickjs-sys]

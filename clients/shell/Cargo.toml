@@ -106,6 +106,11 @@ desktop = [
 # The fixture korrid used by tests and proofs only.
 fixture = ["dep:getrandom"]
 
+# Line tables only: backtraces keep file and line; smaller debug binaries and
+# faster links. Dev and test only (docs/briefs/2026-12-06-rust-compile-speed.md).
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.release]
 opt-level = 3
 codegen-units = 4
