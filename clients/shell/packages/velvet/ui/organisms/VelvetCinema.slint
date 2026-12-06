@@ -39,9 +39,10 @@ export component VelvetCinema inherits Rectangle {
     property <length> box-x: Tokens.screen.pad-x * u;
     property <length> box-w: Tokens.screen.detail-w * u;
     property <length> gap: Tokens.screen.fact * u * 1.2;
-    // A short Stage (on one window, over the row) never puts the buttons over its top edge:
-    // the name yields its room first, then the facts under them.
-    property <length> buttons-y: narrow ? root.top * u + mark-box.block + gap : Math.max(0px, Math.min(self.height * 0.78, root.foot * u) - buttons-row.block);
+    // A short Stage (on one window, over the row) never puts the buttons over the cluster's
+    // line at its top: the name yields its room first, then the facts under them.
+    property <length> top-line: Tokens.screen.pad-y * u * 0.7 + Tokens.screen.small * u * 2.6;
+    property <length> buttons-y: narrow ? root.top * u + mark-box.block + gap : Math.max(root.top-line, Math.min(self.height * 0.78, root.foot * u) - buttons-row.block);
     mark-box := VelvetMarquee {
         x: root.box-x;
         y: root.narrow ? root.top * root.u : 0;
