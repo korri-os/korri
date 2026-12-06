@@ -20,6 +20,12 @@ the `legacy` branch apply here unless this file says so.
 - webOS was dropped on 2026-11-11 (issue #433); the tag `webos-final` marks
   the last commit that carried it, and
   `docs/briefs/2026-11-15-webos-removal-scope.md` records what went.
+- Every handheld except the AYN Thor and the Galaxy Tab S6 was retired on
+  2026-12-06 (issue #642): the Odin 2 Portal, RP Mini V2, RG353M, RG DS,
+  R36T Max, RG35XX SP and Pro, and OnePlus 6. The tag `devices-final` marks
+  the last commit that carried them, and
+  `docs/briefs/2026-12-06-device-retirement-scope.md` records what went.
+  aka and ibuki stay; they use the generic product modules.
 - Android returns as an app for stock phones (owner decision, 2026-10-27,
   issue #290). It returns piecemeal, one epic at a time (issue #300), and may
   support only a subset of Korri's features. The app is `clients/android-app`:
@@ -181,38 +187,26 @@ repositories, and no Korri client ships an outside repository address.
   no fix is known, when the device would otherwise become unreachable, or when
   the rollback is part of a procedure's own failure handling. The recovery
   limits below still apply.
-- Debug the Retroid Pocket Mini V2 on its running system with prebuilt
-  artifacts and scoped runtime edits. Since 2026-10-01 it boots from internal
-  UFS. `nix/devices/rpminiv2/INTERNAL.md` records the layout and recovery.
-  Recovery must never require opening the case, so a system update writes only
-  the internal ESP (LUN 0 #21, `RPMINIV2`) and root (LUN 0 #22,
-  `NIXOS_RPMINIV2`). UFS LUNs 1 to 5 (`xbl*`, `cdt`, `ddr`, `abl*`, `loader*`,
-  `tz*`, `hyp*`, `aop*`, `devcfg*`, `uefi*`, modem data) and LUN 0 #1 to #20
-  (`persist`, `metadata`, `misc` and the rest) stay unwritten. UFS
-  provisioning and the boot LUN stay unchanged, which is why the product kernel
-  keeps `SCSI_UFS_BSG` off. A GPT edit, a reformat, or a full image write needs
-  explicit user approval for that run. The loader boots an SD before UFS, so
-  insert only an SD whose labels differ from the internal ones. Keep plugin
-  signature and permission checks in force during device testing.
-- Keep the AYN Odin 2 Portal bootloader unlocked for stock-based custom
-  firmware. Installation and recovery tools must verify the unlocked state and
-  stop if the device is locked. They must not contain or run a bootloader lock
-  or relock operation. The unlocked state permits AVB key replacement and stock
-  rollback if a private signing key is lost. Any bootloader state change is a
-  separate destructive operation that needs explicit user approval. Document
-  the orange startup warning and the reduced protection from physical access.
-- Never put the AYN Odin 2 Portal in a state that needs the case opened to
-  recover. The only recovery that needs the case opened is EDL through test
-  points, and the only way to reach it is to break the early boot chain. So
-  no tool, script, or procedure may write `abl_a`, `abl_b`, `loader_a`,
-  `loader_b`, `xbl_*`, `xbl_config_*`, `tz_*`, `hyp_*`, `aop_*`, `devcfg_*`,
-  `uefi*`, or any other firmware partition. AYN U-Boot in `loader_a` starts
-  systemd-boot from the SD-card ESP. NixOS work produces only SD-card files:
-  the ESP, EFI-stub kernel, initrd, DTB, and ext4 root. Prefer tethered
-  `fastboot boot <image>` or an SD-card root for first boots so internal UFS
-  is untouched. A write to `sda18`/`sda19`
-  (ROCKNIX/STORAGE) is allowed only with explicit user approval per run and
-  never by an automated path.
+- Keep the AYN Thor bootloader unlocked. Installation and recovery tools
+  must verify the unlocked state and stop if the device is locked. They must
+  not contain or run a bootloader lock or relock operation. Any bootloader
+  state change is a separate destructive operation that needs explicit user
+  approval. Document the orange startup warning and the reduced protection
+  from physical access.
+- Never put the AYN Thor in a state that needs the case opened to recover.
+  The only recovery that needs the case opened is EDL through test points,
+  and the only way to reach it is to break the early boot chain. So no tool,
+  script, or procedure may write `abl_a`, `abl_b`, `loader_a`, `loader_b`,
+  `xbl_*`, `xbl_config_*`, `tz_*`, `hyp_*`, `aop_*`, `devcfg_*`, `uefi*`, or
+  any other firmware partition, write the GPT, or write UFS LUNs 1 to 5. AYN
+  U-Boot in `loader_a` starts systemd-boot from the ESP. NixOS work produces
+  only ESP and root files: the ESP, EFI-stub kernel, initrd, DTB, and ext4
+  root. The internal system lives in `sda17` (`THOR_ESP`) and `sda18`
+  (`THOR_ROOT`); a manual update of those files follows
+  `nix/devices/thor/README.md` and needs no per-run approval (owner
+  decision, 2026-12-05), but never becomes an automated internal-storage
+  update path. Any other internal write needs explicit user approval for
+  that run.
 - Services are Rust. Wire types live in Rust and are exported through
   Typeshare into `contracts/generated/` — those files are read-only;
   regenerate them via `nix run .#korrid-check`, never edit by hand.

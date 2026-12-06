@@ -2,9 +2,8 @@
 
 `nix build .#thor-sd-image` produces `nixos-thor.img.zst`, a removable-media
 NixOS image for the AYN Thor (Qualcomm SM8550 / QCS8550, two AMOLED screens).
-It boots to Korri's shell on the top screen with korrid and key-only SSH, as
-the Odin 2 Portal image does. It writes nothing to internal storage, to a
-firmware partition (`abl_*`, `loader_*`, `xbl*`, `tz*`, `hyp*`, `aop*`,
+It boots to Korri's shell on the top screen with korrid and key-only SSH. It
+writes nothing to internal storage, to a firmware partition (`abl_*`, `loader_*`, `xbl*`, `tz*`, `hyp*`, `aop*`,
 `devcfg*`, `uefi*`, …) or to the bootloader lock state.
 
 **Status (verified on the owner's Thor, 2026-11-18):** the image boots from
@@ -14,10 +13,14 @@ units, Wi-Fi joined through the shell, and the owner started a game. The
 open faults are in [Hardware results](#hardware-results-2026-11-18) and
 [TODO](#todo-needs-the-device).
 
+The Thor is the one SM8550 device left in Korri. It was built on the AYN Odin
+2 Portal's modules until the Portal was retired on 2026-12-06 (#642). What
+it used moved into `./sm8550`; see [SM8550 modules](#sm8550-modules). The
+tag `devices-final` marks the last commit that carried the Portal.
+
 ## Boot chain
 
-The Portal's chain, unchanged (`../odin2portal/sd-image.nix`, imported by
-`./sd-image.nix`):
+The SM8550 chain (`./sm8550/sd-image.nix`, imported by `./sd-image.nix`):
 
 ```
 PBL -> XBL -> ABL (BOOT MODE = Loader) -> loader_a (AYN U-Boot) ->
@@ -37,8 +40,9 @@ the internal ESP.
 | 1 | GPT EFI System (ef00), vfat, 1 GiB | `THOR_ESP` |
 | 2 | GPT Linux root arm64 (8305), ext4 | `THOR_ROOT` |
 
-Root is mounted by `THOR_ROOT`, `/boot` by `THOR_ESP`. Both differ from the
-Portal's internal `ODIN2P_ESP` / `ODIN2P_ROOT` and from ROCKNIX's `STORAGE`.
+Root is mounted by `THOR_ROOT`, `/boot` by `THOR_ESP`. Both differ from
+ROCKNIX's `STORAGE` and from the retired Portal's `ODIN2P_ESP` /
+`ODIN2P_ROOT`.
 On first boot the root grows to the end of the card (`nix/formats/expand-root.nix`
 acts only on the device that holds `/`). No unit mounts or scans `sda*`
 (internal UFS).
@@ -87,11 +91,39 @@ df -B1 / /boot
 
 Refuse the update if the model, the devices, the types or the labels differ
 from the table above, or if a card with `THOR_*` labels is inserted. Labels
-alone are not sufficient. Then follow the Odin's procedure
-(`../odin2portal/README.md`, "Manually update an approved system"): copy the
-signed closure, set the system profile, run `switch-to-configuration boot`
-with the install-bootloader variables unset, keep the previous generation,
-and reboot explicitly. `efi.canTouchEfiVariables` stays false.
+alone are not sufficient. Do not reformat, repair a partition table or
+install a new loader to make a check pass.
+
+Build and sign the exact toplevel on Zao (the build goes to the configured
+builders), and keep a host GC root until delivery completes:
+
+```sh
+nix build --out-link /tmp/thor-system .#nixosConfigurations.thor.config.system.build.toplevel
+system=$(readlink -f /tmp/thor-system)
+nix store sign --recursive --key-file ~/.config/korri/cache-key.secret "$system"
+```
+
+Copy the signed closure to the Thor over SSH (`nix copy --to
+ssh-ng://root@THOR "$system"`), then run these native operations on the
+device. `OLD` and `NEW` are the reviewed exact store paths:
+
+```sh
+nix-env -p /nix/var/nix/profiles/system-thor-previous --set OLD
+nix-env -p /nix/var/nix/profiles/system --set NEW
+env -u NIXOS_INSTALL_BOOTLOADER -u NIXOS_INSTALL_GRUB NEW/bin/switch-to-configuration boot
+```
+
+The boot action installs files only. It does not activate the new system,
+change firmware or reboot. systemd-boot keeps three generations
+(`configurationLimit = 3`) and `efi.canTouchEfiVariables` stays false. Do not
+use `--install-bootloader`, `NIXOS_INSTALL_BOOTLOADER=1`, an EFI variable
+setter or a firmware-flashing command. Keep the previous generation and its
+profile root, then reboot explicitly. To roll back while SSH works, set the
+system profile to `OLD`, run `OLD/bin/switch-to-configuration boot` the same
+way, restore the old bundle and reboot. If SSH does not return, stop: the
+owner uses the retained systemd-boot entry. This procedure was the Odin 2
+Portal's (`devices-final:nix/devices/odin2portal/README.md`, "Manually
+update an approved system"), moved here when the Portal was retired.
 
 **Then switch the Korri bundle to the new system's.** A new generation does
 not select its own bundle. Its units keep running the previously selected
@@ -117,29 +149,36 @@ hand-made entry is needed.
 No step writes a raw block device, the GPT, LUN 1 to 5, or any firmware
 partition, changes the bootloader state, or writes EFI variables.
 
-## What is shared with the Portal
+## SM8550 modules
 
-| Piece | Source | Thor change |
-|---|---|---|
-| Kernel 7.3.5 + ROCKNIX SM8550 queue + `.config` | `../odin2portal/kernel` (cross-built) | plus ROCKNIX's fixed DPU resource-cleanup series (`./kernel/kernel.nix`) |
-| DTB | `./kernel`, built from the Odin kernel's `src`, `patches` and `configfile` | Thor DTS only |
-| Firmware | `../odin2portal/firmware` | `variant = "thor"` |
-| ROCKNIX SM8550 userspace (hwdb, PipeWire quantum) | `../odin2portal/rocknix` | none |
-| SD image, ESP layout, GPT conversion, initrd, platform policy | `../odin2portal/sd-image.nix` | labels, DTB, host name; no 7.0.2 rescue entry |
-| InputPlumber capability maps | `../odin2portal/rocknix/inputplumber/capability_maps` | Thor composite in `./inputplumber` |
+The Thor's SM8550 modules came from the retired Odin 2 Portal on 2026-12-06
+(#642). `git mv` kept their history.
 
-The Portal's `toplevel` derivation is unchanged by this work except for
-`KORRI_BUILD_ID`, which follows the commit.
+| Piece | Path | Was | Thor change |
+|---|---|---|---|
+| Kernel 7.3.5 + ROCKNIX SM8550 queue + `.config` | `./sm8550/kernel` (cross-built) | `../odin2portal/kernel` | plus ROCKNIX's fixed DPU resource-cleanup series (`./kernel/kernel.nix`) |
+| DTB | `./kernel`, built from `./sm8550/kernel`'s `src`, `patches` and `configfile` | unchanged | Thor DTS only |
+| Firmware | `./sm8550/firmware` | `../odin2portal/firmware` with `variant = "thor"` | Thor blobs only |
+| ROCKNIX SM8550 userspace (hwdb, PipeWire quantum) | `./sm8550/rocknix` | `../odin2portal/rocknix` | none |
+| SD image, ESP layout, GPT conversion, initrd | `./sm8550/sd-image.nix` | `../odin2portal/sd-image.nix` | labels, DTB, host name in `./sd-image.nix`; no specialisation |
+| Platform policy (command line, governors, fan, audio, sleep) | `./sm8550/platform-policy.nix` | `../odin2portal/platform-policy.nix` | none |
+| InputPlumber capability maps | `./inputplumber/capability_maps` | `../odin2portal/rocknix/inputplumber/capability_maps` | Thor composite in `./inputplumber` |
+
+The move and the removal left every Thor output the same derivation, except
+`KORRI_BUILD_ID`, which follows the commit
+(`docs/briefs/2026-12-06-device-retirement-scope.md`). The SM8550 kernel
+still builds the Portal DTB (`qcs8550-ayn-odin2portal`), because removing it
+changes the kernel the Thor runs.
 
 ## Kernel
 
 The kernel is Linux 7.3.5 with ROCKNIX's 7.3 and SM8550 queues at rev
 0864f4c89ac560d2c8a4d073fc80fe470d0b90ab (2026-12-04); it was 7.2 at rev
-1178bc22 until 2026-12-04. The Thor DTS comes from the same rev (the Odin
-kernel's rev), path
+1178bc22 until 2026-12-04. The Thor DTS comes from the same rev (the
+SM8550 kernel's rev), path
 `projects/ROCKNIX/devices/SM8550/linux/dts/qcom/qcs8550-ayn-thor.dts`,
-unchanged. Its `qcs8550-ayn-common.dtsi` is the Odin tree's copy, which is
-byte-identical to that rev.
+unchanged. Its `qcs8550-ayn-common.dtsi` is `./sm8550/kernel/dts`'s copy,
+which is byte-identical to that rev.
 
 Every Thor DTB compatible has a driver in the shared config:
 
@@ -153,9 +192,9 @@ Every Thor DTB compatible has a driver in the shared config:
 | AYN key, lid | `gpio-keys` | `KEYBOARD_GPIO=y` |
 | shoulder LEDs | `heroic,htr3212`, `leds-group-multicolor` | `LEDS_HTR3212=y`, `LEDS_GROUP_MULTICOLOR=y` |
 
-Nothing is missing for the first slice. The Portal leaves
+Nothing is missing for the first slice. The SM8550 kernel leaves
 `0000-version-0010-msm-resource-cleanup.patch` out, because the 7.2 copy at
-1178bc22 wrote through an uninitialised pointer and the Portal has not run a
+1178bc22 wrote through an uninitialised pointer and the Portal never ran a
 fixed copy. The Thor kernel carries ROCKNIX's fixed 7.3 copy
 (`./kernel/kernel.nix` records why and where it comes from).
 
@@ -180,7 +219,7 @@ different from 7.2.
 | AYN key / lid | `KEY_F24` on `gpio-keys-ayn`; `SW_LID` on `gpio-keys-lid` | pinned DTS |
 | ADSP, amp firmware | `qcom/sm8550/ayn/thor/*`, `AYN-Thor-tplg.bin` | DTS `firmware-name`; ROCKNIX rev f080b462 (the firmware package's rev), except `adsp.mbn` and `adsp_dtb.mbn` from 47e077d0 |
 | Fan | `pwmfan`, `cpu7-top-thermal`, `thor-whisper` | measured on the Thor by legacy (d0e5804d0) |
-| Kernel command line | ROCKNIX SM8550 `EXTRA_CMDLINE` | `projects/ROCKNIX/devices/SM8550/options` at 1178bc22; the Portal's `platform-policy.nix` carries it |
+| Kernel command line | ROCKNIX SM8550 `EXTRA_CMDLINE` | `projects/ROCKNIX/devices/SM8550/options` at 1178bc22; `./sm8550/platform-policy.nix` carries it |
 
 Firmware notes: at f080b462 the Thor's ADSP images and JSON manifests were
 byte-identical to the Portal's; only `aw883xx_acf.bin` differed. With those
@@ -204,7 +243,7 @@ Wi-Fi board file to choose.
 | Back (`KEY_BACK`) | unbound |
 | Fan | in (shared curve) |
 | Audio | in: card `AYNThor`, Thor UCM profile (./audio), sink `alsa_output.platform-sound.HiFi__Speaker__sink` |
-| Suspend | none (`sleep.states = [ ]`); power key and lid close power off, as on the Portal |
+| Suspend | deep sleep since 7.3.5 (ADR 0103); see `./sd-image.nix` |
 | Shoulder LEDs, haptics | untouched |
 
 ## Hardware results (2026-11-18)
