@@ -308,6 +308,9 @@ pub struct Game {
     pub host: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity: Option<GameIdentity>,
+    /// The holder's `LocalGame.releaseIdentity`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_identity: Option<GameIdentity>,
     pub source: GameSource,
     /// The host's dynamic catalog producer supports installed-runner selection.
     /// Static host.toml commands do not, even when source.isLocal is true.
@@ -3008,6 +3011,7 @@ fn brain_local_catalog(
                 title: game.title,
                 host: Some(label.clone()),
                 identity: game.identity,
+                release_identity: game.release_identity,
                 source: source.clone(),
                 supports_runner_selection: true,
                 play_stats: game.play_stats,

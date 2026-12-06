@@ -19,6 +19,7 @@ use crate::{
     discovery,
     game_assets::{AssetOwnerIdentity, GameAssetRepository},
     plugin::PluginRegistry,
+    GameIdentity,
 };
 use std::{collections::BTreeMap, path::Path};
 
@@ -98,7 +99,15 @@ pub fn local_games_with_cover_assets(
         let mut listed = std::collections::BTreeSet::new();
         for route in catalog.routes {
             if listed.insert(route.playable_id.clone()) {
-                games.push(local_game_from_route(route, &art, &play_stats));
+                let release_identity = config_state
+                    .snapshot
+                    .release_identity(&route.playable_id);
+                games.push(local_game_from_route(
+                    route,
+                    release_identity,
+                    &art,
+                    &play_stats,
+                ));
             }
         }
     }
@@ -108,6 +117,7 @@ pub fn local_games_with_cover_assets(
 
 fn local_game_from_route(
     route: ResolvedRoute,
+    release_identity: Option<GameIdentity>,
     art: &StoredArt,
     play_stats: &BTreeMap<String, crate::play_log::PlayStats>,
 ) -> LocalGame {
@@ -122,6 +132,7 @@ fn local_game_from_route(
         title: route.title.unwrap_or(route.release_id),
         system_id: (!route.system_id.is_empty()).then(|| route.system_id.clone()),
         system: route.system_title.unwrap_or(route.system_id),
+        release_identity: release_identity.filter(|release| route.identity.as_ref() != Some(release)),
         identity: route.identity,
         cover_asset_id,
         media,

@@ -16,6 +16,16 @@ pub struct LocalGame {
     pub system_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity: Option<GameIdentity>,
+    /// The first release's content identity (`library.yaml`
+    /// `releases[].identity`), only when it differs from `identity`: a
+    /// provider link sets `identity` and hides the release's hash. Copies
+    /// of one release fold by either identity (ADR 0094).
+    #[serde(
+        default,
+        rename = "releaseIdentity",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub release_identity: Option<GameIdentity>,
     #[serde(
         default,
         rename = "coverAssetId",

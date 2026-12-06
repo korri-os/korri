@@ -278,6 +278,12 @@ fn declared_sha1_and_sha256_join_and_write_provider_links_with_account_storage()
             provider_ref: "wario".into()
         }))
     );
+    // The provider link hides the release's hash in game_identity; the
+    // release identity still names it, so a peer's copy of the release folds.
+    assert_eq!(
+        snapshot.release_identity("declared-wario"),
+        Some(crate::GameIdentity::Hash(hash('a')))
+    );
 }
 #[test]
 fn declared_games_with_no_available_release_do_not_enter_catalog() {

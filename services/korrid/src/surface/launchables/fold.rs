@@ -2,6 +2,10 @@
 //! fold. Games only fold when a host supplied one unambiguous release
 //! identity. The local copy wins; remote-only groups use stable host/id
 //! ordering.
+//!
+//! A copy has up to two identities: `identity`, which a provider link sets,
+//! and `releaseIdentity`, the release's content identity when the link
+//! hides it. Copies that share either one are the same game (ADR 0094).
 
 use std::{cmp::Ordering, collections::HashMap};
 
@@ -24,6 +28,12 @@ impl GameCopy {
         match self {
             Self::Local(game) => game.identity.as_ref(),
             Self::Remote(game) => game.identity.as_ref(),
+        }
+    }
+    fn release_identity(&self) -> Option<&GameIdentity> {
+        match self {
+            Self::Local(game) => game.release_identity.as_ref(),
+            Self::Remote(game) => game.release_identity.as_ref(),
         }
     }
     pub fn play_stats(&self) -> Option<&PlayStats> {
@@ -81,19 +91,43 @@ pub fn fold_game_copies(local_games: &[LocalGame], remote_games: &[Game]) -> Vec
         .cloned()
         .map(GameCopy::Local)
         .chain(remote_games.iter().cloned().map(GameCopy::Remote));
-    let mut order: Vec<String> = Vec::new();
-    let mut groups: HashMap<String, Vec<GameCopy>> = HashMap::new();
-    for (index, copy) in copies.enumerate() {
-        let key = identity_key(copy.identity()).unwrap_or_else(|| format!("tagless:{index}"));
-        if !groups.contains_key(&key) {
-            order.push(key.clone());
+    // Groups in the order of their first copy. A copy whose identities
+    // reach two groups joins them into the earlier one.
+    let mut groups: Vec<Vec<GameCopy>> = Vec::new();
+    let mut group_of: HashMap<String, usize> = HashMap::new();
+    for copy in copies {
+        let keys: Vec<String> = [copy.identity(), copy.release_identity()]
+            .into_iter()
+            .filter_map(identity_key)
+            .collect();
+        let mut reached: Vec<usize> = keys.iter().filter_map(|key| group_of.get(key)).copied().collect();
+        reached.sort_unstable();
+        reached.dedup();
+        let target = match reached.first() {
+            Some(&first) => first,
+            None => {
+                groups.push(Vec::new());
+                groups.len() - 1
+            }
+        };
+        for &other in reached.iter().skip(1) {
+            let moved = std::mem::take(&mut groups[other]);
+            groups[target].extend(moved);
+            for group in group_of.values_mut() {
+                if *group == other {
+                    *group = target;
+                }
+            }
         }
-        groups.entry(key).or_default().push(copy);
+        for key in keys {
+            group_of.insert(key, target);
+        }
+        groups[target].push(copy);
     }
-    order
+    groups
         .into_iter()
-        .map(|key| {
-            let mut group = groups.remove(&key).expect("group exists");
+        .filter(|group| !group.is_empty())
+        .map(|mut group| {
             let primary_index = group
                 .iter()
                 .position(|copy| matches!(copy, GameCopy::Local(_)))
@@ -157,6 +191,7 @@ mod tests {
             title: id.into(),
             host: host.map(Into::into),
             identity,
+            release_identity: None,
             source: GameSource {
                 device_public_key: None,
                 label: host.unwrap_or("This device").into(),
@@ -177,6 +212,7 @@ mod tests {
             system: "GBA".into(),
             system_id: Some("gba".into()),
             identity,
+            release_identity: None,
             cover_asset_id: None,
             media: None,
             play_stats: None,
@@ -208,6 +244,52 @@ mod tests {
         );
         assert_eq!(folded[1].primary.id(), "l2");
         assert_eq!(folded[2].primary.id(), "r3");
+    }
+
+    /// A provider link hides a copy's release hash in `identity`; the copy
+    /// still folds with copies that name the release by its hash, and with
+    /// copies that name the same provider item.
+    #[test]
+    fn a_copy_folds_by_either_of_its_identities() {
+        let provider = Some(GameIdentity::Provider(GameProviderIdentity {
+            provider: "@simonwjackson:wario-land-4".into(),
+            provider_ref: "wario-land-4".into(),
+        }));
+        let mut linked = local("wario-land-4", provider.clone());
+        linked.release_identity = hash("sha256:d16c");
+        let folded = fold_game_copies(
+            &[linked.clone()],
+            &[
+                remote("wario-land-4-ue", Some("ibuki"), hash("sha256:d16c")),
+                remote("other", Some("ibuki"), hash("sha256:0000")),
+            ],
+        );
+        assert_eq!(folded.len(), 2);
+        assert_eq!(folded[0].primary.id(), "wario-land-4");
+        assert_eq!(folded[0].alternatives[0].id(), "wario-land-4-ue");
+        assert_eq!(folded[1].primary.id(), "other");
+
+        // A hash copy and a provider copy that come before the copy that
+        // carries both identities join into one game.
+        let mut linked_remote = remote("wl4-thor", Some("thor"), provider.clone());
+        linked_remote.release_identity = hash("sha256:d16c");
+        let joined = fold_game_copies(
+            &[local("wl4", hash("sha256:d16c"))],
+            &[
+                remote("wl4-zao", Some("zao"), provider),
+                linked_remote,
+            ],
+        );
+        assert_eq!(joined.len(), 1);
+        assert_eq!(joined[0].primary.id(), "wl4");
+        assert_eq!(
+            joined[0]
+                .alternatives
+                .iter()
+                .map(GameCopy::id)
+                .collect::<Vec<_>>(),
+            vec!["wl4-thor", "wl4-zao"]
+        );
     }
 
     #[test]

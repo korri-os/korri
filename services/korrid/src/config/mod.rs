@@ -86,6 +86,12 @@ impl ConfigSnapshot {
                 }));
             }
         }
+        self.release_identity(game_id)
+    }
+    /// The first release's content identity (`library.yaml`
+    /// `releases[].identity`), whatever provider link the game has. Copies
+    /// of one release on different devices share it (ADR 0094).
+    pub fn release_identity(&self, game_id: &str) -> Option<crate::GameIdentity> {
         self.library
             .get(game_id)?
             .releases

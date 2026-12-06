@@ -271,6 +271,7 @@ impl RegisteredHost {
                             id: entry.id,
                             host: qualify_legacy_host.then(|| self.label.clone()),
                             identity,
+                            release_identity: None,
                             source: GameSource {
                                 device_public_key: None,
                                 label: self.label.clone(),
@@ -3282,6 +3283,7 @@ mod tests {
                         title: "Forged source".into(),
                         host: Some("attacker".into()),
                         identity: None,
+                        release_identity: None,
                         source: GameSource {
                             device_public_key: Some("ff".repeat(32)),
                             label: "attacker".into(),

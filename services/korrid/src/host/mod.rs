@@ -81,6 +81,8 @@ struct DynamicHostGame {
     id: String,
     title: String,
     identity: Option<GameIdentity>,
+    /// `LocalGame.releaseIdentity` of the same game.
+    release_identity: Option<GameIdentity>,
     /// `LocalGame.system` and `LocalGame.systemId` of the same route, as
     /// `launcher::local_game_from_route` derives them (ADR 0094).
     system: String,
@@ -186,6 +188,10 @@ impl DynamicHostRuntime {
                     .clone()
                     .unwrap_or_else(|| candidate.release_id.clone()),
                 identity: candidate.identity.clone(),
+                release_identity: state
+                    .snapshot
+                    .release_identity(&candidate.playable_id)
+                    .filter(|release| candidate.identity.as_ref() != Some(release)),
                 system_id: (!candidate.system_id.is_empty()).then(|| candidate.system_id.clone()),
                 system: candidate
                     .system_title
@@ -564,6 +570,7 @@ impl HostRuntime {
                 title: game.title.clone(),
                 host: Some(config.label.clone()),
                 identity: game.identity.clone(),
+                release_identity: None,
                 source: source.clone(),
                 supports_runner_selection: false,
                 play_stats: stats_for(&game.id)?,
@@ -599,6 +606,7 @@ impl HostRuntime {
                     title: game.title.clone(),
                     host: Some(config.label.clone()),
                     identity: game.identity.clone(),
+                    release_identity: game.release_identity.clone(),
                     source: source.clone(),
                     supports_runner_selection: true,
                     play_stats: stats_for(&game.id)?,
