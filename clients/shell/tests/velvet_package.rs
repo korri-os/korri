@@ -512,7 +512,7 @@ fn the_backdrop_has_no_seam() {
     let _cpu = sharing();
     install();
     let root = package();
-    let home = scenario(&root, "home-no-art");
+    let home = scenario(&root, "row-no-art");
     let mut failures = Vec::new();
     let mut checked = 0;
     let parts = [
@@ -575,7 +575,7 @@ fn the_backdrop_has_no_seam() {
     // The whole page: the rows over the Menu pill and under the row of games hold the backdrop alone.
     let views =
         korri_shell::package::compile(&korri_shell::package::Package::at(&root).unwrap()).unwrap();
-    for (name, rows_of) in [("home-no-art", true), ("empty", false)] {
+    for (name, rows_of) in [("row-no-art", true), ("empty", false)] {
         let scenario = scenario(&root, name);
         for (width, height) in SIZES.into_iter().chain(ODD_SIZES) {
             let (mut engine, _korri) = start(&root, &scenario["models"][0], width, height);
