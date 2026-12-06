@@ -80,9 +80,7 @@ in
     nix run .#shell-check
         Native shell: fmt, clippy, all tests with the fixture korrid.
     nix run .#shell-run -- ARGS
-        Run korri-shell from the checkout (needs korrid's credential and address; see clients/shell/README.md).
-    nix run .#shell-proof -- SCENARIO OUT_DIR [GAMES]
-        The real window under Xvfb over the fixture korrid: cpu, switch, large, tour or perf.${velvetDev.help}'';
+        Run korri-shell from the checkout (needs korrid's credential and address; see clients/shell/README.md).${velvetDev.help}'';
 
   apps = velvetDev.apps // {
     shell-check = makeApp {
@@ -110,28 +108,6 @@ in
       description = "Run the native shell from the checkout.";
       script = ''
         exec cargo run --locked --release --bin korri-shell --manifest-path "$crate/Cargo.toml" -- "$@"
-      '';
-    };
-    shell-proof = makeApp {
-      name = "shell-proof";
-      description = "Workstation proof of the native shell under Xvfb.";
-      extraInputs = [
-        pkgs.xorg-server
-        pkgs.xdotool
-        pkgs.imagemagick
-        pkgs.gnugrep
-        pkgs.gawk
-        pkgs.gnused
-        pkgs.perf
-      ];
-      script = ''
-        if [[ $# -lt 2 ]]; then
-          echo "usage: shell-proof SCENARIO OUT_DIR [GAMES]" >&2
-          exit 2
-        fi
-        cargo build --locked --release --manifest-path "$crate/Cargo.toml" --features fixture --bins --examples
-        exec bash "$crate/proof/run.sh" "$CARGO_TARGET_DIR/release/korri-shell" \
-          "$CARGO_TARGET_DIR/release/examples/fixture-korrid" "$2" "$1" "''${3:-12}"
       '';
     };
   };

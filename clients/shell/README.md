@@ -22,7 +22,7 @@ refuses to run as root and never writes the capability or port to a file, URL
 or log. F2 or L1+R1 switches to the next surface.
 
 Nix: `nix run .#shell-check` (fmt, clippy, tests), `nix run .#shell-run`,
-`nix run .#shell-proof`, `nix build .#korri-shell`.
+`nix build .#korri-shell`.
 
 ## Device migration: the `korri-shell` user (2026-11)
 
