@@ -126,14 +126,45 @@ let
     "enableStrictShellChecks"
     "jobScripts"
   ];
+  # The compositor's render node is a grounded device fact (hardware.nix of
+  # each device). The shell's sandbox names it as a source: `<node>:<target>`
+  # in BindPaths and `<node> <access>` in DeviceAllow. Replace only that
+  # source with a marker, so a device may choose its node while every other
+  # part of the entry, and every other entry, stays exact.
+  renderDeviceMarker = "@korri-render-device@";
+  normalizeRenderDevice =
+    renderDevice: value:
+    if renderDevice == null then
+      value
+    else if builtins.isString value then
+      if lib.hasPrefix "${renderDevice}:" value || lib.hasPrefix "${renderDevice} " value then
+        renderDeviceMarker + lib.removePrefix renderDevice value
+      else
+        value
+    else if builtins.isList value then
+      map (normalizeRenderDevice renderDevice) value
+    else if builtins.isAttrs value then
+      lib.mapAttrs (_: normalizeRenderDevice renderDevice) value
+    else
+      value;
+  configRenderDevice =
+    config:
+    valueAt [
+      "systemd"
+      "services"
+      "korri-compositor"
+      "environment"
+      "KORRI_RENDER_DEVICE"
+    ] null config;
   serviceImplementationSignature =
-    unit: {
+    renderDevice: unit: {
       # Compare the complete systemd service authority, sandbox, namespace,
       # path-access, identity, directory, capability, lifecycle, and executable
       # contract. No serviceConfig field is excluded. Grounded device facts are
       # carried separately in unit environment/data so they remain variable
-      # without weakening product-owned service authority.
-      serviceConfig = normalizeValue (unit.serviceConfig or { });
+      # without weakening product-owned service authority. The render node is
+      # the one fact a sandbox must name; normalizeRenderDevice masks it.
+      serviceConfig = normalizeRenderDevice renderDevice (normalizeValue (unit.serviceConfig or { }));
       # Preserve both the raw NixOS hook sources and their exact generated
       # derivations so generated commands cannot hide executable replacement.
       generatedExecSources = definedAttrsMatching (
@@ -151,13 +182,13 @@ let
       ]
     ) (unit.socketConfig or { });
   unitSignature =
-    kind: unit: emission: {
+    renderDevice: kind: unit: emission: {
       activation = activationSignature unit;
       conditions = conditionSignature unit;
       inherit emission;
       implementation =
         if kind == "service" then
-          serviceImplementationSignature unit
+          serviceImplementationSignature renderDevice unit
         else
           socketImplementationSignature unit;
     };
@@ -223,7 +254,7 @@ let
               class.suppressible
               && builtins.elem "${unitName}.${class.suffix}" reference.product.config.systemd.suppressedSystemUnits;
           in
-          unitSignature class.kind unit {
+          unitSignature (configRenderDevice reference.product.config) class.kind unit {
             inherit suppressed;
             overrideStrategy = unit.overrideStrategy or null;
           }
@@ -269,7 +300,7 @@ let
       [ (class.disabledFailure name unitName) ]
     else
       lib.optional (
-        unitSignature class.kind unit {
+        unitSignature (configRenderDevice config) class.kind unit {
           inherit suppressed;
           overrideStrategy = unit.overrideStrategy or null;
         }

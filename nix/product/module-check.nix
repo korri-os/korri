@@ -871,6 +871,11 @@ assert
   alternateCompositorService.environment.KORRI_RENDER_DEVICE
   != referenceCompositorService.environment.KORRI_RENDER_DEVICE;
 assert alternateCompositorService.serviceConfig == referenceCompositorService.serviceConfig;
+# The shell's sandbox follows the chosen node; check-lib masks only that node.
+assert
+  alternateRenderDevice.config.systemd.services.korri-shell.serviceConfig.DeviceAllow == [
+    "${alternateRenderDeviceValue} rw"
+  ];
 assert check.validate alternateRenderDeviceName alternateRenderDevice == [ ];
 assert lib.hasSuffix "-${sameNameOutputName}" (toString sameNameFailingPackage);
 assert sameNameFailingCommand != sameNameCandidate.command;
@@ -1038,6 +1043,8 @@ assert
   productPluginRestore.restartTriggers == [
     productConfig.environment.etc."korri-plugin-host/publishers.json".source
   ];
+# Thor streams through the removable korri-plugin-sunshine (plugin-selection.nix),
+# as the retired RG353M did. The NixOS Sunshine module stays off on every device.
 assert !thor.services.sunshine.enable;
 assert !thor.services.sunshine.openFirewall;
 assert !(thor.systemd.services ? sunshine);
