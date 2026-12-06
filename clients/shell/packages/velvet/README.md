@@ -64,7 +64,7 @@ the tests, and the freshness of `logic.js`, the scenarios and the previews.
 | `src/words/` | Velvet's words for what Korri reports by code: a heading for every attempt, a sentence for every failure, session end and save warning (`en.ts`), keyed by language in `language.ts`. |
 | `fonts/` | Big Shoulders ExtraBold (display, caps) at opsz 72, and at opsz 28 as Big Shoulders Text for display type under 48 px (looser spacing; the fit measures with it); Archivo semi-condensed 400 and 700; their OFL texts; `fonts/source/` the scripts that cut them. |
 | `test/` | The gates and tests (`bun test packages/velvet/test` in `clients/shell`). |
-| `preview/` | `scenarios.ts` → `scenarios/*.json` (178 models with the presses to each screen), `fixtures/korri.json` (Korri's slices), `art/` (self-drawn test pictures and `build.py`), `previews.ts`, `shots.sh` (the real shell under Xvfb), `probe.sh` (the shell's probe over every scenario), `dev.sh` and `screen.ts` (the fast loop, above). |
+| `preview/` | `scenarios.ts` → `scenarios/*.json` (177 models with the presses to each screen), `fixtures/korri.json` (Korri's slices), `art/` (self-drawn test pictures and `build.py`), `previews.ts`, `shots.sh` (the real shell under Xvfb), `probe.sh` (the shell's probe over every scenario), `dev.sh` and `screen.ts` (the fast loop, above). |
 
 ## The plan
 
@@ -76,7 +76,9 @@ decide structure, never a device:
 
 | Name | Value | What changes |
 | --- | --- | --- |
-| `NARROW_RATIO` | width / height under 0.9 | The pick stacks under the hero's band; buttons stand one under the other; a list page's panel stands over its rows. |
+| `NARROW_RATIO` | width / height under 0.9 | The Stage's words start under its picture; buttons stand one under the other; a list page's panel stands over its rows. |
+| `ROW_SHARE` | 0.22 of the height | On one window, home's row: its tiles' height at the window's foot. The Stage over it has the rest (`stageH`). |
+| `DETAIL_FOOT`, `DETAIL_TOP` | 0.64, 0.3 of the Stage | Where the detail's buttons stand (wide) and where its words start (narrow), in the Stage's own height (`cinemaOf`): the window's, or `stageH` over the row. |
 | `PANEL_BESIDE_RATIO` | 1.25 and at least 560 px wide | A list page's panel stands beside the rows. |
 | `EMPTY_WIDE_RATIO` | 1.5 | The empty library's ghost tiles stand beside the invitation. |
 | `SET_FIT_GROW` | 0.1 | A set's row is always full, pad to pad: its tiles are the lobby's, and take at most a tenth more width before the row takes one more column. |
@@ -113,14 +115,14 @@ shell, `VELVET_FRAMES` (below) through the test harness.
 
 | Screen | Scenarios | Component previews |
 | --- | --- | --- |
-| Home: the pick | `home`, `home-no-art`, `home-fresh`, `home-stale`, `home-undated`, `home-one`, `home-menu-pill` | `pages/VelvetBrowse` (Home, HomeNoArt, OneGame), `VelvetPick`, `VelvetStage`, `VelvetMarquee` |
-| The row under the pick | `row`, `row-poster`, `row-no-art`, `row-all` | `VelvetBrowse.Row`, `.RowNamed`, `VelvetTile` (`.PosterNamed`), `VelvetMarquee` (`.RowFacts`, `.RowCount`) |
+| Home: the Stage (the detail of the game in front of the person, Play focused) over the row; the Menu pill | `home`, `home-menu-pill` | `pages/VelvetBrowse` (Home, MenuPill), `VelvetCinema.Home`, `VelvetStage`, `VelvetTile.Marked` |
+| The row: each game it lands on lights the Stage; the lists' cases | `row`, `row-stale`, `row-fresh`, `row-undated`, `row-one`, `row-poster`, `row-no-art`, `row-all` | `VelvetBrowse.Row`, `.RowNoArt`, `.RowNamed`, `.OneGame`, `VelvetTile` |
 | The lobby | `lobby`, `lobby-no-art`, `lobby-not-started`, `lobby-peer`, `lobby-systems` | `VelvetBrowse.Lobby`, `VelvetLobby` |
 | A set | `set`, `set-no-art`, `set-deep`, `set-system`, `set-peer`, `set-pill`, `set-sorted` | `pages/VelvetSet`, `VelvetGrid` |
 | Sort and filter | `set-sort` | `VelvetSheet.Sort` |
-| The detail (Cinema) | `detail`, `detail-no-art`, `detail-poster`, `detail-long-title`, `detail-two-places`, `detail-peer` | `pages/VelvetDetail`, `VelvetPick.Cinema` |
+| The detail (Cinema): the Stage alone (from a shelf or a set), or over the row (from home) | `detail`, `detail-no-art`, `detail-long-title`, `detail-peer`; `detail-two-places`, `detail-poster` | `pages/VelvetDetail`, `VelvetCinema` (`.Alone`, `.Home`, `.TwoPlaces`), `VelvetMark`, `VelvetMarquee`, `VelvetGrid.StageShows` |
 | A game's other actions | `detail-actions`, `detail-actions-asking` | `VelvetSheet.Actions` |
-| No-art cards | `home-no-art`, `row-no-art`, `lobby-no-art`, `set-no-art`, `detail-no-art` | `VelvetPoster`, `VelvetTile.NoArt` |
+| No-art cards | `row-no-art`, `lobby-no-art`, `set-no-art`, `detail-no-art` | `VelvetPoster`, `VelvetTile.NoArt` |
 | Empty library, loading, error | `empty`, `empty-no-store`, `loading`, `error` | `pages/VelvetHouse`, `VelvetEmpty` |
 | The house menu | `menu`, `menu-invite` | `VelvetSheet.Menu` |
 | Status: Busy, steps, progress | `busy-plain`, `busy-steps`, `busy-progress`, `busy-failure`, `running`, `ended`, `ended-lost`, `paused-stream` | `VelvetCurtain`, `VelvetSteps`, `VelvetBar` |
@@ -133,7 +135,7 @@ shell, `VELVET_FRAMES` (below) through the test harness.
 | Invites | `invites`, `invite-notice` | `VelvetList.Invites`, `VelvetNotice` |
 | Account sign-ins (ADR 0083, ADR 0089) | `account-rows`, `account-rows-busy`, `account-signed-out`, `account-expired`, `account-checking`, `account-starting`, `account-code`, `account-code-tailscale`, `account-code-renewed`, `account-code-smallest`, `account-code-largest`, `account-code-malformed`, `account-code-logo`, `account-code-no-detail`, `account-signed-in`, `account-signed-in-long`, `account-problem`, `account-refused`, `account-for-game`, `account-working`, `first-boot-account`, `first-boot-account-code`, `first-boot-account-done`, `first-boot-accounts`, `first-boot-steam` | `VelvetList.Account*`, `.FirstBootAccount*`, `VelvetProgramme.AccountCode`, `VelvetCode`, `VelvetRow.Account` |
 | Saves, the runner, launch settings | `saves`, `saves-empty`, `saves-restore`, `runner`, `launch-settings`, `launch-changes`, `launch-keep`, `launch-streamed`, `launch-unreachable`, `launch-conflict`, `launch-loading`, `launch-empty` | `VelvetList.Saves`, `.Runner`, `.LaunchSettings` |
-| Installs (ADR 0092): a game only another device holds, why not, the question while it installs, the list | `install-offered`, `install-offered-focus`, `install-later`, `install-plugin`, `install-plugin-review`, `install-checking`, `install-running`, `install-running-later`, `install-waiting`, `install-paused`, `install-slowed`, `install-no-runner`, `install-no-space`, `install-no-source`, `install-not-allowed`, `install-meanwhile`, `install-meanwhile-places`, `installs-menu`, `installs`, `installs-many`, `installs-empty`, `installs-failed`, `installs-sheet`, `installs-sheet-next`, `installs-sheet-running`, `installs-sheet-failed`, `installs-cancel`, `installs-settings`, `installs-paused`, `installs-slowed`, `installs-paused-sheet` | `VelvetDetail` (`.InstallOffered`, `.Installing`, `.NoSpace`), `VelvetPick` (`.Installing`, `.NoRunner`), `VelvetSheet` (`.InstallLater`, `.Install`, `.InstallFailed`), `VelvetList` (`.Installs`, `.InstallsEmpty`) |
+| Installs (ADR 0092): a game only another device holds, why not, the question while it installs, the list | `install-offered`, `install-offered-focus`, `install-later`, `install-plugin`, `install-plugin-review`, `install-checking`, `install-running`, `install-running-later`, `install-waiting`, `install-paused`, `install-slowed`, `install-no-runner`, `install-no-space`, `install-no-source`, `install-not-allowed`, `install-meanwhile`, `install-meanwhile-places`, `installs-menu`, `installs`, `installs-many`, `installs-empty`, `installs-failed`, `installs-sheet`, `installs-sheet-next`, `installs-sheet-running`, `installs-sheet-failed`, `installs-cancel`, `installs-settings`, `installs-paused`, `installs-slowed`, `installs-paused-sheet` | `VelvetDetail` (`.InstallOffered`, `.Installing`, `.NoSpace`), `VelvetCinema` (`.Installing`, `.NoRunner`), `VelvetSheet` (`.InstallLater`, `.Install`, `.InstallFailed`), `VelvetList` (`.Installs`, `.InstallsEmpty`) |
 | The gameplay overlay | `overlay`, `overlay-groups`, `overlay-stream`, `overlay-asking`, `status-low-pause` | `pages/VelvetPaused`, `VelvetPause` |
 | The cluster: clock, network, battery (ADR 0094) | `status-bars-0` to `status-bars-4`, `status-wifi-unmeasured`, `status-wired`, `status-offline`, `status-no-network`, `status-low`, `status-charging`, `status-bolt`, `status-no-battery`, `status-unverified`, `status-nothing`, `status-row`, `status-lobby`, `status-low-pause` | `VelvetCluster` (`.NoPercent`, `.GlyphsOnly`: a short room), `VelvetBattery`, `VelvetSignal`, `VelvetIcon` (`.Bolt`, `.Wired`, `.Slash`) |
 
@@ -143,32 +145,42 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   with `RememberPreference` from Settings › Velvet › Motion. Reduced lands
   every change at once (`Tokens.still`) and the stage never drifts.
 - Panes (ADR 0086): `panes: ["stage", "floor"]`, `arrangement:
-  "upper-above-lower"`. In one window (`model.windows` with one entry)
-  Velvet draws the whole house as it always has. When korrid gives each
-  pane a window, `view(state, model, 0)` draws the Stage (the pick, the
-  detail, Korri's status, or the game the Floor's focus is on) and
-  `view(state, model, 1)` the Floor (home's row and lobby, sets, list pages,
-  sheets, the keyboard), sized by its own `Resized { window: 1 }`. One focus
-  moves across both; the window without it draws its page inert
-  (`elsewhere`). The Floor's stage light is the Stage's under `FLOOR_VEIL`.
-  The Stage is the one place that names the game: on its own window the
-  Floor draws no marquee over home's row, and its plan (`plan(w, h, true)`)
-  stands the row under the pad and gives the library under it the room.
-  `src/view.ts` (`stageWindow`, `floorWindow`) and `test/panes.test.ts`.
-- The row names its focused game once (owner, 2026-11-20). Over the row the
-  marquee holds the facts alone (`ROW_FACT_LINES`, two lines; "All games"
-  its count), so the row stands just under them. A focused tile whose drawing
-  does not name its game has its name on one line under its foot, in Archivo
-  at the `label` size, House light, cut short (`name`, `drawsName` in
-  `src/art.ts`). The rule, from what Velvet draws: a no-art card holds the
-  title on its plate, a square cover has it under the picture, a logo is the
-  name Velvet chose, and "All games" says its words; a poster is a picture
-  Velvet cannot read, so it gets the line. A poster over the pixel budget
-  shows its card and gets none. The line stands under the foot, which the
-  focus growth never moves, and the library's peek stands under the line
-  (`rowNameGap`, `rowNameH`, `peekY`). On the Floor's own window there is
-  neither: the Stage names the game. The pick, the detail and the lobby's
-  head line are as they were. `test/browse.test.ts`, `test/plan.test.ts`.
+  "upper-above-lower"`. One way to show a game (owner, 2026-12-06): the
+  Stage shows the detail of the game the focus is on, everywhere a game is
+  lit; there is no pick. In one window (`model.windows` with one entry) the
+  Stage's detail stands over home's row (`stageH`, the row at the window's
+  foot, `ROW_SHARE`), and a detail opened from a shelf or a set takes the
+  window by itself. When korrid gives each pane a window, `view(state,
+  model, 0)` draws the Stage (the detail, Korri's status, or the game the
+  Floor's focus is on) and `view(state, model, 1)` the Floor (home's row and
+  lobby, sets, list pages, sheets, the house menu, the keyboard), sized by its
+  own `Resized { window: 1 }`; its plan (`plan(w, h, true)`) stands the row
+  under the pad and gives the library under it the room. The detail lays out
+  in the Stage's own height (`cinemaOf`): its logo, where its buttons stand,
+  and the lines of facts its foot holds; its type and pads are the window's,
+  so the Stage's words and the row keep one left edge. One focus moves across
+  both: home opens on the Stage, Play focused (Confirm plays, as the pick
+  did); Down, or Back, returns to the row at the same tile; moving along the
+  row lights each game on the Stage, whose buttons take a finger then too;
+  Up, or Confirm on a game, lands on its Play. The window without the focus
+  draws its page inert (`elsewhere`), or with its targets unfocused while
+  home's Stage and row share the focus between them. The Floor's stage light
+  is the Stage's under `FLOOR_VEIL`. `src/view.ts` (`stageWindow`,
+  `floorWindow`), `src/browse.ts` (`litGame`, `homeStage`, `stageCinema`),
+  `test/panes.test.ts`.
+- The Floor always says which tile the Stage shows (owner, 2026-12-06): the
+  focus edge while the Floor has the focus; while the Stage has it (or a
+  layer stands over the Floor), the same edge at half strength
+  (`Tokens.mark-share`, a tile's `marked`), and the tile does not step back
+  with the rest of the row. On "All games" the first game, which the Stage
+  then shows, keeps the mark. Home's row, the lobby's shelves and a set, on
+  one window and on two. `test/browse.test.ts`, `test/panes.test.ts`,
+  `VelvetTile.Marked`, `VelvetGrid.StageShows`.
+- The Stage names the game; the row does not name it again (owner,
+  2026-11-20, "the name in one place", carried to the Stage on 2026-12-06):
+  no marquee over the row and no name line under its focused tile
+  (`rowNameH` is 0). The pick's facts (resume, when, how long, where, the
+  system) are all on the detail's foot. `test/browse.test.ts`.
 - One catalog window. Home needs several lists and has one window and one
   query at a time. `src/lists.ts` asks one after another, one question an
   update: `recent` from the start, `mostPlayed`, `recent` from the end,
@@ -182,7 +194,7 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   "Not started". A set asks for a window of 60 and asks again `Around` the
   focused game near the window's edge.
 - What a publication is. Velvet draws games that are not in the published
-  window (the pick may be the game played most, long ago), and the treaty
+  window (the game in front of the person may be the game played most, long ago), and the treaty
   has no mark for "a game changed". So Velvet tells a publication by what it
   can see. Its own answer: the window answers the question out, or
   `focusedGame` names another game. The clock: `clockLabel` changed. The
@@ -223,13 +235,17 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   clock, and the glyphs stay. The pause panel's room is a share of its line
   (`PAUSE_CLUSTER_SHARE`), fitted by the logic so the title can be fitted to
   the rest. With a window each (ADR 0086) only the Stage's window holds it.
-  On home it stands still at every depth: beside the Menu pill with the
-  pick, at the right edge in the row and the lobby, where it has half the
-  line first (`OPEN_CLUSTER_SHARE`, as on the detail) and the row's facts
-  and the lobby's readout give way.
+  On home it stands still at every depth: beside the Menu pill while the
+  Stage is in view, at the right edge in the lobby, where it has half the
+  line first (`OPEN_CLUSTER_SHARE`, as on the detail) and the lobby's
+  readout gives way.
+- Menu (the house menu, `VelvetSheet.Menu`): the Menu pill stands at the
+  Stage's top right on home, beside the cluster, where the pick had it; Up
+  from the detail's buttons reaches it. The menu button opens it from
+  anywhere. It is a sheet of the Floor's, opened from the Stage too.
 - "Now" is `model.publishedAt`. It can be a minute behind, so a session that
-  ended after it is "Just now". Without it a fact is a date and the pick is
-  the last game played. Dates are read in UTC (`getUTC*` only; a surface has
+  ended after it is "Just now". Without it a fact is a date and the row's first
+  game is the last game played. Dates are read in UTC (`getUTC*` only; a surface has
   no zone), and a save says how long ago it was made ("3 h 20 min ago"),
   never a clock time. `test/phrases.test.ts` runs the words under four `TZ`
   values and expects the same text.
@@ -283,8 +299,9 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   `options` list `model.focusedGame.actions`.
 - Focus (contract 8.4): every target carries `focused`, `focusRegion` and a
   `focusId`; `focusPlan` names a region's exits only to regions with targets
-  in that view. Regions: `menu`, `pick`, `row`, `shelf:<key>`, `pill`,
-  `grid`, `detail`, `empty`, `rows`, `buttons`, `sheet`, `keys`, `curtain`.
+  in that view. Regions: `menu`, `detail` (the Stage's buttons, home's
+  among them; down leaves it for the row), `row`, `shelf:<key>`, `pill`,
+  `grid`, `empty`, `rows`, `buttons`, `sheet`, `keys`, `curtain`.
 - Touch (ADR 0055): a `VelvetTap` over every target reports its id through
   the root's one `activated`. A game tile takes the focus on the first tap
   and opens on the second. Shelves and the row drag by whole tiles, a set by
@@ -499,7 +516,7 @@ Not Velvet's to change; reported to the coordinator.
 
 - **Done:** pictures at the size they are drawn (`size` beside `$image`,
   contract 3.8). The budget counts the resulting decoded pixels. Tile,
-  shelf, row, pick, stage and marquee images send their drawn boxes.
+  shelf, row, stage and marquee images send their drawn boxes.
 - A mark in the treaty for "the catalog changed" (a revision on
   `SurfaceCatalog`, or on each game). Without it Velvet cannot tell a
   publication that changed a game out of its window from one that changed
@@ -532,8 +549,8 @@ bash packages/velvet/preview/shots.sh  <korri-shell> <fixture-korrid> OUT [SIZES
 
 `probe.sh` runs the shell's own probe (where each press goes, and a tap on
 every target) over scenarios' models. Over all 96 it takes hours; these 33
-have the models that differ: `home home-no-art set-peer home-fresh home-one
-home-stale empty error loading first-boot first-boot-starter wifi wifi-none
+have the models that differ: `home row-no-art set-peer row-fresh row-one
+row-stale empty error loading first-boot first-boot-starter wifi wifi-none
 wifi-failed store store-results store-offer store-downloading identity
 saves runner launch-settings launch-changes
 launch-unreachable overlay
@@ -560,7 +577,7 @@ preview state.
 | `contrast-gate` | The house's pairs; a title and its facts on any game's light. |
 | `touch-gate` | `activated` and `dragged` reach the root from every instance; the gesture rules; the way back. |
 | `scenarios` | Every scenario at ten sizes: the focus convention, the pixel budget, the view's size, the view's keys; no negative number and no empty kind stands in for "none". |
-| `refresh` | A game Korri changes shows on the stage, the row, the lobby and the detail, in the published window or not (the reviewer's case: heroes for the pick outside it); one pass of questions after a publication Velvet cannot explain, none after its own answers or the clock; at most one pass in ten seconds; a game is one object in every list that holds it; the pixel budget goes to what is in sight. |
+| `refresh` | A game Korri changes shows on the stage, the row, the lobby and the detail, in the published window or not (the reviewer's case: heroes for the Stage's game outside it); one pass of questions after a publication Velvet cannot explain, none after its own answers or the clock; at most one pass in ten seconds; a game is one object in every list that holds it; the pixel budget goes to what is in sight. |
 | `fresh` | Not started with 0, 1, 3, 60, 200, 300 and 10,000 unplayed games, among the first of Korri's order and after every played one: the first one in the row, on the shelf and first in the set; each page asked once with its own cursor; the number of questions in each. |
 | `memo` | Every binding in `src/` that can change is named in an `onForget`; each selection answers the same with its memory warm, warm from another order, and empty; `update` and `view` at every step of every scenario and of generated plays. |
 | `poster` | The generated drawings and palettes: every card names ones that are there, its title fits its box, its ink stands out, and a card in a view is two numbers and its title. |
