@@ -59,3 +59,15 @@ the game library file?"
 - **Done for this work:** on the AYN Thor, several native games run from
   library entries instead of plugins, with saves syncing, and Korri's
   settings applied where possible.
+- **Any program folder.** The program is whatever folder the person puts on
+  the device; the location points at it. Korri does not build, sign or
+  deliver it.
+- **The plugin goes once the entry works.** When a game's entry passes on a
+  device, that game's plugin is removed there.
+- **No second copy of Korri's checks.** Wrapper jobs that repeat what Korri
+  already does (re-hashing the release at launch, a one-session lock) are
+  dropped. Korri identifies the release by hash when it finds it and
+  refuses a second launch on one account.
+- **Fixed-path saves keep their plugin** until binds are designed again
+  (#662). The first pilot is The Legend of Zelda: Link's Awakening
+  (Switch), whose save folder is passed as an argument.
