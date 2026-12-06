@@ -7203,7 +7203,10 @@ mod peer_facts_and_art {
         }
         ibuki.as_object_mut().unwrap().remove("host");
         ibuki.as_object_mut().unwrap().remove("source");
-        ibuki.as_object_mut().unwrap().remove("supportsRunnerSelection");
+        ibuki
+            .as_object_mut()
+            .unwrap()
+            .remove("supportsRunnerSelection");
         let from_ibuki = cards(vec![thor_as_peer], Some(ibuki));
         assert_eq!(from_ibuki.len(), 1);
         assert_eq!(from_ibuki[0].id, "local-game:wario-land-4-ue");

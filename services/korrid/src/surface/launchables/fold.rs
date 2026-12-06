@@ -100,7 +100,11 @@ pub fn fold_game_copies(local_games: &[LocalGame], remote_games: &[Game]) -> Vec
             .into_iter()
             .filter_map(identity_key)
             .collect();
-        let mut reached: Vec<usize> = keys.iter().filter_map(|key| group_of.get(key)).copied().collect();
+        let mut reached: Vec<usize> = keys
+            .iter()
+            .filter_map(|key| group_of.get(key))
+            .copied()
+            .collect();
         reached.sort_unstable();
         reached.dedup();
         let target = match reached.first() {
@@ -275,10 +279,7 @@ mod tests {
         linked_remote.release_identity = hash("sha256:d16c");
         let joined = fold_game_copies(
             &[local("wl4", hash("sha256:d16c"))],
-            &[
-                remote("wl4-zao", Some("zao"), provider),
-                linked_remote,
-            ],
+            &[remote("wl4-zao", Some("zao"), provider), linked_remote],
         );
         assert_eq!(joined.len(), 1);
         assert_eq!(joined[0].primary.id(), "wl4");
