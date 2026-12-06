@@ -2,7 +2,6 @@
   pkgs,
   crane,
   proseql,
-  buildIdentity ? null,
 }:
 let
   package = import ./package.nix {
@@ -10,7 +9,6 @@ let
       pkgs
       crane
       proseql
-      buildIdentity
       ;
   };
 in

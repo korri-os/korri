@@ -97,7 +97,6 @@
         };
         cli = import ./clients/cli {
           inherit pkgs crane proseql;
-          buildIdentity = self.rev or self.dirtyRev or null;
         };
         korridPackage = import ./services/korrid/package.nix {
           inherit pkgs proseql crane;
@@ -220,13 +219,6 @@
           // {
             korri-viewer-picture = viewer.pictureCheck;
             korri-viewer-io = viewer.ioCheck;
-            korri-cli-build-identity-eval = import ./clients/cli/build-identity-check.nix {
-              inherit pkgs crane proseql;
-              buildBinaries = false;
-            };
-            korri-cli-build-identity = import ./clients/cli/build-identity-check.nix {
-              inherit pkgs crane proseql;
-            };
             korri-limits = import ./services/limitsd/module-check.nix {
               inherit pkgs nixpkgs;
               korri = self;

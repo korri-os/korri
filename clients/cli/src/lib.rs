@@ -52,10 +52,9 @@ pub static MODULES: &[&dyn Module] = &[
     &setup::Setup,
 ];
 
-pub static VERSION: LazyLock<String> = LazyLock::new(|| match option_env!("KORRI_BUILD_ID") {
-    Some(identity) => format!("{} ({identity})", env!("CARGO_PKG_VERSION")),
-    None => env!("CARGO_PKG_VERSION").into(),
-});
+// The source commit is not compiled in: it would rebuild the binary on every
+// commit. A system records it in `system.configurationRevision` instead.
+pub static VERSION: LazyLock<String> = LazyLock::new(|| env!("CARGO_PKG_VERSION").into());
 
 pub fn command() -> Command {
     let mut command = Command::new("korri")

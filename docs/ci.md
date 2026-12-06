@@ -99,7 +99,7 @@ consumers. New documentation is unknown until reviewed, not silently skipped.
 | `treaty` | `korrid-treaty-check`: generate into a temporary file, compare without repairing drift, then check local and pinned plugin declarations. |
 | `shell` | `shell-check`: the native shell's fmt, clippy and tests with the fixture korrid. |
 | `parity` | `cli-parity-check` / existing Python producer guard, without Nix setup or Rust compilation in the hosted job. Standalone `cli-check` also retains its original parity guard. |
-| `cli` | Existing `cli-check`: parity, fmt, clippy, real-process tests. `cli-build-identity-eval-check` checks dependency reuse and final derivation identity through `checks.<system>.korri-cli-build-identity-eval`, without compiling two stamped packages. |
+| `cli` | Existing `cli-check`: parity, fmt, clippy, real-process tests. The CLI carries no source commit; a system records it in `system.configurationRevision`. |
 | `korrid` | `korrid-host-check`: pinned fixture hashes, script setup, all Rust tests, config review, dev binaries, socket-activated signer and real surface host RPC smoke. No individual Rust-test selection. |
 | `inputd` | Affected/probe: `inputd-check -- --fast` retains all Rust/core, wasm, portability and deployment-shell checks. Explicit full/scheduled/`ci-full`: default `inputd-check` also retains all eight module/package/VM gates. |
 | `limitsd` | Existing `limitsd-check`: fmt, clippy, real filesystem/socket tests. |
@@ -191,18 +191,6 @@ nix run .#korrid-fmt-check
 The existing full korrid gate remains available as `nix run .#korrid-check`.
 It now rejects stale generated treaties instead of silently rewriting them.
 Deliberate regeneration remains `nix run .#korrid-check -- --types-only`.
-
-The normal required CLI lane, including hosted full mode, uses the fast identity
-evaluation check. Real-binary stamp proof remains an explicit packaging/release
-qualification:
-
-```sh
-nix run .#cli-build-identity-check
-```
-
-This builds `checks.<system>.korri-cli-build-identity`, which compiles and tests
-two stamped packages. It can cost two cold builds and does not run on every PR.
-The coordinator can reuse its proof only when the packaging inputs match exactly.
 
 Run all documented validation lanes and the real-binary packaging proof once on
 the combined source. This also runs `korri-nix-cache-check` once:

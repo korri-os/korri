@@ -252,6 +252,23 @@ repositories, and no Korri client ships an outside repository address.
   and the device bench without a person in the loop. ADR 0099 removes the
   requirement to retain Moonlight Embedded while a picture path has no proof.
 
+## Working speed
+
+The owner wants fast feedback above thorough ceremony (2026-12-06). One Nix
+evaluation of a device or a product check can take minutes, so agents must not
+multiply them.
+
+- Commit as you go, in small steps. Never leave finished work uncommitted
+  while you verify it.
+- Run one Nix evaluation or build at a time. Before you start another, say
+  what question it answers.
+- Time-box verification. When a check takes longer than the change it
+  checks, report what you know and move on.
+- Do not demand identical derivation paths as proof of "no change". Builds
+  carry the source tree; compare what the device runs (kernel, firmware,
+  units, config), and only where the change could reach it.
+- Report progress in plain words: what is done, what runs, what is next.
+
 ## Agent skills
 
 ### Issue tracker

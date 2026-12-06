@@ -66,7 +66,7 @@ let
         cd "$KORRI_ROOT"
         for task in ci-plan-check korri-nix-cache-check \
           korrid-fmt-check korrid-treaty-check \
-          cli-parity-check cli-check cli-build-identity-eval-check cli-build-identity-check korrid-host-check inputd-check limitsd-check zone-check pico-check velvet-check \
+          cli-parity-check cli-check korrid-host-check inputd-check limitsd-check zone-check pico-check velvet-check \
           shell-check korri-published-plugins-check; do
           nix run ".#$task"
         done
@@ -121,22 +121,6 @@ let
       ];
       script = ''
         exec bash "$KORRI_ROOT/clients/cli/check.sh" "$@"
-      '';
-    };
-    cli-build-identity-eval-check = {
-      description = "Check CLI dependency derivation reuse and source-bound final derivations without compiling two binaries.";
-      runtimeInputs = [ pkgs.nix ];
-      script = ''
-        cd "$KORRI_ROOT"
-        exec nix build --no-link .#checks.${pkgs.stdenv.hostPlatform.system}.korri-cli-build-identity-eval
-      '';
-    };
-    cli-build-identity-check = {
-      description = "Qualify CLI packaging by building both identities and checking their real binary stamps; not a normal PR lane.";
-      runtimeInputs = [ pkgs.nix ];
-      script = ''
-        cd "$KORRI_ROOT"
-        exec nix build --no-link .#checks.${pkgs.stdenv.hostPlatform.system}.korri-cli-build-identity
       '';
     };
     cli-daemon-check = {

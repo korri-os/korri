@@ -323,16 +323,6 @@ class WorkflowContractTest(unittest.TestCase):
         self.assertEqual(steps[-1]["run"], "python3 clients/cli/tests/parity.py")
         self.assertFalse(any("install-nix" in step.get("uses", "") for step in steps))
 
-    def test_normal_cli_lane_uses_fast_identity_evaluation_not_two_binary_builds(self):
-        workflow = yaml.safe_load(
-            (ROOT / ".github/workflows/korri-checks.yml").read_text()
-        )
-        commands = [
-            step["run"] for step in workflow["jobs"]["cli"]["steps"] if "run" in step
-        ]
-        self.assertEqual(commands.count("nix run .#cli-build-identity-eval-check"), 1)
-        self.assertNotIn("nix run .#cli-build-identity-check", commands)
-
     def test_published_acceptance_preserves_the_frozen_main_base_byte_for_byte(self):
         source = (ROOT / ".github/workflows/published-plugin-checks.yml").read_bytes()
         # Actual blob at 7e4bf0500c6dab2c0568230906ddb197dbbf69cf, not moving main.

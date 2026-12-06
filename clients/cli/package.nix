@@ -2,7 +2,6 @@
   pkgs,
   crane,
   proseql,
-  buildIdentity ? null,
 }:
 let
   lib = pkgs.lib;
@@ -102,7 +101,4 @@ craneLib.buildPackage (
     ];
     meta.mainProgram = "korri";
   }
-  # Only the final binary carries source identity. Dependencies must stay
-  # substitutable across revisions with the same dependency inputs.
-  // lib.optionalAttrs (buildIdentity != null) { KORRI_BUILD_ID = buildIdentity; }
 )

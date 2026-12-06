@@ -80,6 +80,10 @@ in
   };
 
   config = {
+    # The source commit lives here, in one small file of the system, so that
+    # no package recompiles when only the commit changes.
+    # `nixos-version --configuration-revision` prints it.
+    system.configurationRevision = lib.mkDefault (korri.rev or korri.dirtyRev or null);
     environment.systemPackages = [ korri.packages.${pkgs.stdenv.hostPlatform.system}.korri ];
     assertions = [
       {
