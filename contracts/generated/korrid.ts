@@ -396,6 +396,8 @@ export interface Game {
 	title: string;
 	host?: string;
 	identity?: GameIdentity;
+	/** The holder's `LocalGame.releaseIdentity`. */
+	releaseIdentity?: GameIdentity;
 	source: GameSource;
 	/**
 	 * The host's dynamic catalog producer supports installed-runner selection.
@@ -1143,6 +1145,13 @@ export interface LocalGame {
 	 */
 	systemId?: string;
 	identity?: GameIdentity;
+	/**
+	 * The first release's content identity (`library.yaml`
+	 * `releases[].identity`), only when it differs from `identity`: a
+	 * provider link sets `identity` and hides the release's hash. Copies
+	 * of one release fold by either identity (ADR 0094).
+	 */
+	releaseIdentity?: GameIdentity;
 	coverAssetId?: string;
 	/**
 	 * Every image korrid stores for the game, of every kind and from every
