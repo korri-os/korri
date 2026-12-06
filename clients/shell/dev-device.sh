@@ -283,7 +283,8 @@ if ((binary)); then
     --exclude='/clients/shell/packages/' --exclude='/clients/shell/evidence/' --exclude='/clients/shell/proof/' \
     clients/shell contracts/surface packages/input-trace \
     "$builder_ssh:$remote_root/src/"
-  on_builder bash -s -- "$remote_root" "$(cat "$tools_file")" "$(cat "$libs_file")" <<'BUILDER' | tee "$build_log"
+  # ssh joins its arguments with spaces: quote the lists for the remote shell.
+  on_builder "bash -s -- $(printf '%q ' "$remote_root" "$(cat "$tools_file")" "$(cat "$libs_file")")" <<'BUILDER' | tee "$build_log"
 set -euo pipefail
 root="$HOME/$1" tools=$2 libs=$3
 exec 9>"$HOME/.korri-shell-dev.lock"
