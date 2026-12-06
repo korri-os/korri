@@ -261,6 +261,11 @@ export interface TileView {
   readonly focusRegion?: string
   /** Drawn as focused though it is no focus target (a set's tiles). */
   readonly lit?: boolean
+  /**
+   * The game the Stage shows, while the focus is elsewhere (on the Stage, or under a layer):
+   * a quieter ring, so the Floor always says which tile the Stage reflects (owner, 2026-12-06).
+   */
+  readonly marked?: boolean
   /** On a row that is not the focused one: it steps back under a veil. */
   readonly rests?: boolean
 }
@@ -396,20 +401,24 @@ interface Placed {
   readonly badge: string
   readonly badgeTop: boolean
   readonly name: string | undefined
+  readonly marked: boolean
   readonly out: TileView
 }
 const placed = new Map<string, Placed>()
 
-function place(base: TileView, region: string, focusId: string, focused: boolean, at: number, standing: Standing | undefined, count: string | undefined, badge: string, badgeTop: boolean, name?: string): TileView {
+function place(base: TileView, region: string, focusId: string, focused: boolean, at: number, standing: Standing | undefined, count: string | undefined, badge: string, badgeTop: boolean, name?: string, marked = false): TileView {
   const shelf = standing?.shelf
-  const rests = standing?.rests
+  // The tile the Stage shows never steps back.
+  const rests = marked && standing?.rests !== undefined ? false : standing?.rests
   const known = placed.get(focusId)
   if (
     known !== undefined && known.base === base && known.region === region && known.focused === focused && known.at === at && known.shelf === shelf && known.rests === rests
-    && known.count === count && known.name === name && (!focused || (known.badge === badge && known.badgeTop === badgeTop))
+    && known.count === count && known.name === name && known.marked === marked && (!focused || (known.badge === badge && known.badgeTop === badgeTop))
   ) return known.out
   const out: TileView = {
     ...base, focusId, focused, focusRegion: region, at,
+    // Sent with every tile: a field left out would keep the mark of the tile that stood here before.
+    marked,
     ...(count === undefined ? {} : { count }),
     // The system's badge shows on the focused tile only. It is sent with every focused tile, an
     // empty one too: a field left out would keep the badge of the tile that stood here before.
@@ -420,7 +429,7 @@ function place(base: TileView, region: string, focusId: string, focused: boolean
     ...(rests === undefined ? {} : { rests }),
   }
   if (placed.size > 600) placed.clear()
-  placed.set(focusId, { base, region, focused, at, shelf, rests, count, badge, badgeTop, name, out })
+  placed.set(focusId, { base, region, focused, at, shelf, rests, count, badge, badgeTop, name, marked, out })
   return out
 }
 
@@ -439,33 +448,36 @@ export const drawsName = (tile: TileView): boolean => tile.kind !== "game" || ti
  * (home's row on one window; the lobby has its own head line, the Floor's Stage names the game).
  * `drawn`: the tile's height in px, for the picture that fits it (0: not known, the largest).
  */
-export function gameTile(asked: Pictures, game: Game, region: string, focusId: string, focused: boolean, at: number, standing?: Standing, naming = false, drawn = 0): TileView {
+export function gameTile(asked: Pictures, game: Game, region: string, focusId: string, focused: boolean, at: number, standing?: Standing, naming = false, drawn = 0, marked = false): TileView {
   const { view, badgeTop } = budgeted(asked, game, drawn)
   // Sent with every focused tile, "" for none: a field left out keeps the row's old value.
   const name = focused ? (naming && !drawsName(view) ? game.title : "") : undefined
-  return place(view, region, focusId, focused, at, standing, undefined, game.system ?? "", badgeTop, name)
+  return place(view, region, focusId, focused, at, standing, undefined, game.system ?? "", badgeTop, name, marked)
 }
 
 /** A game's card where it is no focus target (a list page's tile), `drawn` px high (0: not known). */
 export const gameCard = (asked: Pictures, game: Game, drawn = 0): TileView => budgeted(asked, game, drawn).view
 
 // A set's tiles, by their slot in the grid's pool: kept like the tiles above.
-const slots = new Map<number, { readonly base: TileView; readonly at: number; readonly lit: boolean; readonly badge: string; readonly badgeTop: boolean; readonly out: TileView }>()
+const slots = new Map<number, { readonly base: TileView; readonly at: number; readonly lit: boolean; readonly marked: boolean; readonly badge: string; readonly badgeTop: boolean; readonly out: TileView }>()
 
-/** A game's picture in a set, at its place, `drawn` px high: no focus target (its mark is), lit when its mark has the focus. */
-export function setTile(asked: Pictures, game: Game, at: number, lit: boolean, slot: number, drawn = 0): TileView {
+/**
+ * A game's picture in a set, at its place, `drawn` px high: no focus target (its mark is), lit
+ * when its mark has the focus, `marked` when the Stage shows it and the focus is elsewhere.
+ */
+export function setTile(asked: Pictures, game: Game, at: number, lit: boolean, slot: number, drawn = 0, marked = false): TileView {
   const { view, badgeTop } = budgeted(asked, game, drawn)
   const badge = game.system ?? ""
   const known = slots.get(slot)
-  if (known !== undefined && known.base === view && known.at === at && known.lit === lit && (!lit || (known.badge === badge && known.badgeTop === badgeTop))) return known.out
-  const out: TileView = lit ? { ...view, at, lit, badge, badgeTop } : { ...view, at, lit }
+  if (known !== undefined && known.base === view && known.at === at && known.lit === lit && known.marked === marked && (!lit || (known.badge === badge && known.badgeTop === badgeTop))) return known.out
+  const out: TileView = lit ? { ...view, at, lit, marked, badge, badgeTop } : { ...view, at, lit, marked }
   if (slots.size > 200) slots.clear()
-  slots.set(slot, { base: view, at, lit, badge, badgeTop, out })
+  slots.set(slot, { base: view, at, lit, marked, badge, badgeTop, out })
   return out
 }
 
 /** A place in a set whose game Korri has not sent yet. */
-export const blankTile = (at: number): TileView => ({ ...BLANK, at, lit: false })
+export const blankTile = (at: number): TileView => ({ ...BLANK, at, lit: false, marked: false })
 
 const NAV: TileView = { shown: true, kind: "nav", poster: NO_POSTER }
 const navs = new Map<string, TileView>()

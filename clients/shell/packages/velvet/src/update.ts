@@ -24,7 +24,7 @@
  * the focused game changed.
  */
 import type { SurfaceButton, SurfaceMessage as Message, SurfaceModel as Model } from "../../../../../contracts/generated/surface"
-import { detailButtons, detailGame, dragHome, dragSet, swipeHome, focusedGame, openSet, pillsStack, pressDetail, pressHome, pressSet, setSorts, setWindow, settleSet, tapHome, tapSet, type Step } from "./browse"
+import { detailButtons, detailGame, dragHome, dragSet, swipeHome, focusedGame, homeStage, litGame, openSet, pillsStack, pressDetail, pressHome, pressSet, setSorts, setWindow, settleSet, split, stageCinema, tapHome, tapSet, type Step } from "./browse"
 import { curtainLayout, curtainOf, type CurtainSpec } from "./curtain"
 import { keyAt, keyGrid, keyInPlace, keyMove } from "./keys"
 import { hearLists, homeOf, LISTS_START, refresh, settleLists, shelvesOf, staleLists, tickLists } from "./lists"
@@ -50,8 +50,7 @@ export function start(model: Model, preferences: Readonly<Record<string, string>
     lists: LISTS_START,
     depth: 0,
     onMenu: false,
-    onCard: false,
-    rowAt: 1,
+    rowAt: 0,
     shelf: "",
     columns: {},
     pages: [],
@@ -316,17 +315,11 @@ export function topLayer(state: State, model: Model): Top {
   return "screen"
 }
 
-/**
- * ADR 0086: whether korrid gave the Stage and the Floor a window each. The
- * Stage is window 0 and the Floor window 1, in the order Velvet declares them.
- */
-export function split(model: Model): boolean {
-  return (model.windows?.length ?? 0) >= 2
-}
+export { split }
 
 /**
  * Whether the Floor's window holds focus: everything but the curtain, the
- * detail, the empty house and the pick at the top of home is on the Floor.
+ * detail (home's Stage among them) and the empty house is on the Floor.
  */
 export function floorHolds(state: State, model: Model): boolean {
   const top = topLayer(state, model)
@@ -335,7 +328,7 @@ export function floorHolds(state: State, model: Model): boolean {
   const what = shown(state, model)
   if (what === "detail") return false
   if (top !== "screen") return true
-  if (what === "home") return state.depth > 0
+  if (what === "home") return homeOf(state.lists, model.publishedAt).pick !== undefined
   return true
 }
 
@@ -384,7 +377,7 @@ function pressed(state: State, button: SurfaceButton, model: Model, out: Request
   if (what === "detail") {
     if (button === "options") {
       const game = detailGame(state, model)
-      return game !== undefined && detailButtons(game, model, p).some(candidate => candidate.id === "d:more") ? perform(state, { t: "sheet", sheet: "actions" }, model, out) : state
+      return game !== undefined && detailButtons(game, model, p, stageCinema(state, model, p).height).some(candidate => candidate.id === "d:more") ? perform(state, { t: "sheet", sheet: "actions" }, model, out) : state
     }
     return done(pressDetail(state, button, model, p))
   }
@@ -456,14 +449,22 @@ function activated(state: State, target: string, at: number | undefined, release
   const what = shown(state, model)
   const panel = screenPanel(state, model)
   if (panel !== undefined) return what === "overlay" && state.overlay.leaving ? state : done(panelTap(state, panel, target, at, released))
+  if (target === "menu" && (what === "home" || (what === "detail" && homeStage(state)))) return perform({ ...state, onMenu: true }, { t: "sheet", sheet: "menu" }, model, out)
+  // Home's Stage, while the row holds the focus: a finger on its button opens it there and presses it.
+  if (what === "home" && target.startsWith("d:")) {
+    const game = litGame(state, model)
+    if (game === undefined) return state
+    return activated({ ...state, depth: 0, onMenu: false, detail: { game, at: 0 } }, target, at, released, model, out)
+  }
   if (what === "detail") {
+    // A finger on the row or the lobby under home's Stage: the Stage gives the focus back.
+    if (homeStage(state) && (target.startsWith("row:") || target.startsWith("shelf:"))) return done(tapHome({ ...state, detail: undefined, onMenu: false, depth: 1 }, target, model))
     const game = detailGame(state, model)
-    const index = game === undefined ? -1 : detailButtons(game, model, p).findIndex(button => button.id === target)
+    const index = game === undefined ? -1 : detailButtons(game, model, p, stageCinema(state, model, p).height).findIndex(button => button.id === target)
     if (index < 0 || state.detail === undefined) return state
-    return done(pressDetail({ ...state, detail: { ...state.detail, at: index } }, "confirm", model, p))
+    return done(pressDetail({ ...state, onMenu: false, detail: { ...state.detail, at: index } }, "confirm", model, p))
   }
   if (what === "set" && state.set !== undefined) return done(tapSet(state, state.set, target, model))
-  if (target === "menu") return perform({ ...state, onMenu: true }, { t: "sheet", sheet: "menu" }, model, out)
   if (homeOf(state.lists, model.publishedAt).pick === undefined) {
     const index = emptyButtons(model).findIndex(button => button.id === target)
     return index < 0 ? state : perform({ ...state, onMenu: false, panels: { ...state.panels, empty: { focus: target, at: index } } }, emptyButtons(model)[index]!.act, model, out)
@@ -549,9 +550,15 @@ function settle(state: State, model: Model, out: Request[], tick: boolean): Stat
   }
   // The home's cursor stays on what is there.
   const shelves = shelvesOf(next.lists, model)
-  if (next.depth === 2 && shelves.length === 0) next = { ...next, depth: 0 }
+  if (next.depth === 2 && shelves.length === 0) next = { ...next, depth: 1 }
   if (next.depth === 2 && shelves.length > 0 && !shelves.some(shelf => shelf.key === next.shelf)) next = { ...next, shelf: shelves[0]!.key }
   if (homeOf(next.lists, model.publishedAt).pick === undefined && next.depth !== 0) next = { ...next, depth: 0 }
+  // Home opens on the Stage: the detail of the game in front of the person, Play focused,
+  // once the row has it (owner, 2026-11-13: Confirm on home plays).
+  if (next.depth === 0 && next.detail === undefined && next.set === undefined && next.pages.length === 0) {
+    const game = litGame(next, model)
+    if (game !== undefined) next = { ...next, detail: { game, at: 0 } }
+  }
   // The curtain: a new one puts focus on its first button.
   const curtain = curtainOf(next, model)
   const key = curtain?.key ?? ""
@@ -619,6 +626,9 @@ export function update(state: State, message: Message, model: Model): { state: S
         next = dragHome(next, message.region, message.by, model)
       } else if ((message.region === "home" || message.region === "shelves") && topLayer(next, model) === "screen" && shown(next, model) === "home") {
         next = swipeHome(next, message.region, message.by, model)
+      } else if (message.region === "home" && message.by > 0 && topLayer(next, model) === "screen" && shown(next, model) === "detail" && homeStage(next)) {
+        // A swipe up over home's Stage: down to the row, and on to the lobby for a longer one.
+        next = swipeHome({ ...next, detail: undefined, onMenu: false, depth: 1 }, message.region, message.by - 1, model)
       }
       break
     case "Touched":

@@ -61,7 +61,6 @@ export component Surface inherits Window {
     in property <Cluster> cluster;
     // Every list is a property of its own (ui/types.slint says why).
     in property <Home> home;
-    in property <[Tile]> home-cards;
     in property <[Tile]> home-row;
     in property <[Shelf]> shelves;
     in property <[Tile]> shelf-tiles;
@@ -75,7 +74,6 @@ export component Surface inherits Window {
     in property <int> set-first-row;
     in property <[Mark]> set-marks;
     in property <Detail> detail;
-    in property <[Tile]> detail-cards;
     in property <[Pill]> detail-buttons;
     in property <Empty> empty;
     in property <[string]> empty-title;
@@ -151,7 +149,8 @@ export component Surface inherits Window {
         height: root.height;
         cluster: root.cluster;
         home: root.home;
-        cards: root.home-cards;
+        detail: root.detail;
+        detail-buttons: root.detail-buttons;
         row-tiles: root.home-row;
         shelves: root.shelves;
         shelf-tiles: root.shelf-tiles;
@@ -190,7 +189,6 @@ export component Surface inherits Window {
         height: root.height;
         cluster: root.cluster;
         detail: root.detail;
-        cards: root.detail-cards;
         buttons: root.detail-buttons;
         inert: root.layer != "screen" || root.elsewhere;
         activated(target, at, released) => { root.activated(target, at, released); }

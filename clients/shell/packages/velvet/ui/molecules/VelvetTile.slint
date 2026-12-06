@@ -9,7 +9,8 @@
 //   a system   the system's own card, its count at the head.
 //
 // Focus: the tile grows from its foot (Tokens.focus-scale) and takes the
-// edge; its neighbours never move. The system's badge shows on the focused
+// edge; its neighbours never move. The game the Stage shows while the focus
+// is elsewhere (`marked`) keeps the edge, quieter, and does not grow. The system's badge shows on the focused
 // game only, after the focus has rested. In home's row a focused tile whose
 // drawing does not name its game (a poster) has its name on a line under
 // its foot, which the growth never moves (src/art.ts, `drawsName`).
@@ -219,6 +220,7 @@ export component VelvetTile inherits Rectangle {
         height: card.height;
         radius: Tokens.card-radius(root.height);
         lit: root.lit;
+        marked: root.tile.shown && root.tile.marked && !root.lit;
         opacity: card.opacity;
     }
     VelvetTap {

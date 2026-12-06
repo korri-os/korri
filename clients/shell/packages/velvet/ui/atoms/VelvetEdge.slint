@@ -2,11 +2,14 @@
 // more, in whole px, on a larger window, with a hairline of shade inside it so it
 // reads on a bright picture too. It fades in; it never
 // moves a neighbour. It stays while touch is in use: a tapped game shows it is chosen.
+// `marked`: the same ring, quieter, on the game the Stage shows while the focus is
+// elsewhere, so the Floor always says which tile the Stage reflects.
 
 import { Tokens } from "../tokens.slint";
 
 export component VelvetEdge inherits Rectangle {
     in property <bool> lit;
+    in property <bool> marked;
     in property <length> radius;
     property <length> edge: Math.max(Tokens.edge, Math.round(Tokens.edge / Tokens.unit * Tokens.screen.k) * Tokens.unit);
     // Each ring fades by itself: a fading parent with a child is drawn through an
@@ -17,7 +20,7 @@ export component VelvetEdge inherits Rectangle {
         border-radius: root.radius;
         border-width: root.edge;
         border-color: Tokens.house-light;
-        opacity: root.lit ? 1 : 0;
+        opacity: root.lit ? 1 : root.marked ? Tokens.mark-share : 0;
         animate opacity { duration: Tokens.t-ring; easing: cubic-bezier(0.4, 0, 0.2, 1); }
     }
     Rectangle {
@@ -28,7 +31,7 @@ export component VelvetEdge inherits Rectangle {
         border-radius: Math.max(0px, root.radius - root.edge);
         border-width: Tokens.hair;
         border-color: Tokens.shade-45;
-        opacity: root.lit ? 1 : 0;
+        opacity: root.lit ? 1 : root.marked ? Tokens.mark-share : 0;
         animate opacity { duration: Tokens.t-ring; easing: cubic-bezier(0.4, 0, 0.2, 1); }
     }
 }

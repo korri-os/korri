@@ -29,16 +29,13 @@ export global Tokens {
     // The plan for the window (src/plan.ts).
     in-out property <Screen> screen: {
         width: 640, height: 480, k: 0.4, kt: 0.68, pad-x: 32, pad-y: 26, narrow: false,
-        title: 42, head: 22, body: 14, fact: 13, label: 13, button: 15, small: 12,
-        poster-x: 32, poster-y: 26, poster-h: 317, text-x: 277, text-y: 26, text-w: 331, text-h: 317,
-        hero-x: 32, hero-y: 26, hero-w: 358, hero-h: 317, mark-h: 133, pick-title: 54,
-        strip-y: 401, strip-h: 53, strip-gap: 10, row-y: 106, row-h: 154, row-gap: 16,
-        row-mark-y: 26, row-mark-h: 61, row-mark-w: 576, row-name-gap: 6, row-name-h: 27, peek-y: 325,
-        head-y: 26, head-h: 26, lib-top: 62, shelf-label: 23, shelf-row-y: 40, shelf-h: 144, shelf-gap: 15, shelf-pitch: 202, halo: 8,
-        columns: 4, tile-w: 136, tile-h: 204, grid-gap: 11, grid-inset: 25, grid-rows: 1, pool-rows: 4, sheet-w: 260,
-        detail-logo-h: 144, detail-logo-w: 320, detail-title: 64, detail-fact: 12, detail-y: 163, detail-w: 320, stack: false,
+        title: 71, head: 33, body: 20, fact: 18, label: 18, button: 22, small: 15,
+        stage-h: 296, row-y: 317, row-h: 106, row-gap: 11, row-name-gap: 4, row-name-h: 27, peek-y: 0,
+        head-y: 26, head-h: 40, lib-top: 76, shelf-label: 32, shelf-row-y: 49, shelf-h: 144, shelf-gap: 15, shelf-pitch: 211, halo: 8,
+        columns: 5, tile-w: 103, tile-h: 155, grid-gap: 15, grid-inset: 21, grid-rows: 2, pool-rows: 5, sheet-w: 260,
+        detail-fact: 16, detail-w: 320, stack: false,
         page-w: 334, row-height: 37, panel-beside: true, panel-w: 216,
-        key-w: 53, key-h: 48, key-gap: 2, keys-y: 211, curtain-w: 384, kicker: 29, empty-wide: false, pause-w: 280,
+        key-w: 55, key-h: 50, key-gap: 2, keys-y: 201, curtain-w: 384, kicker: 49, empty-wide: false, pause-w: 280,
     };
     // A tap or a drag came last, not a button (ADR 0055). The highlight stays (owner,
     // 2026-11-13: a tapped game must show it is chosen); the next button press brings a
@@ -136,6 +133,8 @@ export global Tokens {
     out property <float> focus-scale: 1.08;
     out property <length> edge: 3px;
     out property <length> hair: 1px;
+    // The edge on the game the Stage shows while the focus is elsewhere: the focus edge at this share.
+    out property <float> mark-share: 0.5;
     out property <float> rows-dim: 0.5;
     // The curtain's gap between its parts, in body sizes: a launch's, and any other's (src/curtain.ts holds the same).
     out property <float> curtain-gap-solid: 2.2;

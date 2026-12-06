@@ -334,12 +334,13 @@ export interface State {
   /** The stage has rested long enough to drift. */
   readonly drift: boolean
   readonly lists: Lists
-  /** 0: the pick. 1: the row under it. 2: the lobby. */
+  /**
+   * 0: home's Stage holds the focus (the detail of the game the row lights, `detail`).
+   * 1: the row under it. 2: the lobby.
+   */
   readonly depth: 0 | 1 | 2
-  /** On the home's top line: the menu pill holds focus. */
+  /** On home's Stage: the Menu pill beside the cluster holds focus. */
   readonly onMenu: boolean
-  /** On the pick: its card holds focus, not Play (Left from Play; Confirm opens the detail). */
-  readonly onCard: boolean
   readonly rowAt: number
   /** The focused shelf's key, and each shelf's column. */
   readonly shelf: string

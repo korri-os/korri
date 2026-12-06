@@ -27,28 +27,10 @@ export struct Screen {
     label: float,
     button: float,
     small: float,
-    poster-x: float,
-    poster-y: float,
-    poster-h: float,
-    text-x: float,
-    text-y: float,
-    text-w: float,
-    text-h: float,
-    hero-x: float,
-    hero-y: float,
-    hero-w: float,
-    hero-h: float,
-    mark-h: float,
-    pick-title: float,
-    strip-y: float,
-    strip-h: float,
-    strip-gap: float,
+    stage-h: float,
     row-y: float,
     row-h: float,
     row-gap: float,
-    row-mark-y: float,
-    row-mark-h: float,
-    row-mark-w: float,
     row-name-gap: float,
     row-name-h: float,
     peek-y: float,
@@ -69,11 +51,7 @@ export struct Screen {
     grid-rows: int,
     pool-rows: int,
     sheet-w: float,
-    detail-logo-h: float,
-    detail-logo-w: float,
-    detail-title: float,
     detail-fact: float,
-    detail-y: float,
     detail-w: float,
     stack: bool,
     page-w: float,
@@ -110,6 +88,8 @@ export struct Tile {
     focused: bool,
     // Drawn as focused though it is no focus target itself (a set's tile: the set's marks are its targets).
     lit: bool,
+    // The game the Stage shows while the focus is elsewhere: a quieter ring (owner, 2026-12-06).
+    marked: bool,
     // "": the no-art card alone. "poster": the picture fills the tile.
     // "cover": a square cover over a field, the title under it. "logo": the
     // logo on a field.
@@ -342,16 +322,10 @@ export struct Page {
 // The home: the pick, the row under it, the lobby under that.
 export struct Home {
     shown: bool,
-    // 0: the pick. 1: the row. 2: the lobby.
+    // 0: the Stage holds the focus. 1: the row. 2: the lobby.
     depth: int,
-    // The hero is the stage: no card, the mark carries the pick.
-    hero: bool,
-    mark: Marquee,
-    play: Pill,
-    menu: Pill,
     // The column the row keeps in view (the focused one, until a finger scrolls it).
     row-at: int,
-    row-mark: Marquee,
     shelf-at: int,
     lib-title: string,
     lib-count: string,
@@ -386,7 +360,6 @@ export struct Set {
 // The detail: the hero is the stage, the mark over it, Play focused.
 export struct Detail {
     shown: bool,
-    hero: bool,
     mark: Marquee,
     stack: bool,
     badge: string,
@@ -395,6 +368,13 @@ export struct Detail {
     // An install of the game that runs (ADR 0092): a bar over the note, `share` of the way.
     progress: bool,
     share: float,
+    // The Stage it stands in (src/plan.ts, `cinemaOf`): its height, the buttons' foot (wide),
+    // where the words start (narrow), in px.
+    height: float,
+    foot: float,
+    top: float,
+    // Home's Menu pill, beside the cluster; not shown elsewhere.
+    menu: Pill,
 }
 
 // The empty library, and the library that is loading or could not be read.

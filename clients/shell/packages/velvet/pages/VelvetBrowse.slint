@@ -1,37 +1,42 @@
 // VelvetBrowse: the home and, one level down, the lobby: one tall page the
 // view moves over (`depth`).
 //
-//   0  the pick fills the stage; the row under it is a strip of small tiles
-//   1  the strip has grown into a shelf, the focused game's facts over it
-//      (its name is the tile's own, or the line under it), and the library
-//      shows under it
+//   0  the Stage holds the focus: the detail of the game the row lights
+//      (VelvetDetail), the row under it at the window's foot
+//   1  the row holds the focus; each game it lands on lights the Stage over
+//      it (its name is the tile's own, or the line under it)
 //   2  the lobby: the library's head and its shelves
+//
+// On one window the Stage stands over the row (ADR 0086). On the Floor's own
+// window there is no Stage here (the other window is the Stage): the row
+// stands at the top and the library peeks under it.
 //
 // Every part stays on the page at every depth, above or below the window
 // when it is not the one in view, so a press always has somewhere drawn to
 // go (contract 8.4) and the move between depths is one motion.
 
 import { Tokens } from "../ui/tokens.slint";
-import { Home, Tile, Shelf, Cluster } from "../ui/types.slint";
+import { Home, Tile, Shelf, Cluster, Detail, Pill } from "../ui/types.slint";
 import { VelvetPill } from "../ui/atoms/VelvetPill.slint";
 import { VelvetWords } from "../ui/atoms/VelvetWords.slint";
 import { VelvetHead } from "../ui/atoms/VelvetHead.slint";
 import { VelvetTile } from "../ui/molecules/VelvetTile.slint";
-import { VelvetMarquee } from "../ui/molecules/VelvetMarquee.slint";
-import { VelvetPick } from "../ui/organisms/VelvetPick.slint";
 import { VelvetLobby } from "../ui/organisms/VelvetLobby.slint";
 import { VelvetCluster } from "../ui/organisms/VelvetCluster.slint";
+import { VelvetDetail } from "VelvetDetail.slint";
 
 export component VelvetBrowse inherits Rectangle {
     callback activated(target: string, at: float, released: bool);
     callback dragged(region: string, by: int);
     in property <Home> home;
+    // The Stage over the row: the lit game's detail and its buttons (not shown on the Floor's own window).
+    in property <Detail> detail;
+    in property <[Pill]> detail-buttons;
     // The clock, the network and the battery, beside the Menu pill.
     in property <Cluster> cluster;
     // The focused shelf (a number of its own: main.slint says why).
     in property <int> shelf-at;
-    // The pick's card (one tile, or none), the row's tiles, the shelves and their tiles.
-    in property <[Tile]> cards;
+    // The row's tiles, the shelves and their tiles.
     in property <[Tile]> row-tiles;
     in property <[Shelf]> shelves;
     in property <[Tile]> shelf-tiles;
@@ -46,13 +51,12 @@ export component VelvetBrowse inherits Rectangle {
     property <bool> lobby-readout-shown: Tokens.screen.narrow || root.lobby-readout-w >= Tokens.screen.fact * u * 4;
     // How deep home is (a number of its own: main.slint says why).
     in property <int> depth;
-    // The row's tile: a strip at rest, a shelf once it is focused. These are where things
-    // are going; each item animates its own place (ui/molecules/VelvetTile.slint says why).
-    property <length> tile-h: (depth == 0 ? Tokens.screen.strip-h : Tokens.screen.row-h) * u;
-    property <length> tile-gap: (depth == 0 ? Tokens.screen.strip-gap : Tokens.screen.row-gap) * u;
+    // The row's tile. Each item animates its own place (ui/molecules/VelvetTile.slint says why).
+    property <length> tile-h: Tokens.screen.row-h * u;
+    property <length> tile-gap: Tokens.screen.row-gap * u;
     property <length> tile-w: tile-h * Tokens.tile-ratio;
-    // The load reveal (main.slint turns `Tokens.revealed` once): the pick rises in and the
-    // strip follows tile by tile.
+    // The load reveal (main.slint turns `Tokens.revealed` once): the Stage rises in and the
+    // row follows tile by tile.
     clip: true;
     // The stage drifts under a foreground at rest: keep the foreground in one texture then.
     // Off while it moves, when the texture would be drawn again every frame (#484).
@@ -100,68 +104,50 @@ export component VelvetBrowse inherits Rectangle {
             // With the finger while it swipes; back with the level's own move when it lifts.
             y: page.swiping ? Math.clamp(page.current-position.y - page.pressed-position.y, -root.height, root.height) : 0px;
             animate y { duration: page.swiping ? 0ms : Tokens.t-layer; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            // The Stage over the row: the lit game's detail, in the room the plan leaves it.
             Rectangle {
                 x: 0;
-                y: root.depth == 0 ? 0px : -root.height;
+                y: root.depth == 2 ? -root.height : 0px;
                 width: root.width;
                 height: root.height;
-                // The pick's page leaves as a whole. Stop walking its off-stage drawing (#484).
+                // The Stage leaves as a whole. Stop walking its off-stage drawing (#484).
                 clip: true;
                 animate y { duration: Tokens.t-layer; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-                VelvetPick {
+                if root.detail.shown: VelvetDetail {
+                    x: 0;
                     y: Tokens.revealed ? 0px : Tokens.screen.pad-y * Tokens.unit * 0.35;
                     width: parent.width;
-                    height: parent.height;
+                    height: Tokens.screen.stage-h * Tokens.unit;
                     opacity: Tokens.revealed ? 1 : 0;
                     animate y, opacity { duration: Tokens.still ? 0ms : Tokens.t-reveal + 80ms; delay: Tokens.still ? 0ms : 120ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
-                    hero: root.home.hero;
-                    cards: root.cards;
-                    mark: root.home.mark;
-                    buttons: [root.home.play];
-                    inert: root.inert;
-                    activated(target, at, released) => { root.activated(target, at, released); }
-                }
-                menu-pill := VelvetPill {
-                    x: parent.width - root.pad-x - self.width;
-                    y: root.pad-y * 0.7;
-                    pill: root.home.menu;
-                    size: Tokens.screen.small * root.u;
-                    inert: root.inert;
+                    detail: root.detail;
+                    buttons: root.detail-buttons;
+                    cluster: root.cluster;
+                    corner: false;
+                    inert: root.inert || root.depth == 2;
                     activated(target, at, released) => { root.activated(target, at, released); }
                 }
             }
-            // The focused game's facts over the shelf; no name: the tile says it, or the line under it.
-            VelvetMarquee {
-                x: root.pad-x;
-                y: Tokens.screen.row-mark-y * root.u;
-                width: Tokens.screen.row-mark-w * root.u;
-                height: Tokens.screen.row-mark-h * root.u;
-                mq: root.home.row-mark;
-                on: root.depth == 1;
-            }
-            // The row: the pick's own tile joins at its head once the row is the shelf.
+            // The row: the game the Stage shows first, then the others, then "All games".
             for tile[n] in root.row-tiles: VelvetTile {
                 // An animated binding names its inputs itself (the component's `in` properties, the tokens,
                 // its own geometry), never a property worked out from them: the shell's Slint can lose
                 // the value of an animated binding that reads a derived property.
-                // At rest the pick's own place (n 0) stands wholly off the stage's left edge.
-                x: root.depth == 0
-                    ? Tokens.screen.pad-x * Tokens.unit + (n - 1) * (Tokens.screen.strip-h * Tokens.tile-ratio + Tokens.screen.strip-gap) * Tokens.unit - (n == 0 ? Tokens.screen.pad-x * Tokens.unit : 0px)
-                    : Tokens.screen.pad-x * Tokens.unit + n * (Tokens.screen.row-h * Tokens.tile-ratio + Tokens.screen.row-gap) * Tokens.unit
+                x: Tokens.screen.pad-x * Tokens.unit + n * (Tokens.screen.row-h * Tokens.tile-ratio + Tokens.screen.row-gap) * Tokens.unit
                         - Math.clamp(
                             root.home.row-at * (Tokens.screen.row-h * Tokens.tile-ratio + Tokens.screen.row-gap) * Tokens.unit - (root.width - 2 * Tokens.screen.pad-x * Tokens.unit - Tokens.screen.row-h * Tokens.tile-ratio * Tokens.unit * 1.75),
                             0px,
                             Math.max(0px, root.row-tiles.length * (Tokens.screen.row-h * Tokens.tile-ratio + Tokens.screen.row-gap) * Tokens.unit - Tokens.screen.row-gap * Tokens.unit - (root.width - 2 * Tokens.screen.pad-x * Tokens.unit)));
-                y: root.depth == 0 ? Tokens.screen.strip-y * Tokens.unit : root.depth == 1 ? Tokens.screen.row-y * Tokens.unit : -Tokens.screen.row-h * Tokens.unit * 1.4;
-                width: (root.depth == 0 ? Tokens.screen.strip-h : Tokens.screen.row-h) * Tokens.tile-ratio * Tokens.unit;
-                height: (root.depth == 0 ? Tokens.screen.strip-h : Tokens.screen.row-h) * Tokens.unit;
+                y: root.depth < 2 ? Tokens.screen.row-y * Tokens.unit : -Tokens.screen.row-h * Tokens.unit * 1.4;
+                width: Tokens.screen.row-h * Tokens.tile-ratio * Tokens.unit;
+                height: Tokens.screen.row-h * Tokens.unit;
                 tile: tile;
                 inert: root.inert;
                 // The row keeps 1.75 tiles in sight from the focused tile's left edge (`x` above):
                 // its name line may run that far, under the empty foot of the tile beside it.
                 name-w: Tokens.screen.row-h * Tokens.tile-ratio * Tokens.unit * 1.75;
-                slides: root.depth == 1;
-                // The load reveal: the strip's tiles come in one after another.
+                slides: root.depth < 2;
+                // The load reveal: the row's tiles come in one after another.
                 opacity: Tokens.revealed ? 1 : 0;
                 animate opacity { duration: Tokens.still ? 0ms : Tokens.t-reveal; delay: Tokens.still ? 0ms : 160ms + n * Tokens.t-stagger; easing: cubic-bezier(0.16, 1, 0.3, 1); }
                 animate x, y, width, height { duration: Tokens.t-layer; easing: cubic-bezier(0.22, 1, 0.36, 1); }
@@ -246,15 +232,26 @@ export component VelvetBrowse inherits Rectangle {
             }
         }
     }
-    // The cluster stands still at every depth (ADR 0094), at the height it has on every screen.
-    // With the pick, the Menu pill beside it: it ends where the pill's focus ring starts (0.24 of
-    // its size out from its edge), less a gap of 0.6, and never runs under the pill. One and two
-    // levels down the pill has gone with the pick: the cluster stands at the right edge and has
-    // its share of the line first; the row's facts (src/browse.ts) and the lobby's readout give way.
+    // The Stage's corner stands still while the page moves (ADR 0094): the Menu pill at the
+    // top right while the Stage is in view (it went there from the pick, owner 2026-12-06), and
+    // the cluster beside it: it ends where the pill's focus ring starts (0.24 of its size out
+    // from its edge), less a gap of 0.6, and never runs under the pill. In the lobby the pill
+    // has gone with the Stage: the cluster stands at the right edge and has half the line
+    // first; the lobby's readout gives way.
+    property <bool> menu-shown: root.detail.menu.shown && root.depth < 2;
+    menu-pill := VelvetPill {
+        x: parent.width - root.pad-x - self.width;
+        y: root.pad-y * 0.7;
+        visible: root.menu-shown;
+        pill: root.detail.menu;
+        size: Tokens.screen.small * root.u;
+        inert: root.inert || !root.menu-shown;
+        activated(target, at, released) => { root.activated(target, at, released); }
+    }
     cluster := VelvetCluster {
-        x: root.depth == 0 ? menu-pill.x - Tokens.screen.small * root.u * 0.84 - self.width : root.width - root.pad-x - self.width;
+        x: root.menu-shown ? menu-pill.x - Tokens.screen.small * root.u * 0.84 - self.width : root.width - root.pad-x - self.width;
         y: root.pad-y * 0.7;
         cluster: root.cluster;
-        room: root.depth == 0 ? Math.max(0px, menu-pill.x - Tokens.screen.small * root.u * 0.84 - root.pad-x) : (root.width - 2 * root.pad-x) * 0.5;
+        room: root.menu-shown ? Math.max(0px, menu-pill.x - Tokens.screen.small * root.u * 0.84 - root.pad-x) : (root.width - 2 * root.pad-x) * 0.5;
     }
 }

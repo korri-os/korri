@@ -44,3 +44,7 @@ export component System inherits VelvetPreview {
 export component WayIn inherits VelvetPreview {
     VelvetTile { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: self.height * Tokens.tile-ratio; height: parent.height * 0.7; tile: { shown: true, kind: "nav", label: "All games", focus-id: "row:5", at: 5, count: "21", rests: true };  }
 }
+
+export component Marked inherits VelvetPreview {
+    VelvetTile { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: self.height * Tokens.tile-ratio; height: parent.height * 0.7; tile: { shown: true, kind: "game", art-kind: "poster", art: @image-url("../../preview/art/poster-ember.png"), poster: { shown: true, drawing: 82, palette: 47, lines: ["EMBER", "ROAD"], size: 11.102, ink: 14732216 }, label: "Ember Road", focus-id: "row:0", marked: true };  }
+}

@@ -1,15 +1,21 @@
 /**
- * The library: the home (the pick, the row under it), the lobby of shelves
- * one level down, a set one level deeper, and the detail.
+ * The library: the home (the Stage over the row), the lobby of shelves one
+ * level down, a set one level deeper, and the detail.
  *
- * The home and the lobby are one tall page the view moves over. Its focus
- * regions are all in every view, so a press goes where the plan draws it
+ * The Stage shows the detail of the game the focus is on, everywhere a game
+ * is lit (owner, 2026-12-06): on home it is the row's focused game, and the
+ * row stands under it, on the Floor (ADR 0086). There is no second layout of
+ * one game. The home and the lobby are one tall page the view moves over. Its
+ * focus regions are all in every view, so a press goes where the plan draws it
  * (contract 8.4):
  *
- *     menu            the pill at the top; down returns to the pick
- *     pick            Play; up to the menu, down to the row
- *     row             the pick again, the row's games, "All games"; up to
- *                     the pick, down to the first shelf
+ *     menu            the pill beside the cluster, top right of the Stage;
+ *                     down returns to the detail
+ *     detail          the lit game's buttons on the Stage; up to the menu,
+ *                     down (or Back) to the row at the same game
+ *     row             the row's games and "All games"; moving lights each
+ *                     game on the Stage; up (or Confirm) into the detail,
+ *                     down to the first shelf
  *     shelf:<key>     a shelf's games and its way further in; up and down to
  *                     the shelves beside it, the first one up to the row
  *
@@ -18,19 +24,20 @@
  * the window's view (`tiles`), so 10,000 games cost what a screenful does.
  * Up from the first row reaches the Sort and filter pill.
  *
- * Confirm on a game opens the detail with Play focused; Confirm again
- * launches. Back closes each level.
+ * Home opens on the detail of the game in front of the person, Play
+ * focused, so Confirm plays it. Confirm on a game anywhere else lands on the
+ * same Stage detail with Play focused; Confirm again launches. Back closes
+ * each level.
  */
 import type { CatalogQuery, SurfaceCatalog, SurfaceModel as Model } from "../../../../../contracts/generated/surface"
-import { artOf, blankTile, factLines, factsOf, gameTile, hasHero, marqueeOf, navTile, NO_IMAGE, NO_MARQUEE, NO_TILE, setTile, systemTile, type Pictures, type Standing, whereOf, type FactView, type MarqueeView, type TileView } from "./art"
-import { openClusterReserve } from "./cluster"
+import { blankTile, factLines, factsOf, gameTile, marqueeOf, navTile, NO_IMAGE, NO_TILE, setTile, systemTile, type Pictures, type Standing, type FactView, type MarqueeView, type TileView } from "./art"
 import { textWidth } from "./fit"
 import { gridMove, lineMove } from "./focus"
 import { hereButtons, hereNote, hereShare, installsLater } from "./installs"
 import { homeOf, sameQuery, shelvesOf, type ShelfItem, type ShelfSpec } from "./lists"
 import { sortWords } from "./pages"
 import { onForget } from "./memo"
-import { ROW_FACT_LINES, TILE_RATIO, type Plan } from "./plan"
+import { cinemaOf, TILE_RATIO, type Cinema, type Plan } from "./plan"
 import { NONE, send, type Act, type Direction, type Game, type Request, type SetState, type State } from "./types"
 import { ago, bytes, caps, games as gamesWords } from "./phrases"
 
@@ -38,7 +45,7 @@ import { ago, bytes, caps, games as gamesWords } from "./phrases"
 
 export type RowItem = { readonly kind: "game"; readonly game: Game; readonly pick: boolean } | { readonly kind: "all" }
 
-/** The row's places: the pick (shown once the row is focused), its games, then "All games". */
+/** The row's places: the game in front of the person (the list's pick), its games, then "All games". */
 export function rowItems(state: State, model: Model): readonly RowItem[] {
   const home = homeOf(state.lists, model.publishedAt)
   if (lastRow?.home === home) return lastRow.items
@@ -65,17 +72,37 @@ export function shelfAt(state: State, shelves: readonly ShelfSpec[]): number {
 
 const columnOf = (state: State, shelf: ShelfSpec): number => Math.max(0, Math.min(state.columns[shelf.key] ?? 0, shelf.items.length - 1))
 
+/**
+ * ADR 0086: whether korrid gave the Stage and the Floor a window each. The
+ * Stage is window 0 and the Floor window 1, in the order Velvet declares them.
+ */
+export function split(model: Model): boolean {
+  return (model.windows?.length ?? 0) >= 2
+}
+
+/** The game home's Stage shows: the row's focused game; on "All games", the first one. */
+export function litGame(state: State, model: Model): Game | undefined {
+  const item = rowItems(state, model)[state.rowAt]
+  return item?.kind === "game" ? item.game : homeOf(state.lists, model.publishedAt).pick
+}
+
+/** Whether the detail open now is home's: the row stands under it, and down or Back returns to it. */
+export const homeStage = (state: State): boolean => state.set === undefined && state.depth < 2
+
+/**
+ * The Stage's detail in the window `p` plans: with a window each, or a detail
+ * that takes the window by itself, the window's height; on home in one window,
+ * the Stage over the row (`p.stageH`).
+ */
+export function stageCinema(state: State, model: Model, p: Plan): Cinema {
+  return cinemaOf(p, split(model) || !homeStage(state) || p.stageH <= 0 ? p.height : p.stageH)
+}
+
 /** The game focus is on in the library, if it is on a game. */
 export function focusedGame(state: State, model: Model): Game | undefined {
   if (state.detail !== undefined) return state.detail.game
   if (state.set !== undefined) return state.set.pill ? undefined : setGame(state.set, model.catalog, state.set.at)
-  const home = homeOf(state.lists, model.publishedAt)
-  if (state.onMenu) return home.pick
-  if (state.depth === 0) return home.pick
-  if (state.depth === 1) {
-    const item = rowItems(state, model)[state.rowAt]
-    return item?.kind === "game" ? item.game : home.pick
-  }
+  if (state.onMenu || state.depth < 2) return litGame(state, model)
   const shelves = shelvesOf(state.lists, model)
   const shelf = shelves[shelfAt(state, shelves)]
   const item = shelf?.items[columnOf(state, shelf)]
@@ -91,7 +118,16 @@ export interface Step {
 
 const stay = (state: State): Step => ({ state })
 
-/** A press on the home or the lobby. */
+/**
+ * Home's Stage takes the focus: the detail of the game the row lights, Play
+ * focused. The row keeps its place under it.
+ */
+export function toStage(state: State, model: Model): Step {
+  const game = litGame(state, model)
+  return game === undefined ? stay(state) : { state: { ...state, depth: 0, onMenu: false }, act: { t: "detail", game } }
+}
+
+/** A press on the home or the lobby (home's Stage is the detail: `pressDetail`). */
 export function pressHome(state: State, button: Direction | "confirm" | "back", model: Model): Step {
   const home = homeOf(state.lists, model.publishedAt)
   const row = rowItems(state, model)
@@ -102,34 +138,24 @@ export function pressHome(state: State, button: Direction | "confirm" | "back", 
     return stay(state)
   }
   if (home.pick === undefined) return stay(state)
-  if (state.depth === 0) {
-    // Play holds focus and A plays it (owner, 2026-11-13). The card beside it, Left of Play,
-    // opens the detail: where it plays, its saves, everything else.
-    const card = !hasHero(home.pick)
-    const onCard = card && state.onCard
-    if (button === "up") return stay({ ...state, onMenu: true })
-    if (button === "down" && row.length > 1) return stay({ ...state, depth: 1, rowAt: Math.max(1, Math.min(state.rowAt, row.length - 1)) })
-    if (button === "left" && card) return stay({ ...state, onCard: true })
-    if (button === "right" && onCard) return stay({ ...state, onCard: false })
-    if (button === "back" && onCard) return stay({ ...state, onCard: false })
-    if (button === "confirm") return onCard ? { state, act: { t: "detail", game: home.pick } } : { state, act: detailButtons(home.pick, model)[0]!.act }
-    return stay(state)
-  }
+  // The Stage's detail is on its way (settle opens it once the row has its first game).
+  if (state.depth === 0) return toStage(state, model)
   if (state.depth === 1) {
     const at = Math.max(0, Math.min(state.rowAt, row.length - 1))
     if (button === "left" || button === "right") {
       const next = lineMove(at, row.length, button === "left" ? -1 : 1)
       return stay(next === undefined ? state : { ...state, rowAt: next })
     }
-    if (button === "up" || button === "back") return stay({ ...state, depth: 0, rowAt: at, onCard: false })
+    if (button === "up") return toStage({ ...state, rowAt: at }, model)
+    if (button === "back") return stay(state)
     if (button === "down") return stay(shelves.length === 0 ? state : { ...state, depth: 2, shelf: shelves[shelfAt(state, shelves)]!.key })
     const item = row[at]
     if (item === undefined) return stay(state)
-    return item.kind === "all" ? { state, act: { t: "lobby" } } : { state, act: { t: "detail", game: item.game } }
+    return item.kind === "all" ? { state, act: { t: "lobby" } } : toStage({ ...state, rowAt: at }, model)
   }
   const at = shelfAt(state, shelves)
   const shelf = shelves[at]
-  if (shelf === undefined) return stay({ ...state, depth: 0 })
+  if (shelf === undefined) return stay({ ...state, depth: 1 })
   const column = columnOf(state, shelf)
   switch (button) {
     case "left":
@@ -142,7 +168,7 @@ export function pressHome(state: State, button: Direction | "confirm" | "back", 
     case "down":
       return stay(at >= shelves.length - 1 ? state : { ...state, shelf: shelves[at + 1]!.key })
     case "back":
-      return stay({ ...state, depth: 0, onCard: false })
+      return stay({ ...state, depth: 1 })
     case "confirm": {
       const item = shelf.items[column]
       if (item === undefined) return stay(state)
@@ -154,8 +180,6 @@ export function pressHome(state: State, button: Direction | "confirm" | "back", 
 /** A finger on a tile of the home or the lobby: it takes focus; on a game that had it already, it opens. */
 export function tapHome(state: State, target: string, model: Model): Step | undefined {
   if (target === "menu") return { state: { ...state, onMenu: true }, act: { t: "sheet", sheet: "menu" } }
-  if (target === "play") return pressHome({ ...state, onMenu: false, depth: 0, onCard: false }, "confirm", model)
-  if (target === "card") return pressHome({ ...state, onMenu: false, depth: 0, onCard: true }, "confirm", model)
   if (target.startsWith("row:")) {
     const at = Number(target.slice(4))
     const item = rowItems(state, model)[at]
@@ -198,13 +222,10 @@ export const NO_PILL: PillView = { shown: false, label: "", icon: "", note: "", 
 export const pill = (label: string, region: string, focusId: string, focused: boolean, more: Partial<PillView> = {}): PillView =>
   ({ ...NO_PILL, shown: true, label, focusId, focused, focusRegion: region, ...more })
 
-/** Whether a card already says the game's name (so the marquee beside it does not repeat it). */
-const cardNames = (game: Game): boolean => artOf(game).poster === undefined
-
-function shelfTile(asked: Pictures, item: ShelfItem, region: string, id: string, focused: boolean, at: number, standing: Standing, drawn: number): TileView {
+function shelfTile(asked: Pictures, item: ShelfItem, region: string, id: string, focused: boolean, at: number, standing: Standing, drawn: number, marked: boolean): TileView {
   switch (item.kind) {
     case "game":
-      return gameTile(asked, item.game, region, id, focused, at, standing, false, drawn)
+      return gameTile(asked, item.game, region, id, focused, at, standing, false, drawn, marked)
     case "more":
       return navTile(item.label, item.count === undefined ? "" : String(item.count), region, id, focused, at, standing)
     case "system":
@@ -239,59 +260,30 @@ function nowOf(state: State, model: Model, shelves: readonly ShelfSpec[]): { tit
 }
 
 /**
- * The height the pick's mark may take (ui/organisms/VelvetPick.slint): its box less Play and
- * the gap over it. On a wide window the mark stands on its foot and may rise above the box,
- * up to the line under the cluster and the Menu pill.
+ * Home: the row and the lobby. The Stage over the row is the detail of the lit
+ * game (`detailView`); `named`: a focused tile that does not draw its name has
+ * it on a line under its foot (not on the Floor's own window, where the Stage
+ * names the game). `live`: the row and the lobby hold the focus.
  */
-export function pickRoom(plan: Plan, hero: boolean): number {
-  const boxY = hero ? plan.heroY : plan.textY
-  const boxH = hero ? plan.heroH : plan.textH
-  const play = plan.button * 2.3 + plan.fact * 1.2
-  if (plan.narrow) return Math.max(0, boxH - play)
-  const top = plan.padY * 0.7 + plan.small * 2.3 + plan.fact * 0.6
-  return Math.max(0, boxY + boxH - play - top)
-}
-
-/** `named`: the row's focused game is named over the row (not on the Floor's own window, where the Stage names it). */
 export function homeView(asked: Pictures, state: State, model: Model, plan: Plan, live: boolean, named = true) {
-  const home = homeOf(state.lists, model.publishedAt)
-  const pick = home.pick
+  const pick = homeOf(state.lists, model.publishedAt).pick
   const shelves = shelvesOf(state.lists, model)
   const row = rowItems(state, model)
   const depth = pick === undefined ? 0 : state.depth
-  const hero = hasHero(pick)
-  const onPick = live && !state.onMenu && depth === 0
-  // The mark's logo first, then the row's tiles from the focused one outwards (the pixel budget, src/art.ts).
-  const mark = pick === undefined ? NO_MARQUEE : marqueeOf(asked, pick, {
-    width: hero ? plan.heroW : plan.textW, logoH: hero ? Math.round(plan.markH * 1.25) : plan.markH, title: hero ? plan.title : plan.pickTitle, fact: plan.fact,
-    mark: hero || !cardNames(pick), badge: true, room: pickRoom(plan, hero),
-  }, model.publishedAt)
-  // The row's marquee holds the focused tile's facts and no name (owner, 2026-11-20): the
-  // name is in one place, the tile's own drawing or the name line under it (a tile's `name`, src/art.ts).
-  const rowGame = depth === 1 && named ? row[state.rowAt] : undefined
-  // The cluster stands at the top right over the row's facts (ADR 0094): it has its room
-  // first, and the facts the rest (pages/VelvetBrowse.slint).
-  const factsW = rowGame === undefined ? plan.rowMarkW : Math.max(0, plan.rowMarkW - openClusterReserve(model, plan.width - 2 * plan.padX, plan.small))
-  const rowMark = rowGame === undefined ? NO_MARQUEE : rowGame.kind === "game"
-    ? { ...NO_MARQUEE, key: rowGame.game.id, facts: factLines(factsOf(rowGame.game, model.publishedAt), plan.fact, factsW, 0, ROW_FACT_LINES) }
-    : { ...NO_MARQUEE, key: "all", facts: factLines([{ icon: "grid", text: gamesWords(state.lists.total), strong: false }], plan.fact, factsW, 0, ROW_FACT_LINES) }
-  // Play holds the pick's focus (owner, 2026-11-13, on usu: A should feel like it plays).
-  // The card beside it takes focus with Left and opens the detail; with the hero as the
-  // stage there is no card.
-  const onCard = !hero && state.onCard
-  const cards = pick === undefined || hero ? [] : [gameTile(asked, pick, "pick", "card", onPick && onCard, 0, undefined, false, plan.posterH)]
   const rowTiles: TileView[] = row.map(() => NO_TILE)
+  // The tile of the game the Stage shows: the row's focused game, the first on "All games".
+  const shownAt = row[state.rowAt]?.kind === "game" ? state.rowAt : 0
   const fillRow = () => {
+    // While the Stage holds the focus, the row rests under it, all but the game it shows.
     const standing = depth === 0 ? ROW_RESTS : ROW_UP
-    for (const at of nearest(row.length, depth === 1 ? state.rowAt : 0)) {
+    for (const at of nearest(row.length, state.rowAt)) {
       const item = row[at]!
       const id = ROW_IDS[at] ?? `row:${at}`
       const focused = live && !state.onMenu && depth === 1 && state.rowAt === at
       if (item.kind === "all") rowTiles[at] = navTile("All games", String(state.lists.total), "row", id, focused, at, standing)
-      // The pick's own place, at the row's head, stands off the stage's left edge while the
-      // row is a strip; it keeps its game, so nothing changes in it as it slides in or away.
-      // A focused tile carries its name line where its drawing does not name the game.
-      else rowTiles[at] = gameTile(asked, item.game, "row", id, focused, at, standing, named, plan.rowH)
+      // A focused tile carries its name line where its drawing does not name the game. The
+      // game the Stage shows keeps a quiet ring while the focus is elsewhere (owner, 2026-12-06).
+      else rowTiles[at] = gameTile(asked, item.game, "row", id, focused, at, standing, named, plan.rowH, !focused && depth < 2 && at === shownAt)
     }
   }
   // The pixel budget goes to what is in sight first (src/art.ts): the row before the shelf
@@ -312,7 +304,7 @@ export function homeView(asked: Pictures, state: State, model: Model, plan: Plan
     for (let at = 0; at < shelf.items.length; at++) tiles.push(NO_TILE)
   })
   for (const index of nearest(shelves.length, shelfAtNow)) {
-    if (!shelfShown(depth, index, shelfAtNow)) continue
+    if (!shelfShown(depth, index, shelfAtNow, plan.peekY > 0)) continue
     const shelf = shelves[index]!
     const region = shelfRegion(shelf.key)
     const column = columnOf(state, shelf)
@@ -321,7 +313,8 @@ export function homeView(asked: Pictures, state: State, model: Model, plan: Plan
       if (at !== column && Math.abs(at - first) > across) continue
       const id = `${region}:${at}`
       const focused = live && !state.onMenu && depth === 2 && index === shelfAtNow && column === at
-      tiles[starts[index]! + at] = shelfTile(asked, shelf.items[at]!, region, id, focused, at, standingOf(index, depth !== 2 || index !== shelfAtNow), plan.shelfH)
+      const marked = !focused && depth === 2 && index === shelfAtNow && column === at
+      tiles[starts[index]! + at] = shelfTile(asked, shelf.items[at]!, region, id, focused, at, standingOf(index, depth !== 2 || index !== shelfAtNow), plan.shelfH, marked)
     }
   }
   if (depth >= 2) fillRow()
@@ -331,19 +324,13 @@ export function homeView(asked: Pictures, state: State, model: Model, plan: Plan
     home: {
       shown: true,
       depth,
-      hero,
-      mark,
-      play: pick === undefined ? NO_PILL : pill(pick.resumable === true ? "Resume" : "Play", "pick", "play", onPick && !onCard, { icon: "play" }),
-      menu: pill("Menu", "menu", "menu", live && state.onMenu, { icon: "menu", quiet: true }),
       rowAt: state.scrolled?.row ?? rowAt,
-      rowMark,
       shelfAt: shelfAtNow,
       libTitle: "LIBRARY",
       libCount: gamesWords(state.lists.total),
       nowTitle: now.title,
       nowFact: now.fact,
     },
-    cards,
     row: rowTiles,
     shelves: heads,
     shelfTiles: tiles,
@@ -373,25 +360,27 @@ export function nearest(count: number, from: number): readonly number[] {
 
 /** The exits of the home's regions (contract 8.4). */
 /**
- * Whether a shelf's tiles are in the view. Home shows none of the library;
- * the row shows the shelf under it; the lobby shows the focused shelf and the
- * one each side of it. A view holds what is on the stage and no more: every
+ * Whether a shelf's tiles are in the view. The Stage shows none of the library;
+ * the row shows the shelf under it where the library peeks there (`peek`: the
+ * Floor's own window); the lobby shows the focused shelf and the one each side
+ * of it. A view holds what is on the stage and no more: every
  * byte of it is read on every call (the call budget).
  */
-export function shelfShown(depth: number, index: number, at: number): boolean {
-  return depth === 2 ? Math.abs(index - at) <= 1 : depth === 1 && index === at
+export function shelfShown(depth: number, index: number, at: number, peek = true): boolean {
+  return depth === 2 ? Math.abs(index - at) <= 1 : depth === 1 && peek && index === at
 }
 
-export function homeExits(state: State, model: Model): Record<string, Record<string, { to: string; entry: string }>> {
+export function homeExits(state: State, model: Model, peek = true): Record<string, Record<string, { to: string; entry: string }>> {
   const shelves = shelvesOf(state.lists, model)
   const hasPick = homeOf(state.lists, model.publishedAt).pick !== undefined
   const exits: Record<string, Record<string, { to: string; entry: string }>> = {}
   if (!hasPick) return exits
-  exits.menu = { down: { to: "pick", entry: "first" } }
-  exits.pick = { up: { to: "menu", entry: "first" }, down: { to: "row", entry: "remembered" } }
+  // The Stage's detail: Play first (a press up from the row lands on it).
+  exits.menu = { down: { to: "detail", entry: "first" } }
+  exits.detail = { up: { to: "menu", entry: "first" }, down: { to: "row", entry: "remembered" } }
   const at = shelfAt(state, shelves)
-  const shown = (index: number) => shelfShown(state.depth, index, at)
-  exits.row = { up: { to: "pick", entry: "first" }, ...(shelves.length > 0 && shown(at) ? { down: { to: shelfRegion(shelves[at]!.key), entry: "remembered" } } : {}) }
+  const shown = (index: number) => shelfShown(state.depth, index, at, peek)
+  exits.row = { up: { to: "detail", entry: "first" }, ...(shelves.length > 0 && shown(at) ? { down: { to: shelfRegion(shelves[at]!.key), entry: "remembered" } } : {}) }
   // An exit leads only to a region with targets in this view; the next view names the next one.
   shelves.forEach((shelf, index) => {
     if (!shown(index)) return
@@ -621,7 +610,8 @@ export function setView(asked: Pictures, state: State, set: SetState, model: Mod
       const game = window.window[set.low + place - window.firstIndex]
       const lit = live && !set.pill && place === focusedAt
       // Each place keeps its slot while it is near the view, so a row that scrolls keeps its tiles.
-      tiles[place % pool] = game === undefined ? blankTile(place) : setTile(asked, game, place, lit, place % pool, plan.tileH)
+      // The game the Stage shows keeps a quiet ring while the focus is elsewhere.
+      tiles[place % pool] = game === undefined ? blankTile(place) : setTile(asked, game, place, lit, place % pool, plan.tileH, !lit && !set.pill && place === focusedAt)
     }
   }
   // A focus target for each place a tile is sent for: the rows in sight and one more each way.
@@ -676,29 +666,29 @@ export interface DetailButton {
 const isHere = (id: string): boolean => id === "d:here" || id === "d:installs"
 
 /**
- * Whether `count` pills stood one under the other fit the detail's stage
- * (ui/organisms/VelvetPick.slint: a pill's pitch is 2.8 of its size, and the
- * group stands no lower than 0.78 of the window's height).
+ * Whether `count` pills stood one under the other fit a Stage `height` px high
+ * (ui/organisms/VelvetCinema.slint: a pill's pitch is 2.8 of its size, and the
+ * group stands no lower than 0.78 of the Stage's height).
  */
-export const detailStackFits = (count: number, plan: Plan): boolean =>
-  count * plan.button * 2.8 - plan.button * 0.5 <= plan.height * 0.78 - plan.padY
+export const detailStackFits = (count: number, plan: Plan, height = plan.height): boolean =>
+  count * plan.button * 2.8 - plan.button * 0.5 <= height * 0.78 - plan.padY
 
 /**
- * The detail's buttons in the window `plan` draws them in. Where they stand one
- * under the other and the stage cannot hold them all, the install's (Install and
- * play, Installs) move into More, a press away (`overflowsHere`), and nothing
- * leaves the window.
+ * The detail's buttons on a Stage `height` px high in the window `plan` draws
+ * them in. Where they stand one under the other and the Stage cannot hold them
+ * all, the install's (Install and play, Installs) move into More, a press away
+ * (`overflowsHere`), and nothing leaves the window.
  */
-export function detailButtons(game: Game, model: Model, plan?: Plan): readonly DetailButton[] {
+export function detailButtons(game: Game, model: Model, plan?: Plan, height = plan?.height ?? 0): readonly DetailButton[] {
   const all = allDetailButtons(game, model)
-  if (plan === undefined || !overflowsHere(all, plan)) return all
+  if (plan === undefined || !overflowsHere(all, plan, height)) return all
   const kept = all.filter(button => !isHere(button.id))
   return kept.some(button => button.id === "d:more") ? kept : [...kept, MORE_BUTTON]
 }
 
-/** Whether the install's buttons go into More in this window. */
-export function overflowsHere(buttons: readonly DetailButton[], plan: Plan): boolean {
-  return buttons.some(button => isHere(button.id)) && pillsStack(buttons, plan) && !detailStackFits(buttons.length, plan)
+/** Whether the install's buttons go into More on this Stage. */
+export function overflowsHere(buttons: readonly DetailButton[], plan: Plan, height = plan.height): boolean {
+  return buttons.some(button => isHere(button.id)) && pillsStack(buttons, plan) && !detailStackFits(buttons.length, plan, height)
 }
 
 const MORE_BUTTON: DetailButton = { id: "d:more", label: "More", icon: "menu", quiet: true, act: { t: "sheet", sheet: "actions" } }
@@ -773,18 +763,35 @@ function downloadWords(game: Game, model: Model): string {
   return download.bytes === undefined ? "Needs a download before it can start." : `Needs a ${bytes(download.bytes)} download before it can start.`
 }
 
+/** The detail closes: home's returns to the row at the same game; any other to the page it opened over. */
+const closeDetail = (state: State): State => ({ ...state, detail: undefined, onMenu: false, ...(homeStage(state) ? { depth: 1 as const } : {}) })
+
+/**
+ * A press on the Stage's detail. On home the Menu pill stands over it (up from
+ * the buttons) and the row under it (down, or Back).
+ */
 export function pressDetail(state: State, button: Direction | "confirm" | "back", model: Model, plan: Plan): Step {
   const game = detailGame(state, model)
-  if (state.detail === undefined || game === undefined) return stay({ ...state, detail: undefined })
-  if (button === "back") return stay({ ...state, detail: undefined })
-  const buttons = detailButtons(game, model, plan)
+  if (state.detail === undefined || game === undefined) return stay(closeDetail(state))
+  const home = homeStage(state)
+  if (home && state.onMenu) {
+    if (button === "down" || button === "back") return stay({ ...state, onMenu: false })
+    if (button === "confirm") return { state, act: { t: "sheet", sheet: "menu" } }
+    return stay(state)
+  }
+  if (button === "back") return stay(closeDetail(state))
+  const buttons = detailButtons(game, model, plan, stageCinema(state, model, plan).height)
   const at = Math.max(0, Math.min(state.detail.at, buttons.length - 1))
   const stacked = detailStacks(buttons, plan)
   if (button === "confirm") return { state, act: buttons[at]?.act ?? NONE }
   const along = stacked ? (button === "up" ? -1 : button === "down" ? 1 : 0) : button === "left" ? -1 : button === "right" ? 1 : 0
-  if (along === 0) return stay(state)
-  const next = lineMove(at, buttons.length, along)
-  return stay(next === undefined ? state : { ...state, detail: { ...state.detail, at: next } })
+  const next = along === 0 ? undefined : lineMove(at, buttons.length, along)
+  if (next !== undefined) return stay({ ...state, detail: { ...state.detail, at: next } })
+  // Past the buttons: up to home's Menu pill; down back to the Floor, to the tile the detail
+  // came from (owner, 2026-12-06: Down leaves the Stage as Back does).
+  if (home && button === "up") return stay({ ...state, onMenu: true })
+  if (button === "down") return stay(closeDetail(state))
+  return stay(state)
 }
 
 /** The width pills take side by side: each its words, its icon and its ends (VelvetPill), and a gap between (VelvetButtons). */
@@ -799,24 +806,27 @@ export const pillsStack = (buttons: readonly { readonly label: string; readonly 
 /** Whether the detail's buttons stand one under the other. */
 export const detailStacks = (buttons: readonly DetailButton[], plan: Plan): boolean => pillsStack(buttons, plan)
 
-export function detailView(asked: Pictures, state: State, model: Model, plan: Plan, live: boolean) {
+/**
+ * The Stage's detail of `game` (owner, 2026-12-06: the one way Velvet shows a
+ * game). `cinema`: the Stage it stands in (`stageCinema`). `menu`: home's
+ * Menu pill, beside the cluster at the top right; absent elsewhere.
+ */
+export function detailView(asked: Pictures, state: State, model: Model, plan: Plan, live: boolean, cinema: Cinema, menu?: PillView) {
   const game = detailGame(state, model)
   if (state.detail === undefined || game === undefined) return undefined
-  const buttons = detailButtons(game, model, plan)
+  const buttons = detailButtons(game, model, plan, cinema.height)
   const at = Math.max(0, Math.min(state.detail.at, buttons.length - 1))
-  const hero = hasHero(game)
   const extra: FactView[] = [
     ...(game.activeProfile === undefined ? [] : [{ icon: "sliders", text: `Profile: ${game.activeProfile}`, strong: false }]),
     ...(savesWords(game) === undefined ? [] : [{ icon: "save", text: savesWords(game)!, strong: false }]),
   ]
   const facts = [...factsOf(game, model.publishedAt, true), ...extra]
-  // Cinema (owner, 2026-11-13): no card. The hero lights the stage when there is one; the
+  // Cinema (owner, 2026-11-13): no card. The picture lights the stage when there is one; the
   // logo, or the title set large, stands at the left either way.
-  const mark: MarqueeView = marqueeOf(asked, game, { width: plan.detailLogoW, logoH: plan.detailLogoH, title: plan.detailTitle, fact: plan.detailFact, mark: true, badge: false }, model.publishedAt, [])
+  const mark: MarqueeView = marqueeOf(asked, game, { width: cinema.logoW, logoH: cinema.logoH, title: cinema.title, fact: plan.detailFact, mark: true, badge: false }, model.publishedAt, [])
   return {
     detail: {
       shown: true,
-      hero: true,
       mark,
       stack: detailStacks(buttons, plan),
       badge: game.system ?? "",
@@ -824,9 +834,12 @@ export function detailView(asked: Pictures, state: State, model: Model, plan: Pl
       note: downloadWords(game, model),
       share: hereShare(game, model) ?? 0,
       progress: hereShare(game, model) !== undefined,
+      height: cinema.height,
+      foot: cinema.foot,
+      top: cinema.top,
+      menu: menu ?? NO_PILL,
     },
-    cards: [],
-    buttons: buttons.map((button, index) => pill(button.label, "detail", button.id, live && index === at, { icon: button.icon, quiet: button.quiet, dim: button.dim === true })),
+    buttons: buttons.map((button, index) => pill(button.label, "detail", button.id, live && !state.onMenu && index === at, { icon: button.icon, quiet: button.quiet, dim: button.dim === true })),
   }
 }
 

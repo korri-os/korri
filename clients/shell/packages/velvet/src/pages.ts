@@ -23,7 +23,7 @@ import type {
   SurfaceModel as Model,
   SurfaceStoreGet,
 } from "../../../../../contracts/generated/surface"
-import { allDetailButtons, overflowsHere } from "./browse"
+import { allDetailButtons, overflowsHere, stageCinema } from "./browse"
 import { gameById, sameQuery } from "./lists"
 import { onForget } from "./memo"
 import { actionRow, connectionLine, connectionWords, question, settingRows, wifiRows, WIFI_PASSWORD_MAX, WIFI_SSID_MAX, numberFits } from "./settings"
@@ -108,7 +108,8 @@ function actionsSheet(state: State, model: Model): PanelSpec {
   // A stage too short for the install's buttons holds them here instead (src/browse.ts, `overflowsHere`).
   if (fresh !== undefined && state.detail !== undefined) {
     const all = allDetailButtons(fresh, model)
-    if (overflowsHere(all, plan(state.size.width, state.size.height))) {
+    const p = plan(state.size.width, state.size.height)
+    if (overflowsHere(all, p, stageCinema(state, model, p).height)) {
       for (const button of all) if (button.id === "d:here" || button.id === "d:installs") rows.push({ id: `g:${button.id}`, kind: "row", label: button.label, ...(button.dim === true ? { dim: true, rests: true } : { press: button.id === "d:installs" ? seq(CLOSE, button.act) : seq(button.act, CLOSE) }) })
     }
   }

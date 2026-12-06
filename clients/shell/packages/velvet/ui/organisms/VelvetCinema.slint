@@ -1,75 +1,53 @@
-// VelvetPick: one game filling the stage, as the home's pick and as the
-// detail.
+// VelvetCinema: one game on the Stage, the one way Velvet shows a game
+// (owner, 2026-12-06): the Stage's detail, everywhere a game is lit. The
+// picture is the stage behind it (VelvetStage); here the game's mark (its
+// logo, or its title set large) stands at the left, its buttons under the
+// mark, the install's bar and the note under them, and the facts at the
+// Stage's foot.
 //
-//   the hero is the stage   no card: the game's mark stands large at the
-//                           left over the picture, its buttons under it
-//   no hero                 the game's card stands at the left (over the
-//                           words when the window is narrow) and the words
-//                           beside it; a card that already names the game
-//                           is not named twice. Play holds the focus (A
-//                           plays); Left reaches the card, which opens the
-//                           detail.
-//
-// `cinema` is the detail: never a card (the prototype's Cinema); the facts
-// leave the mark for the stage's foot and show at once.
+// It lays out in its own height, the Stage's (src/plan.ts, `cinemaOf`): the
+// window's, or on one window the room over home's row. Wide: the buttons
+// stand on `foot` and the mark over them. Narrow: the words start at `top`,
+// under the picture, and the buttons follow them.
 
 import { Tokens } from "../tokens.slint";
-import { Tile, Marquee, Pill, Facts } from "../types.slint";
-import { VelvetTile } from "../molecules/VelvetTile.slint";
+import { Marquee, Pill, Facts } from "../types.slint";
 import { VelvetMarquee } from "../molecules/VelvetMarquee.slint";
 import { VelvetButtons } from "../molecules/VelvetButtons.slint";
 import { VelvetFacts } from "../molecules/VelvetFacts.slint";
 import { VelvetWords } from "../atoms/VelvetWords.slint";
 import { VelvetBar } from "../atoms/VelvetBar.slint";
 
-export component VelvetPick inherits Rectangle {
+export component VelvetCinema inherits Rectangle {
     callback activated(target: string, at: float, released: bool);
-    in property <bool> hero;
-    // The game's card when no hero lights the stage: one tile, or none.
-    in property <[Tile]> cards;
     in property <Marquee> mark;
     in property <[Pill]> buttons;
     in property <bool> stack;
-    in property <bool> cinema;
     in property <Facts> foot-facts;
     in property <string> foot-badge;
     in property <string> note;
-    // An install that runs (the detail, ADR 0092): a bar between the buttons and the note.
+    // An install that runs (ADR 0092): a bar between the buttons and the note.
     in property <bool> progress;
     in property <float> share;
+    // Wide: the buttons' foot. Narrow: where the words start. Both in px of this Stage.
+    in property <float> foot;
+    in property <float> top;
     in property <bool> inert;
     property <length> u: Tokens.unit;
     property <bool> narrow: Tokens.screen.narrow;
     property <length> button: Tokens.screen.button * u;
-    // The words' box.
-    property <length> box-x: (hero ? Tokens.screen.hero-x : Tokens.screen.text-x) * u;
-    property <length> box-w: (hero ? (cinema ? Tokens.screen.detail-w : Tokens.screen.hero-w) : Tokens.screen.text-w) * u;
-    property <length> box-y: (hero ? Tokens.screen.hero-y : Tokens.screen.text-y) * u;
-    property <length> box-h: (hero ? Tokens.screen.hero-h : Tokens.screen.text-h) * u;
+    property <length> box-x: Tokens.screen.pad-x * u;
+    property <length> box-w: Tokens.screen.detail-w * u;
     property <length> gap: Tokens.screen.fact * u * 1.2;
-    // Wide: the buttons stand at the box's foot and the mark over them. Narrow: the
-    // words hang from the box's top and the buttons follow them.
-    property <length> top: cinema && narrow ? self.height * 0.3 : box-y;
-    property <length> buttons-y: narrow
-        ? top + mark-box.block + gap
-        : cinema && hero ? Math.min(self.height * 0.78 - buttons-row.block, box-y + box-h - buttons-row.block) : box-y + box-h - buttons-row.block;
-    for card in root.cards: VelvetTile {
-        x: Tokens.screen.poster-x * root.u;
-        y: Tokens.screen.poster-y * root.u;
-        width: Tokens.screen.poster-h * root.u * Tokens.tile-ratio;
-        height: Tokens.screen.poster-h * root.u;
-        tile: card;
-        inert: root.inert;
-        activated(target, at, released) => { root.activated(target, at, released); }
-    }
+    property <length> buttons-y: narrow ? root.top * u + mark-box.block + gap : Math.min(self.height * 0.78, root.foot * u) - buttons-row.block;
     mark-box := VelvetMarquee {
         x: root.box-x;
-        y: root.narrow ? root.top : 0;
+        y: root.narrow ? root.top * root.u : 0;
         width: root.box-w;
-        height: root.narrow ? Math.max(0px, root.height - root.top) : root.buttons-y - root.gap;
+        height: root.narrow ? Math.max(0px, root.height - root.top * root.u) : Math.max(0px, root.buttons-y - root.gap);
         mq: root.mark;
         foot: !root.narrow;
-        prompt: root.cinema;
+        prompt: true;
     }
     buttons-row := VelvetButtons {
         x: root.box-x;
@@ -100,7 +78,7 @@ export component VelvetPick inherits Rectangle {
     }
     // A short stage gives the note the room before the facts: the note says what can be
     // done (why an install cannot happen, how far it is), the facts are a readout.
-    if root.cinema: VelvetFacts {
+    VelvetFacts {
         x: Tokens.screen.pad-x * root.u;
         y: parent.height - Tokens.screen.pad-y * root.u - self.block;
         visible: root.note == "" || note-words.y + note-words.preferred-height + root.gap * 0.5 <= self.y;

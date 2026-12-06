@@ -251,19 +251,20 @@ const toSet = [...toLobby, "right", "right", "right", "right", "right", "right",
 const toSystems = [...toLobby, "down", "down", "down"]
 
 const scenarios: Scenario[] = [
-  // The home.
+  // The home: the Stage (the detail of the game in front of the person, Play focused) over the row.
   { name: "home", models: [ready], steps: [] },
-  { name: "home-no-art", models: [bare], steps: [] },
+  // The Menu pill, beside the cluster on the Stage: up from Play.
   { name: "home-menu-pill", models: [ready], steps: ["up"] },
-  { name: "home-stale", models: [stale], steps: [] },
-  { name: "home-fresh", models: [fresh], steps: [] },
-  { name: "home-one", models: [one], steps: [] },
-  { name: "home-undated", models: [undated], steps: [] },
+  // The row: each game it lands on lights the Stage over it.
   { name: "row", models: [ready], steps: ["down"] },
+  { name: "row-stale", models: [stale], steps: ["down"] },
+  { name: "row-fresh", models: [fresh], steps: ["down"] },
+  { name: "row-one", models: [one], steps: ["down"] },
+  { name: "row-undated", models: [undated], steps: ["down"] },
   // A poster in focus: its drawing does not name the game, so its name stands on a line under it.
-  { name: "row-poster", models: [ready], steps: ["down", "right"] },
-  { name: "row-no-art", models: [bare], steps: ["down", "right"] },
-  { name: "row-all", models: [ready], steps: ["down", "right", "right", "right", "right"] },
+  { name: "row-poster", models: [ready], steps: ["down", "right", "right"] },
+  { name: "row-no-art", models: [bare], steps: ["down", "right", "right"] },
+  { name: "row-all", models: [ready], steps: ["down", "right", "right", "right", "right", "right"] },
   // The library.
   { name: "lobby", models: [ready], steps: toLobby },
   { name: "lobby-no-art", models: [bare], steps: [...toLobby, "right"] },
@@ -279,13 +280,14 @@ const scenarios: Scenario[] = [
   { name: "set-deep", models: [ready], steps: [...toSet, "down", "down", "down", "right"] },
   { name: "set-peer", models: [crowd], steps: [...toLobby, "down", "down", "right", "right", "right", "right", "right", "confirm", "right"] },
   { name: "detail-peer", models: [ready], steps: [...toLobby, "down", "down", "right", "right", "confirm"] },
-  // The detail.
-  { name: "detail", models: [ready], steps: ["down", "left", "confirm"] },
-  { name: "detail-no-art", models: [bare], steps: ["left", "confirm"] },
-  { name: "detail-two-places", models: [ready], steps: ["down", "confirm"] },
-  { name: "detail-poster", models: [ready], steps: ["down", "right", "confirm"] },
-  { name: "detail-actions", models: [withActions(ready)], steps: ["down", "left", "confirm", "options"] },
-  { name: "detail-actions-asking", models: [withActions(ready)], steps: ["down", "left", "confirm", "options", "down", "confirm"] },
+  // The detail. Opened from a shelf, it takes the window by itself (the Stage alone);
+  // from home's row it is the Stage over the row, Play focused.
+  { name: "detail", models: [ready], steps: [...toLobby, "confirm"] },
+  { name: "detail-no-art", models: [bare], steps: [...toLobby, "confirm"] },
+  { name: "detail-two-places", models: [ready], steps: ["down", "right", "confirm"] },
+  { name: "detail-poster", models: [ready], steps: ["down", "right", "right", "confirm"] },
+  { name: "detail-actions", models: [withActions(ready)], steps: ["options"] },
+  { name: "detail-actions-asking", models: [withActions(ready)], steps: ["options", "down", "confirm"] },
   { name: "detail-long-title", models: [bare], steps: [...toSet, "options", "down", "confirm", "back", "down", "down", "down", "down", "down", "right", "right", "confirm"] },
   // The library with no pick.
   { name: "empty", models: [{ ...base, catalog: { _tag: "Empty" } }], steps: [] },
@@ -400,7 +402,7 @@ const scenarios: Scenario[] = [
   { name: "status-wifi-unmeasured", models: [device({ network: wifiAt() })], steps: [] },
   { name: "status-wired", models: [device({ network: { ...korri.network, connection: { _tag: "Wired" } } })], steps: toSettings },
   { name: "status-offline", models: [device({ network: { ...korri.network, connection: { _tag: "Offline" } } })], steps: toSet },
-  { name: "status-no-network", models: [unnetworked], steps: ["down", "left", "confirm"] },
+  { name: "status-no-network", models: [unnetworked], steps: [] },
   { name: "status-low", models: [device({ battery: { percent: 12, charging: false } })], steps: [] },
   { name: "status-charging", models: [device({ battery: { percent: 12, charging: true } })], steps: [] },
   { name: "status-bolt", models: [device({ battery: { charging: true } })], steps: [] },

@@ -35,20 +35,19 @@ export const NARROW_RATIO = 0.9
 export const EMPTY_WIDE_RATIO = 1.5
 /** How much a focused tile grows. Neighbours never move. */
 export const FOCUS_SCALE = 1.08
-/** A stored hero's usual shape: the room a narrow window keeps for its band. */
-export const HERO_RATIO = 3.1
 /** Every tile is a 2:3 portrait. */
 export const TILE_RATIO = 2 / 3
-/** Games in the row under the pick. */
+/** Games in the row besides the first one (the game in front of the person) and the newest one. */
 export const ROW_SLOTS = 4
 /**
- * Lines of facts over the row while a tile in it has focus. The marquee there holds the
- * facts alone (owner, 2026-11-20): the game's name is the focused tile's own, or the name
- * line under it. Facts past these lines give way, the last first.
+ * The row's tiles take this share of the window's height where the row stands under the
+ * Stage in one window (ADR 0086: the Floor under the Stage). The Stage has the rest.
  */
-export const ROW_FACT_LINES = 2
-/** A line of facts, in font sizes (ui/molecules/VelvetFacts.slint). */
-const FACT_PITCH = 1.7
+export const ROW_SHARE = 0.22
+/** The detail's buttons stand on this share of the Stage's height (a wide Stage). */
+export const DETAIL_FOOT = 0.64
+/** A narrow Stage's words start at this share of its height, under the picture. */
+export const DETAIL_TOP = 0.3
 /** Games a lobby shelf shows before "See all". */
 export const SHELF_SLOTS = 5
 /** A list page stands beside its panel only when the window is this wide for its height. */
@@ -104,37 +103,17 @@ export interface Plan {
   readonly label: number
   readonly button: number
   readonly small: number
-  // ---- home: the pick ----
-  /** The pick's card when no hero lights the stage. */
-  readonly posterX: number
-  readonly posterY: number
-  readonly posterH: number
-  /** The text beside (or under) that card. */
-  readonly textX: number
-  readonly textY: number
-  readonly textW: number
-  readonly textH: number
-  /** The marquee when the hero is the stage. */
-  readonly heroX: number
-  readonly heroY: number
-  readonly heroW: number
-  readonly heroH: number
-  /** The pick's logo box and title size. */
-  readonly markH: number
-  readonly pickTitle: number
-  // ---- home: the row under the pick ----
-  /** At rest: a strip of small tiles. */
-  readonly stripY: number
-  readonly stripH: number
-  readonly stripGap: number
-  /** Focused: a shelf. */
+  // ---- home: the Stage over the row ----
+  /**
+   * The Stage's height where the Floor's row stands under it in this window (ADR 0086):
+   * the detail of the lit game takes it. 0 on the Floor's own window, which has no Stage.
+   */
+  readonly stageH: number
+  // ---- home: the row ----
+  /** The row: under the Stage at the window's foot, or at the top of the Floor's own window. */
   readonly rowY: number
   readonly rowH: number
   readonly rowGap: number
-  /** The focused tile's facts over the shelf (no name: the tile, or the line under it, says it). */
-  readonly rowMarkY: number
-  readonly rowMarkH: number
-  readonly rowMarkW: number
   /** The name line under a focused tile whose drawing does not name its game: the gap over it, its height. 0 on the Floor's own window. */
   readonly rowNameGap: number
   readonly rowNameH: number
@@ -162,12 +141,8 @@ export interface Plan {
   /** Rows the view sends: the shown ones and one more each way. */
   readonly poolRows: number
   readonly sheetW: number
-  // ---- the detail ----
-  readonly detailLogoH: number
-  readonly detailLogoW: number
-  readonly detailTitle: number
+  // ---- the detail (its heights are the Stage's: `cinemaOf`) ----
   readonly detailFact: number
-  readonly detailY: number
   readonly detailW: number
   /** Buttons one under the other. */
   readonly stack: boolean
@@ -244,69 +219,31 @@ export function plan(width: number, height: number, floor = false): Plan {
   const fact = ft(26, 15)
   const label = ft(26, 15)
 
-  // Home. The card and the strip under it are about 3 to 1 (owner, 2026-11-13, on usu: the
-  // prototype's 6 to 1 made the card loom and the games under it too small to read).
-  const stripH = Math.round(Math.max(56, H * 0.17))
-  const stripY = H - padY - stripH
-  let posterH: number, posterX: number, posterY: number, gap: number
-  let textX: number, textY: number, textW: number, textH: number
-  let markH: number, pickTitle: number, rowH: number
-  if (!narrow) {
-    posterH = Math.round(Math.min(H * 0.52, stripY - padY * 1.6, (W * 0.3) / R))
-    posterX = padX
-    posterY = Math.round(Math.max(padY, (stripY - posterH) * 0.45))
-    gap = Math.round(Math.max(24, posterH * R * 0.16))
-    textX = padX + Math.round(posterH * R) + gap
-    textY = posterY
-    textW = W - textX - padX
-    textH = posterH
-    markH = Math.round(Math.max(60, posterH * 0.42))
-    pickTitle = Math.round(Math.max(30, posterH * 0.17))
-    rowH = Math.round(Math.max(100, H * 0.32))
-  } else {
-    posterH = Math.round(Math.min(H * 0.36, ((W - 2 * padX) * 0.52) / R))
-    // One left edge for the card, its words, Play and the strip (owner, 2026-11-13: a centred
-    // card over words set at the left read as misaligned).
-    posterX = padX
-    gap = fs(24, 14)
-    // The card and its words stand in the middle of the room above the strip, not hung from
-    // the top over an empty band. The words: two lines of facts, a gap, the buttons.
-    const words = Math.round(fact * 1.5 * 2 + gap + ft(32, 17) * 2.3)
-    const top = Math.round(padY * 1.3)
-    const room = stripY - fs(24, 12) - top
-    posterY = top + Math.round(Math.max(0, room - (posterH + gap + words)) * 0.5)
-    textX = padX
-    textY = posterY + posterH + gap
-    textW = W - 2 * padX
-    textH = Math.max(0, Math.round(stripY - textY - fs(20, 10)))
-    markH = Math.round(Math.max(44, H * 0.1))
-    pickTitle = ft(104, 30)
-    rowH = Math.round(Math.max(100, (W - 2 * padX) / 2.3 / R))
-  }
-  // The row's facts take the width: no title is fitted there.
-  const rowMarkW = W - 2 * padX
-  // Between the facts and the row: the focused tile grows up from its foot into it, all of
-  // its growth, and stays clear of them.
-  const markGap = (tile: number) => Math.max(fs(40, 16), growOf(tile) + fs(12, 6))
-  // The band over the row holds its facts and no more, so the row stands under it. On the
-  // Floor's own window no marquee stands there at all: the row stands under the pad with
-  // room for its focused tile's growth.
-  const rowFactsH = floor ? 0 : Math.round(fact * FACT_PITCH * ROW_FACT_LINES)
-  const rowY = floor ? padY + growOf(rowH) : padY + rowFactsH + markGap(rowH)
+  // Home. Where the Stage and the Floor share the window, the row stands at its foot, its
+  // tiles a share of the height, the name line under the focused one, and the Stage has the
+  // room above it. On the Floor's own window the row stands at the top, a shelf, and the
+  // library takes the room under it.
+  let rowH = floor
+    ? Math.round(narrow ? Math.max(100, (W - 2 * padX) / 2.3 / R) : Math.max(100, H * 0.32))
+    : Math.round(Math.max(56, Math.min(H * ROW_SHARE, (W - 2 * padX) / (narrow ? 2.6 : 5.2) / R)))
   // The name line under the focused tile (none on the Floor's own window: the Stage names the game).
   const rowNameH = floor ? 0 : Math.round(label * 1.5)
-  // The shelf and the line under it never leave the window: on a short one the shelf yields height first.
-  rowH = Math.min(rowH, Math.max(60, Math.round((H - padY - rowY - rowNameH) / FOCUS_SCALE)))
+  let rowY = 0
+  if (floor) {
+    rowY = padY + growOf(rowH)
+    // The shelf and the line under it never leave the window: on a short one the shelf yields height first.
+    rowH = Math.min(rowH, Math.max(60, Math.round((H - padY - rowY - rowNameH) / FOCUS_SCALE)))
+  } else {
+    // The row never takes more than the Stage leaves it: on a short window its tiles yield first.
+    rowH = Math.min(rowH, Math.max(40, Math.round(H * 0.4)))
+  }
   const rowGap = gapOf(rowH)
   const rowNameGap = floor ? 0 : Math.round(rowGap * 0.4)
-  const rowMarkH = floor ? 0 : Math.max(0, rowY - padY - markGap(rowH))
-  // The library peeks under the row (and under the name line, with a gap of its own over the shelf's label).
-  const peek = floor ? rowY + Math.round(rowH * FOCUS_SCALE) + Math.round(rowGap * 2) : rowY + rowH + rowNameGap + rowNameH + Math.round(rowGap * 2)
-  // The marquee widens as type outgrows space (kt over k), so the facts keep one line.
-  const heroW = narrow ? W - 2 * padX : Math.round(W * Math.min(0.8, (0.62 * kt) / k))
-  // A narrow window stacks: the hero's band (about 3.1 to 1) across the top, the words under it.
-  const heroY = narrow ? Math.round(W / HERO_RATIO + padY * 0.6) : posterY
-  const heroH = narrow ? Math.max(0, Math.round(stripY - padY - heroY)) : posterH
+  if (!floor) rowY = H - padY - rowNameH - rowNameGap - rowH
+  // The Stage stands over the row, clear of its focused tile's growth.
+  const stageH = floor ? 0 : Math.max(0, rowY - growOf(rowH) - fs(24, 12))
+  // The library peeks under the Floor's own row; under the Stage the row stands at the foot.
+  const peek = floor ? rowY + Math.round(rowH * FOCUS_SCALE) + Math.round(rowGap * 2) : H
 
   // The library.
   const head = ft(48, 22)
@@ -336,10 +273,8 @@ export function plan(width: number, height: number, floor = false): Plan {
   const gridRows = Math.max(1, Math.floor((H - libTop - gridInset + gridGap) / (tileH + gridGap)))
   const poolRows = Math.ceil((H - libTop) / (tileH + gridGap)) + 2
 
-  // The detail.
-  const detailLogoH = narrow ? Math.round(Math.max(48, H * 0.12) * 1.25) : Math.round(Math.max(70, H * 0.24) * 1.25)
+  // The detail: its width here, its heights from the Stage it stands in (`cinemaOf`).
   const detailW = narrow ? W - 2 * padX : Math.round(W * 0.5)
-  const detailTitle = Math.round(Math.max(28, (detailLogoH / 1.25) * 0.46) * 1.2)
 
   // List pages.
   const body = ft(30, 16)
@@ -358,16 +293,13 @@ export function plan(width: number, height: number, floor = false): Plan {
   const made: Plan = {
     width: W, height: H, k, kt, padX, padY, narrow,
     title: ft(104, narrow ? 30 : 28), head, body, fact, label, button: ft(32, 17), small: ft(22, 14),
-    posterX, posterY, posterH, textX, textY, textW, textH,
-    heroX: padX, heroY, heroW, heroH, markH, pickTitle,
-    stripY, stripH, stripGap: gapOf(stripH),
-    rowY, rowH, rowGap, rowMarkY: padY, rowMarkH, rowMarkW, rowNameGap, rowNameH,
+    stageH,
+    rowY, rowH, rowGap, rowNameGap, rowNameH,
     peekY: peek < H - 24 ? peek : 0,
     headY: padY, headH, libTop, shelfLabel, shelfRowY, shelfH, shelfGap, shelfPitch, halo,
     columns, tileW, tileH, gridGap, gridInset, gridRows, poolRows,
     sheetW: Math.round(Math.min(W, Math.max(260, Math.min(W * 0.3, measure(SHEET_MEASURE))))),
-    detailLogoH, detailLogoW: narrow ? Math.round(W * 0.9) - padX : Math.round(W * 0.5), detailTitle, detailFact: ft(24, 15),
-    detailY: narrow ? Math.round(H * 0.3) : Math.round(H * 0.34), detailW,
+    detailFact: ft(24, 15), detailW,
     stack: narrow,
     pageW, rowHeight, panelBeside, panelW,
     keyW, keyH, keyGap, keysY,
@@ -398,4 +330,35 @@ export function codeSlot(p: Plan, subLines: number, buttons: number, headH = p.h
   if (p.panelBeside) return Math.max(0, Math.min((p.height - bodyTop - p.padY) * 0.62, p.panelW))
   if (p.stack) return Math.max(0, Math.min(p.width - 2 * p.padX, (p.height - bodyTop - p.padY - buttonsH - p.fact) * 0.75 - p.fact * 5))
   return Math.max(0, Math.min((p.height - bodyTop - p.padY - buttonsH) * 0.75, (p.width - 2 * p.padX) * 0.5))
+}
+
+/**
+ * The detail in a Stage `height` px high, in a window with the plan `p`: the
+ * Stage's own window (its height), or the Stage over the row in one window
+ * (`p.stageH`). Its logo, its title and where its words stand are the Stage's
+ * own; its width, its type and its pads are the window's, so the Stage's words
+ * and the row under them keep one left edge.
+ */
+export interface Cinema {
+  readonly height: number
+  /** The logo's box, and the size the title is set at when there is no logo. */
+  readonly logoH: number
+  readonly logoW: number
+  readonly title: number
+  /** Wide: the buttons' foot. Narrow: where the words start. */
+  readonly foot: number
+  readonly top: number
+}
+
+export function cinemaOf(p: Plan, height: number): Cinema {
+  const S = Math.max(1, height)
+  const logoH = p.narrow ? Math.round(Math.max(48, S * 0.12) * 1.25) : Math.round(Math.max(70, S * 0.24) * 1.25)
+  return {
+    height: S,
+    logoH,
+    logoW: p.narrow ? Math.round(p.width * 0.9) - p.padX : Math.round(p.width * 0.5),
+    title: Math.round(Math.max(28, (logoH / 1.25) * 0.46) * 1.2),
+    foot: Math.round(S * DETAIL_FOOT),
+    top: Math.round(S * DETAIL_TOP),
+  }
 }

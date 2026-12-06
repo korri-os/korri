@@ -16,7 +16,7 @@
  */
 import type { SurfaceModel as Model } from "../../../../../contracts/generated/surface"
 import { gameCard, marqueeOf, NO_IMAGE, NO_MARQUEE, pictures, stageOf, take, type Pictures, type StageView } from "./art"
-import { detailGame, detailView, focusedGame, homeExits, homeView, NO_PILL, pill, pillsStack, setExits, setView, type PillView } from "./browse"
+import { detailGame, detailView, focusedGame, homeExits, homeStage, homeView, litGame, NO_PILL, pill, pillsStack, setExits, setView, stageCinema, type PillView } from "./browse"
 import { clusterIn, clusterOf, NO_CLUSTER, PAUSE_CLUSTER_SHARE, CLUSTER_GAP } from "./cluster"
 import { curtainLayout, curtainOf, headingLines } from "./curtain"
 import { breakLines, fitCaps } from "./fit"
@@ -24,7 +24,7 @@ import { keyGrid } from "./keys"
 import { gameById, homeOf } from "./lists"
 import { entryHeading, pageTitle, screenPanel, sheetPanel, shown, stepWords } from "./pages"
 import { badgeModules, QUIET, qrPath } from "./account"
-import { plan, type Plan } from "./plan"
+import { cinemaOf, plan, type Plan } from "./plan"
 import type { PanelSpec, RowSpec, State } from "./types"
 import { emptyAt, emptyButtons, panelFocus, panelStacks, split, takesFocus, topLayer } from "./update"
 import { caps } from "./phrases"
@@ -254,8 +254,11 @@ interface Part {
   readonly unfocused?: boolean
   /** The stage light under at least this veil: the Floor's light is the Stage's, dimmer. */
   readonly veil?: number
-  /** Home's pick alone: the row, its shelves and the lobby are the Floor's. */
-  readonly pickOnly?: boolean
+  /**
+   * The Stage's own window: a game is its detail, the page alone (the row, its shelves and
+   * the lobby are the Floor's).
+   */
+  readonly stage?: boolean
   /** A list page's side content alone (the backup's QR code): its rows are the Floor's. */
   readonly sideOnly?: boolean
   /** A list page without its side content: the Stage shows that. */
@@ -284,28 +287,38 @@ export function view(state: State, model: Model, window = 0) {
   return window === 0 ? stageWindow(state, model) : floorWindow(state, model)
 }
 
-/** The Stage's window: the lit game, the detail and Korri's status. */
+/** The game in front of the person: the focused one, else the last one Korri heard of, else the first. */
+function leadOf(state: State, model: Model) {
+  const lists = homeOf(state.lists, model.publishedAt)
+  return focusedGame(state, model) ?? (state.reported === null ? lists.pick : gameById(state.lists, model, state.reported) ?? lists.pick)
+}
+
+/** The Stage's window: the lit game's detail, and Korri's status. */
 function stageWindow(state: State, model: Model) {
   const size = state.size
   const top = topLayer(state, model)
   const what = shown(state, model)
-  // Korri's status and Velvet's questions take the Stage, over the page they came from.
-  if (top === "curtain") return whole(state, model, size, { pickOnly: true, sideOnly: true })
   const library = what === "home" || what === "set" || what === "detail"
   const lists = homeOf(state.lists, model.publishedAt)
+  // Home on the Stage is the detail of the game the row lights (owner, 2026-12-06).
+  const lit = what === "home" ? litGame(state, model) : undefined
+  const home: State = lit === undefined ? state : { ...state, detail: { game: lit, at: 0 }, onMenu: false }
+  // Korri's status and Velvet's questions take the Stage, over the page they came from.
+  if (top === "curtain") return whole(home, model, size, { stage: true, sideOnly: true })
   // The detail, with its own sheet or keyboard over it.
-  if (what === "detail") return whole(state, model, size, {})
-  if (what === "home" && (lists.pick === undefined || (state.depth === 0 && top === "screen"))) {
-    return whole(state, model, size, { pickOnly: true })
-  }
+  if (what === "detail") return whole(state, model, size, { stage: true })
+  if (what === "home" && lists.pick === undefined) return whole(state, model, size, { stage: true })
+  // Home's row holds the focus: its game's buttons and the Menu pill take a finger, and up
+  // from the row lands on them.
+  if (lit !== undefined && top === "screen") return whole(home, model, size, { stage: true, unfocused: true })
   // The Floor holds focus: the Stage shows the game in front of the person, or a page's
   // own side content (the backup's QR code), or the last lit game under a veil.
   const panel = library ? undefined : screenPanel(state, model)
   if (panel?.side !== undefined) return whole(state, model, size, { elsewhere: true, sideOnly: true, layersOff: true })
-  const lead = focusedGame(state, model) ?? (state.reported === null ? lists.pick : gameById(state.lists, model, state.reported) ?? lists.pick)
+  const lead = leadOf(state, model)
   if (lead === undefined) return whole(state, model, size, { elsewhere: true, blank: true, layersOff: true })
-  const cinema: State = { ...state, detail: { game: lead, at: 0 }, pages: [], sheet: undefined, keyboard: undefined }
-  return whole(cinema, model, size, { elsewhere: true, layersOff: true, veil: library ? 0 : 0.86 })
+  const cinema: State = { ...state, detail: { game: lead, at: 0 }, onMenu: false, pages: [], sheet: undefined, keyboard: undefined }
+  return whole(cinema, model, size, { stage: true, elsewhere: true, layersOff: true, veil: library ? 0 : 0.86 })
 }
 
 /** The Floor's window: home's row and lobby, sets, list pages, sheets and the keyboard. */
@@ -315,15 +328,17 @@ function floorWindow(state: State, model: Model) {
   const what = shown(state, model)
   const lists = homeOf(state.lists, model.publishedAt)
   if (what === "home" && lists.pick === undefined) return whole(state, model, size, { floor: true, elsewhere: true, blank: true, layersOff: true, veil: FLOOR_VEIL })
-  // The detail opens on the Stage: the Floor keeps the row or the set it came from.
-  const behind: State = what === "detail" ? { ...state, detail: undefined } : state
-  // Home on the Floor is its row and lobby: one level down, where the pick is out of sight.
+  // The detail stands on the Stage: the Floor keeps the row or the set it came from.
+  const behind: State = what === "detail" ? { ...state, detail: undefined, onMenu: false } : state
+  // Home's row stands on the Floor while the Stage holds the focus too.
   const floor: State = shown(behind, model) === "home" && behind.depth === 0 ? { ...behind, depth: 1 } : behind
+  // Under home's Stage the row still takes a finger: it gives the focus back to the row.
+  const homeDetail = what === "detail" && homeStage(state) && top === "screen"
   const onStage = top === "curtain" || what === "detail"
   return whole(floor, model, size, {
     floor: true,
-    elsewhere: onStage,
-    unfocused: !onStage && what === "home" && state.depth === 0,
+    elsewhere: onStage && !homeDetail,
+    unfocused: homeDetail,
     layersOff: onStage,
     sideOff: true,
     veil: FLOOR_VEIL,
@@ -366,26 +381,33 @@ function whole(state: State, model: Model, size: Size, part: Part) {
   const panel = screenPanel(state, model)
   const lists = homeOf(state.lists, model.publishedAt)
   const library = what === "home" || what === "set" || what === "detail" || what === "overlay"
-  const page = part.blank === true ? "none" : !library ? "list" : what === "detail" ? "detail" : what === "set" ? "set" : lists.pick === undefined ? "empty" : "home"
+  // One window holds the Stage over home's row (ADR 0086): home's detail is drawn there, with the row.
+  const page = part.blank === true ? "none" : !library ? "list" : what === "detail" ? (part.stage !== true && homeStage(state) ? "home" : "detail") : what === "set" ? "set" : lists.pick === undefined ? "empty" : part.stage === true ? "detail" : "home"
   // The stage: lit by the game in front of the person; dimmer the further from it.
-  const lead = what === "detail" ? detailGame(state, model) : focusedGame(state, model) ?? (state.reported === null ? lists.pick : gameById(state.lists, model, state.reported) ?? lists.pick)
-  const veil = Math.max(part.veil ?? 0, page === "list" ? 0.86 : page === "set" ? 0.8 : page === "home" && state.depth === 2 ? 0.78 : page === "home" && state.depth === 1 ? 0.3 : 0)
+  const lead = what === "detail" ? detailGame(state, model) : leadOf(state, model)
+  const veil = Math.max(part.veil ?? 0, page === "list" ? 0.86 : page === "set" ? 0.8 : page === "home" && state.depth === 2 ? 0.78 : 0)
   // The keyboard and the curtain take the house: its lights go down further.
   const taken = top === "curtain" || top === "keyboard"
   const stage: StageView = page === "empty" || (page === "none" && lead === undefined) ? stageOf(asked, undefined, part.veil ?? 0, false) : stageOf(asked, lead, taken ? Math.max(veil, 0.84) : veil, state.drift && top === "screen" && (page === "home" || page === "detail"), page === "set" || page === "list" || (page === "home" && state.depth === 2), p.width, p.height)
   const sheet = state.sheet === undefined || part.layersOff === true ? undefined : sheetPanel(state.sheet.kind, state, model)
   const exits = top !== "screen" || part.elsewhere === true ? {}
-    : page === "home" ? homeExits(state, model)
+    : page === "home" || (page === "detail" && homeStage(state)) ? homeExits(state, model, p.peekY > 0)
       : page === "empty" ? (emptyButtons(model).length > 0 ? { menu: { down: { to: "empty", entry: "remembered" } }, empty: { up: { to: "menu", entry: "first" } } } : {})
         : page === "set" && state.set !== undefined ? setExits(state.set, model)
           : page === "list" && panel !== undefined ? panelExits(panel) : {}
-  const home = page === "home" ? homeView(asked, state, model, p, live, part.floor !== true) : undefined
+  // Home's Menu pill stands beside the cluster, on the Stage (it moved there with the pick's
+  // corner, owner 2026-12-06): up from the detail's buttons reaches it.
+  const menu = pill("Menu", "menu", "menu", live && state.onMenu, { icon: "menu", quiet: true })
+  // The Stage's detail: the game the detail holds, else the one home's row lights.
+  const lit = state.detail === undefined && page === "home" && part.floor !== true ? litGame(state, model) : undefined
+  const staged: State = lit === undefined ? state : { ...state, detail: { game: lit, at: 0 } }
+  const detail = page === "detail" ? detailView(asked, state, model, p, live, stageCinema(state, model, p), homeStage(state) ? menu : undefined)
+    : page === "home" && part.floor !== true ? detailView(asked, staged, model, p, live && state.detail !== undefined, cinemaOf(p, p.stageH), menu) : undefined
+  const home = page === "home" ? homeView(asked, state, model, p, live && state.detail === undefined, part.floor !== true) : undefined
   const set = page === "set" && state.set !== undefined ? setView(asked, state, state.set, model, p, live) : undefined
-  const detail = page === "detail" ? detailView(asked, state, model, p, live) : undefined
   const empty = page === "empty" ? emptyView(state, model, p, live) : undefined
   const list = page === "list" && panel !== undefined ? pageView(asked, panel, state, p, live) : undefined
   const keyboard = part.layersOff === true ? { keyboard: NO_KEYBOARD, keys: [] } : keyboardView(state, top === "keyboard")
-  const pickOnly = part.pickOnly === true
   const sideOnly = part.sideOnly === true
   const drawn = {
     screen: screenOf(p),
@@ -400,15 +422,14 @@ function whole(state: State, model: Model, size: Size, part: Part) {
     // The clock, the network and the battery, top right (ADR 0094). One window holds them: with
     // a window each, the Stage's, the upper one, so the Floor does not say them twice.
     cluster: part.floor === true ? NO_CLUSTER : clusterOf(model),
-    home: home === undefined ? OFF : pickOnly ? { ...home.home, depth: 0 } : home.home,
-    homeCards: home?.cards ?? NONE,
-    homeRow: pickOnly ? NONE : home?.row ?? NONE,
-    shelves: pickOnly ? NONE : home?.shelves ?? NONE,
-    shelfTiles: pickOnly ? NONE : home?.shelfTiles ?? NONE,
+    home: home === undefined ? OFF : home.home,
+    homeRow: home?.row ?? NONE,
+    shelves: home?.shelves ?? NONE,
+    shelfTiles: home?.shelfTiles ?? NONE,
     // The focused shelf stands alone too, for the lobby's track (see `setFirstRow`).
     shelfAt: home?.home.shelfAt ?? 0,
     // And how deep home is: the page, the row's tiles and the lobby all move by it.
-    homeDepth: pickOnly ? 0 : home?.home.depth ?? 0,
+    homeDepth: home?.home.depth ?? 0,
     set: set?.set ?? OFF,
     setTiles: set?.tiles ?? NONE,
     // The row a set's window starts at stands alone: a number the shell sets only when it
@@ -417,7 +438,6 @@ function whole(state: State, model: Model, size: Size, part: Part) {
     setFirstRow: set?.set.firstRow ?? 0,
     setMarks: set?.marks ?? NONE,
     detail: detail?.detail ?? OFF,
-    detailCards: detail?.cards ?? NONE,
     detailButtons: detail?.buttons ?? NONE,
     empty: empty?.empty ?? OFF,
     emptyTitle: empty?.title ?? NONE,
@@ -444,7 +464,7 @@ function whole(state: State, model: Model, size: Size, part: Part) {
     focusPlan: exits,
   }
   // With a window each, a window's exits lead only to what it draws itself.
-  if (part.pickOnly === true || part.sideOnly === true || part.unfocused === true || part.veil !== undefined) {
+  if (part.stage === true || part.sideOnly === true || part.unfocused === true || part.veil !== undefined) {
     return { ...drawn, focusPlan: exitsWithin(exits, regionsOf(drawn, new Set())) }
   }
   return drawn

@@ -64,8 +64,8 @@ const one = (component: string, props: string) => `${component} { ${props} }`
     { name: "Rest", body: `Rectangle { ${centre("parent.height * 0.4", "parent.height * 0.6")} background: Tokens.light-10; VelvetEdge { width: parent.width; height: parent.height; } }` },
   ])
   add("atoms", "VelvetFact", [
-    { name: "Plain", body: one("VelvetFact", `x: Tokens.screen.pad-x * ${U}; y: parent.height / 2; fact: ${l(home.home.mark.facts.first.b)};`) },
-    { name: "Strong", body: one("VelvetFact", `x: Tokens.screen.pad-x * ${U}; y: parent.height / 2; fact: ${l(home.home.mark.facts.first.a)};`) },
+    { name: "Plain", body: one("VelvetFact", `x: Tokens.screen.pad-x * ${U}; y: parent.height / 2; fact: ${l(home.detail.facts.first.b)};`) },
+    { name: "Strong", body: one("VelvetFact", `x: Tokens.screen.pad-x * ${U}; y: parent.height / 2; fact: ${l(home.detail.facts.first.a)};`) },
   ])
   add("atoms", "VelvetGhost", [{ name: "Place", body: one("VelvetGhost", centre("parent.height * 0.4", "parent.height * 0.6")) }])
   add("atoms", "VelvetHead", [{ name: "Library", body: one("VelvetHead", `x: Tokens.screen.pad-x * ${U}; y: Tokens.screen.pad-y * ${U}; height: Tokens.screen.head-h * ${U}; text: "LIBRARY";`) }])
@@ -88,7 +88,7 @@ const one = (component: string, props: string) => `${component} { ${props} }`
     { name: "Quiet", body: one("VelvetPill", `x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; pill: ${l({ ...pills[1], focused: false, quiet: true })};`) },
     { name: "Dim", body: one("VelvetPill", `x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; pill: ${l({ ...pills[0], label: "Next", icon: "", focused: true, dim: true })};`) },
     { name: "Danger", body: one("VelvetPill", `x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; pill: ${l({ ...pills[0], label: "Remove folder", icon: "", focused: false, quiet: true, danger: true })};`) },
-    { name: "Menu", body: one("VelvetPill", `x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; pill: ${l(home.home.menu)}; size: Tokens.screen.small * ${U};`) },
+    { name: "Menu", body: one("VelvetPill", `x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; pill: ${l(home.detail.menu)}; size: Tokens.screen.small * ${U};`) },
   ])
   add("atoms", "VelvetScrim", [
     { name: "Wide", body: `Rectangle { ${FILL} background: Tokens.light-45; VelvetScrim { width: parent.width; height: parent.height; } }` },
@@ -124,14 +124,14 @@ const one = (component: string, props: string) => `${component} { ${props} }`
     return { name, body: one("VelvetCode", `${centre("Math.min(parent.width, parent.height) * 0.8", "self.width")} qr: ${JSON.stringify(v.listQr)}; qr-size: ${v.listQrSize}; badge: ${v.list.codeBadge}; mark: ${JSON.stringify(v.list.codeMark)};`) }
   }
   add("molecules", "VelvetCode", [code("Steam", "account-code"), code("Tailscale", "account-code-tailscale"), code("Smallest", "account-code-smallest"), code("Largest", "account-code-largest")])
-  add("molecules", "VelvetFactLine", [{ name: "Four", body: one("VelvetFactLine", `${pad} y: parent.height / 2; line: ${l(home.home.mark.facts.first)};`) }])
+  add("molecules", "VelvetFactLine", [{ name: "Four", body: one("VelvetFactLine", `${pad} y: parent.height / 2; line: ${l(home.detail.facts.first)};`) }])
   add("molecules", "VelvetFacts", [
-    { name: "WithBadge", body: one("VelvetFacts", `${pad} y: parent.height / 2; width: parent.width - 2 * self.x; facts: ${l(home.home.mark.facts)}; badge: "PC";`) },
-    { name: "TwoLines", body: one("VelvetFacts", `${pad} y: parent.height / 2; width: parent.width - 2 * self.x; facts: ${l(play(scenario("home"), 480, 800).view.home.mark.facts)};`) },
+    { name: "WithBadge", body: one("VelvetFacts", `${pad} y: parent.height / 2; width: parent.width - 2 * self.x; facts: ${l(home.detail.facts)}; badge: "PC";`) },
+    { name: "TwoLines", body: one("VelvetFacts", `${pad} y: parent.height / 2; width: parent.width - 2 * self.x; facts: ${l(play(scenario("home"), 480, 800).view.detail.facts)};`) },
   ])
-  const marks: [string, any][] = [["Logo", home.home.mark], ["Title", view("home-no-art").home.mark], ["RowFacts", view("row").home.rowMark], ["RowCount", view("row-all").home.rowMark]]
+  const marks: [string, any][] = [["Logo", home.detail.mark], ["Title", view("detail-no-art").detail.mark], ["LongTitle", view("detail-long-title").detail.mark]]
   for (const component of ["VelvetMark", "VelvetMarquee"]) {
-    add("molecules", component, marks.map(([name, mq]) => ({ name, body: one(component, `${pad} y: Tokens.screen.pad-y * ${U}; width: Tokens.screen.hero-w * ${U}; height: parent.height * 0.7; mq: ${l(mq)};`) })))
+    add("molecules", component, marks.map(([name, mq]) => ({ name, body: one(component, `${pad} y: Tokens.screen.pad-y * ${U}; width: Tokens.screen.detail-w * ${U}; height: parent.height * 0.7; mq: ${l(mq)};`) })))
   }
   const cards = (bare.setTiles as any[]).filter(tile => tile.kind === "game" && tile.poster.shown)
   add("molecules", "VelvetPoster", cards.slice(0, 8).map((tile, index) => ({ name: `Card${index + 1}`, body: one("VelvetPoster", `${centre("self.height * Tokens.tile-ratio", "parent.height * 0.8")} poster: ${l(tile.poster)};`) })))
@@ -163,6 +163,8 @@ const one = (component: string, props: string) => `${component} { ${props} }`
     tile("Resting", { ...by("poster"), rests: true }),
     tile("System", (lobby.shelfTiles as any[]).find(entry => entry.kind === "system")),
     tile("WayIn", (home.homeRow as any[]).find(entry => entry.kind === "nav")),
+    // The game the Stage shows while the Stage holds the focus: the quiet ring.
+    tile("Marked", (home.homeRow as any[]).find(entry => entry.marked === true)),
   ])
 }
 
@@ -199,7 +201,15 @@ const one = (component: string, props: string) => `${component} { ${props} }`
     const v = view(scene)
     return { name, body: one("VelvetGrid", `x: 0; y: Tokens.screen.lib-top * ${U}; width: parent.width; height: parent.height - self.y; tiles: ${l(v.setTiles)}; marks: ${l(v.setMarks)}; first-row: ${v.set.firstRow};`) }
   }
-  add("organisms", "VelvetGrid", [grid("Art", "set"), grid("NoArt", "set-no-art"), grid("OneGame", "set-system")])
+  // The set under the Stage's detail (the Floor while the Stage holds the focus): the focused
+  // place keeps the quiet ring instead of the focus.
+  const shown = (scene: string) => {
+    const v = view(scene)
+    const tiles = (v.setTiles as any[]).map(tile => (tile.lit === true ? { ...tile, lit: false, marked: true } : tile))
+    const marks = (v.setMarks as any[]).map(mark => ({ ...mark, focused: false }))
+    return { name: "StageShows", body: one("VelvetGrid", `x: 0; y: Tokens.screen.lib-top * ${U}; width: parent.width; height: parent.height - self.y; tiles: ${l(tiles)}; marks: ${l(marks)}; first-row: ${v.set.firstRow};`) }
+  }
+  add("organisms", "VelvetGrid", [grid("Art", "set"), grid("NoArt", "set-no-art"), grid("OneGame", "set-system"), shown("set")])
   const keyboard = (name: string, scene: string) => {
     const v = view(scene)
     return { name, body: one("VelvetKeyboard", `${FILL} keyboard: ${l(v.keyboard)}; keys: ${l(v.keys)};`) }
@@ -216,15 +226,13 @@ const one = (component: string, props: string) => `${component} { ${props} }`
     return { name, body: one(component, `${FILL} title: ${lit(layer)(v.titleLines)}; title-size: ${v.titleSize} * ${U}; cluster: ${lit(layer)(v.cluster)}; readouts: ${lit(layer)(v.readouts)}; rows: ${lit(layer)(v.rows)};`) }
   }
   add("organisms", "VelvetPause", [pause("VelvetPause", "organisms")("Plain", "overlay"), pause("VelvetPause", "organisms")("Groups", "overlay-groups"), pause("VelvetPause", "organisms")("Stream", "overlay-stream")])
-  const pick = (name: string, scene: string) => {
-    const v = view(scene)
-    return { name, body: one("VelvetPick", `${FILL} hero: ${v.home.hero}; cards: ${l(v.homeCards)}; mark: ${l(v.home.mark)}; buttons: ${l([v.home.play])};`) }
-  }
+  // The Stage in the height the view gave it: the window's (a detail from a shelf), or the
+  // room over home's row.
   const cinema = (name: string, scene: string) => {
     const v = view(scene)
-    return { name, body: one("VelvetPick", `${FILL} hero: ${v.detail.hero}; cards: ${l(v.detailCards)}; mark: ${l(v.detail.mark)}; buttons: ${l(v.detailButtons)}; stack: ${v.detail.stack}; cinema: true; foot-facts: ${l(v.detail.facts)}; foot-badge: ${JSON.stringify(v.detail.badge)}; note: ${JSON.stringify(v.detail.note)}; progress: ${v.detail.progress}; share: ${v.detail.share};`) }
+    return { name, body: one("VelvetCinema", `x: 0; y: 0; width: parent.width; height: ${v.detail.height} * ${U}; mark: ${l(v.detail.mark)}; buttons: ${l(v.detailButtons)}; stack: ${v.detail.stack}; foot-facts: ${l(v.detail.facts)}; foot-badge: ${JSON.stringify(v.detail.badge)}; note: ${JSON.stringify(v.detail.note)}; progress: ${v.detail.progress}; share: ${v.detail.share}; foot: ${v.detail.foot}; top: ${v.detail.top};`) }
   }
-  add("organisms", "VelvetPick", [pick("Hero", "home"), pick("NoArt", "home-no-art"), cinema("Cinema", "detail"), cinema("CinemaNoArt", "detail-no-art"), cinema("TwoPlaces", "detail-two-places"), cinema("Installing", "install-running"), cinema("NoRunner", "install-no-runner")])
+  add("organisms", "VelvetCinema", [cinema("Home", "home"), cinema("Alone", "detail"), cinema("NoArt", "detail-no-art"), cinema("TwoPlaces", "detail-two-places"), cinema("Installing", "install-running"), cinema("NoRunner", "install-no-runner")])
   const programme = (component: string, layer: Layer) => (name: string, scene: string) => {
     const v = view(scene)
     const ll = lit(layer)
@@ -241,20 +249,21 @@ const one = (component: string, props: string) => `${component} { ${props} }`
   }
   add("organisms", "VelvetSheet", [sheet("Sort", "set-sort"), sheet("Menu", "menu"), sheet("Actions", "detail-actions"), sheet("InstallLater", "install-later"), sheet("Install", "installs-sheet"), sheet("InstallFailed", "installs-sheet-failed")])
   const stage = (name: string, scene: string) => ({ name, body: one("VelvetStage", `${FILL} stage: ${l(view(scene).stage)};`) })
-  add("organisms", "VelvetStage", [stage("Background", "home"), stage("WideHero", "row"), stage("Cinema", "detail"), stage("LightOnly", "home-no-art"), stage("Library", "lobby"), stage("House", "empty")])
+  add("organisms", "VelvetStage", [stage("Background", "home"), stage("WideHero", "row"), stage("Cinema", "detail"), stage("LightOnly", "row-no-art"), stage("Library", "lobby"), stage("House", "empty")])
 
   // ---- Pages ----
   const p = lit("pages")
   const browse = (name: string, scene: string) => {
     const v = view(scene)
-    return { name, body: one("VelvetBrowse", `${FILL} home: ${p(v.home)}; cluster: ${p(v.cluster)}; cards: ${p(v.homeCards)}; row-tiles: ${p(v.homeRow)}; shelves: ${p(v.shelves)}; shelf-tiles: ${p(v.shelfTiles)}; shelf-at: ${v.shelfAt}; depth: ${v.homeDepth};`) }
+    return { name, body: one("VelvetBrowse", `${FILL} home: ${p(v.home)}; detail: ${p(v.detail)}; detail-buttons: ${p(v.detailButtons)}; cluster: ${p(v.cluster)}; row-tiles: ${p(v.homeRow)}; shelves: ${p(v.shelves)}; shelf-tiles: ${p(v.shelfTiles)}; shelf-at: ${v.shelfAt}; depth: ${v.homeDepth};`) }
   }
-  add("pages", "VelvetBrowse", [browse("Home", "home"), browse("HomeNoArt", "home-no-art"), browse("Row", "row"), browse("RowNamed", "row-poster"), browse("Lobby", "lobby"), browse("OneGame", "home-one"), browse("RowLowBattery", "status-row"), browse("LobbyCharging", "status-lobby")])
+  add("pages", "VelvetBrowse", [browse("Home", "home"), browse("MenuPill", "home-menu-pill"), browse("Row", "row"), browse("RowNoArt", "row-no-art"), browse("RowNamed", "row-poster"), browse("Lobby", "lobby"), browse("OneGame", "row-one"), browse("RowLowBattery", "status-row"), browse("LobbyCharging", "status-lobby")])
+  // The Stage alone: a detail from a shelf takes the window by itself.
   const detail = (name: string, scene: string) => {
     const v = view(scene)
-    return { name, body: one("VelvetDetail", `${FILL} detail: ${p(v.detail)}; cluster: ${p(v.cluster)}; cards: ${p(v.detailCards)}; buttons: ${p(v.detailButtons)};`) }
+    return { name, body: one("VelvetDetail", `${FILL} detail: ${p(v.detail)}; cluster: ${p(v.cluster)}; buttons: ${p(v.detailButtons)};`) }
   }
-  add("pages", "VelvetDetail", [detail("Cinema", "detail"), detail("NoArt", "detail-no-art"), detail("LongTitle", "detail-long-title"), detail("TwoPlaces", "detail-two-places"), detail("Poster", "detail-poster"), detail("InstallOffered", "install-offered"), detail("Installing", "install-running"), detail("NoSpace", "install-no-space")])
+  add("pages", "VelvetDetail", [detail("Cinema", "detail"), detail("NoArt", "detail-no-art"), detail("LongTitle", "detail-long-title"), detail("Peer", "detail-peer"), detail("InstallOffered", "install-offered"), detail("Installing", "install-running"), detail("NoSpace", "install-no-space")])
   const house = (name: string, scene: string) => {
     const v = view(scene)
     return { name, body: one("VelvetHouse", `${FILL} empty: ${p(v.empty)}; cluster: ${p(v.cluster)}; title: ${p(v.emptyTitle)}; lines: ${p(v.emptyLines)}; buttons: ${p(v.emptyButtons)};`) }
