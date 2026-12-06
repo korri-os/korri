@@ -38,12 +38,36 @@ case "$builder" in
   *@*) builder_ssh="$builder" ;;
   *) builder_ssh="simon@$builder" ;;
 esac
-device_ssh="root@$host"
+# mDNS lookups of thor.local fail now and then ("Device or resource busy").
+# Resolve an IPv4 address once, with retries, and use it for every connection.
+device_address="$host"
+for _ in 1 2 3 4 5; do
+  if address=$(getent ahostsv4 "$host" 2>/dev/null | awk 'NR == 1 { print $1 }') && [[ -n "$address" ]]; then
+    device_address="$address"
+    break
+  fi
+  sleep 1
+done
+device_ssh="root@$device_address"
 
-ssh_options=(-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15)
+# One multiplexed connection per host keeps each remote step cheap.
+control_dir=$(mktemp -d)
+ssh_options=(-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15
+  -o ControlMaster=auto -o "ControlPath=$control_dir/%C" -o ControlPersist=120)
 # shellcheck disable=SC2029 # remote commands expand here on purpose
 on_builder() { ssh "${ssh_options[@]}" "$builder_ssh" "$@"; }
-on_device() { ssh "${ssh_options[@]}" -p "$port" "$device_ssh" "$@"; }
+# Check the host key under the name the person connects to.
+if [[ "$port" == 22 ]]; then host_key_alias="$host"; else host_key_alias="[$host]:$port"; fi
+device_options=(-o "HostKeyAlias=$host_key_alias" -p "$port")
+# shellcheck disable=SC2029 # remote commands expand here on purpose
+on_device() { ssh "${ssh_options[@]}" "${device_options[@]}" "$device_ssh" "$@"; }
+close_connections() {
+  ssh -O exit -o "ControlPath=$control_dir/%C" "$builder_ssh" 2>/dev/null || true
+  ssh -O exit -o "ControlPath=$control_dir/%C" -p "$port" "$device_ssh" 2>/dev/null || true
+  rm -rf "$control_dir"
+}
+build_log=$(mktemp)
+trap 'rm -f "$build_log"; close_connections' EXIT
 
 remote_root='korri-dev'
 dropin_dir=/run/systemd/system/korrid.service.d
@@ -154,8 +178,6 @@ rsync -a --delete --info=stats0 \
   ./ "$builder_ssh:$remote_root/"
 
 step "build korrid (profile dev-device) on $builder_ssh"
-build_log=$(mktemp)
-trap 'rm -f "$build_log"' EXIT
 on_builder bash -s -- "$remote_root" <<'BUILDER' | tee "$build_log"
 set -euo pipefail
 root="$HOME/$1"
@@ -295,7 +317,7 @@ if ((${#missing[@]})); then
   step "nix copy ${#missing[@]} missing closure(s) builder -> device"
   # Relayed through this machine; nothing is built. root on the device is a
   # trusted Nix user, so the builder's paths are accepted as they are.
-  NIX_SSHOPTS="-p $port" nix copy \
+  NIX_SSHOPTS="-o HostKeyAlias=$host_key_alias -p $port" nix copy \
     --from "ssh-ng://$builder_ssh" --to "ssh-ng://$device_ssh" "${missing[@]}" ||
     fail "could not copy ${missing[*]} to the device; korrid would not start there"
 fi
