@@ -82,5 +82,16 @@ the game library file?"
 - **One first-party runner plugin, `@korri:native`, turns an entry into a
   launch.** It is signed and approved like any plugin. korrid gives it the
   release's entry; the plugin returns the launch plan.
-- **ICO is the second pilot** and proves a settings map, on its plain
-  `.ini` file.
+- **ICO is the second pilot** and proves a settings map, on its native
+  `config.toml`.
+- **`@korri:native` is chosen explicitly.** A release launches through it
+  only when its entry's runner setting names `@korri:native/program`.
+- **korrid resolves the program.** korrid resolves the entry's executable
+  location on the device and hands that path to the plugin as the launch
+  program. A missing or non-executable location refuses the launch with its
+  reason.
+- **The entry copies the plugin output's shape.** A release's entry carries
+  a program (a location name) and a launch block with the plugin output's
+  own fields: args, env, cwd, directories, saveLocations.
+- **`@korri:native` is first-party**: it lives in the public plugins
+  repository and ships in Korri's official catalog.
