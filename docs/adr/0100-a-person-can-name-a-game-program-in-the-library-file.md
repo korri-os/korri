@@ -95,3 +95,12 @@ the game library file?"
   own fields: args, env, cwd, directories, saveLocations.
 - **`@korri:native` is first-party**: it lives in the public plugins
   repository and ships in Korri's official catalog.
+- **Done means these games on the Thor:** the two pilots (Link's Awakening,
+  ICO), then every other game that is installed on the Thor and can move
+  without a bind.
+- **A settings map row converts in one of three ways:** the same value, a
+  lookup table, or multiply-and-round. A game that needs more keeps a plugin
+  for its settings.
+- **Entries are added and edited with a `korri` CLI command**, which checks
+  the entry before it saves it. Hand edits to `catalog/library.yaml` stay
+  possible.
