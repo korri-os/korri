@@ -5480,10 +5480,7 @@ mod tests {
             other => panic!("{other:?}"),
         }
         // The failure stays until the next launch, and korri status says it.
-        assert!(matches!(
-            control.status(),
-            HostSessionStatus::Failed { .. }
-        ));
+        assert!(matches!(control.status(), HostSessionStatus::Failed { .. }));
     }
 
     #[test]
@@ -5493,7 +5490,10 @@ mod tests {
         let control = HostSessionControl::new(root.path(), backend.clone());
         let id = prepare(&control, "one").launch_id;
         backend.insert(&id, LaunchUnitState::Stopping);
-        assert!(matches!(control.status(), HostSessionStatus::Stopping { .. }));
+        assert!(matches!(
+            control.status(),
+            HostSessionStatus::Stopping { .. }
+        ));
         backend
             .state
             .lock()

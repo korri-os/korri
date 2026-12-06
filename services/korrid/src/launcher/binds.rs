@@ -227,8 +227,8 @@ fn open_folder(path: &Path, follow: bool) -> std::io::Result<std::os::fd::OwnedF
 /// bubblewrap refuses it.
 pub(crate) fn mount(source: &str, target: &str, read_only: bool) -> Result<(), String> {
     let failed = |error: std::io::Error| format!("{target}: {error}");
-    let source_fd = open_folder(Path::new(source), true)
-        .map_err(|error| format!("{source}: {error}"))?;
+    let source_fd =
+        open_folder(Path::new(source), true).map_err(|error| format!("{source}: {error}"))?;
     use std::os::unix::fs::DirBuilderExt;
     std::fs::DirBuilder::new()
         .recursive(true)

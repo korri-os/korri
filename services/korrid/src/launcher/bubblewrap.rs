@@ -923,7 +923,16 @@ fn drop_capabilities() -> Result<(), String> {
             return Err(failed("the capability bounding set"));
         }
     }
-    if unsafe { libc::prctl(libc::PR_CAP_AMBIENT, libc::PR_CAP_AMBIENT_CLEAR_ALL, 0, 0, 0) } != 0 {
+    if unsafe {
+        libc::prctl(
+            libc::PR_CAP_AMBIENT,
+            libc::PR_CAP_AMBIENT_CLEAR_ALL,
+            0,
+            0,
+            0,
+        )
+    } != 0
+    {
         return Err(failed("the ambient capabilities"));
     }
     #[repr(C)]
