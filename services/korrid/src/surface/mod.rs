@@ -17,6 +17,7 @@ pub mod button_labels;
 #[cfg(test)]
 mod button_labels_tests;
 pub mod catalog;
+pub mod clock;
 pub mod controllers;
 pub mod downloads;
 pub mod failure;

@@ -320,25 +320,6 @@ fn finish(done: &StartDone, outcome: Option<SessionStartResult>) {
     }
 }
 
-/// Local time as the surface should print it.
-pub fn clock_label() -> String {
-    // SAFETY: localtime_r writes only into the provided struct.
-    unsafe {
-        let now = libc::time(std::ptr::null_mut());
-        let mut local: libc::tm = std::mem::zeroed();
-        if libc::localtime_r(&now, &mut local).is_null() {
-            return String::new();
-        }
-        let hour = local.tm_hour % 12;
-        format!(
-            "{}:{:02} {}",
-            if hour == 0 { 12 } else { hour },
-            local.tm_min,
-            if local.tm_hour < 12 { "AM" } else { "PM" }
-        )
-    }
-}
-
 /// `SurfaceModel.publishedAt` for a model built at `now`: UTC epoch
 /// milliseconds. A clock that reads before the Unix epoch gives no time.
 pub fn published_at(now: std::time::SystemTime) -> Option<f64> {
@@ -358,7 +339,7 @@ struct ClockSample {
 impl ClockSample {
     fn now() -> Self {
         Self {
-            label: clock_label(),
+            label: super::clock::clock_label(),
             published_at: published_at(std::time::SystemTime::now()),
         }
     }
