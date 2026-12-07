@@ -84,6 +84,8 @@ in
     # no package recompiles when only the commit changes.
     # `nixos-version --configuration-revision` prints it.
     system.configurationRevision = lib.mkDefault (korri.rev or korri.dirtyRev or null);
+    # Every Korri device sets its clock from the network (owner, 2026-12-06).
+    services.timesyncd.enable = true;
     environment.systemPackages = [ korri.packages.${pkgs.stdenv.hostPlatform.system}.korri ];
     assertions = [
       {

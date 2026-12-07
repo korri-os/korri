@@ -137,6 +137,9 @@ report "korri-product-module-settings" (
   ++ realSettingFailures
   ++ [
     (expectEqual "the reference passes the gate" (check.validate "standalone" standalone) [ ])
+    (expectEqual "the product sets its clock from the network"
+      standalone.config.services.timesyncd.enable
+      true)
     (expectEqual "another kernel series without a reason breaks the pin"
       (kernelPinHolds unpinnedWithoutReason.config)
       [ false ]
