@@ -449,6 +449,9 @@ pub struct HostSessionControl {
     /// One startup-only exact handoff reconstructed from live compositor facts.
     /// Surface host status consumes it into the server's process-local overlay intent.
     recovered_overlay_intent: Arc<Mutex<Option<String>>>,
+    /// korri#670: a launch this korrid reattached to and has not yet put in
+    /// front of the shell that restarted with it.
+    reattached_unplaced: Arc<Mutex<Option<String>>>,
     /// One process-local focus observation for the accepted exact launch.
     /// The journal deliberately contains no historical screen ownership.
     initial_handoff: Arc<Mutex<Option<(String, FirstFrameHandoff)>>>,
@@ -526,6 +529,7 @@ impl HostSessionControl {
             state_owner: Arc::new(Mutex::new(None)),
             seat_lease: Arc::new(Mutex::new(None)),
             recovered_overlay_intent: Arc::new(Mutex::new(None)),
+            reattached_unplaced: Arc::new(Mutex::new(None)),
             initial_handoff: Arc::new(Mutex::new(None)),
             runner_steps: Arc::new(Mutex::new(None)),
             session_changes: tokio::sync::watch::channel(()).0,
@@ -736,7 +740,8 @@ impl HostSessionControl {
         }
         let freeze = matches!(state, ActiveState::Running { .. })
             && self.initial_handoff_for(state) != Some(InitialHandoff::Waiting)
-            && ownership == Some(FocusOwnership::Launch);
+            && ownership == Some(FocusOwnership::Launch)
+            && !self.awaiting_reattached_shell(state);
 
         let timed_out = ownership.is_none()
             && self
@@ -1681,6 +1686,7 @@ impl HostSessionControl {
         // while an exact launch is live or recovery cannot prove absence.
         if !request.overlay && !catalog_idle {
             state.reconcile = false;
+            self.present_reattached_game(&**state);
             return Ok(placed(super::display_placement::surface_rectangles(
                 &displays, None,
             )));
@@ -1802,6 +1808,63 @@ impl HostSessionControl {
                 .expect("placement mutex poisoned") = None;
         }
         Ok(placed(rectangles))
+    }
+
+    /// korri#670: the shell restarts with korrid and maps its window over
+    /// the reattached game. Once that window exists, put the exact game back
+    /// in front with focus, as its first frame did. Until then the shell is
+    /// not frozen, so it can map the window the overlay needs.
+    fn present_reattached_game(&self, state: &ActiveState) {
+        let ActiveState::Running { launch_id, .. } = state else {
+            return;
+        };
+        let mut pending = self
+            .reattached_unplaced
+            .lock()
+            .expect("reattached mutex poisoned");
+        if pending.as_deref() != Some(launch_id.as_str()) {
+            return;
+        }
+        let Some(compositor) = self.compositor.as_ref() else {
+            pending.take();
+            return;
+        };
+        if !self
+            .placement_displays()
+            .is_ok_and(|displays| displays.len() > 1)
+        {
+            pending.take();
+            return;
+        }
+        let Ok(shell_pids) = self.shell_pids() else {
+            return;
+        };
+        let mapped = compositor
+            .tree()
+            .is_ok_and(|tree| super::compositor_focus::shell_window(&tree, &shell_pids).is_ok());
+        if !mapped {
+            return;
+        }
+        let started = Instant::now();
+        let result = self
+            .backend
+            .window_pids(launch_id)
+            .map_err(|error| error.message)
+            .and_then(|pids| self.ensure_display_placement(launch_id, true, &pids, &shell_pids));
+        if matches!(result, Ok(Some(_))) {
+            pending.take();
+        }
+        eprintln!(
+            "korrid: RecoverSession presented launch {launch_id} again in {} ms: {result:?}",
+            started.elapsed().as_millis()
+        );
+    }
+
+    /// The reattached launch still waits for the restarted shell's window.
+    fn awaiting_reattached_shell(&self, state: &ActiveState) -> bool {
+        matches!(state, ActiveState::Running { launch_id, .. }
+            if self.reattached_unplaced.lock().expect("reattached mutex poisoned").as_deref()
+                == Some(launch_id.as_str()))
     }
 
     /// Restore the exact launch's fullscreen/opacity recipe on failed Leave.
@@ -3267,6 +3330,9 @@ impl HostSessionControl {
     ) -> T {
         self.refresh_native_state_locked(&mut state);
         state.reconcile = false;
+        if inspect_focus {
+            self.present_reattached_game(&state);
+        }
         let ownership = if inspect_focus && !self.input_seats.is_fenced() {
             match &*state {
                 ActiveState::Running { launch_id, .. }
@@ -4592,6 +4658,14 @@ impl HostSessionControl {
         let started = Instant::now();
         let recovered = self.recover_observed();
         let elapsed = started.elapsed().as_millis();
+        if let ActiveState::Running { launch_id, .. } | ActiveState::FocusFailed { launch_id, .. } =
+            &recovered
+        {
+            *self
+                .reattached_unplaced
+                .lock()
+                .expect("reattached mutex poisoned") = Some(launch_id.clone());
+        }
         match &recovered {
             ActiveState::Running { launch_id, game_id }
             | ActiveState::Frozen { launch_id, game_id }
