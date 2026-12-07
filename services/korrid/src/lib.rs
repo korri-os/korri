@@ -4320,10 +4320,18 @@ async fn dispatch(
                 ),
                 (ServerMode::Host(host), RpcSurface::Lan)
                 | (ServerMode::Host(host), RpcSurface::LocalControl) => {
+                    // korri#670: this device's own shell and the person's
+                    // CLI may end without naming the launch; korrid selects
+                    // the session it tracks or recovery left blocked.
+                    // Remote callers still name the exact launch.
                     if request.expected_launch_id.is_none()
-                        && state.rpc_surface == RpcSurface::LocalControl
+                        && (state.rpc_surface == RpcSurface::LocalControl
+                            || matches!(
+                                authorization,
+                                authorization::AuthorizationContext::LocalCli
+                            ))
                     {
-                        let result = host.resolve_ended_session().await;
+                        let result = host.end_local_session().await;
                         let resolved_id = match &result {
                             Ok(host::control::HostSessionStop::Completed { launch_id }) => {
                                 Some(launch_id.clone())
@@ -10256,7 +10264,7 @@ command = ["game-one"]
     }
 
     #[tokio::test]
-    async fn local_end_resolves_only_failed_or_absent_blocked_journal_units() {
+    async fn local_end_resolves_blocked_journal_units_and_ends_a_reattached_one() {
         for (failed, exact) in [(false, false), (true, false), (false, true), (true, true)] {
             let root = tempfile::tempdir().unwrap();
             let config = root.path().join("host.toml");
@@ -10315,13 +10323,12 @@ command = ["game-one"]
                     .unwrap()
                     .contains("absence cannot be proven"));
                 backend.set_state_unavailable(false);
-                let live_refused =
+                // korri#670: once systemd answers again, korrid reattaches
+                // and a local end without an id ends that exact launch.
+                let ended =
                     rpc_body(local.clone(), r#"{"_tag":"app.session.end","payload":{}}"#).await;
-                assert_eq!(
-                    live_refused["outcome"]["payload"]["code"],
-                    "HostRecoveryBlocked"
-                );
-                backend.complete_live();
+                assert_eq!(ended["outcome"]["payload"]["phase"], "ended", "{ended}");
+                continue;
             }
             let request = serde_json::json!({
                 "_tag": "app.session.end",
@@ -10330,6 +10337,48 @@ command = ["game-one"]
             let ended = rpc_body(local, &request.to_string()).await;
             assert_eq!(ended["outcome"]["payload"]["phase"], "ended", "{ended}");
         }
+    }
+
+    /// korri#670: `korri end` with no id reaches korrid through the
+    /// person's CLI socket. It ends the tracked launch; a peer still names it.
+    #[tokio::test]
+    async fn the_local_cli_ends_the_tracked_session_without_naming_it() {
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join("host.toml");
+        std::fs::write(&config, "label = \"zao\"\n[[games]]\nid = \"one\"\ntitle = \"One\"\ncommand = [\"game-one\"]\n").unwrap();
+        let backend = Arc::new(host::control::InMemoryLaunchUnitBackend::default());
+        let runtime = host::HostRuntime::from_paths_with_backend(
+            &config,
+            None,
+            root.path().join("private"),
+            backend,
+        );
+        runtime.claim_save_owner();
+        let (lan, _) = app_states(runtime);
+        let prepared = dispatch(
+            &lan,
+            &authorization::AuthorizationContext::LocalCli,
+            serde_json::from_str(r#"{"_tag":"app.session.prepare","payload":{"gameId":"one"}}"#)
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+        let prepared = serde_json::to_value(prepared).unwrap();
+        assert!(prepared["outcome"]["payload"]["session"]["launchId"].is_string(), "{prepared}");
+        let end: RpcRequest =
+            serde_json::from_str(r#"{"_tag":"app.session.end","payload":{}}"#).unwrap();
+        let ended = dispatch(&lan, &authorization::AuthorizationContext::LocalCli, end)
+            .await
+            .unwrap();
+        let ended = serde_json::to_value(ended).unwrap();
+        assert_eq!(ended["outcome"]["payload"]["phase"], "ended", "{ended}");
+        let status: RpcRequest =
+            serde_json::from_str(r#"{"_tag":"app.session.status","payload":{}}"#).unwrap();
+        let status = dispatch(&lan, &authorization::AuthorizationContext::LocalCli, status)
+            .await
+            .unwrap();
+        let status = serde_json::to_value(status).unwrap();
+        assert!(status["outcome"]["payload"]["active"].is_null(), "{status}");
     }
 
     #[tokio::test]
@@ -10403,15 +10452,6 @@ command = ["game-two"]
             first
         );
 
-        let missing_identity = unix_rpc_body(
-            socket_path.clone(),
-            r#"{"_tag":"app.session.end","payload":{}}"#,
-        )
-        .await;
-        assert_eq!(
-            missing_identity["outcome"]["payload"]["code"],
-            "ExpectedLaunchIdRequired"
-        );
         let stale = unix_rpc_body(
             socket_path.clone(),
             r#"{"_tag":"app.session.end","payload":{"expectedLaunchId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}"#,
@@ -10419,16 +10459,14 @@ command = ["game-two"]
         .await;
         assert_eq!(stale["outcome"]["payload"]["code"], "StaleLaunchIdentity");
 
+        // korri#670: the device's own control socket may end the session it
+        // tracks without naming it; the LAN refusal above still stands.
         let stopped = unix_rpc_body(
             socket_path.clone(),
-            &serde_json::json!({
-                "_tag": "app.session.end",
-                "payload": { "expectedLaunchId": first }
-            })
-            .to_string(),
+            r#"{"_tag":"app.session.end","payload":{}}"#,
         )
         .await;
-        assert_eq!(stopped["outcome"]["payload"]["phase"], "ended");
+        assert_eq!(stopped["outcome"]["payload"]["phase"], "ended", "{stopped}");
         let replacement = tcp_rpc_body(
             tcp_address,
             r#"{"_tag":"app.session.prepare","payload":{"gameId":"two"}}"#,

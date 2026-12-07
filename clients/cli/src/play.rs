@@ -302,6 +302,8 @@ fn control(context: &Context, action: &str) -> Result<Output, CliError> {
         let human = match &response {
             RpcResponse::SessionEnd(SessionEndOutcome::Ok(result)) if matches!(result.phase, SessionEndPhase::Ended) =>
                 "Cleared the failed or blocked host session. See journalctl -u korrid for the exact launch ID.".into(),
+            RpcResponse::SessionEnd(SessionEndOutcome::Ok(result)) if matches!(result.phase, SessionEndPhase::Pending) =>
+                "Ending the blocked host session. Run korri status to see when it ended.".into(),
             _ => match output::failure(&response) {
                 Some(failure) => format!("Host session not cleared: {}: {}", output::text(&failure.code), output::text(&failure.message)),
                 None => output::unknown("Host session end", &response),

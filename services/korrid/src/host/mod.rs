@@ -2038,9 +2038,9 @@ impl HostRuntime {
         .map_err(host_worker_failure)?
     }
 
-    pub(crate) async fn resolve_ended_session(&self) -> Result<HostSessionStop, RpcFailure> {
+    pub(crate) async fn end_local_session(&self) -> Result<HostSessionStop, RpcFailure> {
         let runtime = self.clone();
-        tokio::task::spawn_blocking(move || runtime.control()?.resolve_ended_session())
+        tokio::task::spawn_blocking(move || runtime.control()?.end_local_session())
             .await
             .map_err(host_worker_failure)?
     }

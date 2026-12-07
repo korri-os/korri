@@ -2196,25 +2196,22 @@ impl HostSessionControl {
             _ => Ok(None),
         }
     }
+    /// korrid is stopping: a deploy, an update, a restart or a crash
+    /// handler. The game keeps running. Its journal stays, and the next
+    /// korrid reattaches to the same launch (korri#670). A system poweroff
+    /// ends the unit itself; the next start then completes the journal with
+    /// an interrupted save capture.
     pub(crate) fn shutdown(&self) -> Result<(), String> {
         self.shutting_down
             .store(true, std::sync::atomic::Ordering::SeqCst);
-        let id = {
-            let _guard = self.lock_state();
-            read_active(&self.identity_root)?.map(|r| r.launch_id().to_owned())
-        };
-        if let Some(id) = id {
-            self.status();
-            self.stop(&id);
-            for _ in 0..100 {
-                self.status();
-                if read_active(&self.identity_root)?.is_none() {
-                    return Ok(());
-                }
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
-            return Err(
-                "game did not exit during shutdown; interrupted snapshot remains pending".into(),
+        // Wait for an in-flight transition, then change nothing.
+        let mut state = self.lock_state_named("shutdown");
+        state.reconcile = false;
+        if let Some(record) = read_active(&self.identity_root)? {
+            eprintln!(
+                "korrid: shutdown leaves launch {} ({}) running; the next korrid reattaches to it",
+                record.launch_id(),
+                record.game_id()
             );
         }
         Ok(())
@@ -4135,12 +4132,49 @@ impl HostSessionControl {
     /// Local administration without a supplied ID can only retire a failed or
     /// blocked exact identity. It never selects a live or starting session.
     /// A different dead failure may replace the observation; log the chosen ID.
+    #[cfg(test)]
     pub(crate) fn resolve_ended_session(&self) -> Result<HostSessionStop, RpcFailure> {
         let mut state = self.lock_state();
-        self.resolve_ended_locked(&mut state)
+        self.resolve_ended_locked(&mut state, false)
     }
 
-    fn resolve_ended_locked(&self, state: &mut ActiveState) -> Result<HostSessionStop, RpcFailure> {
+    /// `korri end` with no launch id, from this device's own CLI or shell
+    /// (korri#670). It ends the session korrid tracks, reattached or not,
+    /// with the normal end and save capture. A session recovery left
+    /// blocked is ended by its journaled id: a live unit is stopped first.
+    /// Remote callers still name the exact launch.
+    pub(crate) fn end_local_session(&self) -> Result<HostSessionStop, RpcFailure> {
+        let tracked = {
+            let mut state = self.lock_state();
+            self.refresh_native_state_locked(&mut state);
+            match &*state {
+                ActiveState::Running { launch_id, .. }
+                | ActiveState::Frozen { launch_id, .. }
+                | ActiveState::FocusFailed { launch_id, .. } => launch_id.clone(),
+                ActiveState::Stopping { launch_id, .. } => {
+                    return Ok(HostSessionStop::AlreadyStopping {
+                        launch_id: launch_id.clone(),
+                    })
+                }
+                ActiveState::NoActive | ActiveState::Completed { .. } => {
+                    return Ok(HostSessionStop::NoActive)
+                }
+                ActiveState::Failed { .. }
+                | ActiveState::RecoveryPending
+                | ActiveState::RecoveryBlocked => {
+                    return self.resolve_ended_locked(&mut state, true);
+                }
+            }
+        };
+        eprintln!("korrid: local end selected launch {tracked}");
+        Ok(self.stop(&tracked))
+    }
+
+    fn resolve_ended_locked(
+        &self,
+        state: &mut ActiveState,
+        stop_live: bool,
+    ) -> Result<HostSessionStop, RpcFailure> {
         let recovering = matches!(
             &*state,
             ActiveState::RecoveryPending | ActiveState::RecoveryBlocked
@@ -4166,6 +4200,33 @@ impl HostSessionControl {
         }
         match self.backend.state(&launch_id) {
             Ok(LaunchUnitState::Completed) => {}
+            // The person asked to end the journaled launch korrid could not
+            // reattach to. Stop it; completion and save capture follow.
+            Ok(
+                LaunchUnitState::Running
+                | LaunchUnitState::Frozen
+                | LaunchUnitState::FreezerTransition
+                | LaunchUnitState::Stopping,
+            ) if stop_live && recovering => {
+                eprintln!("korrid: local end stops unreattached launch {launch_id}");
+                self.mark_hook_result(super::hooks::SessionResult::Stopped)
+                    .map_err(|_| self.recovery_failure())?;
+                self.backend.stop(&launch_id).map_err(|error| {
+                    failure(
+                        "HostRecoveryBlocked",
+                        format!("host launch {launch_id} could not be stopped: {}", error.message),
+                    )
+                })?;
+                match self.backend.state(&launch_id) {
+                    Ok(LaunchUnitState::Completed) => {}
+                    Err(error) if error.kind == LaunchUnitErrorKind::UnitFailed => {
+                        self.clear_failed_unit(&launch_id).map_err(|_| refuse())?;
+                    }
+                    // systemd finishes the stop job; the next status read
+                    // observes completion and captures the saves.
+                    _ => return Ok(HostSessionStop::AlreadyStopping { launch_id }),
+                }
+            }
             Err(error) if error.kind == LaunchUnitErrorKind::UnitFailed => {
                 self.mark_hook_result(super::hooks::SessionResult::Failed)
                     .map_err(|_| self.recovery_failure())?;
@@ -4213,7 +4274,7 @@ impl HostSessionControl {
                         });
                     }
                     return observe(
-                        self.resolve_ended_locked(&mut state)
+                        self.resolve_ended_locked(&mut state, false)
                             .unwrap_or(HostSessionStop::RecoveryBlocked),
                     );
                 }
@@ -4266,7 +4327,7 @@ impl HostSessionControl {
                 }),
                 ActiveState::Failed { launch_id, .. } if launch_id == expected_launch_id => {
                     return observe(
-                        self.resolve_ended_locked(&mut state)
+                        self.resolve_ended_locked(&mut state, false)
                             .unwrap_or(HostSessionStop::RecoveryBlocked),
                     );
                 }
@@ -4525,9 +4586,60 @@ impl HostSessionControl {
     /// A record whose unit already completed is logged once here, with the
     /// observation time as the play's end.
     fn recover(&self) -> ActiveState {
+        let started = Instant::now();
+        let recovered = self.recover_observed();
+        let elapsed = started.elapsed().as_millis();
+        match &recovered {
+            ActiveState::Running { launch_id, game_id }
+            | ActiveState::Frozen { launch_id, game_id }
+            | ActiveState::FocusFailed { launch_id, game_id }
+            | ActiveState::Stopping { launch_id, game_id } => eprintln!(
+                "korrid: RecoverSession reattached launch {launch_id} ({}) as {:?} in {elapsed} ms",
+                game_id.as_deref().unwrap_or("unknown game"),
+                status_from_state(&recovered)
+            ),
+            ActiveState::RecoveryPending | ActiveState::RecoveryBlocked => {
+                if elapsed >= SLOW_RECOVERY_MS {
+                    eprintln!("korrid: RecoverSession unresolved after {elapsed} ms");
+                }
+            }
+            _ if elapsed >= SLOW_RECOVERY_MS => {
+                eprintln!("korrid: RecoverSession took {elapsed} ms");
+            }
+            _ => {}
+        }
+        recovered
+    }
+
+    /// Stops each live game unit that is not the journaled launch. Only
+    /// korrid starts `korri-game-<id>` units, and it journals each one
+    /// before its unit starts, so a live unit without a journal entry was
+    /// orphaned by an earlier korrid. It never becomes a session nobody
+    /// owns (korri#670). Its saves were never journaled, so nothing is
+    /// captured for it.
+    fn end_orphans(&self, live: &[String], owned: Option<&str>) -> Result<(), ()> {
+        let mut result = Ok(());
+        for orphan in live.iter().filter(|id| Some(id.as_str()) != owned) {
+            match self.backend.stop(orphan) {
+                Ok(()) => eprintln!(
+                    "korrid: RecoverSession ended launch {orphan}: it has no journal entry, so korrid cannot reattach to it"
+                ),
+                Err(error) => {
+                    eprintln!(
+                        "korrid: RecoverSession cannot end orphaned launch {orphan}: {}",
+                        error.message
+                    );
+                    result = Err(());
+                }
+            }
+        }
+        result
+    }
+
+    fn recover_observed(&self) -> ActiveState {
         let backend = self.backend.as_ref();
         let identity_root = &self.identity_root;
-        let live = match backend.live_launch_ids() {
+        let mut live = match backend.live_launch_ids() {
             Ok(live) => live,
             Err(error) => return self.recovery_pending(error),
         };
@@ -4537,6 +4649,20 @@ impl HostSessionControl {
             && clear_crash_temporary_active(identity_root).unwrap_or(false)
         {
             persisted = read_active(identity_root);
+        }
+        // A readable journal names the one launch korrid owns. An unreadable
+        // one names none, so its units stay protected below.
+        if let Ok(record) = &persisted {
+            let owned = match record {
+                Some(record @ ActiveSession::Running { .. }) => Some(record.launch_id()),
+                _ => None,
+            };
+            if live.iter().any(|id| Some(id.as_str()) != owned) {
+                if self.end_orphans(&live, owned).is_err() {
+                    return ActiveState::RecoveryBlocked;
+                }
+                live.retain(|id| Some(id.as_str()) == owned);
+            }
         }
         match persisted {
             Ok(None) if live.is_empty() => ActiveState::NoActive,
@@ -4616,6 +4742,9 @@ impl HostSessionControl {
         }
     }
 }
+
+/// A session recovery step slower than this is logged with its time.
+const SLOW_RECOVERY_MS: u128 = 250;
 
 fn failure(code: &str, message: impl Into<String>) -> RpcFailure {
     RpcFailure::new(code, message)
@@ -7155,7 +7284,7 @@ printf '[{{"success":true}}]'
     }
 
     #[test]
-    fn missing_tampered_and_ambiguous_recovery_preserve_units_and_block_mutation() {
+    fn orphaned_units_end_and_tampered_or_ambiguous_recovery_preserves_units() {
         let cases = ["missing", "tampered", "multiple"];
         for case in cases {
             let root = tempfile::tempdir().unwrap();
@@ -7188,6 +7317,13 @@ printf '[{{"success":true}}]'
                 }
             }
             let control = control(root.path(), backend.clone());
+            if case == "missing" {
+                // korri#670: only korrid starts game units, and it journals
+                // each first. A live one without a journal is an orphan.
+                assert_eq!(control.status(), HostSessionStatus::NoActive);
+                assert_eq!(backend.state(a).unwrap(), LaunchUnitState::Completed);
+                continue;
+            }
             assert_eq!(control.status(), HostSessionStatus::RecoveryBlocked);
             assert_eq!(
                 control
@@ -8659,6 +8795,49 @@ printf '[{{"success":true}}]'
         receiver.join().unwrap();
     }
 
+    /// korri#670: a journaled game korrid could not reattach to (here, the
+    /// input receiver lost its reservations) is ended by `korri end`
+    /// without an id. It never stays running without an owner.
+    #[test]
+    fn local_end_stops_a_blocked_live_session_by_its_journal() {
+        use super::super::{input_coordination::test_support, input_seat::UnixInputSeatManager};
+        let root = tempfile::tempdir().unwrap();
+        let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        persist_test_record(root.path(), id);
+        let backend = Arc::new(DeterministicBackend::default());
+        backend.insert(id, LaunchUnitState::Running);
+        let lost = Arc::new(AtomicBool::new(true));
+        let receiver_lost = lost.clone();
+        let (coordinator, receiver) = test_support::coordinator(move |request| {
+            let mut reply = test_support::reply();
+            reply.recovery_required = receiver_lost.load(Ordering::SeqCst);
+            if let korri_input_contract::SeatRequest::ApplyCount { count } = request {
+                reply.count = count;
+            }
+            reply
+        });
+        let manager = Arc::new(UnixInputSeatManager::new(
+            "must-not-open".into(),
+            Ok(coordinator.clone()),
+        ));
+        let control =
+            HostSessionControl::with_input_seats(root.path(), backend.clone(), manager.clone());
+        assert!(control.initialize_input(6).is_err());
+        assert_eq!(control.status(), HostSessionStatus::RecoveryBlocked);
+        lost.store(false, Ordering::SeqCst);
+        let ended = control.end_local_session().unwrap();
+        assert!(
+            matches!(&ended, HostSessionStop::Completed { launch_id } if launch_id == id),
+            "{ended:?}"
+        );
+        assert_eq!(backend.state(id).unwrap(), LaunchUnitState::Completed);
+        assert_eq!(control.status(), HostSessionStatus::NoActive);
+        drop(control);
+        drop(manager);
+        drop(coordinator);
+        receiver.join().unwrap();
+    }
+
     #[tokio::test]
     async fn terminal_control_loss_thaws_only_shell_and_keeps_native_and_launches_fenced() {
         use super::super::{input_coordination::test_support, input_seat::UnixInputSeatManager};
@@ -9729,7 +9908,12 @@ printf '[{{"success":true}}]'
         let blocked_root = tempfile::tempdir().unwrap();
         let blocked_backend = Arc::new(DeterministicBackend::default());
         blocked_backend.insert(stale, LaunchUnitState::Running);
-        blocked_backend.insert("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", LaunchUnitState::Running);
+        // An unreadable journal names no owner, so recovery stays blocked.
+        let journal = blocked_root.path().join("host-session");
+        fs::create_dir(&journal).unwrap();
+        fs::set_permissions(&journal, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::write(journal.join(ACTIVE_FILE), "bad").unwrap();
+        fs::set_permissions(journal.join(ACTIVE_FILE), fs::Permissions::from_mode(0o600)).unwrap();
         let blocked = control(blocked_root.path(), blocked_backend.clone());
         assert_eq!(
             blocked.freeze(stale),
@@ -10442,7 +10626,7 @@ printf '[{{"success":true}}]'
     }
 
     #[test]
-    fn ambiguous_recovery_does_not_create_input_seats() {
+    fn orphan_recovery_does_not_create_input_seats() {
         let root = tempfile::tempdir().unwrap();
         let backend = Arc::new(DeterministicBackend::default());
         backend.insert("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", LaunchUnitState::Running);
@@ -10451,9 +10635,13 @@ printf '[{{"success":true}}]'
             starts: AtomicUsize::new(0),
             alive: Arc::new(AtomicBool::new(true)),
         });
-        let control = HostSessionControl::with_input_seats(root.path(), backend, manager.clone());
+        let control =
+            HostSessionControl::with_input_seats(root.path(), backend.clone(), manager.clone());
         assert_eq!(manager.starts.load(Ordering::SeqCst), 0);
-        assert_eq!(control.status(), HostSessionStatus::RecoveryBlocked);
+        // korri#670: neither unit is journaled, so both are orphans korrid
+        // ends; it never adopts one or creates seats for it.
+        assert_eq!(control.status(), HostSessionStatus::NoActive);
+        assert_eq!(backend.state.lock().unwrap().stopped.len(), 2);
         assert_eq!(manager.starts.load(Ordering::SeqCst), 0);
     }
 
@@ -10770,7 +10958,10 @@ printf '[{{"success":true}}]'
     }
 
     #[test]
-    fn korrid_shutdown_stops_a_frozen_game_and_captures_an_interrupted_snapshot() {
+    fn korrid_restart_reattaches_the_running_game_and_a_local_end_captures_its_saves() {
+        // korri#670: a deploy restarted korrid under a running game four
+        // times on the Thor. The game keeps running, the next korrid
+        // reattaches to the same launch, and `korri end` ends it normally.
         use crate::saves::{store::NativeSaveStore, SaveRepository};
         let root = tempfile::tempdir().unwrap();
         let save_root = root.path().join("game");
@@ -10787,22 +10978,75 @@ printf '[{{"success":true}}]'
             handoff.to_string(),
         ];
         let backend = Arc::new(DeterministicBackend::default());
+        let compositor = Arc::new(RecordingCompositor::default());
         let clock = TestClock::at(1_700_000_000);
-        let control = control_with_clock(root.path(), backend.clone(), clock.clone());
+        let control = control_with_clock(root.path(), backend.clone(), clock.clone())
+            .with_boot_id(super::super::hooks::TEST_BOOT_ID)
+            .with_compositor(compositor.clone());
         let started = control
             .prepare("gba/wario", Some(PERSON), Ok(&command), &BTreeMap::new())
             .unwrap();
+        let id = started.launch_id;
+        backend.set_pids(&id, &[9100]);
+        *compositor.tree.lock().unwrap() = compositor_tree_with_focus(9100, 3);
         fs::write(folder.join("game.srm"), b"progress").unwrap();
+
+        control.shutdown().unwrap();
+        drop(control);
+        assert_eq!(backend.state(&id).unwrap(), LaunchUnitState::Running);
+        assert!(backend.state.lock().unwrap().stopped.is_empty());
         let store = NativeSaveStore::new(root.path());
         assert!(store.records(PERSON, "gba/wario").unwrap().is_empty());
-        control.freeze(&started.launch_id);
-        assert!(store.records(PERSON, "gba/wario").unwrap().is_empty());
+
         clock.advance(30);
-        control.shutdown().unwrap();
+        let restarted = control_with_clock(root.path(), backend.clone(), clock.clone())
+            .with_boot_id(super::super::hooks::TEST_BOOT_ID)
+            .with_compositor(compositor);
+        let answered = Instant::now();
+        assert_eq!(
+            restarted.status(),
+            HostSessionStatus::Running {
+                launch_id: id.clone(),
+                game_id: Some("gba/wario".into()),
+            }
+        );
+        assert!(answered.elapsed() < Duration::from_millis(SLOW_RECOVERY_MS as u64));
+        assert!(restarted.save_in_use(PERSON, "gba/wario").unwrap().is_some());
+        assert_eq!(
+            restarted.end_local_session().unwrap(),
+            HostSessionStop::Completed {
+                launch_id: id.clone()
+            }
+        );
+        assert_eq!(backend.state(&id).unwrap(), LaunchUnitState::Completed);
         let records = store.records(PERSON, "gba/wario").unwrap();
         assert_eq!(records.len(), 1);
-        assert!(records[0].interrupted);
+        assert!(!records[0].interrupted);
         assert_eq!(records[0].duration_seconds, 30);
+        assert_eq!(restarted.end_local_session().unwrap(), HostSessionStop::NoActive);
+    }
+
+    #[test]
+    fn restart_ends_a_game_unit_without_a_journal_and_keeps_the_journaled_one() {
+        let root = tempfile::tempdir().unwrap();
+        let backend = Arc::new(DeterministicBackend::default());
+        let first = control(root.path(), backend.clone());
+        let owned = prepare(&first, "one").launch_id;
+        drop(first);
+        let orphan = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        backend.insert(orphan, LaunchUnitState::Running);
+
+        let restarted = control(root.path(), backend.clone());
+        assert!(matches!(
+            restarted.status(),
+            HostSessionStatus::FocusFailed { launch_id, .. } if launch_id == owned
+        ));
+        assert_eq!(backend.state(orphan).unwrap(), LaunchUnitState::Completed);
+        assert_eq!(backend.state(&owned).unwrap(), LaunchUnitState::Running);
+        assert_eq!(
+            backend.state.lock().unwrap().stopped,
+            vec![orphan.to_owned()]
+        );
     }
 
     #[test]

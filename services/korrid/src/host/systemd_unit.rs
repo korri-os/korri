@@ -2,6 +2,9 @@
 mod game_audio;
 #[path = "viewer_units.rs"]
 mod viewer_units;
+#[cfg(test)]
+#[path = "systemd_unit_live_tests.rs"]
+mod live_unit_tests;
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::{self, Read},
@@ -19,6 +22,8 @@ use std::sync::Mutex;
 
 const UNIT_PREFIX: &str = "korri-game-";
 const UNIT_SUFFIX: &str = ".service";
+/// `korri-game-audio-<launch>.service` names the audio unit of a launch.
+const AUDIO_UNIT_INFIX: &str = "audio-";
 const DEFAULT_HELPER_TIMEOUT: Duration = Duration::from_secs(10);
 const HELPER_POLL_INTERVAL: Duration = Duration::from_millis(5);
 const MAX_HELPER_OUTPUT_BYTES: u64 = 64 * 1024;
@@ -3210,6 +3215,13 @@ impl LaunchUnitBackend for SystemdLaunchUnitBackend {
             else {
                 continue;
             };
+            // A launch's audio unit shares the game prefix
+            // (`game_audio.rs`). It belongs to the launch it names and is
+            // not a second game (korri#670).
+            if let Some(launch) = id.strip_prefix(AUDIO_UNIT_INFIX) {
+                validate_launch_id(launch)?;
+                continue;
+            }
             validate_launch_id(id)?;
             ids.push(id.to_owned());
         }
