@@ -213,8 +213,13 @@ else
   key=$(cat flake.nix flake.lock services/korrid/devshell.nix services/korrid/proseql-source.nix | sha256sum | cut -c1-16)
 fi
 # shell-dev-device --builder aka shares the cross devshell's environment file.
-env_dir="$root/.cache/$( ((cross)) && echo cross-aarch64 || echo korrid-dev-device)"
-env_file="$env_dir/$shell-$key.sh"
+if ((cross)); then
+  env_dir="$root/.cache/cross-aarch64"
+  env_file="$env_dir/cross-aarch64-$key.sh"
+else
+  env_dir="$root/.cache/korrid-dev-device"
+  env_file="$env_dir/devshell-$key.sh"
+fi
 mkdir -p "$env_dir"
 if [[ ! -s "$env_file" ]]; then
   echo "evaluating the $shell devshell ($key)"
