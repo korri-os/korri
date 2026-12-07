@@ -621,11 +621,11 @@ export function whereOf(game: Game): string | undefined {
 }
 
 /** The facts of a game, in the order they are said. */
-export function factsOf(game: Game, publishedAt: number | undefined, sentence = false): FactView[] {
+export function factsOf(game: Game, publishedAt: number | undefined): FactView[] {
   const facts: FactView[] = []
   if (game.resumable === true) facts.push({ icon: "resume", text: "Ready to resume", strong: true })
-  const when = ago(game.lastPlayedAt, publishedAt)
-  facts.push({ icon: "clock", text: sentence && game.lastPlayedAt !== undefined ? `Played ${publishedAt === undefined ? when : when.charAt(0).toLowerCase() + when.slice(1)}` : when, strong: false })
+  // Short, one unit each (owner, 2026-12-07): "12M ago" by the clock, "22H" by the watch.
+  facts.push({ icon: "clock", text: ago(game.lastPlayedAt, publishedAt), strong: false })
   const time = playtime(game.totalPlaytimeSeconds)
   if (time !== undefined) facts.push({ icon: "watch", text: time, strong: false })
   const where = whereOf(game)

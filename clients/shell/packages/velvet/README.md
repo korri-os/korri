@@ -245,7 +245,12 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   from the detail's buttons reaches it. The menu button opens it from
   anywhere. It is a sheet of the Floor's, opened from the Stage too.
 - "Now" is `model.publishedAt`. It can be a minute behind, so a session that
-  ended after it is "Just now". Without it a fact is a date and the row's first
+  ended after it is "Now". A game's two time facts are short, in one unit,
+  the largest whole one, rounded down (owner, 2026-12-07; `span` in
+  `src/phrases.ts`): last played "12M ago", "3H ago", "1D ago", "2W ago",
+  "4MO ago", "1Y ago" ("Now" under a minute); time played "12M", "22H",
+  "6D", "3W" ("<1M" under a minute). M is minutes, MO months, W weeks (7
+  days), a month 30 days, a year 365 days. Without `publishedAt` a fact is a date and the row's first
   game is the last game played. Dates are read in UTC (`getUTC*` only; a surface has
   no zone), and a save says how long ago it was made ("3 h 20 min ago"),
   never a clock time. `test/phrases.test.ts` runs the words under four `TZ`

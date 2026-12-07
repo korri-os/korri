@@ -57,11 +57,11 @@ describe("home opens on the Stage", () => {
   test("a clock that is behind never gives a negative time", () => {
     const base = model("home")
     const run = new Play({ ...base, publishedAt: base.publishedAt - 3 * 3_600_000 })
-    expect(facts(run)).toMatch(/just now/i)
+    expect(facts(run)).toContain('"text":"Now"')
   })
   test("the pick's facts are all on the detail: resume, when, how long, where, and the system", () => {
     const run = new Play(model("home"))
-    for (const words of ["Ready to resume", "Played 2 hours ago", "61 h 19 min", "This device"]) expect(facts(run)).toContain(words)
+    for (const words of ["Ready to resume", "2H ago", "2D", "This device"]) expect(facts(run)).toContain(words)
     expect(run.view.detail.badge).toBe("PC")
   })
 })

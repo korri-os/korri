@@ -105,7 +105,7 @@ const one = (component: string, props: string) => `${component} { ${props} }`
   add("atoms", "VelvetGlide", [{ name: "Resting", body: `Rectangle { ${centre("parent.width * 0.3", "parent.height * 0.3")} background: Tokens.light-10; VelvetGlide { pitch: Tokens.screen.tile-h * Tokens.unit; last: 4; at: 1; } }` }])
   add("atoms", "VelvetTap", [{ name: "Target", body: `Rectangle { ${centre("parent.width * 0.3", "parent.height * 0.3")} background: Tokens.light-10; VelvetTap { width: parent.width; height: parent.height; target: "play"; } }` }])
   add("atoms", "VelvetWords", [
-    { name: "Fact", body: one("VelvetWords", `x: Tokens.screen.pad-x * ${U}; y: parent.height / 2; text: "Played 2 hours ago";`) },
+    { name: "Fact", body: one("VelvetWords", `x: Tokens.screen.pad-x * ${U}; y: parent.height / 2; text: "2H ago";`) },
     { name: "Strong", body: one("VelvetWords", `x: Tokens.screen.pad-x * ${U}; y: parent.height / 2; text: "Ready to resume"; strong: true; ink: Tokens.house-light;`) },
     { name: "Wraps", body: one("VelvetWords", `x: Tokens.screen.pad-x * ${U}; y: parent.height * 0.3; width: parent.width - 2 * self.x; text: "Bring your first games in through a plugin. Once you play, the game you come back to waits for you right here."; wraps: true; size: Tokens.screen.body * ${U};`) },
   ])

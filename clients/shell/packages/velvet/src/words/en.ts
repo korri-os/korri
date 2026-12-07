@@ -8,7 +8,7 @@
  * "that device" (or the sentence's own words for it), never as a gap.
  */
 import type { SurfaceAttempt, SurfaceFailure, SurfaceSaveWarning, SurfaceSessionEnd } from "../../../../../../contracts/generated/surface"
-import { ago, bytes } from "../phrases"
+import { agoInWords, bytes } from "../phrases"
 import type { Words } from "./language"
 
 /** What a value no `case` took gets: tsc proves it unreachable, run time may not. */
@@ -204,9 +204,8 @@ function inUseOn(devices: readonly (string | undefined)[]): string {
 
 function inUse(since: number, publishedAt: number | undefined): string {
   const keep = "If you play here too, Korri asks which save to keep."
-  const when = ago(since, publishedAt)
-  // "Yesterday", "2 hours ago", "Just now" inside the sentence; a date keeps its case.
-  return `It's been open there since ${when.charAt(0).toLowerCase()}${when.slice(1)}. ${keep}`
+  // "yesterday", "2 hours ago", "just now": a sentence, not a game's short facts (`ago`).
+  return `It's been open there since ${agoInWords(since, publishedAt)}. ${keep}`
 }
 
 export const en: Words = {

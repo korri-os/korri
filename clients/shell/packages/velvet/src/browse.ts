@@ -821,7 +821,7 @@ export function detailView(asked: Pictures, state: State, model: Model, plan: Pl
     ...(game.activeProfile === undefined ? [] : [{ icon: "sliders", text: `Profile: ${game.activeProfile}`, strong: false }]),
     ...(savesWords(game) === undefined ? [] : [{ icon: "save", text: savesWords(game)!, strong: false }]),
   ]
-  const facts = [...factsOf(game, model.publishedAt, true), ...extra]
+  const facts = [...factsOf(game, model.publishedAt), ...extra]
   // The detail page's facts stand in the strip at the window's foot (`strip`), on one line
   // with the button hints (src/hints.ts): the hints' room first; the facts give way from
   // the end, then the badge with them.

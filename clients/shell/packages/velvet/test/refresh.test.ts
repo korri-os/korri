@@ -101,7 +101,7 @@ describe("play facts published after the lists loaded", () => {
     const later = model.publishedAt + 30 * MINUTE
     run.swap({ ...withGames(model, game => (game.id === "sand-king" ? { ...game, lastPlayedAt: later - MINUTE, playCount: game.playCount + 1 } : game)), publishedAt: later })
     expect(run.view.detail.mark.key).toBe("sand-king")
-    expect(JSON.stringify(run.view.detail.facts)).toMatch(/a minute ago/i)
+    expect(JSON.stringify(run.view.detail.facts)).toContain("1M ago")
   })
 
   test("a download that starts and moves shows in the detail", () => {

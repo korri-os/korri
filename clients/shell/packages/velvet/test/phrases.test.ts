@@ -1,45 +1,80 @@
 /**
  * Velvet's words about time. "Now" is the model's `publishedAt`, which can be
  * a minute behind and comes from a device clock that can be wrong: a session
- * that ended "after" it is "Just now", never a negative time. Without a
+ * that ended "after" it is "Now", never a negative time. Without a
  * `publishedAt` the fact is a date, and nothing is "within" a week.
  */
 import { describe, expect, test } from "bun:test"
 import { join } from "node:path"
-import { ago, bytes, caps, dayOf, duration, games, played, playtime, saved, within } from "../src/phrases"
+import { ago, agoInWords, bytes, caps, dayOf, duration, games, playtime, saved, span, within } from "../src/phrases"
 
 const NOW = Date.UTC(2026, 10, 11, 21, 47)
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR
 
+describe("one unit, the largest whole one, rounded down (owner, 2026-12-07)", () => {
+  // Each boundary, one step either side.
+  const cases: [number, string][] = [
+    [0, "0M"],
+    [MINUTE - 1, "0M"],
+    [MINUTE, "1M"],
+    [12 * MINUTE, "12M"],
+    [59 * MINUTE + 59_999, "59M"],
+    [HOUR, "1H"],
+    [23 * HOUR + 59 * MINUTE, "23H"],
+    [DAY, "1D"],
+    [2 * DAY - 1, "1D"],
+    [6 * DAY + 23 * HOUR + 59 * MINUTE, "6D"],
+    [7 * DAY, "1W"],
+    [14 * DAY - 1, "1W"],
+    [14 * DAY, "2W"],
+    [29 * DAY + 23 * HOUR, "4W"],
+    [30 * DAY, "1MO"],
+    [60 * DAY - 1, "1MO"],
+    [60 * DAY, "2MO"],
+    [364 * DAY, "12MO"],
+    [365 * DAY, "1Y"],
+    [730 * DAY - 1, "1Y"],
+    [730 * DAY, "2Y"],
+  ]
+  for (const [at, words] of cases) test(`${at} ms is ${words}`, () => expect(span(at)).toBe(words))
+  test("months never read as minutes", () => {
+    expect(span(12 * MINUTE)).toBe("12M")
+    expect(span(12 * 30 * DAY)).toBe("12MO")
+  })
+  test("never negative", () => expect(span(-5 * MINUTE)).toBe("0M"))
+})
+
 describe("ago", () => {
-  test("a session Korri has not seen yet is 'Just now', never negative", () => {
-    expect(ago(NOW + 45_000, NOW)).toBe("Just now")
-    expect(ago(NOW + 3 * DAY, NOW)).toBe("Just now")
-    expect(ago(NOW, NOW)).toBe("Just now")
-    expect(ago(NOW - 59_000, NOW)).toBe("Just now")
+  test("a session Korri has not seen yet is 'Now', never negative", () => {
+    expect(ago(NOW + 45_000, NOW)).toBe("Now")
+    expect(ago(NOW + 3 * DAY, NOW)).toBe("Now")
+    expect(ago(NOW, NOW)).toBe("Now")
+    expect(ago(NOW - 59_000, NOW)).toBe("Now")
   })
-  test("minutes, hours, days, weeks, months, years", () => {
-    expect(ago(NOW - MINUTE, NOW)).toBe("A minute ago")
-    expect(ago(NOW - 12 * MINUTE, NOW)).toBe("12 minutes ago")
-    expect(ago(NOW - HOUR, NOW)).toBe("An hour ago")
-    expect(ago(NOW - 2 * HOUR, NOW)).toBe("2 hours ago")
-    expect(ago(NOW - 27 * HOUR, NOW)).toBe("Yesterday")
-    expect(ago(NOW - 5 * DAY, NOW)).toBe("5 days ago")
-    expect(ago(NOW - 21 * DAY, NOW)).toBe("3 weeks ago")
-    expect(ago(NOW - 122 * DAY, NOW)).toBe("4 months ago")
-    expect(ago(NOW - 800 * DAY, NOW)).toBe("2 years ago")
+  test("one unit at each boundary: 59 min, 60 min, 23 h 59, 24 h, 6 d, 7 d, 30 d, 365 d", () => {
+    expect(ago(NOW - MINUTE, NOW)).toBe("1M ago")
+    expect(ago(NOW - 12 * MINUTE, NOW)).toBe("12M ago")
+    expect(ago(NOW - 59 * MINUTE, NOW)).toBe("59M ago")
+    expect(ago(NOW - 60 * MINUTE, NOW)).toBe("1H ago")
+    expect(ago(NOW - (23 * HOUR + 59 * MINUTE), NOW)).toBe("23H ago")
+    expect(ago(NOW - 24 * HOUR, NOW)).toBe("1D ago")
+    expect(ago(NOW - 47 * HOUR, NOW)).toBe("1D ago")
+    expect(ago(NOW - 6 * DAY, NOW)).toBe("6D ago")
+    expect(ago(NOW - 7 * DAY, NOW)).toBe("1W ago")
+    expect(ago(NOW - 21 * DAY, NOW)).toBe("3W ago")
+    expect(ago(NOW - 30 * DAY, NOW)).toBe("1MO ago")
+    expect(ago(NOW - 122 * DAY, NOW)).toBe("4MO ago")
+    expect(ago(NOW - 365 * DAY, NOW)).toBe("1Y ago")
+    expect(ago(NOW - 800 * DAY, NOW)).toBe("2Y ago")
   })
-  test("never played", () => {
-    expect(ago(undefined, NOW)).toBe("Not played yet")
-    expect(played(undefined, NOW)).toBe("Not played yet")
-  })
+  test("never played", () => expect(ago(undefined, NOW)).toBe("Not played yet"))
   test("without Korri's time the fact is a date, not a guess", () => {
     expect(ago(Date.UTC(2026, 10, 6, 12), undefined)).toBe("6 Nov 2026")
-    expect(played(Date.UTC(2026, 10, 6, 12), undefined)).toBe("Played 6 Nov 2026")
   })
-  test("inside a sentence", () => {
-    expect(played(NOW - 2 * HOUR, NOW)).toBe("Played 2 hours ago")
-    expect(played(NOW + MINUTE, NOW)).toBe("Played just now")
+  test("a save open elsewhere keeps its sentence", () => {
+    expect(agoInWords(NOW - 2 * HOUR, NOW)).toBe("2 hours ago")
+    expect(agoInWords(NOW - 27 * HOUR, NOW)).toBe("yesterday")
+    expect(agoInWords(NOW + MINUTE, NOW)).toBe("just now")
   })
 })
 
@@ -72,12 +107,12 @@ describe("a surface has no time zone", () => {
   })
 
   test("how long ago is the time between Korri's two numbers, never a calendar day", () => {
-    // 26 hours is "Yesterday" whatever the hour it is counted from.
-    expect(new Set(words[0]!.boundary as string[])).toEqual(new Set(["Yesterday"]))
+    // 26 hours is "1D ago" whatever the hour it is counted from.
+    expect(new Set(words[0]!.boundary as string[])).toEqual(new Set(["1D ago"]))
     // 23 hours ago is hours, though the date changed; 25 hours is a day, though only one midnight passed.
-    expect(ago(NOW - 23 * HOUR, NOW)).toBe("23 hours ago")
-    expect(ago(NOW - 47 * HOUR, NOW)).toBe("Yesterday")
-    expect(ago(NOW - 49 * HOUR, NOW)).toBe("2 days ago")
+    expect(ago(NOW - 23 * HOUR, NOW)).toBe("23H ago")
+    expect(ago(NOW - 47 * HOUR, NOW)).toBe("1D ago")
+    expect(ago(NOW - 49 * HOUR, NOW)).toBe("2D ago")
   })
 
   test("no clock time is worked out: a save says how long ago, then the UTC date", () => {
@@ -109,8 +144,18 @@ describe("amounts", () => {
   test("playtime", () => {
     expect(playtime(undefined)).toBeUndefined()
     expect(playtime(0)).toBeUndefined()
-    expect(playtime(45 * 60)).toBe("45 min")
-    expect(playtime(61 * 3600 + 20 * 60)).toBe("61 h 20 min")
+    expect(playtime(30)).toBe("<1M")
+    expect(playtime(12 * 60)).toBe("12M")
+    expect(playtime(59 * 60 + 59)).toBe("59M")
+    expect(playtime(60 * 60)).toBe("1H")
+    expect(playtime(23 * 3600 + 59 * 60)).toBe("23H")
+    expect(playtime(24 * 3600)).toBe("1D")
+    expect(playtime(61 * 3600 + 20 * 60)).toBe("2D")
+    expect(playtime(6 * 86400 + 23 * 3600)).toBe("6D")
+    expect(playtime(7 * 86400)).toBe("1W")
+    expect(playtime(22 * 86400)).toBe("3W")
+    expect(playtime(30 * 86400)).toBe("1MO")
+    expect(playtime(365 * 86400)).toBe("1Y")
     expect(duration(90 * 60)).toBe("1 h 30 min")
   })
   test("games", () => {
