@@ -79,7 +79,9 @@ fn once(source: &str, model: &str, width: u32, height: u32) -> Phases {
         .unwrap();
     phases.init = started.elapsed();
     let started = clock.start();
-    engine.update(&messages::resized(width as f32, height as f32)).unwrap();
+    engine
+        .update(&messages::resized(width as f32, height as f32))
+        .unwrap();
     phases.resized = started.elapsed();
     let started = clock.start();
     let view = engine.view().unwrap();

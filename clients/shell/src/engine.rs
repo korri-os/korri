@@ -26,6 +26,9 @@ pub const HEAP_LIMIT: usize = 64 * 1024 * 1024;
 pub const CALL_BUDGET: Duration = Duration::from_millis(50);
 /// Time for one surface load: evaluating `logic.js`, reading its
 /// declarations, the first model and `init`, together. Once per load or switch.
+/// Only the time inside those calls counts: the shell's waits between them (for
+/// korrid's declare, preferences and first model, for the surface's window) are
+/// not the logic's.
 pub const LOAD_BUDGET: Duration = Duration::from_millis(2_000);
 /// A5: a call after the load still running after this long is stuck. The
 /// engine interrupts it, and the shell unloads the surface. The load budget's
@@ -210,9 +213,11 @@ pub struct Engine {
     max_call: Duration,
     /// The slowest call since the last `take_slowest`, after the load.
     slowest: Option<(&'static str, Duration)>,
-    /// While loading (until `init` returns): when the load started. Every call
-    /// in that phase shares `limits.load`, measured from this instant.
-    loading: Option<Timer>,
+    /// While loading (until `init` returns): the time spent inside the load's
+    /// calls so far. Every call in that phase shares `limits.load`; the time
+    /// between them (the shell waiting for korrid, creating windows) is not
+    /// the logic's and does not count.
+    loading: Option<Duration>,
     load_time: Duration,
 }
 
@@ -268,10 +273,10 @@ impl Engine {
             stale: true,
             max_call: Duration::ZERO,
             slowest: None,
-            loading: Some(started),
+            loading: Some(started.elapsed()),
             load_time: Duration::ZERO,
         };
-        engine.over_budget("load", started)?;
+        engine.over_budget("load", Duration::ZERO)?;
         let declaration = engine.call_string("preferences", &[])?;
         let declaration: Value =
             serde_json::from_str(&declaration).map_err(|e| Violation::Contract {
@@ -309,7 +314,8 @@ impl Engine {
         self.has_overlay
     }
 
-    /// Load time: bundle evaluation through `init`. Zero until `init` returned.
+    /// Load time: the time inside bundle evaluation and the calls through
+    /// `init`, together. Zero until `init` returned.
     pub fn load_time(&self) -> Duration {
         self.load_time
     }
@@ -366,8 +372,8 @@ impl Engine {
     pub fn init(&mut self, preferences: &BTreeMap<String, String>) -> Result<(), Violation> {
         let text = serde_json::to_string(preferences).expect("string map serialises");
         self.call_unit("init", &text)?;
-        if let Some(started) = self.loading.take() {
-            self.load_time = started.elapsed();
+        if let Some(spent) = self.loading.take() {
+            self.load_time = spent;
         }
         Ok(())
     }
@@ -468,9 +474,8 @@ impl Engine {
         name: &'static str,
         call: impl for<'js> FnOnce(Function<'js>) -> rquickjs::Result<T>,
     ) -> Result<T, Violation> {
-        let started = self.loading.unwrap_or_else(|| self.limits.clock.start());
-        let budget = self.budget();
-        self.deadline.set((started, budget));
+        let started = self.limits.clock.start();
+        self.deadline.set((started, self.budget()));
         let dispatch = self.dispatch.clone();
         let result = self.context.with(|ctx| {
             let object = dispatch
@@ -479,8 +484,10 @@ impl Engine {
             let function: Function = object.get(name).map_err(|e| classify(name, e, &ctx))?;
             call(function).map_err(|e| classify(name, e, &ctx))
         });
-        if self.loading.is_none() {
-            let took = started.elapsed();
+        let took = started.elapsed();
+        if let Some(spent) = &mut self.loading {
+            *spent += took;
+        } else {
             if crate::profile::enabled() {
                 eprintln!(
                     "SHELL_PROFILE phase=engine call={name} ms={:.3}",
@@ -492,22 +499,27 @@ impl Engine {
                 self.slowest = Some((name, took));
             }
         }
-        self.over_budget(name, started)?;
+        self.over_budget(name, took)?;
         result
     }
 
-    /// The load budget while loading, then the stuck limit per call.
+    /// What the next call may take: while loading, what the load's calls left
+    /// of the load budget; after, the stuck limit.
     fn budget(&self) -> Duration {
-        if self.loading.is_some() {
-            self.limits.load
-        } else {
-            self.limits.stuck
+        match self.loading {
+            Some(spent) => self.limits.load.saturating_sub(spent),
+            None => self.limits.stuck,
         }
     }
 
-    fn over_budget(&self, call: &'static str, started: Timer) -> Result<(), Violation> {
-        let elapsed = started.elapsed();
-        if elapsed > self.budget() {
+    /// While loading, the load's calls so far (`took` already counted) against
+    /// the load budget; after, `took` against the stuck limit.
+    fn over_budget(&self, call: &'static str, took: Duration) -> Result<(), Violation> {
+        let (elapsed, budget) = match self.loading {
+            Some(spent) => (spent, self.limits.load),
+            None => (took, self.limits.stuck),
+        };
+        if elapsed > budget {
             return Err(Violation::Time {
                 call,
                 millis: elapsed.as_millis(),
@@ -696,6 +708,32 @@ mod tests {
         assert!(
             started.elapsed() < Duration::from_millis(1_000),
             "init gets only what evaluation left"
+        );
+    }
+
+    /// The Thor, 2026-12-07: the shell started the logic, then waited for a korrid that had
+    /// just restarted (declare, preferences, the first model) and created the surface's
+    /// window; on the device's wall clock that wait was charged to the load, and the first
+    /// call after it, `setModel`, was refused at 2306 ms. The load budget counts the time
+    /// inside the logic's calls, not the shell's waits between them.
+    #[test]
+    fn a_wait_between_load_calls_is_not_charged_to_the_load() {
+        let limits = Limits {
+            clock: BudgetClock::Wall,
+            load: Duration::from_millis(300),
+            ..Limits::default()
+        };
+        let mut engine = Engine::load(COUNTER, limits).expect("load");
+        std::thread::sleep(Duration::from_millis(400));
+        engine
+            .set_model(r#"{"total": 3}"#)
+            .expect("the wait for korrid is not the logic's time");
+        std::thread::sleep(Duration::from_millis(400));
+        engine.init(&prefs("full")).expect("init");
+        assert!(
+            engine.load_time() < Duration::from_millis(300),
+            "{:?}",
+            engine.load_time()
         );
     }
 

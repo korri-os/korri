@@ -229,7 +229,7 @@ Each surface's logic runs under three limits (`src/engine.rs`):
 | Constant | Value | Covers |
 |---|---|---|
 | `HEAP_LIMIT` | 64 MiB | the surface's QuickJS heap |
-| `LOAD_BUDGET` | 2,000 ms | one load: evaluating `logic.js`, reading its declarations and first model, and `init`, together; once per load or switch |
+| `LOAD_BUDGET` | 2,000 ms | one load: evaluating `logic.js`, reading its declarations and first model, and `init`, together; once per load or switch. Only the time inside these calls counts, not the shell's waits between them for korrid or a window |
 | `CALL_BUDGET` | 50 ms | each `update`, `view` and `overlay` call, and each later model: the performance budget, not a limit |
 | `STUCK_LIMIT` | 2,000 ms | each call after the load: a call still running then is interrupted |
 
