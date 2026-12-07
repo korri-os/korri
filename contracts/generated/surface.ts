@@ -680,6 +680,29 @@ export interface SurfaceGameplayOverlayPresentation {
 	 * when a person has none. Absent when nobody does.
 	 */
 	streamPlayers?: string[];
+	/**
+	 * The game this session runs, as the catalog publishes it: the same
+	 * `SurfaceGame` as the session's Continue card, with the same `media`
+	 * and `coverArtUrl` (ADR 0091), so a surface draws its logo, hero and
+	 * poster by the catalog's rules (ADR 0106). Absent while Korri has not
+	 * loaded the catalog, and for a session the catalog does not list.
+	 */
+	game?: SurfaceGame;
+	/**
+	 * Whether the overlay's window lies over the game: true when Korri
+	 * placed it on the display that shows the game, false when it has a
+	 * display of its own, such as a companion display (ADR 0105, ADR 0106).
+	 * The surface never learns which display it is, or how many there are.
+	 */
+	overGame: boolean;
+	/**
+	 * A still of the game's last frame before the overlay opened, for a
+	 * window that lies over the game and cannot show the game through it
+	 * (ADR 0106). Kind `picture`, measured, served as a game image is: hand
+	 * `url` back unchanged as an image. Absent when Korri has none: the
+	 * surface must have a fallback. Korri keeps it only in memory.
+	 */
+	pausedFrame?: SurfaceMedia;
 }
 
 export interface SurfaceIdentityManagement {
