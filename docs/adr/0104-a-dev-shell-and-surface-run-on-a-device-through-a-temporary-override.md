@@ -52,3 +52,10 @@ The device spends CPU time to verify a development package. The verifier
 renders every view at five sizes, so a cold install takes longer than a copy.
 A package that fails verification is not installed, and the drop-in is not
 written.
+
+## Amendment, 2026-12-07: aka cross-compiles
+
+A cold `--binary` build took over 30 minutes on fuji. aka now cross-compiles
+the development shell for aarch64 by default, as ADR 0085's amendment
+describes for korrid, in the same `~/korri-cross` tree. fuji and yari stay as
+fallbacks.

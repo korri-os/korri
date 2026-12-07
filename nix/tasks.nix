@@ -686,8 +686,8 @@ let
     };
 
     korrid-dev-device = {
-      description = "ADR 0085: build korrid incrementally on fuji, run it on a device through a /run override; --revert restores the signed korrid.";
-      usageSuffix = " -- [--host thor.local] [--port 2222] [--builder fuji|yari] [--revert] [--dry-run]";
+      description = "ADR 0085: build korrid incrementally (cross-compiled on aka by default), run it on a device through a /run override; --revert restores the signed korrid.";
+      usageSuffix = " -- [--host thor.local] [--port 2222] [--builder aka|fuji|yari] [--revert] [--dry-run]";
       runtimeInputs = [
         pkgs.nix
         pkgs.openssh
@@ -813,8 +813,8 @@ let
     };
 
     shell-dev-device = {
-      description = "ADR 0104: run this tree's Velvet (and with --binary an incremental korri-shell from fuji) on a device through a /run override; --revert restores the image's shell.";
-      usageSuffix = " -- [--host thor.local] [--port 2222] [--binary] [--builder fuji|yari] [--screenshot FILE.png] [--revert]";
+      description = "ADR 0104: run this tree's Velvet (and with --binary an incremental korri-shell, cross-compiled on aka by default) on a device through a /run override; --revert restores the image's shell.";
+      usageSuffix = " -- [--host thor.local] [--port 2222] [--binary] [--builder aka|fuji|yari] [--screenshot FILE.png] [--revert]";
       runtimeInputs = [
         pkgs.nix
         pkgs.openssh

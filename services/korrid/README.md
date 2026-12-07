@@ -11,21 +11,29 @@ bundle. `nix run .#korrid-dev-device` does it in one command:
 
 ```sh
 nix run .#korrid-dev-device                      # build, copy, start on the Thor
-nix run .#korrid-dev-device -- --builder yari    # build on yari instead of fuji
+nix run .#korrid-dev-device -- --builder fuji    # build natively on fuji (or yari) instead of aka
 nix run .#korrid-dev-device -- --dry-run         # build, check the device, print the drop-in
 nix run .#korrid-dev-device -- --revert          # back to the signed korrid
 ```
 
 The defaults are `--host thor.local --port 2222` (the Thor's SSH plugin) and
-`--builder fuji`. The script prints the time of each step.
+`--builder aka`. aka (12-core x86_64) cross-compiles for aarch64; fuji and
+yari (4-core aarch64) build natively and stay as fallbacks. The script prints
+the time of each step.
 
 What it does:
 
-1. It copies the working tree with rsync to `~/korri-dev` on the builder.
-   The builder keeps `~/korri-dev/.cache` between runs: the cargo target dir
-   and the evaluated korrid devshell. `.gitignore` decides what is copied.
-2. It builds `cargo build --profile dev-device --bin korrid` inside the
-   korrid devshell on the builder. The `dev-device` profile
+1. It copies the working tree with rsync to `~/korri-cross` on aka, or to
+   `~/korri-dev` on fuji or yari. The builder keeps `.cache` there between
+   runs: the cargo target dir (`.cache/korrid-target-aarch64` on aka) and the
+   evaluated devshell. `.gitignore` decides what is copied.
+2. It builds `cargo build --profile dev-device --bin korrid` on the builder:
+   on aka with `--target aarch64-unknown-linux-gnu` inside the
+   `cross-aarch64` devshell (`nix/cross-aarch64/devshell.nix`), on fuji or
+   yari inside the korrid devshell. On aka, `korri-cross-fix-elf` then sets
+   the ELF interpreter and RUNPATH to the aarch64 glibc and gcc-lib store
+   paths of the nixpkgs the Thor image uses, and checks every `DT_NEEDED`
+   library against that RUNPATH. The `dev-device` profile
    (`Cargo.toml`) is `dev` without debug info, with `opt-level = 0` for korrid
    and 2 for its dependencies. The binary is about 189 MB.
 3. It checks on the device that the ELF interpreter, every library the

@@ -288,9 +288,13 @@ device with `korri-shell install`, as `korri-shell`, into
 `/var/lib/korri-shell/dev/cache`. Then it writes
 `/run/systemd/system/korri-shell.service.d/dev.conf`, which runs the unit's
 command with `--packages` and `--cache` pointed there, and restarts the shell.
-`--binary` also builds `korri-shell` with the `dev-device` profile on fuji
-(target dir `~/korri-dev/.cache/shell-dev/target`) and runs it from
-`/run/korri-shell-dev`. A package that fails verification leaves the drop-in
+`--binary` also builds `korri-shell` with the `dev-device` profile and runs it
+from `/run/korri-shell-dev`. By default aka cross-compiles it in
+`~/korri-cross` (target dir `.cache/shell-target-aarch64`, the
+`cross-aarch64` devshell, `nix/cross-aarch64/devshell.nix`), and
+`korri-cross-fix-elf` points its interpreter and RUNPATH at the aarch64 store
+paths the image's shell uses. `--builder fuji` or `yari` builds natively
+(target dir `~/korri-dev/.cache/shell-dev/target`). A package that fails verification leaves the drop-in
 unchanged. A reboot or `--revert` brings back the image's shell and packages.
 `--screenshot` saves the compositor's output with `grim`, when the device
 store has it. Each step prints its time.
