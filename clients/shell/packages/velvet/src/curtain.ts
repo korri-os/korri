@@ -42,6 +42,8 @@ import { bytes, duration, saved } from "./phrases"
 import { WORDS } from "./words/language"
 
 export interface CurtainButton {
+  /** What the button is for: "decline" for the action Korri marks as Back's, else Korri's action id. Focus follows it. */
+  readonly role?: string
   readonly label: string
   readonly note?: string
   readonly danger?: boolean
@@ -84,9 +86,9 @@ export interface CurtainSpec {
 
 const run = (actionId: string): Act => send({ _tag: "RunAction", actionId })
 
-const actionButtons = (actions: readonly SurfaceAction[]): CurtainButton[] =>
+const actionButtons = (actions: readonly SurfaceAction[], decline?: string): CurtainButton[] =>
   actions.map(action => ({
-    label: action.label, ...(action.description === undefined ? {} : { note: action.description }),
+    role: action.id === decline ? "decline" : action.id, label: action.label, ...(action.description === undefined ? {} : { note: action.description }),
     ...(action.destructive === true ? { danger: true } : {}), ...(action.enabled ? {} : { dim: true }),
     act: action.enabled ? run(action.id) : NONE,
   }))
@@ -95,6 +97,22 @@ const actionButtons = (actions: readonly SurfaceAction[]): CurtainButton[] =>
 export function declineOf(status: SurfaceStatus): string | undefined {
   return "declineActionId" in status && status.declineActionId !== undefined && status.declineActionId !== "" ? status.declineActionId : undefined
 }
+
+/**
+ * Where focus stands on `spec`'s buttons: on the button with the role it was on, else on
+ * the decline (Cancel) when the focused one went away, else where it was, within the row.
+ */
+export function heldFocus(spec: CurtainSpec, held: { readonly at: number; readonly on?: string }): { at: number; on?: string } {
+  const role = (role?: string) => role === undefined ? -1 : spec.buttons.findIndex(button => button.role === role)
+  const found = [role(held.on), role("decline")].find(at => at >= 0)
+  const at = found ?? Math.max(0, Math.min(held.at, spec.buttons.length - 1))
+  const on = spec.buttons[at]?.role
+  return on === undefined ? { at } : { at, on }
+}
+
+/** A launch's Busy stands its decline (Cancel) in the first slot, Korri's other actions after it, so Cancel never moves as they come and go. */
+const declineFirst = (actions: readonly SurfaceAction[], decline: string | undefined): SurfaceAction[] =>
+  [...actions.filter(action => action.id === decline), ...actions.filter(action => action.id !== decline)]
 
 function firstOf(actions: readonly SurfaceAction[], decline: string | undefined, offset = 0): number {
   const at = actions.findIndex(action => action.id === decline && action.enabled)
@@ -115,7 +133,7 @@ function statusCurtain(state: State, model: Model): CurtainSpec | undefined {
     case "Browsing":
       return undefined
     case "Busy": {
-      const actions = status.actions ?? []
+      const actions = declineFirst(status.actions ?? [], decline)
       const progress = status.progress
       // A game on its way (owner, 2026-11-13: the prototype's launch curtain): its name is the
       // display line. Each thing is said once (owner, 2026-11-20, "saying the same thing
@@ -149,14 +167,14 @@ function statusCurtain(state: State, model: Model): CurtainSpec | undefined {
           : progress.total === undefined || progress.total <= 0 ? UNDER_WAY
             : { kind: "measured", fraction: Math.max(0, Math.min(1, progress.done / progress.total)) },
         ...(progress === undefined ? {} : { progressLine: progress.total === undefined ? `${bytes(progress.done)} so far` : `${bytes(progress.done)} of ${bytes(progress.total)}` }),
-        buttons: actionButtons(actions), first: firstOf(actions, decline),
+        buttons: actionButtons(actions, decline), first: firstOf(actions, decline),
         back: decline === undefined ? "swallow" : run(decline),
       }
     }
     case "Confirm":
       return {
         key: `confirm:${status.kicker}`, kind: "ask", kicker: status.kicker, ...named(), words: status.detail === undefined ? [] : [status.detail], progress: NO_PROGRESS,
-        buttons: actionButtons(status.actions), first: firstOf(status.actions, decline), back: decline === undefined ? "swallow" : run(decline),
+        buttons: actionButtons(status.actions, decline), first: firstOf(status.actions, decline), back: decline === undefined ? "swallow" : run(decline),
       }
     case "SaveCheck": {
       // The heading says where the save is open, else that it may not load; the words say
@@ -167,21 +185,21 @@ function statusCurtain(state: State, model: Model): CurtainSpec | undefined {
       return {
         key: `savecheck:${status.gameId}`, kind: "ask", kicker: inUse.length === 0 ? WORDS.mayNotLoad : WORDS.inUseOn(inUse.map(entry => entry.device)), ...named(),
         words: [...new Set(words)], progress: NO_PROGRESS,
-        buttons: actionButtons(status.actions), first: firstOf(status.actions, decline), back: decline === undefined ? "swallow" : run(decline),
+        buttons: actionButtons(status.actions, decline), first: firstOf(status.actions, decline), back: decline === undefined ? "swallow" : run(decline),
       }
     }
     case "ChooseSave": {
       const sides: CurtainButton[] = status.sides.map(side => ({ label: side.device, note: `${saved(side.endedAt, model.publishedAt)}, ${duration(side.durationSeconds)} session`, act: run(side.actionId) }))
       return {
         key: `saves:${status.gameId}`, kind: "ask", kicker: status.kicker, ...named(), words: status.detail === undefined ? [] : [status.detail], progress: NO_PROGRESS,
-        buttons: [...sides, ...actionButtons(status.actions)], first: firstOf(status.actions, decline, sides.length), column: true,
+        buttons: [...sides, ...actionButtons(status.actions, decline)], first: firstOf(status.actions, decline, sides.length), column: true,
         back: decline === undefined ? "swallow" : run(decline),
       }
     }
     case "Paused":
       return {
         key: `paused:${status.kicker}`, kind: "ask", kicker: status.kicker, ...named(), words: status.detail === undefined ? [] : [status.detail], progress: NO_PROGRESS,
-        buttons: actionButtons(status.actions), first: firstOf(status.actions, decline), back: decline === undefined ? "swallow" : run(decline),
+        buttons: actionButtons(status.actions, decline), first: firstOf(status.actions, decline), back: decline === undefined ? "swallow" : run(decline),
       }
     case "Running":
       return { key: `running:${status.gameId ?? ""}`, kind: "running", kicker: status.kicker, ...named(), words: [], progress: NO_PROGRESS, buttons: [], first: 0, back: "swallow" }

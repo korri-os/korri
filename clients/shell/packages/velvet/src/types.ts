@@ -361,8 +361,8 @@ export interface State {
   readonly candidate?: { readonly rowId: string; readonly at: number }
   readonly keyboard?: KeyboardState
   readonly ask?: AskState
-  /** Korri's status: which button holds focus, the first line shown, and what it is for. */
-  readonly curtain: { readonly key: string; readonly at: number; readonly line: number }
+  /** Korri's status: which button holds focus, the first line shown, and what it is for. `on`: the focused button's role (src/curtain.ts), which focus follows while the buttons change. */
+  readonly curtain: { readonly key: string; readonly at: number; readonly line: number; readonly on?: string }
   readonly onboarding: { readonly step: number; readonly started: boolean; readonly finishing: boolean }
   readonly identity: IdentityFlow
   readonly overlay: OverlayState

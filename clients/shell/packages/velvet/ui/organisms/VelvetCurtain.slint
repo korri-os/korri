@@ -176,6 +176,7 @@ export component VelvetCurtain inherits Rectangle {
                 pills: root.buttons;
                 stack: root.curtain.stack;
                 centred: true;
+                anchored: root.curtain.solid;
                 activated(target, at, released) => { root.activated(target, at, released); }
             }
         }

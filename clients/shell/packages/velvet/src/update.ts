@@ -25,7 +25,7 @@
  */
 import type { SurfaceButton, SurfaceMessage as Message, SurfaceModel as Model } from "../../../../../contracts/generated/surface"
 import { detailButtons, detailGame, dragHome, dragSet, swipeHome, focusedGame, homeStage, litGame, openSet, pillsStack, pressDetail, pressHome, pressSet, setSorts, setWindow, settleSet, split, stageCinema, tapHome, tapSet, type Step } from "./browse"
-import { curtainLayout, curtainOf, type CurtainSpec } from "./curtain"
+import { curtainLayout, curtainOf, heldFocus, type CurtainSpec } from "./curtain"
 import { keyAt, keyGrid, keyInPlace, keyMove } from "./keys"
 import { hearLists, homeOf, LISTS_START, refresh, settleLists, shelvesOf, staleLists, tickLists } from "./lists"
 import { clearEntry, commitEntry, entryHeading, onboardingSteps, screenPanel, sheetPanel, shown } from "./pages"
@@ -242,7 +242,7 @@ function curtainPress(state: State, spec: CurtainSpec, button: SurfaceButton, p:
     return focused === undefined || focused.dim === true ? { state } : { state, act: focused.act }
   }
   const along = layout.stack ? (button === "up" ? -1 : button === "down" ? 1 : 0) : button === "left" ? -1 : button === "right" ? 1 : 0
-  if (along !== 0 && spec.buttons[at + along] !== undefined) return { state: { ...state, curtain: { ...state.curtain, at: at + along } } }
+  if (along !== 0 && spec.buttons[at + along] !== undefined) return { state: { ...state, curtain: { ...state.curtain, ...heldFocus(spec, { at: at + along }) } } }
   // A press no button took moves the words, when there are more than the window shows.
   if (button === "up" || button === "down") {
     const most = Math.max(0, layout.lines.length - layout.room)
@@ -446,7 +446,7 @@ function activated(state: State, target: string, at: number | undefined, release
     const index = Number(target.slice(2))
     const button = curtain.buttons[index]
     if (button === undefined || button.dim === true) return state
-    return perform({ ...state, curtain: { ...state.curtain, at: index } }, button.act, model, out)
+    return perform({ ...state, curtain: { ...state.curtain, ...heldFocus(curtain, { at: index }) } }, button.act, model, out)
   }
   if (state.keyboard !== undefined) return target.startsWith("k:") ? done(pressKey(state, state.keyboard, target)) : state
   if (state.sheet !== undefined) return done(panelTap(state, sheetPanel(state.sheet.kind, state, model), target, at, released))
@@ -564,10 +564,15 @@ function settle(state: State, model: Model, out: Request[], tick: boolean): Stat
     const game = litGame(next, model)
     if (game !== undefined && next.detail?.game.id !== game.id) next = { ...next, detail: { game, at: 0 } }
   }
-  // The curtain: a new one puts focus on its first button.
+  // The curtain: a new one puts focus on its first button; the same one keeps it on the
+  // same role while Korri's actions change (src/curtain.ts, heldFocus).
   const curtain = curtainOf(next, model)
   const key = curtain?.key ?? ""
-  if (key !== next.curtain.key) next = { ...next, curtain: { key, at: curtain?.first ?? 0, line: 0 } }
+  if (key !== next.curtain.key) next = { ...next, curtain: { key, line: 0, ...(curtain === undefined ? { at: 0 } : heldFocus(curtain, { at: curtain.first })) } }
+  else if (curtain !== undefined) {
+    const held = heldFocus(curtain, next.curtain)
+    if (held.at !== next.curtain.at || held.on !== next.curtain.on) next = { ...next, curtain: { key, line: next.curtain.line, ...held } }
+  }
   // Each panel's focus, held on a row that exists.
   for (const panel of [screenPanel(next, model), next.sheet === undefined ? undefined : sheetPanel(next.sheet.kind, next, model)]) {
     if (panel === undefined) continue
