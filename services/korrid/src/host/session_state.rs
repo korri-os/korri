@@ -5547,13 +5547,13 @@ mod tests {
     }
 
     #[test]
-    fn leave_focuses_the_shell_unit_places_overlay_on_free_display_and_return_focuses_game() {
+    fn leave_focuses_the_shell_unit_places_overlay_on_the_companion_and_return_focuses_game() {
         const CHILD: &str = "KORRI_UNIT_LEAVE_TEST_CHILD";
         if std::env::var_os(CHILD).is_none() {
             let result = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", "host::session_state::tests::leave_focuses_the_shell_unit_places_overlay_on_free_display_and_return_focuses_game", "--nocapture"])
+                .args(["--exact", "host::session_state::tests::leave_focuses_the_shell_unit_places_overlay_on_the_companion_and_return_focuses_game", "--nocapture"])
                 .env(CHILD, "1")
-                .env("KORRID_DISPLAYS", r#"[{"name":"DSI-2","main":true,"unwatched":false,"mode":"640x480@60Hz","x":0,"y":0,"width":640,"height":480,"touch":null,"transform":"normal"},{"name":"DSI-1","main":false,"unwatched":false,"mode":"640x480@60Hz","x":0,"y":480,"width":640,"height":480,"touch":null,"transform":"normal"}]"#)
+                .env("KORRID_DISPLAYS", r#"[{"name":"DSI-2","main":true,"unwatched":false,"mode":"640x480@60Hz","x":0,"y":0,"width":640,"height":480,"touch":null,"transform":"normal"},{"name":"DSI-1","main":false,"companion":true,"unwatched":false,"mode":"640x480@60Hz","x":0,"y":480,"width":640,"height":480,"touch":null,"transform":"normal"}]"#)
                 .output().unwrap();
             assert!(
                 result.status.success(),

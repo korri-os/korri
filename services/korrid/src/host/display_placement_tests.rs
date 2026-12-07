@@ -903,7 +903,11 @@ fn real_swaymsg_path_places_game_and_overlay_and_restores_game_power() {
     .unwrap();
     let commands = std::fs::read_to_string(dir.path().join("commands")).unwrap();
     assert!(commands.contains("[con_id=20] resize set width 640 px height 960 px"));
-    assert!(commands.ends_with("[con_id=10] move absolute position 0 px 0 px\n[con_id=10] focus\n"));
+    // ADR 0105: the overlay fills the companion display over the game's
+    // lower pane, and the game keeps its spanning size under it.
+    assert!(commands.ends_with(
+        "[con_id=10] resize set width 640 px height 480 px\n[con_id=10] move absolute position 0 px 480 px\n[con_id=10] focus\n"
+    ));
     // Closing the overlay restores the game's global placement and focus.
     place_game(&control, &ds, &p, &pids, &[100].into_iter().collect(), true).unwrap();
     let batches = std::fs::read_to_string(dir.path().join("batches")).unwrap();
