@@ -76,6 +76,8 @@ pub struct Korrid {
     pub(crate) plugin_accounts: Option<Arc<dyn super::account_sign_ins::PluginAccountAccess>>,
     /// ADR 0092 (#553): the install manager and install sources.
     pub(crate) installs: Option<Arc<dyn super::installs::InstallsAccess>>,
+    /// ADR 0105: what this device's built-in pad prints on each button.
+    pub(crate) button_labels: Option<korri_surface_treaty::SurfaceButtonLabels>,
 }
 
 /// How a refusal reads for one method, as the portal client mapped it.
@@ -166,7 +168,16 @@ impl Korrid {
             idle_power: None,
             plugin_accounts: None,
             installs: None,
+            button_labels: None,
         }
+    }
+
+    pub(crate) fn with_button_labels(
+        mut self,
+        labels: Option<korri_surface_treaty::SurfaceButtonLabels>,
+    ) -> Self {
+        self.button_labels = labels;
+        self
     }
 
     pub(crate) fn with_installs(

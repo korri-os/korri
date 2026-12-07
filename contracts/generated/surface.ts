@@ -44,7 +44,9 @@ export type SurfaceAttempt = "Start" | "Resume" | "End" | "Cancel" | "LoadLibrar
 
 /**
  * A semantic button. The shell, not the surface, decides how each device
- * maps to these, so a surface never learns which device produced one.
+ * maps to these. A surface learns one display label for each of them
+ * (`SurfaceButtonLabels`, ADR 0105) and nothing else about the device: never
+ * a key code, a device name or an id.
  */
 export type SurfaceButton = "up" | "down" | "left" | "right" | "confirm" | "back" | "options" | "menu" | "system";
 
@@ -490,6 +492,18 @@ export interface SurfaceAccountSignIn {
 export interface SurfaceBattery {
 	percent?: number;
 	charging: boolean;
+}
+
+/**
+ * What the active pad prints at the position of each semantic button, for
+ * a surface to show ("B" for confirm on a Switch-style print). A surface
+ * shows it and never acts on it. A button without a label is absent.
+ */
+export interface SurfaceButtonLabels {
+	confirm?: string;
+	back?: string;
+	options?: string;
+	menu?: string;
 }
 
 export interface SurfaceCatalogPresentation {
@@ -947,6 +961,11 @@ export interface SurfaceModel {
 	 * nothing installs.
 	 */
 	installs?: SurfaceInstall[];
+	/**
+	 * What this device's pad prints on each semantic button (ADR 0105).
+	 * Absent when Korri knows no label.
+	 */
+	buttonLabels?: SurfaceButtonLabels;
 }
 
 /**

@@ -30,6 +30,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::HashMap;
 use typeshare::typeshare;
 
+mod button;
+pub use button::{SurfaceButton, SurfaceButtonLabels};
+
 // ---------------------------------------------------------------------------
 // Literal helpers
 // ---------------------------------------------------------------------------
@@ -1980,28 +1983,15 @@ pub struct SurfaceModel {
     /// nothing installs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installs: Option<Vec<SurfaceInstall>>,
+    /// What this device's pad prints on each semantic button (ADR 0105).
+    /// Absent when Korri knows no label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub button_labels: Option<SurfaceButtonLabels>,
 }
 
 // ---------------------------------------------------------------------------
 // Messages to the surface
 // ---------------------------------------------------------------------------
-
-/// A semantic button. The shell, not the surface, decides how each device
-/// maps to these, so a surface never learns which device produced one.
-#[typeshare(serialized_as = "SurfaceButtonWire")]
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum SurfaceButton {
-    Up,
-    Down,
-    Left,
-    Right,
-    Confirm,
-    Back,
-    Options,
-    Menu,
-    System,
-}
 
 /// Something that happened, delivered to the surface's `update`.
 ///

@@ -6464,7 +6464,8 @@ fn surface_hub_for(
             Some(Arc::new(move || receiver.clone()) as surface::korrid::Changes)
         })
         .with_network_changes(Arc::new(move || network.changes()))
-        .with_onboarding_changes(Arc::new(onboarding::changes));
+        .with_onboarding_changes(Arc::new(onboarding::changes))
+        .with_button_labels(surface::button_labels::declared());
     // ADR 0094: korrid reads the battery itself on Linux. The Android app's
     // battery comes from its viewer's snapshot (surface/viewer.rs).
     #[cfg(target_os = "linux")]

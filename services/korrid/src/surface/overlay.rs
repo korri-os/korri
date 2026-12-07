@@ -207,6 +207,7 @@ fn model_for(launch_id: &str, title: Option<String>) -> SurfaceModel {
         published_at: None,
         account_sign_ins: Vec::new(),
         installs: None,
+        button_labels: None,
     }
 }
 

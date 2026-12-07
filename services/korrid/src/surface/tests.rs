@@ -758,7 +758,7 @@ mod surface_model {
 
 /// A real korrid stand-in configured with one outcome per request tag, the
 /// way the portal's in-memory client answered. Unknown tags are unreachable.
-fn in_memory_korrid(outcomes: Arc<std::sync::Mutex<HashMap<String, Value>>>) -> Korrid {
+pub(super) fn in_memory_korrid(outcomes: Arc<std::sync::Mutex<HashMap<String, Value>>>) -> Korrid {
     Korrid::new(Arc::new(move |request: RpcRequest| {
         let outcomes = Arc::clone(&outcomes);
         Box::pin(async move {
@@ -778,7 +778,7 @@ fn in_memory_korrid(outcomes: Arc<std::sync::Mutex<HashMap<String, Value>>>) -> 
     }))
 }
 
-fn idle_outcomes(game_count: usize) -> HashMap<String, Value> {
+pub(super) fn idle_outcomes(game_count: usize) -> HashMap<String, Value> {
     let games: Vec<Value> = (0..game_count)
         .map(|index| json!({ "id": format!("g{index:05}"), "title": format!("Game {index:05}"), "supportsRunnerSelection": false,
             "source": { "label": "This device", "isLocal": true } }))
@@ -907,7 +907,7 @@ fn home_intent(launch_id: &str) {
     });
 }
 
-async fn settled(hub: &Arc<SurfaceHub>, surface: &str) -> SurfaceModel {
+pub(super) async fn settled(hub: &Arc<SurfaceHub>, surface: &str) -> SurfaceModel {
     for _ in 0..200 {
         let model = hub.model(surface).unwrap();
         if !matches!(model.catalog, SurfaceCatalog::Loading) {

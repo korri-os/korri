@@ -13,6 +13,9 @@
 
 pub mod account_sign_ins;
 pub mod acquisition_gate;
+pub mod button_labels;
+#[cfg(test)]
+mod button_labels_tests;
 pub mod catalog;
 pub mod controllers;
 pub mod downloads;
@@ -336,6 +339,7 @@ impl SurfaceHub {
             model.windows = root.windows();
             model.clock_label = Some(root.clock());
             model.published_at = root.published_at();
+            model.button_labels = self.korrid.button_labels.clone();
             return Ok(model);
         }
         let host_revision = self.host_revision.load(Ordering::SeqCst);
@@ -343,6 +347,7 @@ impl SurfaceHub {
         let games = self.games(host_revision, facts.games);
         let mut model = facts.base;
         model.windows = root.windows();
+        model.button_labels = self.korrid.button_labels.clone();
         let mut sessions = self.sessions.lock().expect("sessions poisoned");
         let session = sessions.entry(surface_id.to_owned()).or_default();
         model.systems = games.as_ref().map(|games| games.systems().to_vec());

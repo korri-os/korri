@@ -1445,6 +1445,7 @@ impl Root {
                 .chain(self.accounts.snapshot())
                 .collect(),
             installs: self.installs.list(&state),
+            button_labels: None,
         };
         Facts { base, games, state }
     }
