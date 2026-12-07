@@ -41,6 +41,7 @@ export component VelvetButtons inherits Rectangle {
         visible: false;
         pill: { label: root.pills.length > 0 ? root.pills[0].label : "", icon: root.pills.length > 0 ? root.pills[0].icon : "", note: root.pills.length > 0 ? root.pills[0].note : "" };
         size: root.size;
+        activated(target, at, released) => { root.activated(target, at, released); }
     }
     if !root.stack: HorizontalLayout {
         x: root.anchored ? Math.max(0px, Math.min((root.width - lead.natural) / 2, root.width - self.width)) : root.centred ? (root.width - self.width) / 2 : 0;

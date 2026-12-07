@@ -104,7 +104,7 @@ export function declineOf(status: SurfaceStatus): string | undefined {
  */
 export function heldFocus(spec: CurtainSpec, held: { readonly at: number; readonly on?: string }): { at: number; on?: string } {
   const role = (role?: string) => role === undefined ? -1 : spec.buttons.findIndex(button => button.role === role)
-  const found = [role(held.on), role("decline")].find(at => at >= 0)
+  const found = held.on === undefined ? undefined : [role(held.on), role("decline")].find(at => at >= 0)
   const at = found ?? Math.max(0, Math.min(held.at, spec.buttons.length - 1))
   const on = spec.buttons[at]?.role
   return on === undefined ? { at } : { at, on }
