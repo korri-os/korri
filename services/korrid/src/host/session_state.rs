@@ -7985,10 +7985,7 @@ printf '[{{"success":true}}]'
     struct ScriptedEvents(std::collections::VecDeque<ScriptedEvent>);
 
     impl super::super::compositor_focus::CompositorEvents for ScriptedEvents {
-        fn next(
-            &mut self,
-            wait: Duration,
-        ) -> Result<Option<super::super::compositor_focus::CompositorEvent>, String> {
+        fn next(&mut self, wait: Duration) -> ScriptedEvent {
             self.0.pop_front().unwrap_or_else(|| {
                 std::thread::sleep(wait);
                 Ok(None)
