@@ -25,10 +25,25 @@ choices; the owner chose them in a grilling round.
 - A podcast stays its own grouping over its episodes. It is not an artist
   and an album: episodes resume, list newest first and keep a played mark.
 
-Velvet's presentation, chosen in the same round:
+The session's rules (round 2):
+
+- The first cut plays tracks (with albums and artists) and podcast
+  episodes. Audiobooks and playlists come later.
+- Play on an album or a track replaces what listening plays: the album
+  from that track. Play next and Add to queue are actions under More.
+- When an episode ends, the next unplayed episode of the same podcast
+  plays, and then listening stops.
+- After a restart or a long pause, listening keeps its item and position,
+  paused. It never starts by itself.
+- Each device has one music level and one game level. Both stay set across
+  games and restarts.
+
+Velvet's presentation, chosen in the same rounds:
 
 - On home, what plays is a chip in the top-right cluster, beside the clock.
-  Up reaches it; it opens Velvet's sheet.
+  Up reaches it; Confirm opens Velvet's sheet with Pause focused. When
+  listening is empty, there is no chip.
+- Home's stage pick and its row hold only games.
 - Over a running game at rest, nothing about listening is drawn (ADR 0053's
   rule that status shows only while the overlay is open).
 - In the gameplay overlay, listening is a dock at the panel's foot, on every
