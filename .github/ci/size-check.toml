@@ -1,0 +1,37 @@
+# File-size ratchet for `nix run .#size-check` (.github/ci/size-check.py).
+# Limits come from the global "Code shape" rule (2026-12-06). A file whose
+# extension has no limit here is not checked: docs, assets, data, patches.
+
+[limits]
+# extension = most lines a tracked file may have
+rs = 1500
+py = 1500
+c = 1500
+h = 1500
+java = 1500
+ts = 800
+tsx = 800
+js = 800
+mjs = 800
+slint = 800
+nix = 800
+sh = 800
+bash = 800
+
+[functions]
+# Rust only, and only a warning: a fn longer than this many lines.
+rust_max_lines = 150
+
+[exempt]
+# fnmatch globs on the repository path. `*` also matches `/`.
+generated = [
+  "contracts/generated/*",
+  "*.preview.slint",
+  "clients/shell/packages/velvet/ui/drawings.slint",
+  "clients/shell/packages/velvet/src/drawings.ts",
+  "clients/shell/packages/velvet/src/measure.ts",
+]
+vendored = ["vendor/*", "*/vendor/*"]
+locks = ["*.lock", "*-lock.json", "*.lock.json"]
+data = ["*.json", "*.jsonl", "*.yaml", "*.yml"]
+fixtures = ["fixtures/*", "*/fixtures/*", "*/testdata/*"]

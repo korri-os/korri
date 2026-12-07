@@ -95,6 +95,8 @@ jobs:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
       - name: Run ci-plan-check
         run: nix run .#ci-plan-check
+      - name: Check file sizes against the baseline
+        run: nix run .#size-check
   cache:
     name: Cache and delivery policy
     needs: select

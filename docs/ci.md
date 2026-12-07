@@ -93,6 +93,7 @@ consumers. New documentation is unknown until reviewed, not silently skipped.
 | Lane | App / retained coverage |
 | --- | --- |
 | `policy` (always) | `ci-plan-check`: selector/aggregate edge cases, workflow topology and syntax, shell lint, real Typeshare drift behavior. |
+| `policy` (always) | `size-check`: no tracked source file grows past its Code shape limit or its `.size-baseline` count (limits and exemptions in `.github/ci/size-check.toml`); Rust fns over 150 lines only warn. `-- --update` only lowers the baseline. |
 | `cache` | `korri-nix-cache-check`: cache protocol/read tests and workflow snapshot preparation tests. It validates locally and does not publish or prefetch production closures. |
 | `fmt` | `korrid-fmt-check`: Rust formatting without compilation. |
 | `treaty` | `korrid-treaty-check`: generate into a temporary file, compare without repairing drift, then check local and pinned plugin declarations. |

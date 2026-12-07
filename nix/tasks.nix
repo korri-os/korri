@@ -53,18 +53,25 @@ let
         cd "$KORRI_ROOT"
         python3 .github/ci/check-plan.test.py
         python3 .github/ci/check-orchestration.test.py
+        python3 .github/ci/size-check.test.py
         python3 -m pyflakes .github/ci/*.py
         actionlint .github/workflows/korri-checks.yml .github/workflows/published-plugin-checks.yml
         shellcheck -s bash services/korrid/check.sh services/korrid/check-in-shell.sh \
           services/korrid/check-treaty.sh
       '';
     };
+    size-check = {
+      description = "Ratchet file sizes against .size-baseline (Code shape); --update only lowers it.";
+      usageSuffix = " -- [--update | --list]";
+      runtimeInputs = [ pkgs.python3 ];
+      script = ''exec python3 "$KORRI_ROOT/.github/ci/size-check.py" --root "$KORRI_ROOT" "$@"'';
+    };
     ci-full-check = {
       description = "Run every validation lane locally, including published-plugin acceptance (x86 KVM required).";
       runtimeInputs = [ pkgs.nix ];
       script = ''
         cd "$KORRI_ROOT"
-        for task in ci-plan-check korri-nix-cache-check \
+        for task in ci-plan-check size-check korri-nix-cache-check \
           korrid-fmt-check korrid-treaty-check \
           cli-parity-check cli-check korrid-host-check inputd-check limitsd-check velvet-check \
           shell-check korri-published-plugins-check; do
