@@ -25,7 +25,7 @@ import { gameById, homeOf } from "./lists"
 import { entryHeading, pageTitle, screenPanel, sheetPanel, shown, stepWords } from "./pages"
 import { badgeModules, QUIET, qrPath } from "./account"
 import { cinemaOf, plan, type Plan } from "./plan"
-import type { PanelSpec, RowSpec, State } from "./types"
+import type { PageSize, PanelSpec, RowSpec, State } from "./types"
 import { emptyAt, emptyButtons, houseMenu, panelFocus, panelStacks, split, takesFocus, topLayer } from "./update"
 import { caps } from "./phrases"
 
@@ -241,7 +241,7 @@ function emptyView(state: State, model: Model, p: Plan, live: boolean) {
 /** The plan as main.slint's Screen. */
 const screenOf = (p: Plan) => p
 
-type Size = { readonly width: number; readonly height: number }
+type Size = PageSize
 
 /**
  * What one window draws of the house, when the Stage and the Floor have a
@@ -401,7 +401,7 @@ function whole(state: State, model: Model, size: Size, part: Part) {
   // The Stage's detail: the game the detail holds, else the one home's row lights.
   const lit = state.detail === undefined && page === "home" && part.floor !== true ? litGame(state, model) : undefined
   const staged: State = lit === undefined ? state : { ...state, detail: { game: lit, at: 0 } }
-  const detail = page === "detail" ? detailView(asked, state, model, p, live, stageCinema(state, model, p), homeStage(state) ? menu : undefined, true)
+  const detail = page === "detail" ? detailView(asked, state, model, p, live, stageCinema(state, model, p), homeStage(state) ? menu : undefined, size.noHints !== true)
     : page === "home" && part.floor !== true ? detailView(asked, staged, model, p, live && state.detail !== undefined, cinemaOf(p, p.stageH), menu) : undefined
   // The Stage names the game: no name line under the row's focused tile.
   const home = page === "home" ? homeView(asked, state, model, p, live && state.detail === undefined, false) : undefined
@@ -419,7 +419,7 @@ function whole(state: State, model: Model, size: Size, part: Part) {
     layer: part.elsewhere === true || (part.layersOff === true && top !== "curtain") ? "screen" : top,
     elsewhere: part.elsewhere === true,
     // Button hints (a placeholder, src/hints.ts) follow the focus: the window that holds it.
-    hintsShown: part.elsewhere !== true && part.unfocused !== true,
+    hintsShown: part.elsewhere !== true && part.unfocused !== true && size.noHints !== true,
     page,
     stage,
     // The clock, the network and the battery, top right (ADR 0094). One window holds them: with

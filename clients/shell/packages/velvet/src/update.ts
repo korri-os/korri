@@ -31,7 +31,7 @@ import { hearLists, homeOf, LISTS_START, refresh, settleLists, shelvesOf, staleL
 import { clearEntry, commitEntry, entryHeading, onboardingSteps, screenPanel, sheetPanel, shown } from "./pages"
 import { plan, type Plan } from "./plan"
 import { lastAttempt, rejectedEntry, sameAttempt } from "./settings"
-import type { Act, ButtonSpec, Direction, KeyboardState, PanelSpec, PanelState, Request, RowSpec, State } from "./types"
+import type { Act, ButtonSpec, Direction, KeyboardState, PageSize, PanelSpec, PanelState, Request, RowSpec, State } from "./types"
 import { hintStrip } from "./hints"
 
 export const MOTION_KEY = "velvet.motion"
@@ -595,11 +595,13 @@ export function update(state: State, message: Message, model: Model): { state: S
     case "Resized": {
       // The pages are planned above the strip the button hints keep (src/hints.ts).
       const width = Math.max(1, message.width), height = Math.max(1, message.height)
-      const size = { width, height: Math.max(1, height - hintStrip(width, height)) }
+      const strip = hintStrip(width, height)
+      const size: PageSize = strip > 0 ? { width, height: Math.max(1, height - strip) } : { width, height, noHints: true }
+      const same = (old: PageSize | undefined) => size.width === old?.width && size.height === old.height && size.noHints === old.noHints
       // ADR 0086: window 1 is the Floor's own window.
       if (message.window !== undefined && message.window > 0) {
-        if (size.width !== state.floor?.width || size.height !== state.floor?.height) next = { ...next, floor: size }
-      } else if (size.width !== state.size.width || size.height !== state.size.height) next = { ...next, size }
+        if (!same(state.floor)) next = { ...next, floor: size }
+      } else if (!same(state.size)) next = { ...next, size }
       break
     }
     case "Tick": {

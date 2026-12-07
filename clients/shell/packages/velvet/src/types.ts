@@ -322,11 +322,14 @@ export interface OverlayState {
   readonly leaving: boolean
 }
 
+/** A window's pages: its size less the hints' strip; `noHints` when it is too low for one (src/hints.ts). */
+export type PageSize = { readonly width: number; readonly height: number; readonly noHints?: true }
+
 export interface State {
   /** The size of window 0: the Stage's, and the Floor's too while they share it. */
-  readonly size: { readonly width: number; readonly height: number }
+  readonly size: PageSize
   /** ADR 0086: the size of the Floor's own window, while korrid gives it one. */
-  readonly floor?: { readonly width: number; readonly height: number }
+  readonly floor?: PageSize
   /** Reduced motion (the velvet.motion preference). */
   readonly still: boolean
   /** A tap or a drag came last, not a button (ADR 0055). */

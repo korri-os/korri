@@ -113,12 +113,20 @@ export const PLACEHOLDER: readonly HintInput[] = [
 export const FACT_PITCH = 1.7
 
 /**
+ * A window lower than this keeps no strip and shows no hints: its pages need all of it
+ * (at 320 x 240 a sheet's focused row was cut). The hints are guidance, not a capability,
+ * so a tiny window drops them and loses no action.
+ */
+export const HINTS_MIN_H = 320
+
+/**
  * The strip a window keeps for the hints at its foot, in px: one line of the detail's facts
  * and the pad under it, so the facts and the hints share that line (the facts at the left
  * pad, the hints at the right). The pages are planned for the rest (`Resized`,
- * src/update.ts); main.slint stands the row on the line.
+ * src/update.ts); main.slint stands the row on the line. None below `HINTS_MIN_H`.
  */
 export function hintStrip(width: number, height: number): number {
+  if (height < HINTS_MIN_H) return 0
   const p = plan(width, height)
   return Math.min(Math.ceil(p.padY + FACT_PITCH * p.small), Math.floor(height / 4))
 }
