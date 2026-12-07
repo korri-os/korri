@@ -3309,7 +3309,6 @@ mod tests {
 
     #[test]
     fn a_cached_main_pid_without_kernel_membership_is_not_shell_identity() {
-        use std::os::unix::fs::PermissionsExt;
         let root = tempfile::tempdir().unwrap();
         let helper = root.path().join("properties");
         std::fs::write(
@@ -3317,7 +3316,7 @@ mod tests {
             "#!/bin/sh\nprintf 'ControlGroup=\\nMainPID=1234\\n'\n",
         )
         .unwrap();
-        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
+        seal_test_executable(&helper);
         let backend = SystemdLaunchUnitBackend::new(helper.clone(), helper, 1000, 2002).unwrap();
         let shell = SystemdShellUnit::new(backend, "korri-shell.service", false).unwrap();
         assert!(shell.window_pids().unwrap().is_empty());
@@ -3349,7 +3348,6 @@ mod tests {
 
     #[test]
     fn stop_acknowledges_the_job_without_waiting_or_removing_live_diagnostics() {
-        use std::os::unix::fs::PermissionsExt;
         let root = tempfile::tempdir().unwrap();
         let helper = root.path().join("systemctl");
         // A blocking stop must fail this test, not hold up the test runner.
@@ -3363,7 +3361,7 @@ mod tests {
             ),
         )
         .unwrap();
-        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
+        seal_test_executable(&helper);
         let mut backend =
             SystemdLaunchUnitBackend::new(helper.clone(), helper, 1000, 1000).unwrap();
         backend.diagnostics_root = root.path().join("launches");
@@ -3974,7 +3972,7 @@ mod startup_diagnostic_tests {
             let root = tempfile::tempdir().unwrap();
             let helper = root.path().join("systemctl");
             fs::write(&helper, format!("#!/bin/sh\nprintf '{reply}'\n")).unwrap();
-            fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+            seal_test_executable(&helper);
             let mut backend = SystemdLaunchUnitBackend::new(helper.clone(), helper, uid, unsafe {
                 libc::getegid()
             })
@@ -4062,7 +4060,7 @@ mod startup_diagnostic_tests {
             format!("#!/bin/sh\ncat '{}'\n", root.path().join("reply").display()),
         )
         .unwrap();
-        fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+        seal_test_executable(&helper);
         let backend = SystemdLaunchUnitBackend::new(
             helper.clone(),
             helper,
@@ -4098,7 +4096,7 @@ mod startup_diagnostic_tests {
             format!("#!/bin/sh\ncat '{}'\n", root.path().join("reply").display()),
         )
         .unwrap();
-        fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+        seal_test_executable(&helper);
         let backend = SystemdLaunchUnitBackend::new(
             helper.clone(),
             helper,
@@ -4119,7 +4117,7 @@ mod startup_diagnostic_tests {
         let root = tempfile::tempdir().unwrap();
         let helper = root.path().join("systemctl");
         fs::write(&helper, "#!/bin/sh\nprintf 'LoadState=loaded\\nActiveState=active\\nFreezerState=running\\nStatusText=korri-step: game\\n'\n").unwrap();
-        fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+        seal_test_executable(&helper);
         let backend = SystemdLaunchUnitBackend::new(
             helper.clone(),
             helper,
@@ -4153,7 +4151,7 @@ mod startup_diagnostic_tests {
         )
         .unwrap();
         fs::write(&helper, format!("#!/bin/sh\ncat '{}'\n", reply.display())).unwrap();
-        fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+        seal_test_executable(&helper);
         let mut backend = SystemdLaunchUnitBackend::new(
             helper.clone(),
             helper,
@@ -4213,10 +4211,7 @@ mod startup_diagnostic_tests {
 #[cfg(test)]
 mod diagnostic_file_hardening_tests {
     use super::*;
-    use std::{
-        fs,
-        os::unix::fs::{symlink, PermissionsExt},
-    };
+    use std::{fs, os::unix::fs::symlink};
 
     #[test]
     fn diagnostic_file_tampering_keeps_only_the_generic_unit_exit_reason() {
@@ -4224,7 +4219,7 @@ mod diagnostic_file_hardening_tests {
         let helper = root.path().join("systemctl");
         let id = "0123456789abcdef0123456789abcdef";
         fs::write(&helper, format!("#!/bin/sh\nprintf 'LoadState=loaded\\nActiveState=failed\\nExecMainCode=1\\nExecMainStatus=1\\nStatusText=\\nEnvironment=KORRI_LAUNCH_DIAGNOSTICS_DIRECTORY=/run/korri-game-{id}/diagnostics\\n'\n")).unwrap();
-        fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+        seal_test_executable(&helper);
         let uid = unsafe { libc::geteuid() };
         let mut backend =
             SystemdLaunchUnitBackend::new(helper.clone(), helper, uid, unsafe { libc::getegid() })
@@ -4342,7 +4337,7 @@ mod diagnostic_cost_tests {
 #[cfg(test)]
 mod hook_unit_tests {
     use super::*;
-    use std::{fs, os::unix::fs::PermissionsExt};
+    use std::fs;
 
     const ID: &str = "0123456789abcdef0123456789abcdef";
 
@@ -4479,9 +4474,7 @@ mod hook_unit_tests {
         )
         .unwrap();
         fs::write(&ctl, "#!/bin/sh\nprintf 'LoadState=not-found\\n'\n").unwrap();
-        for path in [&helper, &ctl] {
-            fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
-        }
+        [&helper, &ctl].into_iter().for_each(seal_test_executable);
         let mut backend = SystemdLaunchUnitBackend::new(helper, ctl, 1000, 1000).unwrap();
         backend.helper_timeout = Duration::from_secs(1);
         let output = root.path().join("ran");
@@ -4516,10 +4509,7 @@ mod hook_unit_tests {
 #[cfg(test)]
 mod captured_exit_tests {
     use super::*;
-    use std::{
-        fs,
-        os::unix::fs::{symlink, PermissionsExt},
-    };
+    use std::{fs, os::unix::fs::symlink};
     const ID: &str = "0123456789abcdef0123456789abcdef";
 
     #[test]
@@ -4528,7 +4518,7 @@ mod captured_exit_tests {
         let root = tempfile::tempdir().unwrap();
         let ctl = root.path().join("systemctl");
         fs::write(&ctl, "#!/bin/sh\nprintf 'LoadState=not-found\\n'\n").unwrap();
-        fs::set_permissions(&ctl, fs::Permissions::from_mode(0o700)).unwrap();
+        seal_test_executable(&ctl);
         let uid = unsafe { libc::geteuid() };
         let mut backend =
             SystemdLaunchUnitBackend::new(ctl.clone(), ctl, uid, unsafe { libc::getegid() })
@@ -4570,7 +4560,7 @@ mod captured_exit_tests {
 #[cfg(test)]
 mod hook_replay_tests {
     use super::*;
-    use std::{fs, os::unix::fs::PermissionsExt};
+    use std::fs;
 
     #[test]
     fn unfinished_hook_attempt_is_stopped_and_collected_before_its_step_replays() {
@@ -4586,9 +4576,7 @@ mod hook_replay_tests {
             format!("#!/bin/sh\necho replayed >> '{}'\n", events.display()),
         )
         .unwrap();
-        for path in [&ctl, &run] {
-            fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
-        }
+        [&ctl, &run].into_iter().for_each(seal_test_executable);
         let backend = SystemdLaunchUnitBackend::new(run, ctl, 1000, 1000).unwrap();
         backend
             .run_hook(
@@ -4612,7 +4600,7 @@ mod plain_exit_channel_tests {
         hooks::{Context, LaunchHooks},
         session_state::{HostSessionControl, HostSessionStatus},
     };
-    use std::{fs, os::unix::fs::PermissionsExt};
+    use std::fs;
 
     #[test]
     fn plugin_exit_writer_child() {
@@ -4687,9 +4675,7 @@ else
 fi
 KORRID_TEST_PLUGIN_EXIT_WRITER=1 KORRID_TEST_PLUGIN_EXIT_STATUS="$status" KORRID_TEST_PLUGIN_STATUS_LOG='{writes}' KORRI_LAUNCH_EXIT_STATUS_FILE="$source" KORRI_LAUNCH_DIAGNOSTICS_READER_UID={uid} '{exe}' --exact host::systemd_unit::plain_exit_channel_tests::plugin_exit_writer_child
 "#,observed=observed.display(),marker=marker.display(),writes=writes.display(),uid=uid,exe=std::env::current_exe().unwrap().display())).unwrap();
-        for path in [&ctl, &run] {
-            fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
-        }
+        [&ctl, &run].into_iter().for_each(seal_test_executable);
         let mut backend = SystemdLaunchUnitBackend::new(run, ctl, uid, gid).unwrap();
         backend.diagnostics_root = root.path().join("launches");
         let arguments = backend
@@ -4785,7 +4771,7 @@ KORRID_TEST_PLUGIN_EXIT_WRITER=1 KORRID_TEST_PLUGIN_EXIT_STATUS="$status" KORRID
 #[cfg(test)]
 mod named_hook_failure_tests {
     use super::*;
-    use std::{fs, os::unix::fs::PermissionsExt};
+    use std::fs;
 
     #[test]
     fn refusal_names_the_authored_step_or_index_and_reports_exit_status_without_helper_path() {
@@ -4794,9 +4780,7 @@ mod named_hook_failure_tests {
         let ctl = root.path().join("systemctl");
         fs::write(&run, "#!/bin/sh\nexit 3\n").unwrap();
         fs::write(&ctl, "#!/bin/sh\nprintf 'LoadState=not-found\\n'\n").unwrap();
-        for path in [&run, &ctl] {
-            fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
-        }
+        [&run, &ctl].into_iter().for_each(seal_test_executable);
         let backend = SystemdLaunchUnitBackend::new(run, ctl, 1000, 1000).unwrap();
         for name in [Some("must-fail"), None] {
             let mut step = serde_json::json!({"run":"exit 3"});
@@ -4828,4 +4812,15 @@ mod named_hook_failure_tests {
             );
         }
     }
+}
+/// A test script, executable as a fresh inode: a fork holding its write fd gives no ETXTBSY.
+#[cfg(test)]
+fn seal_test_executable(path: &std::path::PathBuf) {
+    let fresh = path.with_extension("sealed");
+    let status = std::process::Command::new("cp")
+        .args([path, &fresh])
+        .status();
+    assert!(status.unwrap().success());
+    std::fs::set_permissions(&fresh, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    std::fs::rename(&fresh, path).unwrap();
 }
