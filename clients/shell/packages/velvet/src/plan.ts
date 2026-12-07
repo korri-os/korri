@@ -95,7 +95,6 @@ export const SET_LEAST = 60
 export const PAGE_MEASURE = 980
 export const SHEET_MEASURE = 420
 export const CURTAIN_MEASURE = 980
-export const PAUSE_MEASURE = 640
 export const KEYS_MEASURE = 1100
 export const KEY_MEASURE = 78
 export const ROW_BODIES = 2.4
@@ -112,8 +111,6 @@ export const TYPE_REACH = 2.5
  * Sway scale 1.15), read at arm's length.
  */
 export const TYPE_FLOOR = 34
-/** The overlay's panel is at least this many type floors wide: its name, the cluster and a button's words at the floor. */
-export const PAUSE_LEAST_FLOORS = 10
 /** A body's size at the reference stage, px: what a gap measured in bodies scales from (src/curtain.ts). */
 export const BODY_PX = 30
 /** The keyboard's grid: ten columns, five rows, or six where the bottom row's words take two (`keySplit`). */
@@ -226,8 +223,6 @@ export interface Plan {
   readonly kicker: number
   // ---- the empty library ----
   readonly emptyWide: boolean
-  // ---- the gameplay overlay ----
-  readonly pauseW: number
 }
 
 export const DEFAULT_SIZE = { width: 1280, height: 720 } as const
@@ -399,7 +394,6 @@ export function plan(width: number, height: number, floor = false): Plan {
     curtainW: Math.round(Math.min(W - 2 * padX, Math.max(280, Math.min(W * 0.6, measure(CURTAIN_MEASURE))))),
     kicker: ft(72),
     emptyWide: W / H >= EMPTY_WIDE_RATIO,
-    pauseW: Math.round(Math.min(W, Math.max(PAUSE_LEAST_FLOORS * TYPE_FLOOR, Math.min(W * 0.42, measure(PAUSE_MEASURE))))),
   }
   last = { plan: made, floor }
   return made

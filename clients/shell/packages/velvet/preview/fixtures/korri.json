@@ -908,11 +908,11 @@
  "overlay": {
   "plain": {
    "kind": "gameplay-overlay",
-   "title": "Paused",
+   "title": "Ember Road",
    "controls": [
     {
-     "id": "resume",
-     "label": "Continue",
+     "id": "overlay:resume",
+     "label": "Resume",
      "enabled": true,
      "destructive": false,
      "dismissOnSuccess": true,
@@ -921,35 +921,37 @@
      }
     },
     {
-     "id": "restart",
-     "label": "Restart",
+     "id": "overlay:end",
+     "label": "End",
      "enabled": true,
      "destructive": true,
      "dismissOnSuccess": true,
      "interaction": {
       "kind": "command"
-     }
+     },
+     "description": "Unsaved progress will be lost."
     },
     {
-     "id": "exit",
-     "label": "Exit",
+     "id": "overlay:open-korri",
+     "label": "Open Korri",
      "enabled": true,
-     "destructive": true,
+     "destructive": false,
      "dismissOnSuccess": true,
      "interaction": {
       "kind": "command"
      }
     }
    ],
-   "groups": []
+   "groups": [],
+   "overGame": true
   },
   "groups": {
    "kind": "gameplay-overlay",
-   "title": "Paused",
+   "title": "Ember Road",
    "controls": [
     {
-     "id": "resume",
-     "label": "Continue",
+     "id": "overlay:resume",
+     "label": "Resume",
      "enabled": true,
      "destructive": false,
      "dismissOnSuccess": true,
@@ -958,10 +960,21 @@
      }
     },
     {
-     "id": "exit",
-     "label": "Exit",
+     "id": "overlay:end",
+     "label": "End",
      "enabled": true,
      "destructive": true,
+     "dismissOnSuccess": true,
+     "interaction": {
+      "kind": "command"
+     },
+     "description": "Unsaved progress will be lost."
+    },
+    {
+     "id": "overlay:open-korri",
+     "label": "Open Korri",
+     "enabled": true,
+     "destructive": false,
      "dismissOnSuccess": true,
      "interaction": {
       "kind": "command"
@@ -1034,7 +1047,8 @@
       }
      ]
     }
-   ]
+   ],
+   "overGame": true
   },
   "stream": {
    "kind": "gameplay-overlay",
@@ -1336,7 +1350,8 @@
     "rttMs": 3,
     "deliveredBitrateKbps": 20140,
     "framesDropped": 0
-   }
+   },
+   "overGame": true
   }
  },
  "status": {

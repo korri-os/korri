@@ -69,7 +69,7 @@ export const pictures = (): Pictures => ({ spent: 0, taken: new Set() })
 export interface ImageSize { readonly width: number; readonly height: number }
 
 /** A draw box in logical pixels, rounded out so the decode covers it. */
-const imageSize = (width: number, height: number): ImageSize | undefined => width > 0 && height > 0 ? { width: Math.ceil(width), height: Math.ceil(height) } : undefined
+export const imageSize = (width: number, height: number): ImageSize | undefined => width > 0 && height > 0 ? { width: Math.ceil(width), height: Math.ceil(height) } : undefined
 const imageKey = (url: string, size?: ImageSize): string => `${url}\u0000${size === undefined ? "stored" : `${size.width}x${size.height}`}`
 
 /** The retained RGBA bytes, using the shell's cover rounding and legacy no-size cap. */

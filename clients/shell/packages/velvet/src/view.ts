@@ -17,13 +17,12 @@
 import type { SurfaceModel as Model } from "../../../../../contracts/generated/surface"
 import { gameCard, marqueeOf, NO_IMAGE, NO_MARQUEE, pictures, stageOf, take, type Pictures, type StageView } from "./art"
 import { detailGame, focusedGame, homeExits, homeStage, homeView, litGame, NO_PILL, pill, pillsStack, setExits, setView, stageCinema, type PillView } from "./browse"
-import { clusterIn, clusterOf, NO_CLUSTER, PAUSE_CLUSTER_SHARE, CLUSTER_GAP } from "./cluster"
+import { clusterOf, NO_CLUSTER } from "./cluster"
 import { curtainLayout, curtainOf, FULL_LAUNCH, headingLines, launchFit, launchLogoBox, launchTitleRoom } from "./curtain"
 import { breakLines, fitCaps, textWidth } from "./fit"
 import { keyGrid } from "./keys"
 import { gameById, homeOf } from "./lists"
 import { entryHeading, pageTitle, screenPanel, sheetPanel, shown, stepWords } from "./pages"
-import { overlayReadouts, overlayReadoutsInHead } from "./overlay"
 import { badgeModules, QUIET, qrPath } from "./account"
 import { cinemaOf, KEY_WORD_PAD, plan, TYPE_FLOOR, type Plan } from "./plan"
 import type { PageSize, PanelSpec, RowSpec, State } from "./types"
@@ -32,6 +31,7 @@ import { caps } from "./phrases"
 import { hintsFor, hintsOf, hintStrip, SHEET_ACTIONS } from "./hints"
 import { asideView, greyed, recedes } from "./aside"
 import { detailView } from "./detail-view"
+import { overlayAside } from "./overlay"
 
 interface RowView {
   readonly kind: string
@@ -473,7 +473,7 @@ function whole(state: State, model: Model, size: Size, part: Part) {
   // The aside this window draws, in the form its window and its subject choose (src/aside.ts).
   const sheet = state.sheet === undefined || part.layersOff === true ? undefined : sheetPanel(state.sheet.kind, state, model)
   const clustered = part.floor !== true
-  const aside = sheet === undefined || state.sheet === undefined ? undefined : asideView(asked, state.sheet.kind, sheet.title, sheet.rows.some(row => row.icon !== undefined), state, model, p, part.pane, clustered)
+  const aside = sheet === undefined || state.sheet === undefined ? undefined : asideView(asked, state.sheet.kind, sheet.title, sheet.rows.some(row => row.icon !== undefined), state, model, p, part.pane, clustered, sheetWidth(sheet, p))
   // One window holds the Stage over home's row (ADR 0086): home's detail is drawn there, with the row.
   // An aside that fills the window is all it draws over the stage light.
   const page = part.blank === true || aside?.form === "fill" ? "none" : !library ? "list" : what === "detail" ? (part.stage !== true && homeStage(state) ? "home" : "detail") : what === "set" ? "set" : lists.pick === undefined ? "empty" : part.stage === true ? "detail" : "home"
@@ -556,7 +556,7 @@ function whole(state: State, model: Model, size: Size, part: Part) {
     // The code changes about every 20 s; top-level, so the shell sets it only then.
     listQr: part.sideOff === true ? "" : list?.qr ?? "",
     listQrSize: part.sideOff === true ? 0 : list?.qrSize ?? 0,
-    sheet: aside === undefined || sheet === undefined ? NO_SHEET : { ...aside, width: sheetWidth(sheet, p) },
+    sheet: aside ?? NO_SHEET,
     sheetRows: sheet === undefined ? NONE : sheetRows(sheet, state, top === "sheet"),
     keyboard: keyboard.keyboard,
     keys: keyboard.keys,
@@ -577,36 +577,34 @@ function whole(state: State, model: Model, size: Size, part: Part) {
   return held
 }
 
-/** The gameplay overlay: Korri's controls over the running game, and Korri's status over those. */
+/**
+ * The gameplay overlay: the session's aside (src/overlay.ts) over what stands behind it, and
+ * Korri's status over those. Its rows are Korri's controls (src/pages.ts, overlayPanel).
+ */
 export function overlayView(state: State, model: Model) {
   const p = plan(state.size.width, state.size.height)
   const top = topLayer(state, model)
+  const asked = pictures()
   const overlay = model.presentation.kind === "gameplay-overlay" ? model.presentation : undefined
   const panel = overlay === undefined ? undefined : screenPanel(state, model)
   const focus = panel === undefined ? "" : panelFocus(panel, state.panels[panel.key]).focus
   const keyboard = keyboardView(state, p, top === "keyboard")
-  const curtain = curtainView(pictures(), state, model, p, windowOf(p, state.size.noHints === true))
-  // Value first, its name under it (owner, 2026-11-13: the overlay's head, version h2):
-  // the number is what a glance at the stream's health looks for.
-  // The battery is the cluster's now (ADR 0094), at the panel's top right.
-  const readouts = overlay === undefined || !overlayReadoutsInHead(overlay, state, model) ? [] : overlayReadouts(overlay)
-  // The title shares its line with the cluster at the right: the cluster takes what it needs
-  // of its share of the line, giving up its percent and then its clock (src/cluster.ts), and
-  // the title has the rest (ui/organisms/VelvetPause.slint holds the same).
-  const padX = Math.min(p.padX, p.pauseW * 0.1)
-  const line = p.pauseW - 2 * padX
-  const cluster = clusterIn(clusterOf(model), (line * PAUSE_CLUSTER_SHARE) / p.small)
-  const titleWidth = line - (cluster.shown ? (cluster.fullW + CLUSTER_GAP) * p.small : 0)
+  const curtain = curtainView(asked, state, model, p, windowOf(p, state.size.noHints === true))
+  const aside = overlay === undefined || panel === undefined ? undefined : overlayAside(asked, overlay, model, p, panel.rows.some(row => row.icon !== undefined), sheetWidth(panel, p))
+  // While the aside holds the focus, its foot says what its buttons do: Choose and Close.
+  const hintRow = hintsOf(hintsFor(model.buttonLabels, SHEET_ACTIONS))
   return {
     screen: screenOf(p),
     still: state.still,
     touching: state.touched,
     layer: top,
-    titleLines: fitCaps(overlay?.title ?? "Paused", titleWidth, p.head * 2.2, p.head, TYPE_FLOOR).lines,
-    titleSize: fitCaps(overlay?.title ?? "Paused", titleWidth, p.head * 2.2, p.head, TYPE_FLOOR).size,
-    cluster,
-    readouts,
+    stage: aside?.ground.stage ?? stageOf(asked, undefined, 0, false),
+    recedes: aside?.ground.recedes ?? false,
+    sheet: aside?.sheet ?? NO_SHEET,
     rows: panel === undefined ? [] : panel.rows.map(row => rowView(row, "rows", focus, top === "screen")),
+    hintsShown: top === "screen" && state.size.noHints !== true,
+    hints: hintRow.hints,
+    hintsLeastW: hintRow.leastW,
     leaving: state.overlay.leaving,
     keyboard: keyboard.keyboard,
     keys: keyboard.keys,

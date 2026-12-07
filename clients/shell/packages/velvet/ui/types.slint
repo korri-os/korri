@@ -70,7 +70,6 @@ export struct Screen {
     curtain-w: float,
     kicker: float,
     empty-wide: bool,
-    pause-w: float,
 }
 
 // The no-art card (src/poster.ts): its drawing and its palette, by their numbers in
@@ -129,12 +128,6 @@ export struct Fact {
     icon: string,
     text: string,
     strong: bool,
-}
-
-// A readout of the gameplay overlay: its value, then what it is ("82%", "Battery").
-export struct Readout {
-    value: string,
-    label: string,
 }
 
 // One line of facts, already broken to fit by the logic (src/fit.ts): up to four.
@@ -214,7 +207,7 @@ export struct Shelf {
 
 // A row of a list page, a sheet or the gameplay overlay.
 export struct Row {
-    // "row", "head", "note", "problem", "range", "meter".
+    // "row", "head", "note", "problem", "range", "meter", "rule", "space", "code".
     kind: string,
     focus-id: string,
     focused: bool,

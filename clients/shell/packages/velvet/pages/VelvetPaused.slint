@@ -1,27 +1,68 @@
-// VelvetPaused: the gameplay overlay. The game is the stage and keeps
-// running; Velvet's panel stands at its left edge with Korri's controls.
+// VelvetPaused: the gameplay overlay, the session's aside (src/overlay.ts; D2
+// "Marquee", owner 2026-12-07). Its form is the aside's (fill, side, bottom,
+// whole), chosen by the logic from the window's size and whether the window
+// lies over the game (ADR 0106).
+//
+// Back to front:
+//   1. what lights the window (VelvetStage): over the game, Korri's still of the
+//      paused frame, cut to fill; without one, the game's light. Filling a
+//      window of its own, the game's light under a veil.
+//   2. over the game, the ground steps back: a mix toward grey takes most of the
+//      frame's colour (Slint has no filter), then Velvet dims it, as a page steps
+//      back under an aside (main.slint).
+//   3. the aside (VelvetSheet): the game's art at its head, Korri's controls as
+//      cards, Choose and Close at its foot.
+//
+// The window is opaque: the shell's overlay window has no alpha on Linux, so
+// the game never shows through it.
 
 import { Tokens } from "../ui/tokens.slint";
-import { Row, Readout, Cluster } from "../ui/types.slint";
-import { VelvetPause } from "../ui/organisms/VelvetPause.slint";
+import { Stage, Sheet, Row, Hint } from "../ui/types.slint";
+import { VelvetStage } from "../ui/organisms/VelvetStage.slint";
+import { VelvetSheet } from "../ui/organisms/VelvetSheet.slint";
 
 export component VelvetPaused inherits Rectangle {
     callback activated(target: string, at: float, released: bool);
-    in property <[string]> title;
-    in property <length> title-size;
-    in property <Cluster> cluster;
-    in property <[Readout]> readouts;
+    in property <Stage> stage;
+    // The aside stands over the game: the ground steps back.
+    in property <bool> recedes;
+    in property <Sheet> sheet;
     in property <[Row]> rows;
     in property <bool> inert;
-    VelvetPause {
-        width: parent.width;
-        height: parent.height;
-        title: root.title;
-        title-size: root.title-size;
-        cluster: root.cluster;
-        readouts: root.readouts;
+    // The strip the window keeps for the hints at its foot; 0: none (src/hints.ts).
+    in property <length> foot;
+    in property <bool> hints-shown;
+    in property <[Hint]> hints;
+    in property <float> hints-least-w;
+    background: Tokens.house-down;
+    VelvetStage {
+        width: root.width;
+        height: root.height;
+        stage: root.stage;
+    }
+    // The frame loses its colour, then its light.
+    if root.recedes: Rectangle {
+        width: root.width;
+        height: root.height;
+        background: Tokens.grey-mix;
+    }
+    if root.recedes: Rectangle {
+        width: root.width;
+        height: root.height;
+        background: Tokens.velvet-55;
+    }
+    // A press beside the aside does nothing, and never reaches the game.
+    TouchArea { }
+    VelvetSheet {
+        width: root.width;
+        height: root.height;
+        sheet: root.sheet;
         rows: root.rows;
         inert: root.inert;
+        foot: root.foot;
+        hints-shown: root.hints-shown;
+        hints: root.hints;
+        hints-least-w: root.hints-least-w;
         activated(target, at, released) => { root.activated(target, at, released); }
     }
 }

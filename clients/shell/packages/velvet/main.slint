@@ -21,7 +21,7 @@
 // finger scrolled back to its focus.
 
 import { Tokens } from "ui/tokens.slint";
-import { Screen, Poster, Tile, Fact, FactLine, Facts, Marquee, Pill, Stage, Shelf, Row, Key, Keyboard, Step, Curtain, Sheet, Page, Home, Mark, Set, Detail, Empty, Notice, Readout, Cluster, Hint } from "ui/types.slint";
+import { Screen, Poster, Tile, Fact, FactLine, Facts, Marquee, Pill, Stage, Shelf, Row, Key, Keyboard, Step, Curtain, Sheet, Page, Home, Mark, Set, Detail, Empty, Notice, Cluster, Hint } from "ui/types.slint";
 import { VelvetStage } from "ui/organisms/VelvetStage.slint";
 import { VelvetTap } from "ui/atoms/VelvetTap.slint";
 import { VelvetSheet } from "ui/organisms/VelvetSheet.slint";
@@ -298,23 +298,26 @@ export component Surface inherits Window {
     }
 }
 
-// The gameplay overlay, driven by overlay(). See-through: the running game
-// is the stage (ADR 0053), and Velvet draws a panel at its edge, never a
-// ground. A window without alpha (the shell on Linux) shows black there.
+// The gameplay overlay, driven by overlay(): the session's aside (src/overlay.ts).
+// Opaque: the shell's overlay window has no alpha on Linux, so over the game it
+// draws Korri's still of the paused frame, and filling a display of its own it
+// draws the game's light (ADR 0106). Korri's status and the keyboard stand over it.
 export component Overlay inherits Window {
     callback activated(target: string, at: float, released: bool);
     callback dragged(region: string, by: int);
     title: "Velvet overlay";
-    background: Tokens.clear;
+    background: Tokens.house-down;
     in property <Screen> screen: Tokens.screen;
     in property <bool> still;
     in property <bool> touching;
     in property <string> layer: "screen";
-    in property <[string]> title-lines;
-    in property <float> title-size;
-    in property <Cluster> cluster;
-    in property <[Readout]> readouts;
+    in property <Stage> stage;
+    in property <bool> recedes;
+    in property <Sheet> sheet;
     in property <[Row]> rows;
+    in property <bool> hints-shown;
+    in property <[Hint]> hints;
+    in property <float> hints-least-w;
     // Korri was asked to close the overlay. The rows stay as they are until it does.
     in property <bool> leaving;
     in property <Keyboard> keyboard;
@@ -324,6 +327,8 @@ export component Overlay inherits Window {
     in property <[string]> curtain-lines;
     in property <[Step]> curtain-steps;
     in property <[Pill]> curtain-buttons;
+    // The aside stands above the strip the button hints keep (src/hints.ts).
+    property <length> page-h: Math.min(root.height, root.screen.height * Tokens.unit);
     init => {
         Tokens.width = self.width;
         Tokens.height = self.height;
@@ -346,14 +351,19 @@ export component Overlay inherits Window {
     changed height => {
         Tokens.height = self.height;
     }
-    if root.layer == "screen": VelvetPaused {
+    // Under a question or the keyboard the aside stays in sight, inert.
+    if root.sheet.shown: VelvetPaused {
         width: root.width;
         height: root.height;
-        title: root.title-lines;
-        title-size: root.title-size * Tokens.unit;
-        cluster: root.cluster;
-        readouts: root.readouts;
+        stage: root.stage;
+        recedes: root.recedes;
+        sheet: root.sheet;
         rows: root.rows;
+        inert: root.layer != "screen";
+        foot: root.height - root.page-h;
+        hints-shown: root.hints-shown;
+        hints: root.hints;
+        hints-least-w: root.hints-least-w;
         activated(target, at, released) => { root.activated(target, at, released); }
     }
     if root.keyboard.shown: VelvetKeyboard {

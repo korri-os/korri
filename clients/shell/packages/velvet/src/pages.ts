@@ -625,7 +625,7 @@ export function screenPanel(state: State, model: Model): PanelSpec | undefined {
   let panel: PanelSpec | undefined
   switch (shown(state, model)) {
     case "overlay":
-      panel = model.presentation.kind === "gameplay-overlay" ? overlayPanel(model.presentation, state, model) : undefined
+      panel = model.presentation.kind === "gameplay-overlay" ? overlayPanel(model.presentation, state) : undefined
       break
     case "setup":
       panel = onboardingPanel(state, model)

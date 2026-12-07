@@ -224,11 +224,6 @@ const one = (component: string, props: string) => `${component} { ${props} }`
   }
   add("organisms", "VelvetLobby", [lobby("Lately", "lobby"), lobby("NoArt", "lobby-no-art"), lobby("Systems", "lobby-systems")])
   add("organisms", "VelvetNotice", [{ name: "Invite", body: one("VelvetNotice", `x: (parent.width - self.width) / 2; y: parent.height - self.height - Tokens.screen.pad-y * ${U}; notice: ${l(view("invite-notice").notice)};`) }])
-  const pause = (component: string, layer: Layer) => (name: string, scene: string) => {
-    const v = view(scene)
-    return { name, body: one(component, `${FILL} title: ${lit(layer)(v.titleLines)}; title-size: ${v.titleSize} * ${U}; cluster: ${lit(layer)(v.cluster)}; readouts: ${lit(layer)(v.readouts)}; rows: ${lit(layer)(v.rows)};`) }
-  }
-  add("organisms", "VelvetPause", [pause("VelvetPause", "organisms")("Plain", "overlay"), pause("VelvetPause", "organisms")("Groups", "overlay-groups"), pause("VelvetPause", "organisms")("Stream", "overlay-stream")])
   // The Stage in the preview's own window: the room over home's row (the plan's `stage-h`) for a
   // detail opened from home, the whole window for one opened from a shelf.
   const cinema = (name: string, scene: string) => {
@@ -283,7 +278,14 @@ const one = (component: string, props: string) => `${component} { ${props} }`
   }
   add("pages", "VelvetHouse", [house("Invitation", "empty"), house("Error", "error")])
   add("pages", "VelvetList", [["Settings", "settings"], ["Wifi", "wifi"], ["Identity", "identity"], ["Saves", "saves"], ["Runner", "runner"], ["LaunchSettings", "launch-settings"], ["LaunchChanges", "launch-keep"], ["LaunchUnreachable", "launch-unreachable"], ["Invites", "invites"], ["Store", "store"], ["AccountSignedOut", "account-signed-out"], ["AccountExpired", "account-expired"], ["AccountCode", "account-code"], ["AccountCodeTailscale", "account-code-tailscale"], ["AccountForGame", "account-for-game"], ["AccountWorking", "account-working"], ["AccountSignedIn", "account-signed-in"], ["AccountProblem", "account-problem"], ["AccountRefused", "account-refused"], ["FirstBootAccount", "first-boot-account"], ["FirstBootAccountCode", "first-boot-account-code"], ["Installs", "installs"], ["InstallsEmpty", "installs-empty"]].map(([name, scene]) => programme("VelvetList", "pages")(name!, scene!)))
-  add("pages", "VelvetPaused", [pause("VelvetPaused", "pages")("Plain", "overlay"), pause("VelvetPaused", "pages")("Stream", "overlay-stream"), pause("VelvetPaused", "pages")("LowBattery", "status-low-pause")])
+  // The overlay's aside: over the game (the still, or the game's light greyed), and filling a
+  // window of its own; with the hints at its foot, as main.slint's Overlay gives them.
+  const paused = (name: string, scene: string) => {
+    const v = view(scene)
+    const made = hintsOf(v.hints)
+    return { name, body: one("VelvetPaused", `${FILL} stage: ${p(v.stage)}; recedes: ${v.recedes}; sheet: ${p(v.sheet)}; rows: ${p(v.rows)}; foot: parent.height - Tokens.screen.height * ${U}; hints-shown: ${v.hintsShown}; hints: ${p(made.hints)}; hints-least-w: ${p(made.leastW)};`) }
+  }
+  add("pages", "VelvetPaused", [paused("OverGame", "overlay"), paused("NoFrame", "overlay-no-frame"), paused("Filled", "overlay-filled"), paused("EndFocused", "overlay-end"), paused("Stream", "overlay-stream"), paused("LowBattery", "status-low-pause")])
   const set = (name: string, scene: string) => {
     const v = view(scene)
     return { name, body: one("VelvetSet", `${FILL} set: ${p(v.set)}; cluster: ${p(v.cluster)}; first-row: ${v.setFirstRow}; tiles: ${p(v.setTiles)}; marks: ${p(v.setMarks)};`) }

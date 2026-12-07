@@ -189,7 +189,7 @@ describe("the plan", () => {
       const at = `${width}x${height}`
       expect(two.columns, at).toBe(one.columns)
       expect(two.gridRows, at).toBe(one.gridRows)
-      for (const key of ["padX", "padY", "title", "head", "body", "fact", "button", "shelfH", "tileW", "tileH", "rowH", "stageH", "rowHeight", "pageW", "keyW", "keyH", "sheetW", "curtainW", "pauseW", "detailW"] as const) {
+      for (const key of ["padX", "padY", "title", "head", "body", "fact", "button", "shelfH", "tileW", "tileH", "rowH", "stageH", "rowHeight", "pageW", "keyW", "keyH", "sheetW", "curtainW", "detailW"] as const) {
         // Where the smaller window sits on a floor, the larger one is at least the floor's twice.
         if (one[key] * 2 < 60) continue
         // Type on the type floor does not scale (owner, 2026-12-08).
@@ -252,7 +252,6 @@ describe("the plan", () => {
       const at = `${width}x${height}`
       expect(p.sheetW, at).toBeLessThanOrEqual(width)
       expect(p.curtainW, at).toBeLessThanOrEqual(width - 2 * p.padX)
-      expect(p.pauseW, at).toBeLessThanOrEqual(width)
       expect(p.pageW, at).toBeLessThanOrEqual(width - 2 * p.padX)
       expect(p.panelW, at).toBeGreaterThan(0)
       expect(p.detailW, at).toBeLessThanOrEqual(width - p.padX)

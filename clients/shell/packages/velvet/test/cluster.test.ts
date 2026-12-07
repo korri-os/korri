@@ -1,11 +1,11 @@
 /**
  * The cluster at the top right of every screen (ADR 0094): what it says of
- * Korri's model, the order it gives way in, and the pause panel's title that
- * shares its line. ui/organisms/VelvetCluster.slint draws it with the widths
+ * Korri's model, the order it gives way in, and the overlay's aside that
+ * carries it on its head line. ui/organisms/VelvetCluster.slint draws it with the widths
  * held here; tests/velvet_package.rs draws it at every size.
  */
 import { describe, expect, test } from "bun:test"
-import { CELL_W, CLUSTER_GAP, BOLT_W, clusterFits, clusterIn, clusterOf, LOW_PERCENT, NETWORK_W, NO_CLUSTER, openClusterReserve, PAUSE_CLUSTER_SHARE, PERCENT_GAP } from "../src/cluster"
+import { CELL_W, CLUSTER_GAP, BOLT_W, clusterFits, clusterOf, LOW_PERCENT, NETWORK_W, NO_CLUSTER, openClusterReserve, PERCENT_GAP } from "../src/cluster"
 import { textWidth } from "../src/fit"
 import { barsOf } from "../src/settings"
 import { Play, play, scenario, scenarios } from "./korri"
@@ -77,41 +77,26 @@ describe("a short room: the percent gives way first, then the clock; the glyphs 
     expect(clusterFits(cluster, CELL_W - 0.01)).toEqual({ percent: false, clock: false, network: false, battery: false, width: 0 })
   })
 
-  test("clusterIn keeps only what stands, at one width", () => {
-    const glyphs = clusterIn(cluster, cluster.leastW)
-    expect(glyphs).toMatchObject({ shown: true, clock: "", percent: "", network: "bars", battery: "cell", share: 0.82 })
-    expect(glyphs.fullW).toBeCloseTo(cluster.leastW)
-    expect(clusterIn(cluster, cluster.midW)).toMatchObject({ clock: "21:47", percent: "" })
-    expect(clusterIn(cluster, 99)).toMatchObject({ clock: "21:47", percent: "82%" })
-    // A clock alone in no room: nothing stands.
-    expect(clusterIn(of({}), 1)).toEqual(NO_CLUSTER)
-  })
 })
 
-describe("the pause panel", () => {
-  test("the Battery readout went; the stream's readouts stay; the battery is the cluster's", () => {
+describe("the overlay's aside", () => {
+  test("the stream's readings are facts at the end of its rows; the battery is the cluster's, on the aside's head line", () => {
     const run = play(scenario("overlay-stream"), 1920, 1080)
-    const labels = (run.view.readouts as { label: string }[]).map(readout => readout.label)
-    expect(labels).not.toContain("Battery")
-    expect(labels).toEqual(expect.arrayContaining(["Latency", "Stream", "Frames dropped"]))
-    expect(run.view.cluster).toMatchObject({ clock: "21:47", network: "bars", battery: "cell", percent: "82%" })
+    const facts = (run.view.rows as { focusId: string; label: string; value: string }[]).filter(row => row.focusId.startsWith("c:fact:"))
+    expect(facts.map(fact => fact.label)).toEqual(["Latency", "Stream", "Frames dropped"])
+    expect(facts.map(fact => fact.value)).toEqual(["3 ms", "20.1 Mbit/s", "0"])
+    expect(run.view.sheet.cluster).toMatchObject({ clock: "21:47", network: "bars", battery: "cell", percent: "82%" })
   })
 
-  test("at every size the cluster takes at most its share of the line, and the title the rest", () => {
-    for (const [width, height] of [[1920, 1080], [1280, 720], [640, 480], [480, 800], [320, 240]] as const) {
-      const run = play(scenario("status-low-pause"), width, height)
-      const cluster = run.view.cluster
-      expect(cluster.shown, `${width}x${height}`).toBe(true)
-      expect(cluster.network).toBe("bars")
-      expect(cluster.battery).toBe("cell")
-      expect(cluster.low).toBe(true)
-    }
-    // The cluster's width is what the logic fitted it to: never more than its share of the line.
-    for (const [width, height] of [[1920, 1080], [640, 480], [320, 240]] as const) {
-      const run = play(scenario("status-low-pause"), width, height)
-      const p = run.view.screen
-      const line = p.pauseW - 2 * Math.min(p.padX, p.pauseW * 0.1)
-      expect(run.view.cluster.fullW * p.small, `${width}x${height}`).toBeLessThanOrEqual(line * PAUSE_CLUSTER_SHARE)
+  test("at every size, over the game and filling a window of its own, it carries the cluster", () => {
+    for (const [width, height] of [[1920, 1080], [1240, 1080], [1280, 720], [640, 480], [480, 800], [320, 240]] as const) {
+      for (const name of ["status-low-pause", "overlay-filled"]) {
+        const cluster = play(scenario(name), width, height).view.sheet.cluster
+        expect(cluster.shown, `${name} ${width}x${height}`).toBe(true)
+        expect(cluster.network).toBe("bars")
+        expect(cluster.battery).toBe("cell")
+      }
+      expect(play(scenario("status-low-pause"), width, height).view.sheet.cluster.low).toBe(true)
     }
   })
 })
@@ -143,7 +128,9 @@ describe("every screen carries it, the Floor's own window does not repeat it", (
 
   test("every scenario's cluster is one of the kinds the view draws", () => {
     for (const scene of scenarios()) {
-      const cluster = play(scene, 1280, 720).view.cluster
+      const view = play(scene, 1280, 720).view
+      // The overlay's cluster stands on its aside's head line.
+      const cluster = view.cluster ?? view.sheet.cluster
       expect(["bars", "wifi", "wired", "offline", "none"]).toContain(cluster.network)
       expect(["cell", "bolt", "none"]).toContain(cluster.battery)
     }

@@ -44,8 +44,9 @@ def mix(a, b, t):
     return [round(a[i] * (1 - t) + b[i] * t) for i in range(3)]
 
 
-def scene(path, w, h, sky, sun, land, seed):
-    """A flat landscape: banded sky, a sun, ridges, a figure of blocks."""
+def scene(path, w, h, sky, sun, land, seed, hud=False):
+    """A flat landscape: banded sky, a sun, ridges, a figure of blocks. `hud`: a game's
+    paused frame, with a health bar and a counter over it, as a game draws them."""
     r = rnd(seed)
     sky, sun, land = hexc(sky), hexc(sun), hexc(land)
     px = [0] * (w * h * 4)
@@ -80,6 +81,25 @@ def scene(path, w, h, sky, sun, land, seed):
                             if 0 <= X < w and 0 <= Y < h:
                                 o = (Y * w + X) * 4
                                 px[o:o + 4] = col + [255]
+    if hud:
+        u = max(2, h // 60)
+
+        def rect(x0, y0, x1, y1, col):
+            for Y in range(int(y0), int(y1)):
+                for X in range(int(x0), int(x1)):
+                    o = (Y * w + X) * 4
+                    px[o:o + 4] = col + [255]
+
+        # A frame, a health bar two thirds full, and three pips under it.
+        rect(w * 0.04, h * 0.06, w * 0.32, h * 0.06 + 6 * u, [236, 232, 224])
+        rect(w * 0.04 + u, h * 0.06 + u, w * 0.32 - u, h * 0.06 + 5 * u, [24, 20, 28])
+        rect(w * 0.04 + 2 * u, h * 0.06 + 2 * u, w * 0.04 + 2 * u + (w * 0.28 - 4 * u) * 0.66, h * 0.06 + 4 * u, [222, 70, 54])
+        for i in range(3):
+            rect(w * 0.04 + i * 5 * u, h * 0.06 + 8 * u, w * 0.04 + i * 5 * u + 3 * u, h * 0.06 + 11 * u, [242, 196, 107])
+        # A map in the top right corner.
+        rect(w * 0.82, h * 0.06, w * 0.96, h * 0.06 + w * 0.1, [236, 232, 224])
+        rect(w * 0.82 + u, h * 0.06 + u, w * 0.96 - u, h * 0.06 + w * 0.1 - u, [30, 52, 60])
+        rect(w * 0.88, h * 0.06 + w * 0.04, w * 0.88 + 2 * u, h * 0.06 + w * 0.04 + 2 * u, [222, 70, 54])
     png(path, w, h, px)
 
 
@@ -136,6 +156,8 @@ def main():
     scene("hero-dusk.png", 640, 206, 0x5A3A8A, 0xF29AB0, 0x231438, 41)
     # A background: 16 to 9, the stage's first choice (ADR 0091).
     scene("background-ember.png", 640, 360, 0xB0452A, 0xF2C46B, 0x4A1F1A, 14)
+    # A paused frame, as Korri's still of the game is (ADR 0106): the game's own picture, HUD and all.
+    scene("frame-ember.png", 640, 360, 0x3A6A8A, 0xE8F0D8, 0x2A3A1A, 61, hud=True)
     # Posters: 2 to 3.
     scene("poster-ember.png", 200, 300, 0xB0452A, 0xF2C46B, 0x4A1F1A, 12)
     scene("poster-tide.png", 200, 300, 0x2A7A8C, 0xE8F0D8, 0x123844, 24)

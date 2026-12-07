@@ -39,6 +39,12 @@ function sizes(models: readonly any[]): Map<string, [number, number]> {
     }
     // An account sign-in's logo, on its code's badge (ADR 0089).
     for (const entry of model.accountSignIns ?? []) if (entry.logo !== undefined) known.set(entry.logo.url, [entry.logo.width, entry.logo.height])
+    // The overlay's game and Korri's still of the paused frame (ADR 0106).
+    const presentation = model.presentation
+    if (presentation?.kind === "gameplay-overlay") {
+      for (const media of presentation.game?.media ?? []) known.set(media.url, [media.width, media.height])
+      if (presentation.pausedFrame !== undefined) known.set(presentation.pausedFrame.url, [presentation.pausedFrame.width, presentation.pausedFrame.height])
+    }
   }
   return known
 }

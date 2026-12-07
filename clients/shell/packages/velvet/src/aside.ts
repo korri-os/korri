@@ -22,7 +22,7 @@ import { gameCard, marqueeOf, NO_IMAGE, NO_MARQUEE, NO_TILE, stageOf, type Marqu
 import { clusterOf, NO_CLUSTER, type ClusterView } from "./cluster"
 import { luminance, mix, rgb } from "./colour"
 import { asideOf, ASIDE_BOTTOM_SHARE, type AsideForm, type Plan } from "./plan"
-import type { SheetKind, State } from "./types"
+import type { Game, SheetKind, State } from "./types"
 
 /** The pane that draws an aside's subject: none for the house menu. */
 export function subjectPane(kind: SheetKind): "stage" | "floor" | undefined {
@@ -51,6 +51,8 @@ export interface AsideView {
   readonly form: AsideForm
   /** The head line: what the aside is ("More", "Sort and filter", "Menu", an install's name). */
   readonly title: string
+  /** Its width beside its subject, px: the plan's, or what its rows' words need (src/view.ts, sheetWidth). */
+  readonly width: number
   /** The bottom form's share of the window's height. */
   readonly share: number
   /** The device's cluster, on the aside's head line. None where the window has none. */
@@ -85,11 +87,21 @@ export const posterWidth = (w: number, h: number): number => Math.round(Math.min
  * form names the subject, because the subject is out of sight there. `clustered`: the
  * window shows the device's cluster.
  */
-export function asideView(asked: Pictures, kind: SheetKind, title: string, icons: boolean, state: State, model: Model, p: Plan, pane: "stage" | "floor" | undefined, clustered: boolean): AsideView {
+export function asideView(asked: Pictures, kind: SheetKind, title: string, icons: boolean, state: State, model: Model, p: Plan, pane: "stage" | "floor" | undefined, clustered: boolean, sideW: number): AsideView {
   const form = asideOf(p.width, p.height, holdsSubject(kind, pane))
   const game = kind === "actions" ? state.detail?.game : undefined
   const head = kind === "actions" ? (form === "whole" && game !== undefined ? game.title : "More") : title
-  const base = { shown: true as const, form, title: head, share: ASIDE_BOTTOM_SHARE, cluster: clustered && form !== "fill" ? clusterOf(model) : NO_CLUSTER, icons }
+  return gameAside(asked, form, game, head, icons, clustered && form !== "fill" ? clusterOf(model) : NO_CLUSTER, model, p, sideW)
+}
+
+/**
+ * An aside about `game` (none: about no game) in the form `form`, in a window with the plan
+ * `p`: the hero strip beside the subject, the poster where it fills a window of its own, and
+ * neither in the bottom form. A game's More and the gameplay overlay (src/overlay.ts) are
+ * both this.
+ */
+export function gameAside(asked: Pictures, form: AsideForm, game: Game | undefined, title: string, icons: boolean, cluster: ClusterView, model: Model, p: Plan, sideW: number): AsideView {
+  const base = { shown: true as const, form, title, width: sideW, share: ASIDE_BOTTOM_SHARE, cluster, icons }
   const quiet = { ...base, hero: false, heroH: 0, artShown: false, art: NO_IMAGE, light: 0, mark: NO_MARQUEE, posterShown: false, posterW: 0, poster: NO_TILE }
   if (game === undefined) return quiet
   if (form === "fill") {
@@ -98,7 +110,7 @@ export function asideView(asked: Pictures, kind: SheetKind, title: string, icons
   }
   if (form === "bottom") return quiet
   // The strip: the Stage's own picture of the game, cut to the strip as the Stage cuts it.
-  const w = form === "side" ? p.sheetW : p.width
+  const w = form === "side" ? Math.min(p.width, sideW) : p.width
   const h = heroHeight(w, p.height)
   const lit = stageOf(asked, game, 0, false, false, w, h)
   const pictured = lit.artShown && !lit.key.startsWith("plate:")

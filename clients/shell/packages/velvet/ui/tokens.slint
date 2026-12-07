@@ -35,7 +35,7 @@ export global Tokens {
         columns: 5, tile-w: 103, tile-h: 155, grid-gap: 15, grid-inset: 21, grid-rows: 2, pool-rows: 5, sheet-w: 260,
         detail-fact: 16, detail-w: 320, stack: false,
         page-w: 334, row-height: 37, panel-beside: true, panel-w: 216,
-        key-w: 55, key-h: 50, key-gap: 2, keys-y: 201, key-rows: 5, key-split: false, key-marks: false, key-head: true, curtain-w: 384, kicker: 49, empty-wide: false, pause-w: 280,
+        key-w: 55, key-h: 50, key-gap: 2, keys-y: 201, key-rows: 5, key-split: false, key-marks: false, key-head: true, curtain-w: 384, kicker: 49, empty-wide: false,
     };
     // A tap or a drag came last, not a button (ADR 0055). The highlight stays (owner,
     // 2026-11-13: a tapped game must show it is chosen); the next button press brings a
@@ -100,6 +100,9 @@ export global Tokens {
     out property <color> velvet-70: #040406b3;
     out property <color> velvet-86: #040406db;
     out property <color> velvet-94: #0e0e12f0;
+    // A neutral grey, mostly opaque: over a picture it takes most of its colour (Slint has no
+    // filter), so the paused frame under the overlay's aside steps back before Velvet dims it.
+    out property <color> grey-mix: #6e6e6ebf;
     // An aside's ground: Velvet's top tier, opaque, so the page does not read through it.
     out property <color> house-tier: #0e0e12;
     // House light, thinned: a quiet button's ground, a hairline, an empty place.

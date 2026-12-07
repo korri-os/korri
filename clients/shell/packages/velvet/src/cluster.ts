@@ -32,12 +32,6 @@ export const CELL_W = 1.5
 /** The bolt that stands for the cell while the battery charges. */
 export const BOLT_W = 0.8
 /**
- * A share of the pause panel's line the cluster may take; the game's name has the rest. Over
- * half, so the whole cluster (its percent too) stands at the type floor (34 px, owner
- * 2026-12-08) on the Thor's top window.
- */
-export const PAUSE_CLUSTER_SHARE = 0.55
-/**
  * A share of the line the cluster may take where no Menu pill stands beside it: the detail,
  * and home's row and lobby (one and two levels down). The row's facts and the lobby's readout
  * have the rest.
@@ -138,22 +132,6 @@ export function clusterFits(cluster: ClusterView, room: number): ClusterFit {
   if (cluster.leastW <= room) return { percent: false, clock: false, network, battery, width: cluster.leastW }
   if (battery && cluster.batteryW <= room) return { percent: false, clock: false, network: false, battery, width: cluster.batteryW }
   return { percent: false, clock: false, network: false, battery: false, width: 0 }
-}
-
-/**
- * The cluster with only what stands in `room`: the pause panel's, whose title the logic
- * fits around it (src/view.ts). Elsewhere the view measures the room itself.
- */
-export function clusterIn(cluster: ClusterView, room: number): ClusterView {
-  const fits = clusterFits(cluster, room)
-  if (!cluster.shown || fits.width === 0) return NO_CLUSTER
-  const clock = fits.clock ? cluster.clock : ""
-  const percent = fits.percent ? cluster.percent : ""
-  return {
-    ...cluster, clock, clockW: fits.clock ? cluster.clockW : 0, percent, percentW: fits.percent ? cluster.percentW : 0,
-    ...(fits.network ? {} : { network: "none" as const, bars: 0 }),
-    fullW: fits.width, midW: fits.width, leastW: fits.width, batteryW: fits.network ? cluster.batteryW : fits.width,
-  }
 }
 
 /**

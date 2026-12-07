@@ -128,6 +128,14 @@ const withActions = (model: object) => ({ ...model, focusedGame: { gameId: "", a
 const identity = (state: object) => ({ ...ready, identityManagement: state })
 const store = (state: object) => ({ ...ready, store: state })
 const overlay = (presentation: object, more: object = {}) => ({ ...ready, presentation, ...more })
+/**
+ * The overlay as korrid publishes it since ADR 0106: the session's game (the catalog's own
+ * card), whether its window lies over the game, and Korri's still of the paused frame.
+ */
+const ember = game(fixtures[0]!, true)
+const pausedFrame: Media = { kind: "picture", url: "preview/art/frame-ember.png", width: 1920, height: 1080, color: "#3a6a8a" }
+const session = (presentation: object, overGame: boolean, frame: boolean, more: object = {}) =>
+  overlay({ ...presentation, game: ember, overGame, ...(frame ? { pausedFrame } : {}) }, more)
 /** Korri's account sign-ins (ADR 0089): Steam's and a plugin's (Tailscale), each in one state. */
 const accounts = korri.accounts
 const entry = (service: "steam" | "tailscale", state: string, more: object = {}) => {
@@ -433,7 +441,7 @@ const scenarios: Scenario[] = [
   // One and two levels down home, where the Menu pill has gone with the pick.
   { name: "status-row", models: [device({ battery: { percent: 12, charging: false } })], steps: ["down"] },
   { name: "status-lobby", models: [device({ battery: { percent: 64, charging: true } })], steps: toLobby },
-  { name: "status-low-pause", models: [overlay(korri.overlay.stream, { battery: { percent: 9, charging: false } })], steps: [] },
+  { name: "status-low-pause", models: [session(korri.overlay.stream, true, true, { battery: { percent: 9, charging: false } })], steps: [] },
   // Installs (ADR 0092): a game only zao holds, its choices and why not, the question while it installs, the list.
   { name: "install-offered", models: [peerInstall({ _tag: "Offered" })], steps: toPeer },
   { name: "install-offered-focus", models: [peerInstall({ _tag: "Offered" })], steps: [...toPeer, "right"] },
@@ -468,10 +476,20 @@ const scenarios: Scenario[] = [
   { name: "installs-cancel", models: [peerInstall(undefined, line)], steps: [...toInstalls, "down", "down", "confirm", "down", "down", "down", "confirm"] },
   { name: "installs-settings", models: [peerInstall(undefined, line)], steps: [...toSettings.slice(0, 1), "down", "down", "confirm", ...Array.from({ length: 10 }, () => "down")] },
   // The gameplay overlay.
-  { name: "overlay", models: [overlay(korri.overlay.plain)], steps: [] },
-  { name: "overlay-groups", models: [overlay(korri.overlay.groups)], steps: ["down", "down"] },
+  // Over the game (a side sheet, a bottom sheet when narrow) on Korri's still, or on the game's
+  // light greyed where Korri has no still; filling a window of its own (the Thor's bottom
+  // display); with no game while Korri loads the catalog. The focus opens on Resume.
+  { name: "overlay", models: [session(korri.overlay.plain, true, true)], steps: [] },
+  { name: "overlay-no-frame", models: [session(korri.overlay.plain, true, false)], steps: [] },
+  { name: "overlay-end", models: [session(korri.overlay.plain, true, true)], steps: ["down", "down"] },
+  { name: "overlay-no-frame-end", models: [session(korri.overlay.plain, true, false)], steps: ["down", "down"] },
+  { name: "overlay-filled", models: [session(korri.overlay.plain, false, true)], steps: [] },
+  { name: "overlay-filled-end", models: [session(korri.overlay.plain, false, true)], steps: ["down", "down"] },
+  { name: "overlay-no-game", models: [overlay({ ...korri.overlay.plain, overGame: true })], steps: [] },
+  { name: "overlay-groups", models: [session(korri.overlay.groups, true, true)], steps: ["down", "down", "down"] },
+  { name: "overlay-filled-groups", models: [session(korri.overlay.groups, false, true)], steps: ["down", "down", "down"] },
   { name: "overlay-stream", models: [overlay(korri.overlay.stream, { clockLabel: "21:47" })], steps: ["down", "down", "down"] },
-  { name: "overlay-asking", models: [overlay(korri.overlay.plain)], steps: ["down", "confirm"] },
+  { name: "overlay-asking", models: [session(korri.overlay.plain, true, true)], steps: ["down", "down", "confirm"] },
 ]
 
 const out = join(here, "scenarios")
