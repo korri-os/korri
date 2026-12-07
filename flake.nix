@@ -193,6 +193,12 @@
           thor-sd-image = thor.sdImage;
         }
         // pkgs.lib.optionalAttrs (system == "x86_64-linux") {
+          # korrid for aarch64, cross-compiled on this host; its runtime
+          # closure is the native aarch64 one (nix/cross-aarch64/toolchain.nix).
+          korrid-aarch64-cross = import ./services/korrid/package.nix {
+            inherit pkgs proseql crane;
+            crossTarget = nixpkgs.legacyPackages.aarch64-linux;
+          };
           thor-kernel = thor.kernelCross;
           thor-dtb = thor.dtbCross;
           thor-firmware = thor.firmwareCross;

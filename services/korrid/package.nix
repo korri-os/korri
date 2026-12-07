@@ -2,10 +2,50 @@
   pkgs,
   crane,
   proseql,
+  # The aarch64 nixpkgs the device runs. When set, `pkgs` is x86_64 and the
+  # package cross-compiles korrid for aarch64 on it
+  # (nix/cross-aarch64/toolchain.nix); the binary's runtime closure is the
+  # native aarch64 one.
+  crossTarget ? null,
 }:
 let
   lib = pkgs.lib;
-  craneLib = (crane.mkLib pkgs).overrideToolchain pkgs.rust-bin.stable.latest.default;
+  cross =
+    if crossTarget == null then
+      null
+    else
+      import ../../nix/cross-aarch64/toolchain.nix {
+        inherit pkgs;
+        targetPkgs = crossTarget;
+      };
+  isCross = cross != null;
+  # The packages korrid runs with on the device.
+  runtimePkgs = if isCross then crossTarget else pkgs;
+  # Where cargo puts the device's build.
+  releaseDir = if isCross then "target/${cross.triple}/release" else "target/release";
+  craneLib = (crane.mkLib pkgs).overrideToolchain (
+    if isCross then cross.rustToolchain else pkgs.rust-bin.stable.latest.default
+  );
+  # Each binary the runtime check runs: in a cross build the aarch64 binary
+  # under qemu-user, since aka runs no aarch64 code natively.
+  checkBinary =
+    name:
+    if isCross then
+      "$NIX_BUILD_TOP/qemu-bin/${name}"
+    else
+      "$out/bin/${name}";
+  crossInstall = lib.optionalString isCross ''
+    for binary in "$out"/bin/*; do
+      ${cross.fixElf}/bin/korri-cross-fix-elf korrid "$binary" "$binary"
+      ${cross.strip} -S -p "$binary"
+    done
+    mkdir -p "$NIX_BUILD_TOP/qemu-bin"
+    for binary in "$out"/bin/*; do
+      wrapper="$NIX_BUILD_TOP/qemu-bin/$(basename "$binary")"
+      printf '#!${pkgs.bash}/bin/bash\nexec ${pkgs.qemu-user}/bin/qemu-aarch64 %s "$@"\n' "$binary" >"$wrapper"
+      chmod +x "$wrapper"
+    done
+  '';
   proseqlSource = import ./proseql-source.nix { inherit pkgs proseql; };
   sourceRoot = ../..;
   sourceRootString = toString sourceRoot;
@@ -72,7 +112,13 @@ let
       pkgs.llvmPackages.libclang
     ];
     LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
-  };
+  }
+  // lib.optionalAttrs isCross (
+    cross.env
+    // {
+      CARGO_BUILD_TARGET = cross.triple;
+    }
+  );
   cargoArtifacts = craneLib.buildDepsOnly (
     (builtins.removeAttrs commonArgs [ "src" ])
     // {
@@ -145,7 +191,7 @@ craneLib.buildPackage (
     passthru = { inherit viewerProbe federationFixture ownerSign; };
     # ADR 0015: every Linux launch runs under this bubblewrap. korrid names it
     # at build time, so it is part of korrid's closure, never the host PATH.
-    KORRID_BWRAP = "${pkgs.bubblewrap}/bin/bwrap";
+    KORRID_BWRAP = "${runtimePkgs.bubblewrap}/bin/bwrap";
     # Keep reusable compilation outputs separate from the shipped runtime.
     outputs = [
       "out"
@@ -171,6 +217,13 @@ craneLib.buildPackage (
     # fuji). korrid's tests, the bin tests included, run in
     # `nix run .#korrid-check` (its `cargo test`), outside the sandbox.
     doCheck = false;
+  }
+  // lib.optionalAttrs isCross {
+    # The host's strip does not read aarch64; postInstall strips with the
+    # cross strip, as stdenv strips a native build (-S).
+    dontStrip = true;
+  }
+  // {
     postInstall = ''
       if ${pkgs.gnugrep}/bin/grep -R -F 'KORRI_PRIVATE_STATE_ROOT' src; then
         echo 'korrid source contains the retired private-state environment name' >&2
@@ -182,7 +235,7 @@ craneLib.buildPackage (
       # Each match is tested, so the glob options of the later phases stay as
       # stdenv set them (its fixup needs nullglob).
       fingerprints=()
-      for fingerprint in target/release/.fingerprint/korrid-*/{lib,bin}-korrid.json; do
+      for fingerprint in ${releaseDir}/.fingerprint/korrid-*/{lib,bin}-korrid.json; do
         if [ -e "$fingerprint" ]; then fingerprints+=("$fingerprint"); fi
       done
       if (( ''${#fingerprints[@]} == 0 )); then
@@ -198,9 +251,9 @@ craneLib.buildPackage (
         echo 'the shipped korrid was built with the proof feature' >&2
         exit 1
       fi
-      ${pkgs.bash}/bin/bash ${./package-runtime-check.sh} \
-        "$out/bin/korrid" \
-        "$out/bin/korri-local-signer" \
+      ${crossInstall}${pkgs.bash}/bin/bash ${./package-runtime-check.sh} \
+        "${checkBinary "korrid"}" \
+        "${checkBinary "korri-local-signer"}" \
         ${pkgs.systemd}/bin/systemd-socket-activate \
         ${pkgs.bash}/bin/bash \
         ${pkgs.curl}/bin/curl \
