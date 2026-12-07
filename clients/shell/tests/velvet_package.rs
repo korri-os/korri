@@ -988,11 +988,58 @@ fn logic_loads_well_inside_the_call_budget() {
     assert!(best < std::time::Duration::from_millis(25), "{best:?}");
 }
 
-/// How much slower the RG353M at 408 MHz runs a surface's logic than this
-/// workstation: Zone measured 25 to 28 times (tests/zone_package.rs).
-const SLOW_FACTOR: f64 = 28.0;
+/// A fixed piece of surface logic, the yardstick for this machine's speed:
+/// its `view` does the kinds of work a surface's view does (objects built
+/// and spread, strings joined, arrays filtered, sorted and mapped, a Map,
+/// JSON out), on the same QuickJS, and never changes with Velvet.
+const REFERENCE_LOGIC: &str = r#"
+globalThis.surface = {
+  init: () => ({}),
+  update: (state) => ({ state, requests: [] }),
+  view: () => {
+    const games = [];
+    let seed = 7;
+    for (let i = 0; i < 400; i++) {
+      seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+      games.push({ id: `g${i}`, title: `Game ${seed % 9973} of ${i}`, system: ["snes", "gba", "psx", "n64"][seed % 4], playedAt: seed % 100000 });
+    }
+    const bySystem = new Map();
+    for (const game of games) bySystem.set(game.system, (bySystem.get(game.system) ?? 0) + 1);
+    const sorted = games.filter(game => game.playedAt % 3 !== 0).sort((a, b) => a.playedAt - b.playedAt || a.title.localeCompare(b.title));
+    const tiles = sorted.slice(0, 120).map((game, at) => ({ ...game, at, lit: at === 5, label: game.title.toUpperCase(), count: `${bySystem.get(game.system)} games` }));
+    return { tiles, marks: tiles.map(tile => ({ id: tile.id, label: tile.label })) };
+  },
+};
+"#;
+
+/// The reference's `view` on the RG353M at 408 MHz, the slowest device: its
+/// CPU time on aka (x86, 2026-12-07; median 0.849 ms) times 28, the
+/// factor Zone measured between that device and a workstation (25 to 28
+/// times). A run divides this by the reference's time on its own machine
+/// to get its slow factor, so a slower or busier machine scales both sides.
+const REFERENCE_DEVICE_NS: f64 = 28.0 * 849_000.0;
 /// One call's budget on the device (contract A5).
 const CALL_BUDGET_MS: f64 = 50.0;
+
+/// The reference's `view` on this machine, in CPU ns: the median of 31 calls
+/// on a fresh engine, after a few to warm it.
+fn reference_view_ns() -> u64 {
+    let mut engine = engine::Engine::load(REFERENCE_LOGIC, limits()).unwrap();
+    engine.set_model("{}").unwrap();
+    engine.init(&BTreeMap::new()).unwrap();
+    for _ in 0..3 {
+        engine.view().unwrap();
+    }
+    let mut times: Vec<u64> = (0..31)
+        .map(|_| {
+            let started = korri_shell::budget_clock::BudgetClock::ThreadCpu.start();
+            engine.view().unwrap();
+            started.elapsed().as_nanos() as u64
+        })
+        .collect();
+    times.sort();
+    times[times.len() / 2]
+}
 
 /// Fresh engines the tour runs on: a call's time is its median over them, so
 /// one busy moment of this machine does not decide it.
@@ -1009,7 +1056,10 @@ const TIMED_ENGINES: usize = 7;
 /// run is the first sight of every screen and every card on the way; the
 /// second is the same screens again. Each single `view()`, in both runs, is
 /// held to the one budget: its median over the engines, on the thread's CPU
-/// clock, times SLOW_FACTOR. A step is one or more `update()` calls (the
+/// clock, times this machine's slow factor (`REFERENCE_DEVICE_NS` over the
+/// reference's time, measured on every engine between its tours, so the
+/// verdict does not depend on which machine runs the test or how busy it
+/// is). A step is one or more `update()` calls (the
 /// press, then one for each model Korri publishes in answer, eight when the
 /// home reads its lists again); the longest of a step's is held to the same
 /// budget the same way.
@@ -1027,6 +1077,8 @@ fn view_calls_stay_well_inside_the_budget_on_a_slow_clock() {
     // The longest update of each step, the same way.
     let mut updates: Vec<Vec<u64>> = Vec::new();
     let mut bytes = 0;
+    // The reference's time, before each engine's tours and after the last.
+    let mut reference = vec![reference_view_ns()];
     for engine_number in 0..TIMED_ENGINES {
         let (mut engine, mut korri) = start(&root, &model, 640, 480);
         engine.view().unwrap();
@@ -1092,18 +1144,24 @@ fn view_calls_stay_well_inside_the_budget_on_a_slow_clock() {
                 timed(&mut engine, &mut korri, "back home", "back");
             }
         }
+        reference.push(reference_view_ns());
     }
     eprintln!(
         "the largest view: {bytes} bytes; {} calls a tour, {TIMED_ENGINES} engines",
         calls.len() / 2
     );
-    let limit = (CALL_BUDGET_MS * 1_000_000.0 / SLOW_FACTOR) as u64;
     let median = |times: &Vec<u64>| {
         let mut sorted = times.clone();
         sorted.sort();
         sorted[sorted.len() / 2]
     };
-    let device = |ns: u64| ns as f64 * SLOW_FACTOR / 1_000_000.0;
+    let reference_ns = median(&reference);
+    let slow_factor = REFERENCE_DEVICE_NS / reference_ns as f64;
+    eprintln!(
+        "the reference view: median {reference_ns} CPU ns here (of {reference:?}), so the device is {slow_factor:.1} times slower than this machine"
+    );
+    let limit = (CALL_BUDGET_MS * 1_000_000.0 / slow_factor) as u64;
+    let device = |ns: u64| ns as f64 * slow_factor / 1_000_000.0;
     // Every call against the budget; a line a kind of call for the record.
     let half = calls.len() / 2;
     let mut over = Vec::new();
