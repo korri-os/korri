@@ -117,6 +117,11 @@ let
     cross.env
     // {
       CARGO_BUILD_TARGET = cross.triple;
+      # rustc 1.97 links aarch64-unknown-linux-gnu with its own rust-lld
+      # when it cross-compiles; the native build links with GNU ld. lld kept
+      # each object's .gcc_except_table (korri-local-signer: 11.3 MB against
+      # 3.5 MB). The C compiler takes its last -fuse-ld.
+      "CARGO_TARGET_${cross.envTripleUpper}_RUSTFLAGS" = "-C link-arg=-fuse-ld=bfd";
     }
   );
   cargoArtifacts = craneLib.buildDepsOnly (

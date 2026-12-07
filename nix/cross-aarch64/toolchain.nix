@@ -105,6 +105,7 @@ assert lib.assertMsg (crossCc.cc.version == targetPkgs.stdenv.cc.cc.version)
   inherit
     crossCc
     triple
+    envTripleUpper
     rustToolchain
     fixElf
     env
