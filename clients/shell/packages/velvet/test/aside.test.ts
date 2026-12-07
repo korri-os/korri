@@ -150,3 +150,22 @@ describe("a game's More (D2 Marquee)", () => {
     for (const row of (view.sheetRows as any[]).filter(row => row.dim)) expect(row.note).not.toBe("")
   })
 })
+
+describe("Sort and filter as an aside", () => {
+  test("beside the set it sorts; the Sort and filter pill keeps a half mark; the focus starts on the order in force", () => {
+    const run = play(scenario("set-sort"), 1280, 720)
+    expect(run.view.sheet.form).toBe("side")
+    expect(run.view.page).toBe("set")
+    expect(run.view.set.pill.held).toBe(true)
+    const focused = (run.view.sheetRows as any[]).find(row => row.focused)
+    expect(focused.mark).toBe("check")
+    run.press("back")
+    expect(run.view.set.pill.held).toBe(false)
+  })
+  test("on the Thor it stands beside the set in the Floor; the Stage is not covered", () => {
+    const run = opened("set-sort", TWO)
+    expect(floor(run).sheet.form).toBe("side")
+    expect(floor(run).set.pill.held).toBe(true)
+    expect(stage(run).sheet.shown).toBe(false)
+  })
+})
