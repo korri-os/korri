@@ -50,8 +50,12 @@ Velvet's presentation, chosen in the same rounds:
 - Home's stage pick and its row hold only games.
 - Over a running game at rest, nothing about listening is drawn (ADR 0053's
   rule that status shows only while the overlay is open).
-- In the gameplay overlay, listening is a dock at the panel's foot, on every
-  page of the panel. Exploring goes one level deeper in the same panel.
+- In the gameplay overlay, listening is a dock at the overlay's foot, on
+  every page of it. Exploring goes one level deeper in the same window.
+  The dock goes wherever korrid places the overlay (owner, 2026-12-07: the
+  companion display, filled, when the device declares one; otherwise a side
+  sheet over the game). It is drawn in the overlay's D2 "Marquee" cards.
+  At rest, nothing about listening shows on a companion display either.
 - On home, a person explores music and podcasts in the lobby, on shelves
   after the game shelves, in this order: Continue listening, Recently
   played, Podcasts, Albums, Artists. An empty shelf is hidden. There is no
@@ -85,5 +89,6 @@ Velvet's presentation, chosen in the same rounds:
 ## Not decided here
 
 The queue's rules, whether an album plays as a whole (issue #564), the
-wire types and their schema, the Thor's second screen during a game, and
+wire types and their schema, a listening pane on a companion display
+while the overlay is closed, and
 moving listening between devices.
