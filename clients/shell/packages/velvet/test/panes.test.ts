@@ -9,6 +9,7 @@ import { describe, expect, test } from "bun:test"
 import "../logic"
 import { FLOOR_VEIL } from "../src/view"
 import { Play, scenario, targets } from "./korri"
+import { hintStrip } from "../src/hints"
 
 const TWO = [{ panes: ["stage"] }, { panes: ["floor"] }]
 const ONE = [{ panes: ["stage", "floor"] }]
@@ -252,7 +253,8 @@ describe("a window each", () => {
 
   test("a further window's Resized sizes the Floor and leaves the Stage", () => {
     const run = opened("home", TWO)
-    expect(run.state.size).toEqual({ width: 1920, height: 1080 })
-    expect(run.state.floor).toEqual({ width: 1240, height: 1080 })
+    // Each less the strip its button hints keep (src/hints.ts).
+    expect(run.state.size).toEqual({ width: 1920, height: 1080 - hintStrip(1920, 1080) })
+    expect(run.state.floor).toEqual({ width: 1240, height: 1080 - hintStrip(1240, 1080) })
   })
 })

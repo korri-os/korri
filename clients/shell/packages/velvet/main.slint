@@ -28,6 +28,7 @@ import { VelvetSheet } from "ui/organisms/VelvetSheet.slint";
 import { VelvetKeyboard } from "ui/organisms/VelvetKeyboard.slint";
 import { VelvetCurtain } from "ui/organisms/VelvetCurtain.slint";
 import { VelvetNotice } from "ui/organisms/VelvetNotice.slint";
+import { VelvetHints } from "ui/organisms/VelvetHints.slint";
 import { VelvetBrowse } from "pages/VelvetBrowse.slint";
 import { VelvetSet } from "pages/VelvetSet.slint";
 import { VelvetDetail } from "pages/VelvetDetail.slint";
@@ -96,9 +97,14 @@ export component Surface inherits Window {
     in property <[Step]> curtain-steps;
     in property <[Pill]> curtain-buttons;
     in property <Notice> notice;
+    // This window holds the focus: the button hints stand at its foot (src/view.ts).
+    in property <bool> hints-shown;
     // Touch is in use and there is a level to go back to: the way back shows.
     // The page is in sight: the keyboard and the curtain take the house.
     property <bool> paged: layer == "screen" || layer == "sheet" || elsewhere;
+    // The pages stand above the strip the button hints keep: the logic plans them for the
+    // window less the strip (src/hints.ts), and the plan says how tall that is.
+    property <length> page-h: Math.min(root.height, root.screen.height * Tokens.unit);
 
     // ---- The Tokens' inputs ----
     // The house lights are up: set once, a moment after Velvet opens, so the change is
@@ -145,8 +151,9 @@ export component Surface inherits Window {
         stage: root.stage;
     }
     if root.paged && root.page == "home" && root.home.shown: VelvetBrowse {
+        y: 0;
         width: root.width;
-        height: root.height;
+        height: root.page-h;
         cluster: root.cluster;
         home: root.home;
         detail: root.detail;
@@ -162,8 +169,9 @@ export component Surface inherits Window {
         dragged(region, by) => { root.dragged(region, by); }
     }
     if root.paged && root.page == "empty" && root.empty.shown: VelvetHouse {
+        y: 0;
         width: root.width;
-        height: root.height;
+        height: root.page-h;
         cluster: root.cluster;
         empty: root.empty;
         title: root.empty-title;
@@ -173,8 +181,9 @@ export component Surface inherits Window {
         activated(target, at, released) => { root.activated(target, at, released); }
     }
     if root.paged && root.page == "set" && root.set.shown: VelvetSet {
+        y: 0;
         width: root.width;
-        height: root.height;
+        height: root.page-h;
         cluster: root.cluster;
         set: root.set;
         first-row: root.set-first-row;
@@ -185,6 +194,8 @@ export component Surface inherits Window {
         dragged(region, by) => { root.dragged(region, by); }
     }
     if root.paged && root.page == "detail" && root.detail.shown: VelvetDetail {
+        // Its facts stand in the strip, on the hints' line (src/browse.ts).
+        y: 0;
         width: root.width;
         height: root.height;
         cluster: root.cluster;
@@ -194,8 +205,9 @@ export component Surface inherits Window {
         activated(target, at, released) => { root.activated(target, at, released); }
     }
     if root.paged && root.page == "list" && root.list.shown: VelvetList {
+        y: 0;
         width: root.width;
-        height: root.height;
+        height: root.page-h;
         cluster: root.cluster;
         page: root.list;
         rows: root.list-rows;
@@ -244,6 +256,17 @@ export component Surface inherits Window {
         x: (root.width - self.width) / 2;
         y: root.height - self.height - Tokens.screen.pad-y * Tokens.unit;
         notice: root.notice;
+    }
+    // Button hints, a PLACEHOLDER (src/hints.ts): fixed Xbox labels until Korri says which
+    // labels the controller prints. In the strip at the window's foot, on the line the
+    // detail's facts stand on (ui/molecules/VelvetFacts.slint); the keyboard and the
+    // curtain take the house, so they go under those.
+    if root.hints-shown && root.layer != "keyboard" && root.layer != "curtain": VelvetHints {
+        x: root.width - Tokens.screen.pad-x * Tokens.unit - self.width;
+        y: root.height - Tokens.screen.pad-y * Tokens.unit - Tokens.screen.detail-fact * Tokens.unit * 0.85 - self.height / 2;
+        room: root.width - 2 * Tokens.screen.pad-x * Tokens.unit;
+        hints: [{ button: "confirm", label: "A", action: "Play", cap-w: 1.75, words-w: 1.81, words-from: 13.56 }, { button: "back", label: "B", action: "Back", cap-w: 1.75, words-w: 2.129, words-from: 16.089 }, { button: "options", label: "Y", action: "More", cap-w: 1.75, words-w: 2.158, words-from: 18.647 }, { button: "menu", label: "\u{2630}", action: "Menu", wide: true, symbol: true, cap-w: 2.5, words-w: 2.36, words-from: 21.406 }];
+        least-w: 11.35;
     }
     // The house lights come up once, when Velvet opens: the stage is dark, then it is not.
     // (It is also what makes sure the first view is drawn more than once: a window that

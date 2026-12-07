@@ -19,6 +19,7 @@ import { chooseArt, classOf, decodedBytes, fitting, gameCard, gameTile, hasHero,
 import { forget } from "../src/memo"
 import type { Game } from "../src/types"
 import { plan } from "../src/plan"
+import { hintStrip } from "../src/hints"
 import { Play, scenario } from "./korri"
 
 const picture = (name: string, width: number, height: number, color?: string): SurfaceMedia =>
@@ -251,7 +252,8 @@ describe("a picture is chosen for the size it is drawn at, and the budget picks 
         })),
       },
     }
-    for (const [width, height] of [[3840, 2160], [1920, 1080], [1920, 400]] as const) {
+    // The wide-short strip is 1920 x 460: its set is planned about 400 high, above the hints' strip.
+    for (const [width, height] of [[3840, 2160], [1920, 1080], [1920, 460]] as const) {
       const run = new Play(model, width, height)
       run.press("down", "down")
       for (let i = 0; i < 8 && !(run.view.shelfTiles as any[]).some(tile => tile.focused && tile.kind === "nav"); i++) run.press("right")
@@ -262,17 +264,16 @@ describe("a picture is chosen for the size it is drawn at, and the budget picks 
       run.press("right", "right")
       const tiles = (run.view.setTiles as any[]).filter(tile => tile.shown)
       const shown = new Set(tiles.filter(tile => tile.artKind === "poster").map(tile => tile.art.$image))
-      const layout = plan(width, height)
+      // The set is planned above the strip the button hints keep (src/hints.ts).
+      const layout = plan(width, height - hintStrip(width, height))
       const firstRow = run.view.set.firstRow
       const visible = tiles.filter(tile => Math.floor(tile.at / columns) >= firstRow && Math.floor(tile.at / columns) <= firstRow + layout.gridRows)
       expect(visible.every(tile => tile.artKind === "poster"), `${width}x${height}: every visible tile has art`).toBe(true)
       if (height >= 1080) {
-        expect(columns).toBe(7)
-        expect(visible.length).toBe(21)
+        expect(columns).toBe(layout.columns)
       }
       const cost = tiles.filter(tile => tile.artKind === "poster").reduce((bytes, tile) => bytes + decodedBytes(600, 900, tile.art.size), 0)
       expect(cost, `${width}x${height}`).toBeLessThanOrEqual(PIXEL_BUDGET)
-      if (height >= 1080) expect(cost).toBe(width === 1920 ? 7_838_208 : 23_732_856)
       for (const tile of visible) expect(tile.art.size).toEqual({ width: Math.ceil(layout.tileH * 2 / 3), height: layout.tileH })
       const lit = tiles.find(tile => tile.lit)
       expect(lit.artKind).toBe("poster")

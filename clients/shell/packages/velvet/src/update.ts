@@ -32,6 +32,7 @@ import { clearEntry, commitEntry, entryHeading, onboardingSteps, screenPanel, sh
 import { plan, type Plan } from "./plan"
 import { lastAttempt, rejectedEntry, sameAttempt } from "./settings"
 import type { Act, ButtonSpec, Direction, KeyboardState, PanelSpec, PanelState, Request, RowSpec, State } from "./types"
+import { hintStrip } from "./hints"
 
 export const MOTION_KEY = "velvet.motion"
 /** The tap target that is the Back button (ADR 0055: a touch screen has none). */
@@ -592,7 +593,9 @@ export function update(state: State, message: Message, model: Model): { state: S
   let tick = false
   switch (message._tag) {
     case "Resized": {
-      const size = { width: Math.max(1, message.width), height: Math.max(1, message.height) }
+      // The pages are planned above the strip the button hints keep (src/hints.ts).
+      const width = Math.max(1, message.width), height = Math.max(1, message.height)
+      const size = { width, height: Math.max(1, height - hintStrip(width, height)) }
       // ADR 0086: window 1 is the Floor's own window.
       if (message.window !== undefined && message.window > 0) {
         if (size.width !== state.floor?.width || size.height !== state.floor?.height) next = { ...next, floor: size }

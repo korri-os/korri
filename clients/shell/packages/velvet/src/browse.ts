@@ -30,7 +30,7 @@
  * each level.
  */
 import type { CatalogQuery, SurfaceCatalog, SurfaceModel as Model } from "../../../../../contracts/generated/surface"
-import { blankTile, factLines, factsOf, gameTile, marqueeOf, navTile, NO_IMAGE, NO_TILE, setTile, systemTile, type Pictures, type Standing, type FactView, type MarqueeView, type TileView } from "./art"
+import { NO_FACTS, blankTile, factLines, factsOf, gameTile, marqueeOf, navTile, NO_IMAGE, NO_TILE, setTile, systemTile, type Pictures, type Standing, type FactView, type MarqueeView, type TileView } from "./art"
 import { textWidth } from "./fit"
 import { gridMove, lineMove } from "./focus"
 import { hereButtons, hereNote, hereShare, installsLater } from "./installs"
@@ -40,6 +40,7 @@ import { onForget } from "./memo"
 import { cinemaOf, TILE_RATIO, type Cinema, type Plan } from "./plan"
 import { NONE, send, type Act, type Direction, type Game, type Request, type SetState, type State } from "./types"
 import { ago, bytes, caps, games as gamesWords } from "./phrases"
+import { hintsReserve } from "./hints"
 
 // ---- The home's row ----
 
@@ -811,7 +812,7 @@ export const detailStacks = (buttons: readonly DetailButton[], plan: Plan): bool
  * game). `cinema`: the Stage it stands in (`stageCinema`). `menu`: home's
  * Menu pill, beside the cluster at the top right; absent elsewhere.
  */
-export function detailView(asked: Pictures, state: State, model: Model, plan: Plan, live: boolean, cinema: Cinema, menu?: PillView) {
+export function detailView(asked: Pictures, state: State, model: Model, plan: Plan, live: boolean, cinema: Cinema, menu?: PillView, strip = false) {
   const game = detailGame(state, model)
   if (state.detail === undefined || game === undefined) return undefined
   const buttons = detailButtons(game, model, plan, cinema.height)
@@ -821,6 +822,12 @@ export function detailView(asked: Pictures, state: State, model: Model, plan: Pl
     ...(savesWords(game) === undefined ? [] : [{ icon: "save", text: savesWords(game)!, strong: false }]),
   ]
   const facts = [...factsOf(game, model.publishedAt, true), ...extra]
+  // The detail page's facts stand in the strip at the window's foot (`strip`), on one line
+  // with the button hints (src/hints.ts): the hints' room first; the facts give way from
+  // the end, then the badge with them.
+  const footW = plan.width - 2 * plan.padX - (strip ? hintsReserve(plan) : 0)
+  const footLead = game.system === undefined ? 0 : plan.detailFact * (1.6 + textWidth(game.system, true))
+  const footFits = !strip || footW >= footLead + plan.detailFact * 4
   // Cinema (owner, 2026-11-13): no card. The picture lights the stage when there is one; the
   // logo, or the title set large, stands at the left either way.
   const mark: MarqueeView = marqueeOf(asked, game, { width: cinema.logoW, logoH: cinema.logoH, title: cinema.title, fact: plan.detailFact, mark: true, badge: false, room: cinema.logoH }, model.publishedAt, [])
@@ -829,8 +836,8 @@ export function detailView(asked: Pictures, state: State, model: Model, plan: Pl
       shown: true,
       mark,
       stack: detailStacks(buttons, plan),
-      badge: game.system ?? "",
-      facts: factLines(facts, plan.detailFact, plan.width - 2 * plan.padX, game.system === undefined ? 0 : plan.detailFact * (1.6 + textWidth(game.system, true)), cinema.factLines),
+      badge: footFits ? game.system ?? "" : "",
+      facts: footFits ? factLines(facts, plan.detailFact, footW, footLead, strip ? 1 : cinema.factLines) : NO_FACTS,
       note: downloadWords(game, model),
       share: hereShare(game, model) ?? 0,
       progress: hereShare(game, model) !== undefined,

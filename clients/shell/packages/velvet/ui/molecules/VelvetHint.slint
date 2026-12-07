@@ -1,0 +1,40 @@
+// VelvetHint: one button hint, the button's cap and what it does here
+// ("A Play"). The words are Usher in the small type, so the row stays under
+// everything the person reads; without `words` the cap stands alone (the
+// row gives its words up when it is short, src/hints.ts). Its width is the
+// logic's, so the row is as wide here as the logic says.
+
+import { Tokens } from "../tokens.slint";
+import { Hint } from "../types.slint";
+import { VelvetButtonCap } from "../atoms/VelvetButtonCap.slint";
+import { VelvetWords } from "../atoms/VelvetWords.slint";
+
+export component VelvetHint inherits Rectangle {
+    in property <Hint> hint;
+    in property <bool> words: true;
+    in property <length> size: Tokens.screen.small * Tokens.unit;
+    property <bool> worded: root.words && root.hint.action != "";
+    // src/hints.ts: HINT_INNER.
+    property <length> inner: root.size * 0.4;
+    width: root.hint.cap-w * root.size + (root.worded ? root.inner + root.hint.words-w * root.size : 0px);
+    height: cap.height;
+    accessible-role: text;
+    accessible-label: root.hint.label + " " + root.hint.action;
+    cap := VelvetButtonCap {
+        x: 0;
+        y: 0;
+        label: root.hint.label;
+        symbol: root.hint.symbol;
+        cap-w: root.hint.cap-w;
+        size: root.size;
+    }
+    if root.worded: VelvetWords {
+        x: cap.width + root.inner;
+        y: 0;
+        width: root.hint.words-w * root.size;
+        height: parent.height;
+        text: root.hint.action;
+        size: root.size;
+        ink: Tokens.usher;
+    }
+}

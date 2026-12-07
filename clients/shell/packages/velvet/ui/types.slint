@@ -416,3 +416,21 @@ export struct Cluster {
     mid-w: float,
     least-w: float,
 }
+
+// A button hint (src/hints.ts): the semantic button, the label the controller
+// prints on it, and what it does here. A placeholder: the labels are fixed
+// until Korri says which labels the controller has. Widths in font sizes.
+export struct Hint {
+    // "confirm", "back", "options", "menu", "system": never a key code.
+    button: string,
+    label: string,
+    action: string,
+    // A centre button (Menu, system): a pill cap, not a round one.
+    wide: bool,
+    // The label is one Velvet draws (✕ ○ △ □ ☰), not one it sets in type.
+    symbol: bool,
+    cap-w: float,
+    words-w: float,
+    // The row's width when this hint and every one before it keep their words.
+    words-from: float,
+}

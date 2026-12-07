@@ -1,0 +1,22 @@
+// VelvetHint's preview states, with data from Velvet's scenarios.
+// Written by preview/previews.ts; do not edit by hand.
+
+import { Tokens } from "../tokens.slint";
+import { VelvetPreview } from "../preview-frame.slint";
+import { VelvetHint } from "VelvetHint.slint";
+
+export component Letter inherits VelvetPreview {
+    VelvetHint { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: self.width; height: self.height; hint: { button: "confirm", label: "A", action: "Play", cap-w: 1.75, words-w: 1.81, words-from: 13.56 }; }
+}
+
+export component Symbol inherits VelvetPreview {
+    VelvetHint { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: self.width; height: self.height; hint: { button: "confirm", label: "✕", action: "Play", symbol: true, cap-w: 1.75, words-w: 1.81, words-from: 9.86 }; }
+}
+
+export component CapAlone inherits VelvetPreview {
+    VelvetHint { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: self.width; height: self.height; hint: { button: "confirm", label: "A", action: "Play", cap-w: 1.75, words-w: 1.81, words-from: 13.56 }; words: false; }
+}
+
+export component Longest inherits VelvetPreview {
+    VelvetHint { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: self.width; height: self.height; hint: { button: "confirm", label: "✕", action: "Install and play", symbol: true, cap-w: 1.75, words-w: 6.158, words-from: 24.059 }; }
+}

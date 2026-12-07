@@ -1,0 +1,63 @@
+// VelvetButtonCap: a controller's button as its cap, with the label the
+// controller prints on it. Quiet, as a key or a pill at rest: thinned House
+// light with a hairline, the label in House light. A face button is round; a
+// label too wide for the circle stretches it into a pill, and a centre button
+// (Menu, the system button) is a pill, as on the pad. The cap is never
+// filled: the focused button is the one filled thing on the stage.
+//
+// Velvet's faces have no glyph for PlayStation's marks or the Menu button's
+// bars, so those labels are drawn, each in a 16 x 16 box:
+//
+//   ✕  cross        ○  circle        △  triangle
+//   □  square       ☰  three bars (Menu)
+//
+// Any other label ("A", "+", "L1", "OPTIONS") is set in Archivo bold.
+
+import { Tokens } from "../tokens.slint";
+import { VelvetShape } from "VelvetShape.slint";
+
+export component VelvetButtonCap inherits Rectangle {
+    in property <string> label;
+    in property <bool> symbol;
+    // The cap's width in font sizes (src/hints.ts); its height is CAP_H.
+    in property <float> cap-w: 1.75;
+    // The row's type size.
+    in property <length> size: Tokens.screen.small * Tokens.unit;
+    width: root.cap-w * root.size;
+    // src/hints.ts: CAP_H.
+    height: root.size * 1.75;
+    border-radius: self.height / 2;
+    background: Tokens.light-10;
+    border-width: Tokens.hair * 1.5;
+    border-color: Tokens.light-20;
+    accessible-role: text;
+    accessible-label: root.label;
+    if root.symbol: VelvetShape {
+        // SYMBOL_SIZE.
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.size;
+        height: root.size;
+        ink: Tokens.house-light;
+        even-odd: true;
+        commands: root.label == "✕" ? "M3 2L8 7L13 2L14 3L9 8L14 13L13 14L8 9L3 14L2 13L7 8L2 3Z"
+            : root.label == "○" ? "M8 2A6 6 0 1 0 8 14A6 6 0 1 0 8 2ZM8 3.4A4.6 4.6 0 1 1 8 12.6A4.6 4.6 0 1 1 8 3.4Z"
+            : root.label == "△" ? "M8 1.8L14.6 13.6H1.4ZM8 4.6L3.75 12.2H12.25Z"
+            : root.label == "□" ? "M2.5 2.5H13.5V13.5H2.5ZM3.9 3.9V12.1H12.1V3.9Z"
+            : root.label == "☰" ? "M2.5 3.5H13.5V4.9H2.5ZM2.5 7.3H13.5V8.7H2.5ZM2.5 11.1H13.5V12.5H2.5Z"
+            : "";
+    }
+    if !root.symbol: Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.label;
+        color: Tokens.house-light;
+        font-family: Tokens.text;
+        font-weight: Tokens.strong-weight;
+        // LABEL_SIZE.
+        font-size: root.size;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}

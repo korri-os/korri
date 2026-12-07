@@ -1,0 +1,41 @@
+// VelvetHints: the button hints, one quiet row along the foot of the Floor,
+// as on a Switch or a Steam Deck: each live action as the controller's
+// button and what it does ("A Play  B Back  Y More  ☰ Menu"). It stands at
+// the right of its room, the first hint first; the cluster holds the same
+// corner at the top.
+//
+// PLACEHOLDER: the labels are whatever the list says (the preview states
+// fix them) until Korri tells a surface which labels its controller prints.
+//
+// A pure function of its room (src/hints.ts): a short room gives up the
+// words from the tail, the last hint's first; the caps always stay, so no
+// action is lost. A room too short for the caps alone sets the whole row
+// smaller. The page gives it the room and stands it at the window's foot.
+
+import { Tokens } from "../tokens.slint";
+import { Hint } from "../types.slint";
+import { VelvetHint } from "../molecules/VelvetHint.slint";
+
+export component VelvetHints inherits Rectangle {
+    in property <[Hint]> hints;
+    // The row with the caps alone, in font sizes (src/hints.ts: leastW).
+    in property <float> least-w;
+    // The width the page gives the row.
+    in property <length> room;
+    in property <length> size: Tokens.screen.small * Tokens.unit;
+    // fitSize: the row's own type, or smaller until the caps alone fit.
+    out property <length> fit: root.least-w <= 0 ? root.size : Math.min(root.size, root.room / root.least-w);
+    width: root.room;
+    // src/hints.ts: CAP_H.
+    height: root.fit * 1.75;
+    HorizontalLayout {
+        alignment: end;
+        // HINT_GAP.
+        spacing: root.fit * 1.2;
+        for hint in root.hints: VelvetHint {
+            hint: hint;
+            size: root.fit;
+            words: hint.words-from * root.fit <= root.room;
+        }
+    }
+}

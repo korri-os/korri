@@ -19,6 +19,7 @@ import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { PACKAGE, play, scenario } from "../test/korri"
 import { literal } from "./slint-literal"
+import { hintsOf, type HintInput } from "../src/hints"
 
 const LAYERS = { atoms: "atom", molecules: "molecule", organisms: "organism", pages: "page" } as const
 type Layer = keyof typeof LAYERS
@@ -279,6 +280,45 @@ const one = (component: string, props: string) => `${component} { ${props} }`
   add("pages", "VelvetSet", [set("EveryGame", "set"), set("NoArt", "set-no-art"), set("Pill", "set-pill"), set("OneSystem", "set-system"), set("Offline", "status-offline")])
 }
 
+// ---- Button hints ----
+// A placeholder (src/hints.ts): Korri does not yet say which labels the controller prints,
+// so each state fixes a controller's. Data from the logic's widths, not from a scenario.
+{
+  const sets: Record<string, HintInput[]> = {
+    Xbox: [{ button: "confirm", label: "A", action: "Play" }, { button: "back", label: "B", action: "Back" }, { button: "options", label: "Y", action: "More" }, { button: "menu", label: "☰", action: "Menu" }],
+    PlayStation: [{ button: "confirm", label: "✕", action: "Play" }, { button: "back", label: "○", action: "Back" }, { button: "options", label: "△", action: "More" }],
+    // Confirm on the right face button (A), Back on the bottom one (B), More on the top one (X).
+    Nintendo: [{ button: "confirm", label: "A", action: "Play" }, { button: "back", label: "B", action: "Back" }, { button: "options", label: "X", action: "More" }, { button: "menu", label: "+", action: "Menu" }],
+    TwoActions: [{ button: "confirm", label: "A", action: "Open" }, { button: "back", label: "B", action: "Back" }],
+    // The longest real words Velvet has for an action, and every button a hint can name.
+    Longest: [{ button: "confirm", label: "✕", action: "Install and play" }, { button: "back", label: "○", action: "Back" }, { button: "options", label: "△", action: "Sort and filter" }, { button: "menu", label: "OPTIONS", action: "Menu" }, { button: "system", label: "PS", action: "Home" }],
+  }
+  const foot = `x: parent.width - Tokens.screen.pad-x * ${U} - self.width; y: parent.height - self.height - Tokens.screen.pad-y * ${U} * 0.7;`
+  const row = (name: string, list: HintInput[], room = `parent.width - 2 * Tokens.screen.pad-x * ${U}`) => {
+    const made = hintsOf(list)
+    return { name, body: one("VelvetHints", `${foot} hints: ${lit("organisms")(made.hints)}; least-w: ${lit("organisms")(made.leastW)}; room: ${room};`) }
+  }
+  const xbox = hintsOf(sets.Xbox!)
+  add("organisms", "VelvetHints", [
+    ...Object.entries(sets).map(([name, list]) => row(name, list)),
+    // A room between the full row and the caps alone: the tail's words go first.
+    row("ShortRoom", sets.Xbox!, `Tokens.screen.small * ${U} * ${Math.round(((xbox.hints[1]!.wordsFrom + xbox.hints[2]!.wordsFrom) / 2) * 100) / 100}`),
+    // A room too short for the caps alone: the row sets them smaller and keeps every one.
+    row("TinyRoom", sets.Longest!, `Tokens.screen.small * ${U} * ${Math.round(hintsOf(sets.Longest!).leastW * 0.8 * 100) / 100}`),
+  ])
+  const firstOf = (list: HintInput[]) => hintsOf(list).hints[0]!
+  add("molecules", "VelvetHint", [
+    { name: "Letter", body: one("VelvetHint", `${centre("self.width", "self.height")} hint: ${lit("molecules")(firstOf(sets.Xbox!))};`) },
+    { name: "Symbol", body: one("VelvetHint", `${centre("self.width", "self.height")} hint: ${lit("molecules")(firstOf(sets.PlayStation!))};`) },
+    { name: "CapAlone", body: one("VelvetHint", `${centre("self.width", "self.height")} hint: ${lit("molecules")(firstOf(sets.Xbox!))}; words: false;`) },
+    { name: "Longest", body: one("VelvetHint", `${centre("self.width", "self.height")} hint: ${lit("molecules")(firstOf(sets.Longest!))};`) },
+  ])
+  const cap = (name: string, label: string, button: HintInput["button"] = "confirm") => {
+    const hint = hintsOf([{ button, label, action: "" }]).hints[0]!
+    return { name, body: one("VelvetButtonCap", `${centre("self.width", "self.height")} label: ${lit("atoms")(label)}; symbol: ${hint.symbol}; cap-w: ${lit("atoms")(hint.capW)}; size: Tokens.screen.small * ${U} * 2;`) }
+  }
+  add("atoms", "VelvetButtonCap", [cap("Letter", "A"), cap("Cross", "✕"), cap("Circle", "○"), cap("Triangle", "△"), cap("Square", "□"), cap("Menu", "☰", "menu"), cap("Plus", "+", "menu"), cap("Word", "OPTIONS", "menu")])
+}
 
 // Old previews go first, so a component that left takes its preview with it.
 for (const dir of ["ui/atoms", "ui/molecules", "ui/organisms", "pages"]) {

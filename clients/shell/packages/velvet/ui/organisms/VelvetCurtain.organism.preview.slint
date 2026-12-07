@@ -6,65 +6,65 @@ import { VelvetPreview } from "../preview-frame.slint";
 import { VelvetCurtain } from "VelvetCurtain.slint";
 
 export component Steps inherits VelvetPreview {
-    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "busy", kicker-size: 93, step-line: "Getting the game ready", progress: "none", solid: true, logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 400, logo-h: 119 }; kicker: []; lines: []; steps: [{ label: "Checking saves", state: "done" }, { label: "Downloading", state: "done" }, { label: "Getting the game ready", state: "now" }, { label: "Starting the game", state: "next" }]; buttons: [{ shown: true, label: "Cancel", focus-id: "x:0", focused: true }]; }
+    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "busy", kicker-size: 90, step-line: "Getting the game ready", progress: "none", solid: true, logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 359, logo-h: 107 }; kicker: []; lines: []; steps: [{ label: "Checking saves", state: "done" }, { label: "Downloading", state: "done" }, { label: "Getting the game ready", state: "now" }, { label: "Starting the game", state: "next" }]; buttons: [{ shown: true, label: "Cancel", focus-id: "x:0", focused: true }]; }
 }
 
 export component Launch inherits VelvetPreview {
-    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "busy", kicker-size: 93, step-line: "Checking other devices", progress: "none", solid: true, logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 400, logo-h: 119 }; kicker: []; lines: []; steps: [{ label: "Checking saves", state: "now" }, { label: "Getting the game ready", state: "next" }, { label: "Starting the game", state: "next" }]; buttons: [{ shown: true, label: "Skip", quiet: true, focus-id: "x:0" }, { shown: true, label: "Cancel", focus-id: "x:1", focused: true }]; }
+    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "busy", kicker-size: 90, step-line: "Checking other devices", progress: "none", solid: true, logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 359, logo-h: 107 }; kicker: []; lines: []; steps: [{ label: "Checking saves", state: "now" }, { label: "Getting the game ready", state: "next" }, { label: "Starting the game", state: "next" }]; buttons: [{ shown: true, label: "Skip", quiet: true, focus-id: "x:0" }, { shown: true, label: "Cancel", focus-id: "x:1", focused: true }]; }
 }
 
 export component LaunchNoActions inherits VelvetPreview {
-    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "busy", kicker-size: 93, step-line: "Opening your session", progress: "none", solid: true, logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 400, logo-h: 119 }; kicker: []; lines: []; steps: [{ label: "Checking saves", state: "done" }, { label: "Getting the game ready", state: "now" }, { label: "Starting the game", state: "next" }]; buttons: []; }
+    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "busy", kicker-size: 90, step-line: "Opening your session", progress: "none", solid: true, logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 359, logo-h: 107 }; kicker: []; lines: []; steps: [{ label: "Checking saves", state: "done" }, { label: "Getting the game ready", state: "now" }, { label: "Starting the game", state: "next" }]; buttons: []; }
 }
 
 export component LaunchBare inherits VelvetPreview {
-    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "busy", kicker-size: 93, progress: "none", solid: true, logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 400, logo-h: 119 }; kicker: []; lines: []; steps: [{ label: "Starting Tide Pool…", state: "now" }]; buttons: []; }
+    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "busy", kicker-size: 90, progress: "none", solid: true, logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 359, logo-h: 107 }; kicker: []; lines: []; steps: [{ label: "Starting Tide Pool…", state: "now" }]; buttons: []; }
 }
 
 export component Progress inherits VelvetPreview {
-    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "busy", kicker-size: 93, progress: "measured", progress-share: 0.528, solid: true, logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 400, logo-h: 119 }; kicker: []; lines: ["Downloading FEX rootfs", "612 MB of 1.2 GB · 6.4 MB/s · 1:30 left"]; steps: []; buttons: [{ shown: true, label: "Cancel", focus-id: "x:0", focused: true }]; }
+    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "busy", kicker-size: 90, progress: "measured", progress-share: 0.528, solid: true, logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 359, logo-h: 107 }; kicker: []; lines: ["Downloading FEX rootfs", "612 MB of 1.2 GB · 6.4 MB/s · 1:30 left"]; steps: []; buttons: [{ shown: true, label: "Cancel", focus-id: "x:0", focused: true }]; }
 }
 
 export component Problem inherits VelvetPreview {
-    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "problem", kicker-size: 93, heading: "Couldn't start", progress: "none", logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 400, logo-h: 119 }; kicker: []; lines: ["Can't reach zao. Check it's on and nearby."]; steps: []; buttons: [{ shown: true, label: "Dismiss", focus-id: "x:0", focused: true }, { shown: true, label: "Try again", quiet: true, focus-id: "x:1" }]; }
+    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "problem", kicker-size: 90, heading: "Couldn't start", progress: "none", logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 359, logo-h: 107 }; kicker: []; lines: ["Can't reach zao. Check it's on and nearby."]; steps: []; buttons: [{ shown: true, label: "Dismiss", focus-id: "x:0", focused: true }, { shown: true, label: "Try again", quiet: true, focus-id: "x:1" }]; }
 }
 
 export component LaunchOption inherits VelvetPreview {
-    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "problem", kicker-size: 93, heading: "Couldn't start", progress: "none", logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 400, logo-h: 119 }; kicker: []; lines: ["One of this game's launch options needs setting up. Check launch", "settings."]; steps: []; buttons: [{ shown: true, label: "Dismiss", focus-id: "x:0", focused: true }]; }
+    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "problem", kicker-size: 90, heading: "Couldn't start", progress: "none", logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 359, logo-h: 107 }; kicker: []; lines: ["One of this game's launch options needs setting up. Check launch", "settings."]; steps: []; buttons: [{ shown: true, label: "Dismiss", focus-id: "x:0", focused: true }]; }
 }
 
 export component NoSpace inherits VelvetPreview {
-    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "problem", kicker-size: 58.137, heading: "Download stopped", progress: "none" }; kicker: ["ANTIDISESTABLISHMENTARIANISM"]; lines: ["Not enough space. Free up 1.2 GB."]; steps: []; buttons: [{ shown: true, label: "Dismiss", focus-id: "x:0", focused: true }, { shown: true, label: "Try again", quiet: true, focus-id: "x:1" }]; }
+    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "problem", kicker-size: 58.219, heading: "Download stopped", progress: "none" }; kicker: ["ANTIDISESTABLISHMENTARIANISM"]; lines: ["Not enough space. Free up 1.2 GB."]; steps: []; buttons: [{ shown: true, label: "Dismiss", focus-id: "x:0", focused: true }, { shown: true, label: "Try again", quiet: true, focus-id: "x:1" }]; }
 }
 
 export component LibraryProblem inherits VelvetPreview {
-    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "problem", kicker-size: 64, progress: "none" }; kicker: ["SOME GAMES ARE MISSING"]; lines: ["6 games need an app that isn't installed. 1 game is missing its files."]; steps: []; buttons: [{ shown: true, label: "Dismiss", focus-id: "x:0", focused: true }, { shown: true, label: "Try again", quiet: true, focus-id: "x:1" }]; }
+    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "problem", kicker-size: 63, progress: "none" }; kicker: ["SOME GAMES ARE MISSING"]; lines: ["6 games need an app that isn't installed. 1 game is missing its files."]; steps: []; buttons: [{ shown: true, label: "Dismiss", focus-id: "x:0", focused: true }, { shown: true, label: "Try again", quiet: true, focus-id: "x:1" }]; }
 }
 
 export component BusyFailure inherits VelvetPreview {
-    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "busy", kicker-size: 93, progress: "none", solid: true, logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 400, logo-h: 119 }; kicker: []; lines: ["Korri isn't answering. Try again in a moment."]; steps: [{ label: "Starting Tide Pool", state: "now" }]; buttons: [{ shown: true, label: "Cancel", focus-id: "x:0", focused: true }]; }
+    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "busy", kicker-size: 90, progress: "none", solid: true, logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 359, logo-h: 107 }; kicker: []; lines: ["Korri isn't answering. Try again in a moment."]; steps: [{ label: "Starting Tide Pool", state: "now" }]; buttons: [{ shown: true, label: "Cancel", focus-id: "x:0", focused: true }]; }
 }
 
 export component Confirm inherits VelvetPreview {
-    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "ask", kicker-size: 64, progress: "none" }; kicker: ["NEEDS A DOWNLOAD"]; lines: ["FEX rootfs and Proton-CachyOS, 1.5 GB"]; steps: []; buttons: [{ shown: true, label: "Download", focus-id: "x:0", focused: true }, { shown: true, label: "Cancel", quiet: true, focus-id: "x:1" }]; }
+    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "ask", kicker-size: 63, progress: "none" }; kicker: ["NEEDS A DOWNLOAD"]; lines: ["FEX rootfs and Proton-CachyOS, 1.5 GB"]; steps: []; buttons: [{ shown: true, label: "Download", focus-id: "x:0", focused: true }, { shown: true, label: "Cancel", quiet: true, focus-id: "x:1" }]; }
 }
 
 export component SaveCheck inherits VelvetPreview {
-    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "ask", kicker-size: 93, heading: "Save may not load", progress: "none", logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 400, logo-h: 119 }; kicker: []; lines: ["It's from another version, played on zao."]; steps: []; buttons: [{ shown: true, label: "Launch anyway", quiet: true, focus-id: "x:0" }, { shown: true, label: "Cancel", focus-id: "x:1", focused: true }]; }
+    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "ask", kicker-size: 90, heading: "Save may not load", progress: "none", logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 359, logo-h: 107 }; kicker: []; lines: ["It's from another version, played on zao."]; steps: []; buttons: [{ shown: true, label: "Launch anyway", quiet: true, focus-id: "x:0" }, { shown: true, label: "Cancel", focus-id: "x:1", focused: true }]; }
 }
 
 export component SaveInUse inherits VelvetPreview {
-    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "ask", kicker-size: 93, heading: "In use on zao and Living room", progress: "none", logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 400, logo-h: 119 }; kicker: []; lines: ["It's been open there since yesterday. If you play here too, Korri asks", "which save to keep.", "It was made by a different app.", "Another device has saves that haven't arrived yet. You can play", "anyway."]; steps: []; buttons: [{ shown: true, label: "Launch anyway", quiet: true, focus-id: "x:0" }, { shown: true, label: "Cancel", focus-id: "x:1", focused: true }]; }
+    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "ask", kicker-size: 90, heading: "In use on zao and Living room", progress: "none", logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 359, logo-h: 107 }; kicker: []; lines: ["It's been open there since yesterday. If you play here too, Korri asks", "which save to keep.", "It was made by a different app.", "Another device has saves that haven't arrived yet. You can play anyway."]; steps: []; buttons: [{ shown: true, label: "Launch anyway", quiet: true, focus-id: "x:0" }, { shown: true, label: "Cancel", focus-id: "x:1", focused: true }]; }
 }
 
 export component ChooseSave inherits VelvetPreview {
-    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "ask", kicker-size: 93, heading: "Two saves of Vesper", progress: "none", stack: true }; kicker: ["VESPER"]; lines: ["This device and zao each played on their own. Choose the one to", "keep going from; the other stays in the history."]; steps: []; buttons: [{ shown: true, label: "mini", note: "2 days ago, 1 h 30 min session", focus-id: "x:0" }, { shown: true, label: "zao", note: "1 day ago, 25 min session", focus-id: "x:1" }, { shown: true, label: "Not now", focus-id: "x:2", focused: true }]; }
+    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "ask", kicker-size: 90, heading: "Two saves of Vesper", more-down: true, progress: "none", stack: true }; kicker: ["VESPER"]; lines: ["This device and zao each played on their own. Choose the one to keep"]; steps: []; buttons: [{ shown: true, label: "mini", note: "2 days ago, 1 h 30 min session", focus-id: "x:0" }, { shown: true, label: "zao", note: "1 day ago, 25 min session", focus-id: "x:1" }, { shown: true, label: "Not now", focus-id: "x:2", focused: true }]; }
 }
 
 export component Ended inherits VelvetPreview {
-    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "problem", kicker-size: 93, heading: "Session ended", progress: "none" }; kicker: ["GLASS GARDEN"]; lines: ["Lost zao."]; steps: []; buttons: [{ shown: true, label: "Dismiss", focus-id: "x:0", focused: true }]; }
+    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "problem", kicker-size: 90, heading: "Session ended", progress: "none" }; kicker: ["GLASS GARDEN"]; lines: ["Lost zao."]; steps: []; buttons: [{ shown: true, label: "Dismiss", focus-id: "x:0", focused: true }]; }
 }
 
 export component Running inherits VelvetPreview {
-    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "running", kicker-size: 93, heading: "Playing now", progress: "none", logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 400, logo-h: 119 }; kicker: []; lines: []; steps: []; buttons: []; }
+    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "running", kicker-size: 90, heading: "Playing now", progress: "none", logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 359, logo-h: 107 }; kicker: []; lines: []; steps: []; buttons: []; }
 }

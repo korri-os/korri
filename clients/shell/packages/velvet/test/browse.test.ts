@@ -21,6 +21,7 @@
 import { describe, expect, test } from "bun:test"
 import { plan, ROW_SLOTS, SHELF_SLOTS } from "../src/plan"
 import { Play, play, scenario, SIZES, targets } from "./korri"
+import { hintStrip } from "../src/hints"
 
 const model = (name: string) => scenario(name).models[0]
 const focus = (run: Play) => targets(run.view).find(entry => entry.focused === true)
@@ -366,7 +367,8 @@ describe("the detail", () => {
   })
   test("on one window the Stage stands over the row and the row never leaves the window", () => {
     for (const [width, height] of SIZES) {
-      const p = plan(width, height)
+      // The window less the strip the button hints keep (src/hints.ts).
+      const p = plan(width, height - hintStrip(width, height))
       const at = `${width}x${height}`
       expect(p.stageH, at).toBeGreaterThan(0)
       expect(p.rowY + p.rowH + p.rowNameGap + p.rowNameH, at).toBeLessThanOrEqual(height)
@@ -686,12 +688,14 @@ describe("the Stage's parts keep to their room", () => {
         const at = `${name} ${width}x${height}`
         const run = new Play(scene.models[0], width, height)
         for (const step of scene.steps) run.step(step, scene.models)
-        const p = plan(width, height)
+        const p = plan(width, height - hintStrip(width, height))
         const detail = run.view.detail
         if (p.narrow || detail.stack) continue
         const buttonsTop = Math.min(detail.height * 0.78, detail.foot) - p.button * 2.3
         expect(nameOf(detail.mark), at).toBeLessThanOrEqual(Math.max(24, buttonsTop - p.fact * 1.2) + 1)
-        expect(detail.facts.count, at).toBeGreaterThanOrEqual(1)
+        // A detail alone shares its facts' line with the button hints: in a small window the
+        // facts give way to the hints' actions (src/browse.ts).
+        if (run.view.page !== "detail" || width >= 640) expect(detail.facts.count, at).toBeGreaterThanOrEqual(1)
         expect(detail.height - p.padY - detail.facts.count * p.detailFact * 1.7, at).toBeGreaterThanOrEqual(detail.foot - 1)
       }
     }

@@ -1,0 +1,137 @@
+/**
+ * Button hints: one quiet row along the foot of the Floor, each live action
+ * as the controller's button and what it does ("A Play", "B Back", "Y More",
+ * "☰ Menu"), as on a Switch or a Steam Deck.
+ *
+ * PLACEHOLDER. Korri does not yet tell a surface which labels its controller
+ * prints, so the labels here are fixed by whoever builds the list (the
+ * preview states today). When Korri publishes the controller's labels, the
+ * view looks each semantic button up there; `button` stays the key.
+ *
+ * How much of the row stands is a pure function of the room the pane gives
+ * it (intrinsic-design rule 6): a short room drops the words from the tail,
+ * the last hint's first; the caps always stay, so no action is lost. A room
+ * too short for the caps alone sets them smaller (`fitSize`).
+ * ui/organisms/VelvetHints.slint lays the row out with the widths named here,
+ * so the logic and the view agree on it to the pixel.
+ *
+ * Every width is in font sizes of the row's type (`Tokens.screen.small`).
+ */
+import type { SurfaceButton } from "../../../../../contracts/generated/surface"
+import { textWidth } from "./fit"
+import { plan } from "./plan"
+
+/** A cap's height, and a face button's whole cap: round. */
+export const CAP_H = 1.75
+/** The space either side of a label too wide for a round cap. */
+export const CAP_PAD = 0.35
+/** A centre button's cap (Menu, the system button) is a pill at least this wide, as on the pad. */
+export const CAP_WIDE = 2.5
+/** A label in letters, in font sizes (the type floor: never under the row's type); a drawn symbol is a square this side. */
+export const LABEL_SIZE = 1
+export const SYMBOL_SIZE = 1.0
+/** Between a cap and its words. */
+export const HINT_INNER = 0.4
+/** Between one hint and the next. */
+export const HINT_GAP = 1.2
+
+/**
+ * The labels Velvet draws as marks, because its faces have no glyph for them:
+ * PlayStation's four, and the Menu button's three bars. Any other label is set
+ * in Archivo bold.
+ */
+export const SYMBOLS: readonly string[] = ["✕", "○", "△", "□", "☰"]
+
+/** One hint as whoever builds the list gives it. */
+export interface HintInput {
+  /** The semantic button (contract section 2); never a key code. */
+  readonly button: SurfaceButton
+  /** What the controller prints on that button: "A", "✕", "☰". */
+  readonly label: string
+  /** What the button does here, in Velvet's words: "Play", "Back". */
+  readonly action: string
+}
+
+export interface HintView extends HintInput {
+  /** A centre button: its cap is a pill, not a round face button. */
+  readonly wide: boolean
+  /** The label is one of SYMBOLS and is drawn, not set. */
+  readonly symbol: boolean
+  readonly capW: number
+  readonly wordsW: number
+  /** The row's width when this hint and every one before it keep their words. */
+  readonly wordsFrom: number
+}
+
+export interface HintRow {
+  readonly hints: readonly HintView[]
+  /** The row with every word, and with the caps alone. */
+  readonly fullW: number
+  readonly leastW: number
+}
+
+const CENTRE: readonly SurfaceButton[] = ["menu", "system"]
+
+/** The row from the hints, in their order: the first is the one whose words go last. */
+export function hintsOf(list: readonly HintInput[]): HintRow {
+  const shaped = list.map(hint => {
+    const symbol = SYMBOLS.includes(hint.label)
+    const wide = CENTRE.includes(hint.button)
+    const labelW = symbol ? SYMBOL_SIZE : textWidth(hint.label, true) * LABEL_SIZE
+    const capW = Math.max(wide ? CAP_WIDE : CAP_H, labelW + 2 * CAP_PAD)
+    return { ...hint, wide, symbol, capW, wordsW: hint.action === "" ? 0 : textWidth(hint.action) }
+  })
+  const leastW = shaped.reduce((sum, hint) => sum + hint.capW, 0) + HINT_GAP * Math.max(0, shaped.length - 1)
+  let width = leastW
+  const hints = shaped.map(hint => {
+    if (hint.wordsW > 0) width += HINT_INNER + hint.wordsW
+    return { ...hint, wordsFrom: width }
+  })
+  return { hints, fullW: width, leastW }
+}
+
+/** The row's type size in a room `room` px wide: its own, or smaller until the caps alone fit. */
+export function fitSize(row: HintRow, room: number, size: number): number {
+  return row.leastW === 0 ? size : Math.min(size, room / row.leastW)
+}
+
+/** Which hints keep their words in `room` px at type `size` px: a prefix of the row. */
+export function wordsIn(row: HintRow, room: number, size: number): readonly boolean[] {
+  const at = fitSize(row, room, size)
+  return row.hints.map(hint => hint.wordsW > 0 && hint.wordsFrom * at <= room)
+}
+
+/** The fixed labels of the placeholder (main.slint draws the same list): an Xbox pad's. */
+export const PLACEHOLDER: readonly HintInput[] = [
+  { button: "confirm", label: "A", action: "Play" },
+  { button: "back", label: "B", action: "Back" },
+  { button: "options", label: "Y", action: "More" },
+  { button: "menu", label: "\u2630", action: "Menu" },
+]
+
+/** A line of facts is this many of its type sizes tall (ui/molecules/VelvetFacts.slint). */
+export const FACT_PITCH = 1.7
+
+/**
+ * The strip a window keeps for the hints at its foot, in px: one line of the detail's facts
+ * and the pad under it, so the facts and the hints share that line (the facts at the left
+ * pad, the hints at the right). The pages are planned for the rest (`Resized`,
+ * src/update.ts); main.slint stands the row on the line.
+ */
+export function hintStrip(width: number, height: number): number {
+  const p = plan(width, height)
+  return Math.min(Math.ceil(p.padY + FACT_PITCH * p.small), Math.floor(height / 4))
+}
+
+/**
+ * What the hints take of the strip's line in a plan, with the gap before them, in px: the
+ * detail's facts have the rest of the line and give way first (src/browse.ts).
+ */
+export function hintsReserve(p: { readonly width: number; readonly padX: number; readonly small: number }): number {
+  const row = hintsOf(PLACEHOLDER)
+  const room = p.width - 2 * p.padX
+  const size = fitSize(row, room, p.small)
+  const words = wordsIn(row, room, size)
+  const last = words.lastIndexOf(true)
+  return (last < 0 ? row.leastW : row.hints[last]!.wordsFrom) * size + HINT_GAP * size
+}
