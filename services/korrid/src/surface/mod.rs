@@ -59,9 +59,9 @@ use std::{
 };
 
 use korri_surface_treaty::{
-    CatalogFrom, CatalogQuery, FocusedGame, SurfaceCatalog, SurfaceModel, SurfacePresentation,
-    SurfacePreferenceDeclarations, SurfacePreferenceValues, SurfaceRequest, CATALOG_DEFAULT_COUNT,
-    CATALOG_MAX_COUNT,
+    CatalogFrom, CatalogQuery, FocusedGame, SurfaceCatalog, SurfaceModel,
+    SurfacePreferenceDeclarations, SurfacePreferenceValues, SurfacePresentation, SurfaceRequest,
+    CATALOG_DEFAULT_COUNT, CATALOG_MAX_COUNT,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch as tokio_watch;

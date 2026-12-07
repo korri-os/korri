@@ -176,8 +176,7 @@ async fn failed_streamed_overlay_returns_to_catalog_with_one_dismissible_launch_
             source("aka");
         outcomes.get_mut("app.catalog.snapshot").unwrap()["payload"]["games"][1]["host"] =
             json!("aka");
-        let frozen =
-            json!({"launchId":"L1", "gameId":"g00001", "host":"aka", "phase":"frozen"});
+        let frozen = json!({"launchId":"L1", "gameId":"g00001", "host":"aka", "phase":"frozen"});
         outcomes.insert(
             "app.session.status".into(),
             json!({"_tag":"Ok", "payload":{"active":frozen, "overlay":frozen}}),
@@ -348,10 +347,7 @@ async fn terminal_resume_exits_the_overlay_without_a_problem() {
         assert_eq!(
             *exits.lock().unwrap(),
             vec![if code == "HostLaunchFailed" {
-                OverlayExit::SessionFailed(crate::RpcFailure::new(
-                    code,
-                    "streamed launch ended",
-                ))
+                OverlayExit::SessionFailed(crate::RpcFailure::new(code, "streamed launch ended"))
             } else {
                 OverlayExit::SessionEnded
             }],
@@ -466,7 +462,10 @@ async fn the_overlay_carries_its_game_its_place_and_the_paused_frame() {
     settled(&hub, "pico").await;
     let mut still = Vec::new();
     image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(48, 27, image::Rgb([9, 9, 9])))
-        .write_to(&mut std::io::Cursor::new(&mut still), image::ImageFormat::Jpeg)
+        .write_to(
+            &mut std::io::Cursor::new(&mut still),
+            image::ImageFormat::Jpeg,
+        )
         .unwrap();
     crate::paused_frame::frames().store(launch, still).unwrap();
     home_intent(launch);

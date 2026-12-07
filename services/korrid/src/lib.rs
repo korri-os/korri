@@ -53,6 +53,8 @@ pub mod cli;
 pub mod config;
 pub mod discovery;
 pub mod federation;
+#[path = "game_assets/surface_route.rs"]
+mod game_asset_route;
 mod game_assets;
 pub mod game_routes;
 pub mod identity;
@@ -68,11 +70,9 @@ pub mod network;
 pub mod onboarding;
 pub mod overlay_intent;
 pub mod owner_binding;
-#[path = "game_assets/surface_route.rs"]
-mod game_asset_route;
-pub(crate) mod paused_frame;
 #[doc(hidden)]
 pub mod owner_sign;
+pub(crate) mod paused_frame;
 mod peer_art;
 pub mod peer_listener;
 mod peer_rpc;
@@ -6853,7 +6853,10 @@ fn surface_host_router_with_surfaces(
         .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION]);
     Router::new()
         .route("/rpc", post(rpc))
-        .route("/game-assets-object", post(game_asset_route::game_asset_object))
+        .route(
+            "/game-assets-object",
+            post(game_asset_route::game_asset_object),
+        )
         .layer(cors)
         .with_state(state)
 }
@@ -9149,24 +9152,36 @@ mod tests {
             24,
             image::Rgb([31, 41, 59]),
         ))
-        .write_to(&mut std::io::Cursor::new(&mut jpeg), image::ImageFormat::Jpeg)
+        .write_to(
+            &mut std::io::Cursor::new(&mut jpeg),
+            image::ImageFormat::Jpeg,
+        )
         .unwrap();
         let launch = "object-route-paused-frame-launch";
         paused_frame::frames().store(launch, jpeg.clone()).unwrap();
         let media = paused_frame::frames().media(launch).unwrap();
         let wanted = asset_request(media.url.strip_prefix("/game-assets/").unwrap());
-        let (status, content_type, body) =
-            asset_object(app.clone(), wanted.clone(), Some("Bearer right-token"), None).await;
+        let (status, content_type, body) = asset_object(
+            app.clone(),
+            wanted.clone(),
+            Some("Bearer right-token"),
+            None,
+        )
+        .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(content_type.as_deref(), Some("image/jpeg"));
         assert_eq!(body, jpeg);
-        let (status, _, body) =
-            asset_object(app.clone(), wanted.clone(), Some("Bearer wrong-token"), None).await;
+        let (status, _, body) = asset_object(
+            app.clone(),
+            wanted.clone(),
+            Some("Bearer wrong-token"),
+            None,
+        )
+        .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         assert!(body.is_empty());
         paused_frame::frames().forget(launch);
-        let (status, _, _) =
-            asset_object(app, wanted, Some("Bearer right-token"), None).await;
+        let (status, _, _) = asset_object(app, wanted, Some("Bearer right-token"), None).await;
         assert_ne!(status, StatusCode::OK);
     }
 

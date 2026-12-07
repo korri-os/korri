@@ -126,10 +126,8 @@ pub(crate) fn frames() -> &'static PausedFrames {
 }
 
 fn jpeg_size(bytes: &[u8]) -> Option<(u32, u32)> {
-    let reader = image::ImageReader::with_format(
-        std::io::Cursor::new(bytes),
-        image::ImageFormat::Jpeg,
-    );
+    let reader =
+        image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Jpeg);
     reader
         .into_dimensions()
         .ok()
@@ -269,7 +267,10 @@ mod tests {
         let image = image::RgbImage::from_pixel(width, height, image::Rgb([shade, 20, 40]));
         let mut bytes = Vec::new();
         image::DynamicImage::ImageRgb8(image)
-            .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Jpeg)
+            .write_to(
+                &mut std::io::Cursor::new(&mut bytes),
+                image::ImageFormat::Jpeg,
+            )
             .unwrap();
         bytes
     }
