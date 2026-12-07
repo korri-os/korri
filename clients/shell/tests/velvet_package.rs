@@ -45,6 +45,11 @@ use std::{
     rc::Rc,
 };
 
+mod velvet_korri;
+use velvet_korri::{
+    deliver, frame_scenarios, limits, longest_update, scenario, scenarios, start, step, Korri,
+};
+
 static SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// The CPU, shared between the tests of this file. The test harness runs them
@@ -134,101 +139,6 @@ fn save(pixels: &[Rgb8Pixel], width: u32, height: u32, dir: &Path, name: &str) {
     .unwrap();
 }
 
-/// A mini korrid: the scenario's model, the cursor window over its games,
-/// `systems`, and MoveCatalog and FocusGame answered as korrid would.
-struct Korri {
-    model: Value,
-    games: Option<Vec<Value>>,
-    query: Value,
-    from: Value,
-    count: usize,
-    focused: Option<String>,
-    actions: Value,
-}
-
-impl Korri {
-    fn new(mut model: Value) -> Self {
-        let games = model["catalog"]["games"].as_array().cloned();
-        let actions = model
-            .pointer("/focusedGame/actions")
-            .cloned()
-            .unwrap_or(json!([]));
-        model.as_object_mut().unwrap().remove("focusedGame");
-        Self {
-            model,
-            games,
-            query: catalog::default_query(),
-            from: json!({"_tag": "Start"}),
-            count: catalog::DEFAULT_COUNT,
-            focused: None,
-            actions,
-        }
-    }
-    fn published(&self) -> String {
-        let mut model = self.model.clone();
-        if let Some(games) = &self.games {
-            model["catalog"] = catalog::window(games, &self.query, &self.from, self.count);
-            model["systems"] = json!(catalog::systems(games));
-        }
-        if let Some(id) = &self.focused {
-            model["focusedGame"] = json!({"gameId": id, "actions": self.actions});
-        }
-        model.to_string()
-    }
-    fn answer(&mut self, requests: &[Value]) -> bool {
-        let mut changed = false;
-        for request in requests {
-            match request["_tag"].as_str() {
-                Some("MoveCatalog") => {
-                    self.query = request["query"].clone();
-                    self.from = request["from"].clone();
-                    self.count = request["count"].as_u64().unwrap_or(50) as usize;
-                    changed = true;
-                }
-                Some("FocusGame") => {
-                    self.focused = request["gameId"].as_str().map(str::to_owned);
-                    changed = true;
-                }
-                _ => {}
-            }
-        }
-        changed
-    }
-}
-
-thread_local! {
-    /// The longest `update` since it was last read, in CPU ns of this thread
-    /// (each test runs on its own thread).
-    static LONGEST_UPDATE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-/// The longest `update` since the last call of this, in CPU ns.
-fn longest_update() -> u64 {
-    LONGEST_UPDATE.with(|longest| longest.replace(0))
-}
-
-fn deliver(engine: &mut engine::Engine, korri: &mut Korri, message: Value) {
-    let mut queue = vec![message];
-    while let Some(message) = queue.pop() {
-        let started = korri_shell::budget_clock::BudgetClock::ThreadCpu.start();
-        let requests = engine.update(&message).unwrap();
-        let took = started.elapsed().as_nanos() as u64;
-        LONGEST_UPDATE.with(|longest| longest.set(longest.get().max(took)));
-        if korri.answer(&requests) {
-            engine.set_model(&korri.published()).unwrap();
-            queue.push(json!({"_tag": "KorriPublished"}));
-        }
-    }
-}
-
-fn limits() -> engine::Limits {
-    engine::Limits {
-        stuck: std::time::Duration::from_secs(5),
-        clock: korri_shell::budget_clock::BudgetClock::ThreadCpu,
-        ..engine::Limits::default()
-    }
-}
-
 /// The sizes the previews draw at (the verifier's five).
 const PREVIEW_SIZES: [(u32, u32); 5] = [
     (320, 240),
@@ -255,90 +165,6 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
         } else if path.to_string_lossy().ends_with(".preview.slint") {
             out.push(path);
         }
-    }
-}
-
-fn scenarios(root: &Path) -> Vec<(String, Value)> {
-    scenarios_in(&root.join("preview/scenarios"))
-}
-
-/// The scenarios frames draw: VELVET_SCENARIOS=DIR, else the package's own.
-fn frame_scenarios(root: &Path) -> Vec<(String, Value)> {
-    match std::env::var_os("VELVET_SCENARIOS") {
-        Some(dir) => scenarios_in(Path::new(&dir)),
-        None => scenarios(root),
-    }
-}
-
-fn scenarios_in(dir: &Path) -> Vec<(String, Value)> {
-    let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .collect();
-    paths.sort();
-    let only: Option<Vec<String>> = std::env::var("VELVET_ONLY")
-        .ok()
-        .map(|o| o.split(',').map(str::to_owned).collect());
-    paths
-        .iter()
-        .map(|path| {
-            (
-                path.file_stem().unwrap().to_string_lossy().to_string(),
-                path,
-            )
-        })
-        .filter(|(name, _)| only.as_ref().is_none_or(|only| only.contains(name)))
-        .map(|(name, path)| {
-            (
-                name,
-                serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap(),
-            )
-        })
-        .collect()
-}
-
-fn scenario(root: &Path, name: &str) -> Value {
-    serde_json::from_str(
-        &std::fs::read_to_string(root.join(format!("preview/scenarios/{name}.json"))).unwrap(),
-    )
-    .unwrap()
-}
-
-/// logic.js loaded and started on a scenario's first model, at a size.
-fn start(root: &Path, model: &Value, width: u32, height: u32) -> (engine::Engine, Korri) {
-    let source = std::fs::read_to_string(root.join("logic.js")).unwrap();
-    let mut korri = Korri::new(model.clone());
-    let mut engine = engine::Engine::load(&source, limits()).unwrap();
-    engine.set_model(&korri.published()).unwrap();
-    engine
-        .init(&engine::effective_preferences(
-            engine.declaration(),
-            &BTreeMap::new(),
-        ))
-        .unwrap();
-    // The shell's Resized comes before the first view. (No KorriPublished here: the shell
-    // sends one with each model Korri pushes, not with the one a surface starts on.)
-    deliver(
-        &mut engine,
-        &mut korri,
-        json!({"_tag": "Resized", "width": width, "height": height}),
-    );
-    (engine, korri)
-}
-
-fn step(engine: &mut engine::Engine, korri: &mut Korri, scenario: &Value, step: &str) {
-    if let Some(index) = step.strip_prefix("model ") {
-        let next = Korri::new(scenario["models"][index.parse::<usize>().unwrap()].clone());
-        korri.model = next.model;
-        korri.games = next.games;
-        korri.actions = next.actions;
-        engine.set_model(&korri.published()).unwrap();
-        deliver(engine, korri, json!({"_tag": "KorriPublished"}));
-    } else if let Some(seconds) = step.strip_prefix("wait") {
-        let ms = (seconds.trim().parse::<f64>().unwrap_or(1.0) * 1000.0) as u64;
-        deliver(engine, korri, json!({"_tag": "Tick", "idleMs": ms}));
-    } else {
-        deliver(engine, korri, json!({"_tag": "Pressed", "button": step}));
     }
 }
 
@@ -857,7 +683,13 @@ fn a_sheets_hints_stand_at_its_foot_under_its_rows() {
     let views =
         korri_shell::package::compile(&korri_shell::package::Package::at(&root).unwrap()).unwrap();
     let mut failures = Vec::new();
-    for name in ["set-sort", "menu", "detail-actions", "installs-sheet", "installs-sheet-failed"] {
+    for name in [
+        "set-sort",
+        "menu",
+        "detail-actions",
+        "installs-sheet",
+        "installs-sheet-failed",
+    ] {
         let scenario = scenario(&root, name);
         for (width, height) in SIZES {
             let (mut engine, mut korri) = start(&root, &scenario["models"][0], width, height);
@@ -871,7 +703,9 @@ fn a_sheets_hints_stand_at_its_foot_under_its_rows() {
             instance.show().unwrap();
             let mut binder = view::Binder::new(&views.surface);
             let mut images = ImageCache::new(&root);
-            let rows = engine.view().unwrap()["sheetRows"].as_array().map_or(0, Vec::len);
+            let rows = engine.view().unwrap()["sheetRows"]
+                .as_array()
+                .map_or(0, Vec::len);
             for walk in 0..=rows {
                 if walk > 0 {
                     step(&mut engine, &mut korri, &scenario, "down");
@@ -899,7 +733,13 @@ fn a_sheets_hints_stand_at_its_foot_under_its_rows() {
                     .filter(|e| e.is_valid() && !e.is_hidden())
                     .map(|e| {
                         let (p, s) = (e.absolute_position(), e.size());
-                        (e.accessible_label().unwrap().to_string(), p.x, p.y, s.width, s.height)
+                        (
+                            e.accessible_label().unwrap().to_string(),
+                            p.x,
+                            p.y,
+                            s.width,
+                            s.height,
+                        )
                     })
                     .collect();
                 let said: Vec<&str> = hints.iter().map(|h| h.0.as_str()).collect();
@@ -909,9 +749,7 @@ fn a_sheets_hints_stand_at_its_foot_under_its_rows() {
                     }
                     continue;
                 }
-                if said.len() != 2
-                    || !said[0].ends_with(" Choose")
-                    || !said[1].ends_with(" Close")
+                if said.len() != 2 || !said[0].ends_with(" Choose") || !said[1].ends_with(" Close")
                 {
                     failures.push(format!("{at}: the hints say {said:?}"));
                 }
