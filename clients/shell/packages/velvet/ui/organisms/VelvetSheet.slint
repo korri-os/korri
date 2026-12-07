@@ -61,12 +61,17 @@ export component VelvetSheet inherits Rectangle {
     // The head: what the aside is, one line, the type it reads in; under the hero strip when
     // there is one.
     property <length> hero-h: root.sheet.hero ? root.sheet.hero-h * root.u : 0px;
-    property <length> head-y: root.sheet.hero ? root.hero-h + root.head-size * 0.3 : root.pad-y;
+    // Beside the poster the head stands on the poster's top line, as D2 draws it, while the
+    // cards under it fit there; a longer list starts higher, at the pad, and scrolls.
+    property <length> head-y: root.sheet.hero ? root.hero-h + root.head-size * 0.3
+        : root.poster-w > 0 ? Math.max(root.pad-y, Math.min(root.poster-y, root.rows-end - listing.content - root.head-h - root.head-size * 0.5))
+        : root.pad-y;
     property <length> head-h: root.head-size * 1.5;
     property <length> rows-y: root.head-y + root.head-h + root.head-size * 0.5;
     // Filling a window of its own: the poster at the left, the head and the cards beside it.
     property <length> poster-w: root.sheet.poster-shown ? root.sheet.poster-w * root.u : 0px;
     property <length> poster-h: root.poster-w * 1.5;
+    property <length> poster-y: Math.max(root.pad-y, (root.rows-end - root.poster-h) / 2);
     property <length> side-x: root.poster-w > 0 ? root.pad-x + root.poster-w + root.pad-x * 0.6 : 0px;
     property <length> cards-w: root.w - root.side-x;
     // The rows end above the hints' caps (CAP_H at the row's type, its most) by the side inset;
@@ -155,7 +160,7 @@ export component VelvetSheet inherits Rectangle {
         // The poster stands lit beside the cards: the game the aside is about.
         if root.sheet.poster-shown: VelvetTile {
             x: root.pad-x;
-            y: Math.max(root.pad-y, (root.rows-end - root.poster-h) / 2);
+            y: root.poster-y;
             width: root.poster-w;
             height: root.poster-h;
             tile: root.sheet.poster;
@@ -184,7 +189,7 @@ export component VelvetSheet inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
         }
-        VelvetRows {
+        listing := VelvetRows {
             x: root.side-x + root.pad-x;
             y: root.rows-y;
             width: root.cards-w - 2 * root.pad-x;

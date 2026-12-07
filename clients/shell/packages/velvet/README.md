@@ -96,7 +96,7 @@ no cap, so a 3840x2160 window is the 1920x1080 composition twice the size,
 and a pane of any shape gets the composition its own width and height
 decide. A size that must stop growing stops at a share of the other axis
 (a pad: `PAD_SHARE`) or at a measure in type that grows with the type (a
-list page, a sheet, a curtain, the pause panel, the keyboard, a list row:
+list page, a sheet, a curtain, the keyboard, a list row:
 `PAGE_MEASURE` and the others, set at the 1600x900 reference stage). The
 tokens' few "most" sizes are measures in the same way: a component
 multiplies them by `kt` or `k`.
@@ -136,7 +136,7 @@ shell, `VELVET_FRAMES` (below) through the test harness.
 | Account sign-ins (ADR 0083, ADR 0089) | `account-rows`, `account-rows-busy`, `account-signed-out`, `account-expired`, `account-checking`, `account-starting`, `account-code`, `account-code-tailscale`, `account-code-renewed`, `account-code-smallest`, `account-code-largest`, `account-code-malformed`, `account-code-logo`, `account-code-no-detail`, `account-signed-in`, `account-signed-in-long`, `account-problem`, `account-refused`, `account-for-game`, `account-working`, `first-boot-account`, `first-boot-account-code`, `first-boot-account-done`, `first-boot-accounts`, `first-boot-steam` | `VelvetList.Account*`, `.FirstBootAccount*`, `VelvetProgramme.AccountCode`, `VelvetCode`, `VelvetRow.Account` |
 | Saves, the runner, launch settings | `saves`, `saves-empty`, `saves-restore`, `runner`, `launch-settings`, `launch-changes`, `launch-keep`, `launch-streamed`, `launch-unreachable`, `launch-conflict`, `launch-loading`, `launch-empty` | `VelvetList.Saves`, `.Runner`, `.LaunchSettings` |
 | Installs (ADR 0092): a game only another device holds, why not, the question while it installs, the list | `install-offered`, `install-offered-focus`, `install-later`, `install-plugin`, `install-plugin-review`, `install-checking`, `install-running`, `install-running-later`, `install-waiting`, `install-paused`, `install-slowed`, `install-no-runner`, `install-no-space`, `install-no-source`, `install-not-allowed`, `install-meanwhile`, `install-meanwhile-places`, `installs-menu`, `installs`, `installs-many`, `installs-empty`, `installs-failed`, `installs-sheet`, `installs-sheet-next`, `installs-sheet-running`, `installs-sheet-failed`, `installs-cancel`, `installs-settings`, `installs-paused`, `installs-slowed`, `installs-paused-sheet` | `VelvetDetail` (`.InstallOffered`, `.Installing`, `.NoSpace`), `VelvetCinema` (`.Installing`, `.NoRunner`), `VelvetSheet` (`.InstallLater`, `.Install`, `.InstallFailed`), `VelvetList` (`.Installs`, `.InstallsEmpty`) |
-| The gameplay overlay | `overlay`, `overlay-groups`, `overlay-stream`, `overlay-asking`, `status-low-pause` | `pages/VelvetPaused`, `VelvetPause` |
+| The gameplay overlay (ADR 0106): the session's aside, over the game on the paused frame or on the game's light greyed, or filling a window of its own | `overlay`, `overlay-no-frame`, `overlay-end`, `overlay-no-frame-end`, `overlay-filled`, `overlay-filled-end`, `overlay-filled-groups`, `overlay-no-game`, `overlay-groups`, `overlay-stream`, `overlay-asking`, `status-low-pause` | `pages/VelvetPaused` (`.OverGame`, `.NoFrame`, `.Filled`, `.EndFocused`, `.Stream`, `.LowBattery`), `VelvetSheet`, `VelvetRow` |
 | The cluster: clock, network, battery (ADR 0094) | `status-bars-0` to `status-bars-4`, `status-wifi-unmeasured`, `status-wired`, `status-offline`, `status-no-network`, `status-low`, `status-charging`, `status-bolt`, `status-no-battery`, `status-unverified`, `status-nothing`, `status-row`, `status-lobby`, `status-low-pause` | `VelvetCluster` (`.NoPercent`, `.GlyphsOnly`: a short room), `VelvetBattery`, `VelvetSignal`, `VelvetIcon` (`.Bolt`, `.Wired`, `.Slash`) |
 | Button hints: each shows the label the pad prints at that button's position (`SurfaceModel.buttonLabels`, ADR 0108; "B Play", "A Back", "Y More" on the Thor), else the button's role glyph (● confirm, ← back, ⋯ options, ☰ menu). The actions are a PLACEHOLDER: fixed Play, Back, More, Menu (`src/hints.ts`). One row in a strip at the foot of the window that holds the focus; the pages are planned above it, and a detail's facts share its line and give way first. While a sheet holds the focus, the sheet draws the row at its own foot, inside its width, as Choose and Close, and its rows end above it | every scenario (the bar is in `main.slint`); `set-sort`, `menu`, `detail-actions`, `installs-sheet` for a sheet's | `VelvetHints` (`.Thor`, `.Xbox`, `.Glyphs`, `.PlayStation`, `.TwoActions`, `.Longest`, `.ShortRoom`, `.TinyRoom`), `VelvetHint`, `VelvetButtonCap`, `VelvetSheet` (`.SortThor`, `.Asking`) |
 
@@ -229,19 +229,43 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   unplayed, 6; one unplayed game, 6; 3,000 played then 500 unplayed, 12.
 - The cluster (ADR 0094, `src/cluster.ts`, `ui/organisms/VelvetCluster.slint`):
   `clockLabel`, `network.connection` and `battery`, top right of home, the
-  empty library, a set, the detail, every list page and the pause panel, at
-  `pad-y * 0.7` on each, Menu after it where the screen has one. Wi-Fi is
+  empty library, a set, the detail and every list page, at
+  `pad-y * 0.7` on each, and on an aside's head line (the overlay's too), Menu after it where the screen has one. Wi-Fi is
   `barsOf` (the Wi-Fi page's bars); with no strength from Korri it is the
   plain Wi-Fi mark, not a weak signal. The battery's cell is filled to its
   percent, so the level stays when the percent's words give way. Each page
   gives it the room its head leaves; it gives up the percent, then the
-  clock, and the glyphs stay. The pause panel's room is a share of its line
-  (`PAUSE_CLUSTER_SHARE`), fitted by the logic so the title can be fitted to
-  the rest. With a window each (ADR 0086) only the Stage's window holds it.
+  clock, and the glyphs stay. With a window each (ADR 0086) only the Stage's window holds it.
   On home it stands still at every depth: beside the Menu pill while the
   Stage is in view, at the right edge in the lobby, where it has half the
   line first (`OPEN_CLUSTER_SHARE`, as on the detail) and the lobby's
   readout gives way.
+- The gameplay overlay (`src/overlay.ts`, `pages/VelvetPaused.slint`; D2
+  "Marquee", owner 2026-12-07; ADR 0106) is the session's aside: its subject
+  is the game, and the aside's rule (`asideOf`) picks its form from the
+  window's size and `overGame` alone. Velvet never learns how many displays
+  there are. Not over the game (the Thor's bottom display) it fills the
+  window: the game's light under the Floor's veil, the poster lit beside the
+  cards. Over the game it is a side sheet (a bottom sheet in a narrow window,
+  the whole window in a tiny one) on Korri's still of the paused frame
+  (`pausedFrame`), cut to fill; with no still, on the game's light. The
+  window has no alpha on Linux, so nothing of the game shows through. The
+  ground steps back as a page does under an aside: `Tokens.grey-mix` takes
+  most of the frame's colour (Slint has no filter, so this is a mix toward
+  grey, not a true greyscale), then `velvet-55` dims it. The game's art
+  heads the aside as on a game's More (`gameAside`): a strip of its picture
+  cut by the Stage's rule with its logo beside the game, its poster where it
+  fills; the head says "Paused" where the art names the game, and the game's
+  name where nothing does (the bottom sheet, no game yet). The cards are
+  Korri's controls (`overlayPanel`): its own large, End apart at their foot,
+  red, its consequence under it when focused, and still asking its question
+  first; then the stream's readings as facts (`overlayFacts`); then a rule
+  and each plugin group, compact. Korri publishes no icon for its controls,
+  so the cards carry none: a role on `SurfaceGameplayControl` would let
+  Velvet pick one (Row's `icon` is the slot). The focus opens on Resume;
+  Choose and Close stand at its foot; Back or Menu closes it; a press beside
+  it does nothing. Under a question or the keyboard it stays in sight,
+  inert. `test/overlay.test.ts`.
 - Menu (the house menu, `VelvetSheet.Menu`): the Menu pill stands at the
   Stage's top right on home, beside the cluster, where the pick had it; Up
   from the detail's buttons reaches it. The menu button opens it from
@@ -514,7 +538,7 @@ a pattern can see; `velvet_package.rs` holds the rest.
 9. A view that never changes is drawn once, and under X11 a window still on
    its way to the screen can lose that one frame: the empty library and the
    overlay stayed black until a press. The house lights (`t-open`, 700 ms)
-   and the overlay panel's arrival draw the first view more than once.
+   and an aside's arrival (the overlay's too) draw the first view more than once.
 10. A part with no `x` or `y` of its own stands in the middle of its parent.
     The vignette's left-edge gradient (three fifths of the window wide) had
     none, stood from a fifth of the width to four fifths, and left a seam
