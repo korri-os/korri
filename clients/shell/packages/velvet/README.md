@@ -51,7 +51,7 @@ the tests, and the freshness of `logic.js`, the scenarios and the previews.
 | `src/plan.ts` | The plan: layout as a pure function of (width, height), and whether the window is the Floor's own (ADR 0086). |
 | `src/update.ts` | Every message. A row, a button and a key carry an `Act` (data); `perform` is the one place an act is done. |
 | `src/view.ts` | The view, from the state and the model. |
-| `src/browse.ts`, `src/lists.ts` | Home, the row, the lobby, a set, the detail; the lists home keeps over the one catalog window. |
+| `src/browse.ts`, `src/set-window.ts`, `src/lists.ts` | Home, the row, the lobby, a set, the detail; a set's window over its query; the lists home keeps over the one catalog window. |
 | `src/pages.ts`, `src/settings.ts`, `src/curtain.ts`, `src/keys.ts` | Every other screen Korri publishes, as one list page; status and questions as the curtain; the keyboard. |
 | `src/account.ts`, `docs/account-code.md` | Korri's account sign-ins (ADR 0089): one card for any entry, its words and buttons by state, and the QR code's ink in the "Pleats" style; the QR brief it follows. |
 | `src/art.ts`, `src/poster.ts`, `src/colour.ts` | Which picture a tile shows, the pixel budget, which no-art card a game gets, the stage light. |

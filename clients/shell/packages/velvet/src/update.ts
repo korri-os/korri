@@ -24,8 +24,9 @@
  * the focused game changed.
  */
 import type { SurfaceButton, SurfaceMessage as Message, SurfaceModel as Model } from "../../../../../contracts/generated/surface"
-import { detailButtons, detailGame, dragHome, dragSet, swipeHome, focusedGame, homeStage, litGame, openSet, pillsStack, pressDetail, pressHome, pressSet, setSorts, setWindow, settleSet, split, stageCinema, tapHome, tapSet, type Step } from "./browse"
+import { detailButtons, detailGame, dragHome, dragSet, swipeHome, focusedGame, homeStage, litGame, pillsStack, pressDetail, pressHome, pressSet, split, stageCinema, tapHome, tapSet, type Step } from "./browse"
 import { curtainLayout, curtainOf, heldFocus, type CurtainSpec } from "./curtain"
+import { openSet, setSorts, setWindow, settleSet } from "./set-window"
 import { keyAt, keyGrid, keyInPlace, keyMove } from "./keys"
 import { hearLists, homeOf, LISTS_START, refresh, settleLists, shelvesOf, staleLists, tickLists } from "./lists"
 import { clearEntry, commitEntry, entryHeading, onboardingSteps, screenPanel, sheetPanel, shown } from "./pages"
