@@ -16,7 +16,7 @@
  */
 import type { SurfaceModel as Model } from "../../../../../contracts/generated/surface"
 import { gameCard, marqueeOf, NO_IMAGE, NO_MARQUEE, pictures, stageOf, take, type Pictures, type StageView } from "./art"
-import { detailGame, detailView, focusedGame, homeExits, homeStage, homeView, litGame, NO_PILL, pill, pillsStack, setExits, setView, stageCinema, type PillView } from "./browse"
+import { detailGame, focusedGame, homeExits, homeStage, homeView, litGame, NO_PILL, pill, pillsStack, setExits, setView, stageCinema, type PillView } from "./browse"
 import { clusterIn, clusterOf, NO_CLUSTER, PAUSE_CLUSTER_SHARE, CLUSTER_GAP } from "./cluster"
 import { curtainLayout, curtainOf, FULL_LAUNCH, headingLines, launchFit, launchLogoBox, launchTitleRoom } from "./curtain"
 import { breakLines, fitCaps, textWidth } from "./fit"
@@ -31,6 +31,7 @@ import { emptyAt, emptyButtons, houseMenu, panelFocus, panelStacks, split, takes
 import { caps } from "./phrases"
 import { hintsFor, hintsOf, hintStrip, SHEET_ACTIONS } from "./hints"
 import { asideView, greyed, recedes } from "./aside"
+import { detailView } from "./detail-view"
 
 interface RowView {
   readonly kind: string

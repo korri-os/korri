@@ -1,0 +1,94 @@
+/**
+ * The Stage's detail as the view draws it (pages/VelvetDetail.slint): the
+ * game's mark, its buttons, its facts on the strip's line and its note.
+ * What the buttons are and what they do is src/browse.ts's.
+ */
+import type { SurfaceModel as Model } from "../../../../../contracts/generated/surface"
+import { factLines, factsOf, marqueeOf, NO_FACTS, type FactView, type MarqueeView, type Pictures } from "./art"
+import { textWidth } from "./fit"
+import { detailButtons, detailGame, detailStacks } from "./browse"
+import { hintsReserve } from "./hints"
+import { hereNote, hereShare } from "./installs"
+import { bytes } from "./phrases"
+import { NO_PILL, pill, type PillView } from "./pills"
+import type { Cinema, Plan } from "./plan"
+import type { Game, State } from "./types"
+
+function savesWords(game: Game): string | undefined {
+  switch (game.saves?._tag) {
+    case "Synced":
+      return "Saves in sync"
+    case "NotSynced":
+      return "Saves not in sync"
+    case "SyncedBySteam":
+      return "Saves kept by Steam"
+    case "Split":
+      return "Two saves to choose from"
+    default:
+      return undefined
+  }
+}
+
+function downloadWords(game: Game, model: Model): string {
+  // An install from other devices says where it stands in its own words (src/installs.ts).
+  const here = hereNote(game, model)
+  if (here !== undefined) return here
+  const download = game.download
+  if (download === undefined) return ""
+  if (download.queued === true) return "Waiting for another download to finish."
+  if (download.progress !== undefined) {
+    return download.progress.total === undefined ? `Downloading: ${bytes(download.progress.done)} so far.` : `Downloading: ${bytes(download.progress.done)} of ${bytes(download.progress.total)}.`
+  }
+  return download.bytes === undefined ? "Needs a download before it can start." : `Needs a ${bytes(download.bytes)} download before it can start.`
+}
+
+/**
+ * The Stage's detail of `game` (owner, 2026-12-06: the one way Velvet shows a
+ * game). `cinema`: the Stage it stands in (`stageCinema`). `menu`: home's
+ * Menu pill, beside the cluster at the top right; absent elsewhere.
+ */
+export function detailView(asked: Pictures, state: State, model: Model, plan: Plan, live: boolean, cinema: Cinema, menu?: PillView, strip = false) {
+  const game = detailGame(state, model)
+  if (state.detail === undefined || game === undefined) return undefined
+  const buttons = detailButtons(game, model, plan, cinema.height)
+  const at = Math.max(0, Math.min(state.detail.at, buttons.length - 1))
+  const extra: FactView[] = [
+    ...(game.activeProfile === undefined ? [] : [{ icon: "sliders", text: `Profile: ${game.activeProfile}`, strong: false }]),
+    ...(savesWords(game) === undefined ? [] : [{ icon: "save", text: savesWords(game)!, strong: false }]),
+  ]
+  const facts = [...factsOf(game, model.publishedAt), ...extra]
+  // The detail page's facts stand in the strip at the window's foot (`strip`), on one line
+  // with the button hints (src/hints.ts): the hints' room first; the facts give way from
+  // the end. No system badge leads them (owner, 2026-12-07).
+  // A narrow window's hints take the strip's width, and its height has the room: there the
+  // facts stand above the strip, at the page's foot, on as many lines as the Stage gives them.
+  // So do they on a wide window whose strip has no room for the first fact whole beside the
+  // hints (the Thor's bottom screen, 1078x939): a fact never runs under a hint.
+  const besideW = plan.width - 2 * plan.padX - (strip ? hintsReserve(plan, model.buttonLabels) : 0)
+  const first = facts[0]
+  const firstW = first === undefined ? 0 : plan.detailFact * (1.5 + textWidth(first.text, first.strong))
+  const lifted = strip && (plan.narrow || firstW > besideW)
+  const inStrip = strip && !lifted
+  const footW = inStrip ? besideW : plan.width - 2 * plan.padX
+  const footFits = !inStrip || footW >= plan.detailFact * 4
+  // Cinema (owner, 2026-11-13): no card. The picture lights the stage when there is one; the
+  // logo, or the title set large, stands at the left either way.
+  const mark: MarqueeView = marqueeOf(asked, game, { width: cinema.logoW, logoH: cinema.logoH, title: cinema.title, fact: plan.detailFact, mark: true, badge: false, room: cinema.logoH }, model.publishedAt, [])
+  return {
+    detail: {
+      shown: true,
+      mark,
+      stack: detailStacks(buttons, plan),
+      facts: footFits ? factLines(facts, plan.detailFact, footW, 0, inStrip ? 1 : cinema.factLines) : NO_FACTS,
+      lifted,
+      note: downloadWords(game, model),
+      share: hereShare(game, model) ?? 0,
+      progress: hereShare(game, model) !== undefined,
+      height: cinema.height,
+      foot: cinema.foot,
+      top: cinema.top,
+      menu: menu ?? NO_PILL,
+    },
+    buttons: buttons.map((button, index) => pill(button.label, "detail", button.id, live && !state.onMenu && index === at, { icon: button.icon, quiet: button.quiet, dim: button.dim === true })),
+  }
+}

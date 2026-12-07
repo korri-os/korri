@@ -30,18 +30,19 @@
  * each level.
  */
 import type { SurfaceModel as Model } from "../../../../../contracts/generated/surface"
-import { NO_FACTS, blankTile, factLines, factsOf, gameTile, marqueeOf, navTile, NO_IMAGE, NO_TILE, setTile, systemTile, type Pictures, type Standing, type FactView, type MarqueeView, type TileView } from "./art"
-import { textWidth } from "./fit"
+import { blankTile, gameTile, navTile, NO_IMAGE, NO_TILE, setTile, systemTile, type Pictures, type Standing, type TileView } from "./art"
 import { gridMove, lineMove } from "./focus"
-import { hereButtons, hereNote, hereShare, installsLater } from "./installs"
+import { hereButtons, installsLater } from "./installs"
 import { homeOf, shelvesOf, type ShelfItem, type ShelfSpec } from "./lists"
 import { sortWords } from "./pages"
 import { onForget } from "./memo"
 import { cinemaOf, plan, shelfSlots, TILE_RATIO, type Cinema, type Plan } from "./plan"
 import { setCount, setGame, setSorts, setWindow } from "./set-window"
 import { NONE, send, type Act, type Direction, type Game, type SetState, type State } from "./types"
-import { ago, bytes, caps, games as gamesWords } from "./phrases"
-import { hintsReserve } from "./hints"
+import { ago, caps, games as gamesWords } from "./phrases"
+import { NO_PILL, pill, pillsStack, pillsWidth, type PillView } from "./pills"
+
+export { NO_PILL, pill, pillsStack, pillsWidth, type PillView }
 
 // ---- The home's row ----
 
@@ -211,24 +212,6 @@ export function tapHome(state: State, target: string, model: Model): Step | unde
 }
 
 // ---- The home: view ----
-
-export interface PillView {
-  readonly shown: boolean
-  readonly label: string
-  readonly icon: string
-  readonly note: string
-  readonly quiet: boolean
-  readonly dim: boolean
-  readonly danger: boolean
-  readonly focusId?: string
-  readonly focused?: boolean
-  readonly focusRegion?: string
-}
-
-export const NO_PILL: PillView = { shown: false, label: "", icon: "", note: "", quiet: false, dim: false, danger: false }
-
-export const pill = (label: string, region: string, focusId: string, focused: boolean, more: Partial<PillView> = {}): PillView =>
-  ({ ...NO_PILL, shown: true, label, focusId, focused, focusRegion: region, ...more })
 
 function shelfTile(asked: Pictures, item: ShelfItem, region: string, id: string, focused: boolean, at: number, standing: Standing, drawn: number, marked: boolean): TileView {
   switch (item.kind) {
@@ -645,34 +628,6 @@ export function detailGame(state: State, model: Model): Game | undefined {
   return detail.game
 }
 
-function savesWords(game: Game): string | undefined {
-  switch (game.saves?._tag) {
-    case "Synced":
-      return "Saves in sync"
-    case "NotSynced":
-      return "Saves not in sync"
-    case "SyncedBySteam":
-      return "Saves kept by Steam"
-    case "Split":
-      return "Two saves to choose from"
-    default:
-      return undefined
-  }
-}
-
-function downloadWords(game: Game, model: Model): string {
-  // An install from other devices says where it stands in its own words (src/installs.ts).
-  const here = hereNote(game, model)
-  if (here !== undefined) return here
-  const download = game.download
-  if (download === undefined) return ""
-  if (download.queued === true) return "Waiting for another download to finish."
-  if (download.progress !== undefined) {
-    return download.progress.total === undefined ? `Downloading: ${bytes(download.progress.done)} so far.` : `Downloading: ${bytes(download.progress.done)} of ${bytes(download.progress.total)}.`
-  }
-  return download.bytes === undefined ? "Needs a download before it can start." : `Needs a ${bytes(download.bytes)} download before it can start.`
-}
-
 /** The detail closes: home's returns to the row at the same game; any other to the page it opened over. */
 const closeDetail = (state: State): State => ({ ...state, detail: undefined, onMenu: false, ...(homeStage(state) ? { depth: 1 as const } : {}) })
 
@@ -704,67 +659,7 @@ export function pressDetail(state: State, button: Direction | "confirm" | "back"
   return stay(state)
 }
 
-/** The width pills take side by side: each its words, its icon and its ends (VelvetPill), and a gap between (VelvetButtons). */
-export function pillsWidth(buttons: readonly { readonly label: string; readonly icon?: string }[], size: number): number {
-  return buttons.reduce((sum, button) => sum + size * (textWidth(button.label, true) + (button.icon === undefined || button.icon === "" ? 2.7 : 3.6)), 0) + Math.max(0, buttons.length - 1) * size * 0.8
-}
-
-/** Whether a group of pills stands one under the other: a narrow window, or more words than one row across the window holds. */
-export const pillsStack = (buttons: readonly { readonly label: string; readonly icon?: string }[], plan: Plan): boolean =>
-  plan.stack || pillsWidth(buttons, plan.button) > plan.width - 2 * plan.padX
-
 /** Whether the detail's buttons stand one under the other. */
 export const detailStacks = (buttons: readonly DetailButton[], plan: Plan): boolean => pillsStack(buttons, plan)
-
-/**
- * The Stage's detail of `game` (owner, 2026-12-06: the one way Velvet shows a
- * game). `cinema`: the Stage it stands in (`stageCinema`). `menu`: home's
- * Menu pill, beside the cluster at the top right; absent elsewhere.
- */
-export function detailView(asked: Pictures, state: State, model: Model, plan: Plan, live: boolean, cinema: Cinema, menu?: PillView, strip = false) {
-  const game = detailGame(state, model)
-  if (state.detail === undefined || game === undefined) return undefined
-  const buttons = detailButtons(game, model, plan, cinema.height)
-  const at = Math.max(0, Math.min(state.detail.at, buttons.length - 1))
-  const extra: FactView[] = [
-    ...(game.activeProfile === undefined ? [] : [{ icon: "sliders", text: `Profile: ${game.activeProfile}`, strong: false }]),
-    ...(savesWords(game) === undefined ? [] : [{ icon: "save", text: savesWords(game)!, strong: false }]),
-  ]
-  const facts = [...factsOf(game, model.publishedAt), ...extra]
-  // The detail page's facts stand in the strip at the window's foot (`strip`), on one line
-  // with the button hints (src/hints.ts): the hints' room first; the facts give way from
-  // the end. No system badge leads them (owner, 2026-12-07).
-  // A narrow window's hints take the strip's width, and its height has the room: there the
-  // facts stand above the strip, at the page's foot, on as many lines as the Stage gives them.
-  // So do they on a wide window whose strip has no room for the first fact whole beside the
-  // hints (the Thor's bottom screen, 1078x939): a fact never runs under a hint.
-  const besideW = plan.width - 2 * plan.padX - (strip ? hintsReserve(plan, model.buttonLabels) : 0)
-  const first = facts[0]
-  const firstW = first === undefined ? 0 : plan.detailFact * (1.5 + textWidth(first.text, first.strong))
-  const lifted = strip && (plan.narrow || firstW > besideW)
-  const inStrip = strip && !lifted
-  const footW = inStrip ? besideW : plan.width - 2 * plan.padX
-  const footFits = !inStrip || footW >= plan.detailFact * 4
-  // Cinema (owner, 2026-11-13): no card. The picture lights the stage when there is one; the
-  // logo, or the title set large, stands at the left either way.
-  const mark: MarqueeView = marqueeOf(asked, game, { width: cinema.logoW, logoH: cinema.logoH, title: cinema.title, fact: plan.detailFact, mark: true, badge: false, room: cinema.logoH }, model.publishedAt, [])
-  return {
-    detail: {
-      shown: true,
-      mark,
-      stack: detailStacks(buttons, plan),
-      facts: footFits ? factLines(facts, plan.detailFact, footW, 0, inStrip ? 1 : cinema.factLines) : NO_FACTS,
-      lifted,
-      note: downloadWords(game, model),
-      share: hereShare(game, model) ?? 0,
-      progress: hereShare(game, model) !== undefined,
-      height: cinema.height,
-      foot: cinema.foot,
-      top: cinema.top,
-      menu: menu ?? NO_PILL,
-    },
-    buttons: buttons.map((button, index) => pill(button.label, "detail", button.id, live && !state.onMenu && index === at, { icon: button.icon, quiet: button.quiet, dim: button.dim === true })),
-  }
-}
 
 export { NO_IMAGE }
