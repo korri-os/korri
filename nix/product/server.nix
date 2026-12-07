@@ -99,6 +99,36 @@ in
     system.configurationRevision = lib.mkDefault (korri.rev or korri.dirtyRev or null);
     # Every Korri device sets its clock from the network (owner, 2026-12-06).
     services.timesyncd.enable = true;
+    # Every Korri device sets its time zone from the network (owner,
+    # 2026-12-06). automatic-timezoned asks geoclue for a city-level location
+    # and sets the zone through timedated, which rewrites /etc/localtime, so
+    # time.timeZone stays null; mkForce overrides a zone a device base sets
+    # (the tabs6 console sets America/Denver).
+    services.automatic-timezoned.enable = true;
+    time.timeZone = lib.mkForce null;
+    # geoclue locates by public IP only: one HTTPS request with an empty body
+    # to BeaconDB, which answers from DB-IP's city data. The NixOS module
+    # turns on geoclue's Wi-Fi source (it sends nearby access points' BSSIDs
+    # and SSIDs, and needs wpa_supplicant, which tabs6 lacks) and leaves the
+    # IP source off (geoclue 2.8 disables it when `[ip] method` is unset).
+    # Reverse both; turn off the modem and NMEA sources too, which no device
+    # has.
+    services.geoclue2 = {
+      enableWifi = false;
+      enable3G = false;
+      enableCDMA = false;
+      enableModemGPS = false;
+      enableNmea = false;
+    };
+    environment.etc."geoclue/conf.d/90-korri-ip.conf".text = ''
+      [ip]
+      enable=true
+      method=ichnaea
+      url=https://api.beacondb.net/v1/geolocate
+    '';
+    systemd.services.geoclue.restartTriggers = [
+      config.environment.etc."geoclue/conf.d/90-korri-ip.conf".source
+    ];
     environment.systemPackages = [ korri.packages.${pkgs.stdenv.hostPlatform.system}.korri ];
     assertions = [
       {

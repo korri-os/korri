@@ -140,6 +140,17 @@ report "korri-product-module-settings" (
     (expectEqual "the product sets its clock from the network"
       standalone.config.services.timesyncd.enable
       true)
+    (expectEqual "the product sets its time zone from the network"
+      standalone.config.services.automatic-timezoned.enable
+      true)
+    (expectEqual "the product leaves the time zone to run time" standalone.config.time.timeZone null)
+    (expectEqual "geoclue locates by public IP only"
+      (
+        lib.hasInfix "method=ichnaea"
+          standalone.config.environment.etc."geoclue/conf.d/90-korri-ip.conf".text
+        && !standalone.config.services.geoclue2.enableWifi
+      )
+      true)
     (expectEqual "another kernel series without a reason breaks the pin"
       (kernelPinHolds unpinnedWithoutReason.config)
       [ false ]
