@@ -149,10 +149,60 @@ struct TreeNode {
     focused: bool,
     #[serde(default)]
     rect: Option<WindowRectangle>,
+    /// Sway's node type: `root`, `output`, `workspace`, `con`, `floating_con`.
+    #[serde(default, rename = "type")]
+    kind: Option<String>,
+    /// 0 none, 1 its workspace, 2 global.
+    #[serde(default)]
+    fullscreen_mode: u8,
+    /// `auto_off`, `auto_on`, `user_off` or `user_on`.
+    #[serde(default)]
+    floating: Option<String>,
     #[serde(default)]
     nodes: Vec<TreeNode>,
     #[serde(default)]
     floating_nodes: Vec<TreeNode>,
+}
+
+/// How Sway holds one window now: the output it is on (none while it is
+/// hidden in the scratchpad), and whether it is fullscreen and floating.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WindowHold {
+    pub(crate) node_id: i64,
+    pub(crate) pid: i32,
+    /// `Some(pane)` for a surface's further pane window (ADR 0086).
+    pub(crate) pane: Option<String>,
+    pub(crate) output: Option<String>,
+    pub(crate) fullscreen: u8,
+    pub(crate) floating: bool,
+}
+
+/// Every window in the tree with how Sway holds it. Sway keeps the
+/// scratchpad on the `__i3` output; a window there has no output.
+pub(crate) fn window_holds(tree: &str) -> Result<Vec<WindowHold>, String> {
+    fn visit(node: &TreeNode, output: Option<&str>, holds: &mut Vec<WindowHold>) {
+        let output = match node.kind.as_deref() {
+            Some("output") => node.name.as_deref().filter(|name| *name != "__i3"),
+            _ => output,
+        };
+        if let Some(pid) = node.pid.filter(|pid| *pid > 0) {
+            holds.push(WindowHold {
+                node_id: node.id,
+                pid,
+                pane: pane_of(node).map(str::to_owned),
+                output: output.map(str::to_owned),
+                fullscreen: node.fullscreen_mode,
+                floating: matches!(node.floating.as_deref(), Some("auto_on" | "user_on")),
+            });
+        }
+        for child in node.nodes.iter().chain(node.floating_nodes.iter()) {
+            visit(child, output, holds);
+        }
+    }
+    let root: TreeNode = serde_json::from_str(tree).map_err(|error| error.to_string())?;
+    let mut holds = Vec::new();
+    visit(&root, None, &mut holds);
+    Ok(holds)
 }
 
 /// Sway get_tree's committed `rect`, not its initial natural `geometry`.

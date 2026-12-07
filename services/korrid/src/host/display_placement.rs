@@ -730,16 +730,61 @@ pub(crate) fn pane_window_commands(
     let mut commands = Vec::new();
     for (pane, node) in windows {
         if panes.panes.iter().skip(1).any(|p| *p == pane) {
-            commands.extend([
-                format!("[con_id={node}] move container to workspace current"),
-                format!("[con_id={node}] fullscreen disable"),
-                format!("[con_id={node}] floating disable"),
-                format!("[con_id={node}] move container to output {lower}"),
-                format!("[con_id={node}] fullscreen enable"),
-            ]);
+            commands.extend(pane_node_commands(node, lower));
         }
     }
     Ok(commands)
+}
+
+/// One pane window, fullscreen and tiled on `lower`. Sway floats a tiled
+/// window that moves onto a workspace with a fullscreen window, so the
+/// window is tiled only after the move. A floating fullscreen window falls
+/// back to its small floating size when another window takes fullscreen.
+fn pane_node_commands(node: i64, lower: &str) -> [String; 5] {
+    [
+        format!("[con_id={node}] move container to workspace current"),
+        format!("[con_id={node}] fullscreen disable"),
+        format!("[con_id={node}] move container to output {lower}"),
+        format!("[con_id={node}] floating disable"),
+        format!("[con_id={node}] fullscreen enable"),
+    ]
+}
+
+/// ADR 0086: the commands that give each further pane window its lower
+/// output back, or none. A pane window that is fullscreen, tiled and on
+/// `lower` is in place. While another window holds fullscreen on `lower`,
+/// or anywhere globally, the panes wait: korrid takes the output back when
+/// that window closes or leaves fullscreen, and never takes it from it.
+pub(crate) fn lower_pane_reclaim_commands(
+    tree: &str,
+    shell_pids: &std::collections::BTreeSet<i32>,
+    panes: &korri_surface_treaty::SurfacePackagePanes,
+    lower: &str,
+) -> Result<Vec<String>, String> {
+    let holds = super::compositor_focus::window_holds(tree)?;
+    let ours = |hold: &super::compositor_focus::WindowHold| {
+        shell_pids.contains(&hold.pid)
+            && hold
+                .pane
+                .as_ref()
+                .is_some_and(|pane| panes.panes.iter().skip(1).any(|p| p == pane))
+    };
+    let held_elsewhere = holds.iter().any(|hold| {
+        !ours(hold)
+            && (hold.fullscreen == 2
+                || (hold.fullscreen == 1 && hold.output.as_deref() == Some(lower)))
+    });
+    if held_elsewhere {
+        return Ok(Vec::new());
+    }
+    Ok(holds
+        .iter()
+        .filter(|hold| ours(hold))
+        .filter(|hold| {
+            hold.output.as_deref() != Some(lower) || hold.fullscreen != 1 || hold.floating
+        })
+        .flat_map(|hold| pane_node_commands(hold.node_id, lower))
+        .collect())
 }
 
 pub(crate) fn surface_rectangles(
@@ -877,12 +922,13 @@ pub(crate) fn place_surface_timed(
         commands.extend([
             format!("[con_id={shell}] move container to workspace current"),
             format!("[con_id={shell}] fullscreen disable"),
-            format!("[con_id={shell}] floating disable"),
         ]);
         // Release the pane's fullscreen before Stage moves into its workspace.
         commands.extend(pane_commands);
+        // Tile only after the move, as for a pane window (`pane_node_commands`).
         commands.extend([
             format!("[con_id={shell}] move container to output {}", origin.name),
+            format!("[con_id={shell}] floating disable"),
             format!("[con_id={shell}] fullscreen enable"),
         ]);
         commands.push(format!("[con_id={shell}] focus"));
@@ -1489,6 +1535,90 @@ fi
         );
     }
 
+    /// A Thor tree as Sway reports it: Velvet on DSI-2, the floor window
+    /// `floor` (a JSON node), and `others` on DSI-1's workspace.
+    fn thor_tree(floor: serde_json::Value, others: &[serde_json::Value]) -> String {
+        let mut dsi1 = vec![floor.clone()];
+        dsi1.extend(others.iter().cloned());
+        let (tiled, floating): (Vec<_>, Vec<_>) = dsi1
+            .into_iter()
+            .filter(|node| node["type"] != "scratch")
+            .partition(|node| node["type"] == "con");
+        let scratch: Vec<_> = std::iter::once(floor)
+            .filter(|node| node["type"] == "scratch")
+            .map(|mut node| {
+                node["type"] = "floating_con".into();
+                node
+            })
+            .collect();
+        serde_json::json!({"id": 1, "type": "root", "name": "root", "nodes": [
+            {"id": 2, "type": "output", "name": "__i3", "nodes": [
+                {"id": 3, "type": "workspace", "name": "__i3_scratch", "floating_nodes": scratch}]},
+            {"id": 4, "type": "output", "name": "DSI-2", "nodes": [
+                {"id": 5, "type": "workspace", "name": "korri:game:active", "nodes": [
+                    {"id": 10, "type": "con", "pid": 100, "name": "Velvet", "fullscreen_mode": 1, "floating": "auto_off"}]}]},
+            {"id": 6, "type": "output", "name": "DSI-1", "nodes": [
+                {"id": 7, "type": "workspace", "name": "1", "nodes": tiled, "floating_nodes": floating}]}]})
+        .to_string()
+    }
+
+    fn floor(kind: &str, fullscreen: u8, floating: &str) -> serde_json::Value {
+        serde_json::json!({"id": 11, "type": kind, "pid": 100, "name": "korri-pane:floor",
+            "fullscreen_mode": fullscreen, "floating": floating})
+    }
+
+    /// The owner's companion, or any window korrid did not place.
+    fn foreign(fullscreen: u8) -> serde_json::Value {
+        serde_json::json!({"id": 31, "type": "floating_con", "pid": 300, "name": "botw-companion",
+            "fullscreen_mode": fullscreen, "floating": "user_on"})
+    }
+
+    /// Thor, 2026-12-07: the floor window ended floating at 800x600 in the
+    /// middle of DSI-1 after the companion left. korrid takes the output back
+    /// as soon as no other window holds it fullscreen, and tiles the pane
+    /// only after its move, so Sway cannot float it again.
+    #[test]
+    fn a_lower_pane_takes_its_output_back_when_another_window_gives_it_up() {
+        let shell = [100].into_iter().collect();
+        let panes = stage_and_floor();
+        let reclaim = |tree: String| {
+            lower_pane_reclaim_commands(&tree, &shell, &panes, "DSI-1")
+                .unwrap()
+                .join("; ")
+        };
+        let placed = "[con_id=11] move container to workspace current; [con_id=11] fullscreen disable; [con_id=11] move container to output DSI-1; [con_id=11] floating disable; [con_id=11] fullscreen enable";
+        // The small window: floating, no longer fullscreen, after the
+        // companion closed. A tiled pane that lost fullscreen, and a pane
+        // still hidden in the scratchpad, are placed the same way.
+        for floor_now in [
+            floor("floating_con", 0, "user_on"),
+            floor("con", 0, "auto_off"),
+            floor("scratch", 0, "user_on"),
+            // Fullscreen but floating: one fullscreen elsewhere on DSI-1
+            // and Sway shrinks it to its floating size.
+            floor("floating_con", 1, "user_on"),
+        ] {
+            assert_eq!(reclaim(thor_tree(floor_now.clone(), &[])), placed, "{floor_now}");
+            // A window on the output that is not fullscreen does not hold it.
+            assert_eq!(reclaim(thor_tree(floor_now.clone(), &[foreign(0)])), placed);
+            // While another window holds DSI-1 fullscreen, the pane waits.
+            assert_eq!(reclaim(thor_tree(floor_now, &[foreign(1)])), "");
+        }
+        // In place: nothing to do, so korrid's own events end here.
+        assert_eq!(reclaim(thor_tree(floor("con", 1, "auto_off"), &[])), "");
+        // A global fullscreen anywhere also holds every output.
+        let mut global = foreign(2);
+        global["id"] = 32.into();
+        assert_eq!(
+            reclaim(thor_tree(floor("con", 0, "auto_off"), &[global])),
+            ""
+        );
+        // Only the shell's own pane windows: another process's title is not one.
+        let mut impostor = floor("floating_con", 0, "user_on");
+        impostor["pid"] = 300.into();
+        assert_eq!(reclaim(thor_tree(impostor, &[])), "");
+    }
+
     #[test]
     fn panes_get_two_windows_only_with_a_lower_output() {
         use korri_surface_treaty::SurfaceWindow;
@@ -1533,7 +1663,7 @@ fi
             batches.lines().next().unwrap(),
             "output DSI-2 position 0 0; output DSI-1 position 0 480; output DSI-2 power on; output DSI-1 power on"
         );
-        assert_eq!(batches.lines().nth(1).unwrap(), "[con_id=10] move container to workspace current; [con_id=10] fullscreen disable; [con_id=10] floating disable; [con_id=11] move container to workspace current; [con_id=11] fullscreen disable; [con_id=11] floating disable; [con_id=11] move container to output DSI-1; [con_id=11] fullscreen enable; [con_id=10] move container to output DSI-2; [con_id=10] fullscreen enable; [con_id=10] focus");
+        assert_eq!(batches.lines().nth(1).unwrap(), "[con_id=10] move container to workspace current; [con_id=10] fullscreen disable; [con_id=10] floating disable; [con_id=11] move container to workspace current; [con_id=11] fullscreen disable; [con_id=11] move container to output DSI-1; [con_id=11] floating disable; [con_id=11] fullscreen enable; [con_id=10] move container to output DSI-2; [con_id=10] fullscreen enable; [con_id=10] focus");
         assert!(!batches.contains("power off"), "{batches}");
         // The pane window does not count as the shell's own window.
         assert_eq!(

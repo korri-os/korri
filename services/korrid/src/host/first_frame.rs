@@ -55,6 +55,9 @@ impl HostSessionControl {
 
     pub(crate) fn observe_first_frame(&self, event: Option<&str>, now: Instant) {
         let mut state = self.lock_state_named("first_frame");
+        if let Some(event) = event {
+            self.reclaim_lower_panes(&state, event);
+        }
         // The native hide rule also holds new shell windows. Only the shell
         // unit's own PIDs authorize showing its primary window; pane placement
         // remains with the surface-display request.
