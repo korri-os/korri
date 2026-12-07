@@ -162,6 +162,10 @@ pub fn gameplay_overlay_presentation_from(
             .filter_map(presentation_group)
             .collect(),
         stream_players: (!stream_players.is_empty()).then(|| stream_players.to_vec()),
+        // The surface host fills these from the root (`overlay_facts`).
+        game: None,
+        over_game: true,
+        paused_frame: None,
     }
 }
 

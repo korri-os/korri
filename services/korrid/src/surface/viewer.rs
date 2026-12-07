@@ -157,6 +157,9 @@ mod tests {
             controls: Vec::new(),
             groups: Vec::new(),
             stream_players: None,
+            game: None,
+            over_game: true,
+            paused_frame: None,
         };
         project(&mut presentation, Some(&snapshot), now + STALE_AFTER);
         assert_eq!(presentation.groups.len(), 1);

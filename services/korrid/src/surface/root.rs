@@ -368,15 +368,9 @@ struct Displays {
 /// get other windows: a display under the main one appeared or went (ADR 0086).
 const PANE_WINDOWS_CHECK: std::time::Duration = std::time::Duration::from_secs(1);
 
-/// Which presentation the surface shows: the catalog, or the gameplay
-/// overlay of one exact launch (`main.tsx`'s switch).
-enum Presentation {
-    Catalog {
-        /// After Open Korri: only this launch's focus-failed phase reopens.
-        retained_failure: Option<String>,
-    },
-    Overlay(Arc<OverlayController>),
-}
+#[path = "overlay_facts.rs"]
+mod overlay_facts;
+use overlay_facts::Presentation;
 
 pub struct Root {
     korrid: Korrid,

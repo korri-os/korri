@@ -59,7 +59,7 @@ use std::{
 };
 
 use korri_surface_treaty::{
-    CatalogFrom, CatalogQuery, FocusedGame, SurfaceCatalog, SurfaceModel,
+    CatalogFrom, CatalogQuery, FocusedGame, SurfaceCatalog, SurfaceModel, SurfacePresentation,
     SurfacePreferenceDeclarations, SurfacePreferenceValues, SurfaceRequest, CATALOG_DEFAULT_COUNT,
     CATALOG_MAX_COUNT,
 };
@@ -334,6 +334,9 @@ impl SurfaceHub {
         let root = self.root();
         if let Some(overlay) = root.overlay() {
             let mut model = overlay.model();
+            if let SurfacePresentation::GameplayOverlay(presentation) = &mut model.presentation {
+                root.overlay_facts(overlay.launch_id(), presentation);
+            }
             // korrid's own battery reader, where the device has one, before
             // the viewer's reading.
             model.battery = root.battery().or(model.battery);

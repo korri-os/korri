@@ -68,6 +68,9 @@ pub mod network;
 pub mod onboarding;
 pub mod overlay_intent;
 pub mod owner_binding;
+#[path = "game_assets/surface_route.rs"]
+mod game_asset_route;
+pub(crate) mod paused_frame;
 #[doc(hidden)]
 pub mod owner_sign;
 mod peer_art;
@@ -6537,66 +6540,6 @@ async fn rpc(
         .map_err(|_| StatusCode::FORBIDDEN)
 }
 
-/// The surface host's object route (#129): `app.game-assets.object` answers
-/// the bytes of an image an asset assignment names. It is the local twin of
-/// the peer's object routes (`saves/peer/object_route.rs`): the same tagged
-/// request and the same authority as `/rpc` (`SurfaceHostAccess::authorize`),
-/// with bytes for an answer and no new envelope. `SurfaceGame.coverArtUrl`
-/// names the image; the capability travels in the `Authorization` header.
-/// An image this device does not hold is a peer's (ADR 0094,
-/// `peer_game_asset`).
-async fn game_asset_object(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(request): Json<RpcRequest>,
-) -> Result<axum::response::Response, StatusCode> {
-    use axum::response::IntoResponse;
-    let access = state
-        .surface_host_access
-        .as_ref()
-        .ok_or(StatusCode::NOT_FOUND)?;
-    access.authorize(&headers, &request)?;
-    let RpcRequest::GameAssetObject(request) = request else {
-        return Err(StatusCode::BAD_REQUEST);
-    };
-    let repository = game_assets::GameAssetRepository::new(state.private_state_root());
-    let asset_id = request.asset_id.clone();
-    let local = tokio::task::spawn_blocking(move || repository.assigned_asset(&asset_id))
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let asset = match local {
-        Some(asset) => asset,
-        None => peer_game_asset(&state, request.asset_id).await?,
-    };
-    Ok((
-        [
-            (header::CONTENT_TYPE, asset.content_type),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-        ],
-        asset.bytes,
-    )
-        .into_response())
-}
-
-/// ADR 0094: an image this device does not hold, from the peer art cache. On
-/// a miss, korrid reads it from a reachable peer whose latest catalog listed
-/// it, and the cache keeps it. An image that is not cached and whose peers
-/// are all offline is not found; the surface then falls back as it does for
-/// a game with no art.
-async fn peer_game_asset(
-    state: &AppState,
-    asset_id: String,
-) -> Result<game_assets::AssignedAsset, StatusCode> {
-    state
-        .peer_art
-        .as_ref()
-        .ok_or(StatusCode::NOT_FOUND)?
-        .asset(&asset_id)
-        .await
-        .map_err(|_| StatusCode::NOT_FOUND)
-}
-
 fn default_local_storage_root() -> PathBuf {
     std::env::var_os("KORRI_LOCAL_STORAGE_ROOT")
         .map(PathBuf::from)
@@ -6910,7 +6853,7 @@ fn surface_host_router_with_surfaces(
         .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION]);
     Router::new()
         .route("/rpc", post(rpc))
-        .route("/game-assets-object", post(game_asset_object))
+        .route("/game-assets-object", post(game_asset_route::game_asset_object))
         .layer(cors)
         .with_state(state)
 }
@@ -9187,6 +9130,44 @@ mod tests {
 
     fn asset_request(asset_id: &str) -> serde_json::Value {
         serde_json::json!({"_tag": "app.game-assets.object", "payload": {"assetId": asset_id}})
+    }
+
+    /// ADR 0106: the paused frame is read like a game image, from memory,
+    /// with the same authority, and only while korrid keeps it.
+    #[tokio::test]
+    async fn game_asset_object_answers_the_paused_frame_from_memory() {
+        let readable = tempfile::tempdir().unwrap();
+        let private = tempfile::tempdir().unwrap();
+        let app = discovery_test_router(
+            readable.path(),
+            private.path(),
+            discovery::FolderSelectionGrantStore::default(),
+        );
+        let mut jpeg = Vec::new();
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            40,
+            24,
+            image::Rgb([31, 41, 59]),
+        ))
+        .write_to(&mut std::io::Cursor::new(&mut jpeg), image::ImageFormat::Jpeg)
+        .unwrap();
+        let launch = "object-route-paused-frame-launch";
+        paused_frame::frames().store(launch, jpeg.clone()).unwrap();
+        let media = paused_frame::frames().media(launch).unwrap();
+        let wanted = asset_request(media.url.strip_prefix("/game-assets/").unwrap());
+        let (status, content_type, body) =
+            asset_object(app.clone(), wanted.clone(), Some("Bearer right-token"), None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(content_type.as_deref(), Some("image/jpeg"));
+        assert_eq!(body, jpeg);
+        let (status, _, body) =
+            asset_object(app.clone(), wanted.clone(), Some("Bearer wrong-token"), None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert!(body.is_empty());
+        paused_frame::frames().forget(launch);
+        let (status, _, _) =
+            asset_object(app, wanted, Some("Bearer right-token"), None).await;
+        assert_ne!(status, StatusCode::OK);
     }
 
     #[tokio::test]

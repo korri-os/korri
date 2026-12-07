@@ -415,25 +415,9 @@ impl AppliedDisplayPlacement {
     }
 }
 
-/// One process-local observation per Home/Return, not another placement model.
-#[derive(Default)]
-struct TransitionTrace {
-    phases_ms: std::collections::BTreeMap<&'static str, u128>,
-    lock_holder: Option<&'static str>,
-    lock_holder_elapsed_ms: Option<u128>,
-    overlay_output: Option<String>,
-    focus_target: Option<i64>,
-    press_to_dim_ms: Option<u128>,
-}
-
-impl TransitionTrace {
-    fn time<T>(&mut self, phase: &'static str, effect: impl FnOnce() -> T) -> T {
-        let start = Instant::now();
-        let result = effect();
-        *self.phases_ms.entry(phase).or_default() += start.elapsed().as_millis();
-        result
-    }
-}
+#[path = "transition_trace.rs"]
+mod transition_trace;
+use transition_trace::TransitionTrace;
 
 #[path = "live_shape_session.rs"]
 mod live_shape_session;
@@ -3960,6 +3944,15 @@ impl HostSessionControl {
                 },
             };
             if target == FreezerTarget::Frozen {
+                // ADR 0106: hold the frozen game's last frame for the overlay,
+                // now, before `place_overlay` lets the shell cover the game.
+                // It never fails Leave; without `KORRID_GRIM` it does nothing.
+                trace.time("paused_frame", || {
+                    crate::paused_frame::capture(&launch_id, || {
+                        let displays = self.placement_displays().ok()?;
+                        displays.into_iter().find(|d| d.main).map(|d| d.name)
+                    })
+                });
                 if let Err(message) = trace
                     .time("input_route", || self.input_seats.route(None))
                     .and_then(|()| trace.time("shell_thaw", || self.thaw_shell()))

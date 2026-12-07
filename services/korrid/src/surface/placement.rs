@@ -42,9 +42,26 @@ pub struct Placement {
     failed: Option<(PlacementKey, u32, Instant)>,
     retry_scheduled: bool,
     attempts: u64,
+    /// ADR 0106: whether the last overlay placement left the overlay's
+    /// window over the game. None until a placement says; a new window
+    /// (`redeclare`) does not forget it.
+    over_game: Option<bool>,
 }
 
 impl Placement {
+    /// The overlay's window lies over the game: today's rule on every
+    /// device, until an overlay placement says otherwise (ADR 0105).
+    pub fn overlay_over_game(&self) -> bool {
+        self.over_game.unwrap_or(true)
+    }
+
+    /// What an overlay placement found. True when the published fact changed.
+    pub fn set_overlay_over_game(&mut self, over_game: bool) -> bool {
+        let changed = self.overlay_over_game() != over_game;
+        self.over_game = Some(over_game);
+        changed
+    }
+
     /// The shell declared a package: its window has mapped. Whatever was
     /// placed, in flight or waiting belongs to the window before it.
     pub fn redeclare(&mut self) {
@@ -121,6 +138,18 @@ impl Placement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_overlay_lies_over_the_game_until_a_placement_says_otherwise() {
+        let mut placement = Placement::default();
+        assert!(placement.overlay_over_game());
+        assert!(!placement.set_overlay_over_game(true));
+        assert!(placement.set_overlay_over_game(false));
+        // A new window keeps what the last overlay placement found.
+        placement.redeclare();
+        assert!(!placement.overlay_over_game());
+        assert!(!placement.set_overlay_over_game(false));
+    }
 
     fn main() -> PlacementKey {
         (None, false, None)
