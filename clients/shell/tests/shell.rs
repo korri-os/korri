@@ -936,8 +936,32 @@ fn korrid_hat_y(device: &str, value: i64) -> Vec<Value> {
     ]
 }
 
-fn focus_reports(rig: &Rig) -> Vec<Value> {
-    rig.requests("FocusGame")
+/// The focus id Velvet draws focused on home: one of the Stage's detail
+/// buttons, a tile in the row, or a tile on a shelf. Velvet's FocusGame names
+/// only the focused game, and Down from the detail keeps the same game
+/// (the detail's next button, or the row tile it came from), so the
+/// surface's own drawing is what shows that focus moved.
+fn velvet_focus(rig: &Rig) -> Option<String> {
+    use slint::Model;
+    ["detail-buttons", "home-row", "shelf-tiles"]
+        .iter()
+        .find_map(|name| {
+            let Some(SlintValue::Model(entries)) = rig.shell.surface_property(name) else {
+                return None;
+            };
+            entries.iter().find_map(|entry| {
+                let SlintValue::Struct(entry) = entry else {
+                    return None;
+                };
+                let focused = matches!(entry.get_field("focused"), Some(SlintValue::Bool(true)));
+                match entry.get_field("focus-id") {
+                    Some(SlintValue::String(id)) if focused && !id.is_empty() => {
+                        Some(id.to_string())
+                    }
+                    _ => None,
+                }
+            })
+        })
 }
 
 impl Rig {
@@ -956,25 +980,26 @@ impl Rig {
     }
 }
 
-/// Velvet's focus report after a Down, or None when no report followed within
-/// two seconds (no neighbour, or the press never arrived).
-fn focus_after(rig: &mut Rig, press: impl FnOnce(&mut Rig)) -> (Option<Value>, Option<Value>) {
+/// Velvet's focus before a Down and after it, the second None when focus
+/// had not moved two seconds later (no neighbour, or the press never arrived).
+fn focus_after(
+    rig: &mut Rig,
+    press: impl FnOnce(&mut Rig),
+) -> (Option<String>, Option<String>) {
     rig.run_for(Duration::from_secs(2));
-    let before = focus_reports(rig);
+    let before = velvet_focus(rig);
+    assert!(before.is_some(), "Velvet draws no focus on home");
     press(rig);
     rig.run_for(Duration::from_secs(2));
-    let after = focus_reports(rig);
-    let moved = (after.len() > before.len())
-        .then(|| after.last().cloned())
-        .flatten();
-    (before.last().cloned(), moved)
+    let after = velvet_focus(rig);
+    let moved = (after != before).then_some(after).flatten();
+    (before, moved)
 }
 
 /// Tab S6, 2026-11-25: a Kishi Down on Velvet's home did not move focus.
-/// Velvet reports every focus change as FocusGame, so the same Down through
-/// korrid's native frames and through the shell's own press must both
-/// report the same new focus; the direct press separates a missing
-/// neighbour from lost delivery.
+/// The same Down through korrid's native frames and through the shell's own
+/// press must both move Velvet's focus to the same place; the direct press
+/// separates a missing neighbour from lost delivery.
 #[test]
 fn a_korrid_native_dpad_down_moves_velvet_focus_like_a_direct_press() {
     let mut direct = rig(&["velvet"], 4, Behaviour::default());
