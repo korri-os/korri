@@ -194,7 +194,10 @@ mod tests {
     fn values_need_a_declaration_and_merge_over_initial_values() {
         let directory = tempfile::tempdir().unwrap();
         let store = PreferenceStore::new(directory.path().join("private"));
-        assert_eq!(store.values("velvet").unwrap_err().code, "SurfaceNotDeclared");
+        assert_eq!(
+            store.values("velvet").unwrap_err().code,
+            "SurfaceNotDeclared"
+        );
         assert_eq!(
             store
                 .remember("velvet", "velvet.motion", "reduced")
@@ -213,7 +216,9 @@ mod tests {
             )
             .unwrap();
         assert_eq!(store.values("velvet").unwrap()["velvet.motion"], "full");
-        store.remember("velvet", "velvet.motion", "reduced").unwrap();
+        store
+            .remember("velvet", "velvet.motion", "reduced")
+            .unwrap();
         assert_eq!(store.values("velvet").unwrap()["velvet.motion"], "reduced");
         // A fresh store reads the same file: the value survives restart.
         let reopened = PreferenceStore::new(directory.path().join("private"));
@@ -227,7 +232,10 @@ mod tests {
                 .into(),
             )
             .unwrap();
-        assert_eq!(reopened.values("velvet").unwrap()["velvet.motion"], "reduced");
+        assert_eq!(
+            reopened.values("velvet").unwrap()["velvet.motion"],
+            "reduced"
+        );
         let path = directory
             .path()
             .join("private")
@@ -258,7 +266,10 @@ mod tests {
             )
             .unwrap();
         assert_eq!(
-            store.remember("velvet", "velvet.other", "x").unwrap_err().code,
+            store
+                .remember("velvet", "velvet.other", "x")
+                .unwrap_err()
+                .code,
             "PreferenceRefused"
         );
         assert_eq!(

@@ -1843,7 +1843,10 @@ async fn preferences_follow_the_declaration() {
     .unwrap();
     assert_eq!(hub.preferences("velvet").unwrap()["velvet.motion"], "full");
     hub.request("velvet", remember("reduced")).unwrap();
-    assert_eq!(hub.preferences("velvet").unwrap()["velvet.motion"], "reduced");
+    assert_eq!(
+        hub.preferences("velvet").unwrap()["velvet.motion"],
+        "reduced"
+    );
     assert_eq!(
         hub.request(
             "velvet",
@@ -1918,7 +1921,10 @@ async fn a_second_declare_places_the_new_window_and_keeps_preferences() {
             Some(vec!["new-window".to_owned()]),
             "after {first}"
         );
-        assert_eq!(hub.preferences("velvet").unwrap()["velvet.motion"], "reduced");
+        assert_eq!(
+            hub.preferences("velvet").unwrap()["velvet.motion"],
+            "reduced"
+        );
     }
 }
 
