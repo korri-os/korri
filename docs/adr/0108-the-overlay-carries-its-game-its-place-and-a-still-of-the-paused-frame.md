@@ -9,7 +9,7 @@ status: accepted
 Korri, End in red with its consequence), and plugin groups come after them.
 It always appears in the same place: on the device's companion display when
 it has one, filling it, otherwise over the game on the main display as a side
-sheet over the paused frame (ADR 0105).
+sheet over the paused frame (ADR 0107).
 
 This ADR adds the facts korrid gives the surface for that design. It does not
 change Velvet; that is its own task.
@@ -27,7 +27,7 @@ change Velvet; that is its own task.
   decorated with download or save facts: the overlay does not show them.
 - **`overGame`**: whether the overlay's window lies over the game. True when
   korrid placed it on the display that shows the game; false when it has a
-  display of its own (the companion display, ADR 0105). The surface learns
+  display of its own (the companion display, ADR 0107). The surface learns
   neither which display it is nor how many there are; it chooses side sheet
   or full window from this fact and its window size alone.
 - **`pausedFrame`**: a still of the game's last frame, as a `SurfaceMedia` of
@@ -45,7 +45,7 @@ change Velvet; that is its own task.
   whether the placement left the overlay's window on the display that shows
   the game. Until a placement reports, the value is `true`, today's behaviour
   on a device with one display. A new window does not reset it.
-  The placement side is built with ADR 0105 (companion display): there the
+  The placement side is built with ADR 0107 (companion display): there the
   answer is `false` exactly when the overlay goes to the companion display,
   and `true` when it falls back to the main display.
 - `pausedFrame`: the host. Right after Leave froze the game, and before
@@ -118,7 +118,7 @@ field.
 | Field | Existing producer or consumer | Extension |
 |---|---|---|
 | `game` | `SurfaceGame`, the catalog's card, and `game_from_entry` for a `NowPlaying` entry | None: the same type and builder, one card. |
-| `overGame` | ADR 0105, "Velvet knows whether the window lies over the game"; `SurfaceModel.windows` (ADR 0086) already carries placement facts without display facts | One boolean. It carries no display name, index or count. |
+| `overGame` | ADR 0107, "Velvet knows whether the window lies over the game"; `SurfaceModel.windows` (ADR 0086) already carries placement facts without display facts | One boolean. It carries no display name, index or count. |
 | `pausedFrame` | `SurfaceMedia` (ADR 0091): kind, URL, measured size; the `/game-assets/` names the shell's `images::asset_id` accepts | A new producer of the same type. `color` is always absent. |
 | `KORRID_GRIM` | `KORRID_SETFACL`: the path of a tool korrid runs | The same shape. |
 

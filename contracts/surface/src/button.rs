@@ -1,11 +1,11 @@
-//! Semantic buttons, and the labels a pad prints on them (ADR 0105).
+//! Semantic buttons, and the labels a pad prints on them (ADR 0106).
 
 use serde::{Deserialize, Serialize};
 use typeshare::typeshare;
 
 /// A semantic button. The shell, not the surface, decides how each device
 /// maps to these. A surface learns one display label for each of them
-/// (`SurfaceButtonLabels`, ADR 0105) and nothing else about the device: never
+/// (`SurfaceButtonLabels`, ADR 0106) and nothing else about the device: never
 /// a key code, a device name or an id.
 #[typeshare(serialized_as = "SurfaceButtonWire")]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]

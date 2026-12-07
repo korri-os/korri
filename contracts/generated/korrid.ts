@@ -2581,7 +2581,7 @@ export interface SurfaceDisplay {
 /**
  * What a placement tells the surface root: the windows a package's panes
  * get (absent for a package without panes), and whether the gameplay
- * overlay's window lies over the game (ADR 0105).
+ * overlay's window lies over the game (ADR 0107).
  */
 export interface SurfaceDisplaysPlaced {
 	windows?: import("./surface").SurfaceWindow[];

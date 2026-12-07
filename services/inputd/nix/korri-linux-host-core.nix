@@ -581,7 +581,7 @@ in
     );
     systemd.services.korrid.environment.KORRID_COMPOSITOR_WAYLAND_SOCKET =
       "${runtimeDir}/${waylandDisplay}";
-    # ADR 0106: korrid captures a still of the paused frame with grim on the
+    # ADR 0108: korrid captures a still of the paused frame with grim on the
     # compositor's published Wayland socket. This access equals korrid's Sway
     # IPC access (its SupplementaryGroups in services/korrid/nixos-module.nix;
     # Sway IPC can exec as the compositor user). Whoever restricts one must

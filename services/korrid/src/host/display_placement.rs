@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 pub struct Display {
     pub name: String,
     pub main: bool,
-    /// ADR 0105: the device declares this display its companion display,
+    /// ADR 0107: the device declares this display its companion display,
     /// where overlay-type panes go. Absent means not the companion, as the
     /// host option `compositor.companionDisplay` defaults to none.
     #[serde(default)]
@@ -159,7 +159,7 @@ impl DisplayOrder {
                     .map_err(|_| "display position overflow")?;
                 ds[bottom].y = y;
                 (ds[top].main, ds[bottom].main) = (ds[bottom].main, ds[top].main);
-                // ADR 0105: the companion is a role, and the AYN key
+                // ADR 0107: the companion is a role, and the AYN key
                 // exchanges roles, so it trades panels with the main one.
                 (ds[top].companion, ds[bottom].companion) =
                     (ds[bottom].companion, ds[top].companion);
@@ -487,14 +487,14 @@ fn position_commands(displays: &[Display]) -> Vec<String> {
         .collect()
 }
 
-/// ADR 0105: the session's companion display, asked as a role. Today the
+/// ADR 0107: the session's companion display, asked as a role. Today the
 /// only source is a display the device declares; `displays` is already
 /// narrowed to what is present and in the current role order.
 pub fn companion_display(displays: &[Display]) -> Option<&Display> {
     displays.iter().find(|d| d.companion && !d.main)
 }
 
-/// ADR 0105: overlay-type panes fill the companion display whenever the
+/// ADR 0107: overlay-type panes fill the companion display whenever the
 /// session has one, whatever shows there; otherwise they go over the game
 /// on the main display. What the game occupies never moves them.
 pub fn overlay_display(displays: &[Display]) -> Option<&Display> {
@@ -675,11 +675,11 @@ pub struct SurfaceDisplaysRequest {
 pub struct SurfacePlaced {
     pub rectangles: Vec<SurfaceDisplay>,
     pub windows: Option<Vec<korri_surface_treaty::SurfaceWindow>>,
-    /// ADR 0105: the overlay's window lies over the game.
+    /// ADR 0107: the overlay's window lies over the game.
     pub over_game: bool,
 }
 
-/// ADR 0105: an overlay lies over the game when it fell back to the main
+/// ADR 0107: an overlay lies over the game when it fell back to the main
 /// display, because the session has no companion display. A catalog
 /// placement never does.
 pub(crate) fn over_game(overlay: bool, rectangles: &[SurfaceDisplay]) -> bool {
@@ -700,7 +700,7 @@ pub struct SurfaceDisplay {
 
 /// What a placement tells the surface root: the windows a package's panes
 /// get (absent for a package without panes), and whether the gameplay
-/// overlay's window lies over the game (ADR 0105).
+/// overlay's window lies over the game (ADR 0107).
 #[typeshare::typeshare]
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

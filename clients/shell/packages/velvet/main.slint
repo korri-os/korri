@@ -99,7 +99,7 @@ export component Surface inherits Window {
     in property <Notice> notice;
     // This window holds the focus: the button hints stand at its foot (src/view.ts).
     in property <bool> hints-shown;
-    // The hints, with the pad's printed labels or the role glyphs (src/hints.ts, ADR 0105).
+    // The hints, with the pad's printed labels or the role glyphs (src/hints.ts, ADR 0106).
     in property <[Hint]> hints;
     in property <float> hints-least-w;
     // Touch is in use and there is a level to go back to: the way back shows.
@@ -266,7 +266,7 @@ export component Surface inherits Window {
         y: root.height - self.height - Tokens.screen.pad-y * Tokens.unit;
         notice: root.notice;
     }
-    // Button hints (src/hints.ts): the labels the pad prints, else the role glyphs (ADR 0105).
+    // Button hints (src/hints.ts): the labels the pad prints, else the role glyphs (ADR 0106).
     // In the strip at the window's foot, on the line the detail's facts stand on
     // (ui/molecules/VelvetFacts.slint); the keyboard and the curtain take the house, so they
     // go under those. A sheet that holds the focus draws them at its own foot.

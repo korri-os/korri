@@ -256,7 +256,7 @@ const one = (component: string, props: string) => `${component} { ${props} }`
   }
   add("organisms", "VelvetSheet", [
     sheet("Sort", "set-sort"), sheet("Menu", "menu"), sheet("Actions", "detail-actions"), sheet("InstallLater", "install-later"), sheet("Install", "installs-sheet"), sheet("InstallFailed", "installs-sheet-failed"),
-    // The Thor's Switch-style print (ADR 0105): B chooses, A closes.
+    // The Thor's Switch-style print (ADR 0106): B chooses, A closes.
     sheet("SortThor", "set-sort", hintsFor({ confirm: "B", back: "A", options: "Y" }, SHEET_ACTIONS)),
     // A question over the sheet holds the focus: no hints, and the rows stay where they were.
     sheet("Asking", "detail-actions-asking"),
@@ -292,7 +292,7 @@ const one = (component: string, props: string) => `${component} { ${props} }`
 }
 
 // ---- Button hints ----
-// Each state is a pad's printed labels as Korri publishes them (ADR 0105), by position:
+// Each state is a pad's printed labels as Korri publishes them (ADR 0106), by position:
 // confirm the bottom face button, back the right one, options the left one. Data from the
 // logic's widths, not from a scenario.
 {

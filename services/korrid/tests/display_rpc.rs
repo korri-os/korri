@@ -62,7 +62,7 @@ async fn surface_windows_over_localhost_http() {
             reply["outcome"]["payload"]["windows"], windows,
             "{payload}: {reply}"
         );
-        // ADR 0105: a catalog placement never lies over a game.
+        // ADR 0107: a catalog placement never lies over a game.
         assert_eq!(
             reply["outcome"]["payload"]["overGame"], false,
             "{payload}: {reply}"

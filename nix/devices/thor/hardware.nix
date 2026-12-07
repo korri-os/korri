@@ -62,7 +62,7 @@ in
   };
 
   services.korriLinuxInput.provider.extraDataPackages = [ thorInputplumberData ];
-  # The built-in pad's Switch-style print, by position (ADR 0105): B at the
+  # The built-in pad's Switch-style print, by position (ADR 0106): B at the
   # bottom (confirm), A on the right (back), Y on the left (options). Start
   # carries no letter, so the hints draw the menu glyph.
   services.korriProduct.builtInPad.labels = {
@@ -114,7 +114,7 @@ in
       drmDevice = "/dev/dri/card0";
       renderDevice = "/dev/dri/renderD128";
       mainDisplay = top;
-      # ADR 0105: the bottom panel is the Thor's companion screen, so the
+      # ADR 0107: the bottom panel is the Thor's companion screen, so the
       # gameplay overlay fills it whatever shows there.
       companionDisplay = bottom;
       # Both panels as Korri displays (ADR 0039, ADR 0086), as the RG DS
