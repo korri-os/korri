@@ -199,6 +199,11 @@
             inherit pkgs proseql crane;
             crossTarget = nixpkgs.legacyPackages.aarch64-linux;
           };
+          # Spike: korri-shell for aarch64, cross-compiled on this host.
+          korri-shell-aarch64-cross = import ./clients/shell/package-cross.nix {
+            inherit pkgs crane;
+            targetPkgs = nixpkgs.legacyPackages.aarch64-linux;
+          };
           thor-kernel = thor.kernelCross;
           thor-dtb = thor.dtbCross;
           thor-firmware = thor.firmwareCross;
