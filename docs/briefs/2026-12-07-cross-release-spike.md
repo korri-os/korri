@@ -4,6 +4,11 @@ Question: can the release packages in the Thor image be built on aka (x86_64,
 Ryzen 5 7600X, 12 threads) instead of natively on fuji or yari (4-core
 Neoverse-N1)? The Thor image itself is unchanged by this spike.
 
+Landed (2026-12-07, recommendation 1): `packages.aarch64-linux.korri-shell`
+is the cross build (`clients/shell/package-cross.nix`), the native build is
+`korri-shell-native`, and neither runs the shell's tests (owner-approved).
+The spike's `packages.x86_64-linux.korri-shell-aarch64-cross` is gone.
+
 ## Answer
 
 Yes, with a store path the device can use as it is. The korri-shell gains the

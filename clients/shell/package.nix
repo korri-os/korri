@@ -4,8 +4,10 @@
 #   nix build --impure --expr '(import <nixpkgs> { system = "aarch64-linux"; }).callPackage ./clients/shell/package.nix {}'
 #
 # winit on Wayland and X11; FemtoVG on OpenGL, with no software fallback
-# (ADR 0068). The tests run with the fixture korrid
-# (feature `fixture`), which is never part of the installed output.
+# (ADR 0068). No tests run in this build; `nix run .#shell-check` runs them
+# with the fixture korrid (feature `fixture`), which is never part of the
+# installed output. On aarch64 the flake's `korri-shell` is the cross build
+# (./package-cross.nix) and this one is `korri-shell-native`.
 { pkgs }:
 let
   lib = pkgs.lib;
@@ -50,31 +52,11 @@ pkgs.rustPlatform.buildRustPackage {
   cargoRoot = "clients/shell";
   cargoLock.lockFile = ./Cargo.lock;
 
-  # The shipped binary is the `dist` profile (Cargo.toml); the tests run in release, as
-  # `nix run .#shell-check` does.
+  # The shipped binary is the `dist` profile (Cargo.toml). The package only
+  # builds: the shell's tests run in `nix run .#shell-check` and CI, so a
+  # device's system build waits for no test pass (owner, 2026-12-07).
   buildType = "dist";
-  checkType = "release";
-  checkFeatures = [ "fixture" ];
-  # The timing tests (Velvet's call and load budgets) run in `nix run .#shell-check`, not
-  # here: this build runs on whichever builder is free, beside other builds, and a
-  # timing verdict there blocks every device's system build. Each `--skip` is a test
-  # name, matched as a substring.
-  checkFlags = [
-    "--skip"
-    "view_calls_stay_well_inside_the_budget_on_a_slow_clock"
-    "--skip"
-    "logic_loads_well_inside_the_call_budget"
-    "--skip"
-    "the_thors_first_model_loads_well_inside_the_budget"
-  ];
-  # Some tests draw text that no package font covers: they need fontconfig (opened with
-  # dlopen, as at run time) and one system font, which the build sandbox lacks.
-  preCheck = ''
-    export LD_LIBRARY_PATH="${lib.makeLibraryPath runtimeLibraries}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-    export FONTCONFIG_FILE=${pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; }}
-  '';
-  # The credential test needs a filesystem that keeps POSIX modes; the Nix
-  # sandbox does. Every test is display-free.
+  doCheck = false;
   nativeBuildInputs = [ pkgs.patchelf ];
 
   postFixup = ''

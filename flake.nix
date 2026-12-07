@@ -187,6 +187,17 @@
           }
         )
         // pkgs.lib.optionalAttrs (system == "aarch64-linux") {
+          # The shell every aarch64 device runs is cross-compiled on an
+          # x86_64 builder (aka); its runtime closure is the native aarch64
+          # one. Its tests run in `nix run .#shell-check` and CI, not here
+          # (docs/briefs/2026-12-07-cross-release-spike.md).
+          korri-shell = import ./clients/shell/package-cross.nix {
+            inherit crane;
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            targetPkgs = pkgs;
+          };
+          # The same shell built natively on an aarch64 builder, for comparison.
+          korri-shell-native = shell.package;
           thor-kernel = thor.kernel;
           thor-dtb = thor.dtb;
           thor-firmware = thor.firmware;
@@ -198,11 +209,6 @@
           korrid-aarch64-cross = import ./services/korrid/package.nix {
             inherit pkgs proseql crane;
             crossTarget = nixpkgs.legacyPackages.aarch64-linux;
-          };
-          # Spike: korri-shell for aarch64, cross-compiled on this host.
-          korri-shell-aarch64-cross = import ./clients/shell/package-cross.nix {
-            inherit pkgs crane;
-            targetPkgs = nixpkgs.legacyPackages.aarch64-linux;
           };
           thor-kernel = thor.kernelCross;
           thor-dtb = thor.dtbCross;

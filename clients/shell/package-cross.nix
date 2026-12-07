@@ -1,12 +1,13 @@
-# Spike: `korri-shell` for aarch64, cross-compiled on x86_64 (aka) with crane.
-# The same source and `dist` profile as ./package.nix; the binary's runtime
-# closure is the native aarch64 one (nix/cross-aarch64/toolchain.nix).
+# `korri-shell` for aarch64, cross-compiled on x86_64 (aka) with crane: the
+# flake's `packages.aarch64-linux.korri-shell`, which every aarch64 device
+# runs. The same source and `dist` profile as ./package.nix; the binary's
+# runtime closure is the native aarch64 one (nix/cross-aarch64/toolchain.nix).
 #
-# Not the shipped package. It differs from ./package.nix in two ways:
-#   - crane builds the dependencies in their own derivation, so a change to
-#     the shell's own source does not rebuild Slint, FemtoVG and QuickJS;
-#   - no tests run here: aka cannot run aarch64 code natively, and the tests
-#     run on x86_64 in `nix run .#shell-check`.
+# It differs from ./package.nix in one way: crane builds the dependencies in
+# their own derivation, so a change to the shell's own source does not
+# rebuild Slint, FemtoVG and QuickJS. Neither runs tests: aka cannot run
+# aarch64 code natively, and the tests run on x86_64 in
+# `nix run .#shell-check` and CI.
 {
   pkgs,
   crane,
