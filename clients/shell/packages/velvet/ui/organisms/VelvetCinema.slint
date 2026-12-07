@@ -24,7 +24,6 @@ export component VelvetCinema inherits Rectangle {
     in property <[Pill]> buttons;
     in property <bool> stack;
     in property <Facts> foot-facts;
-    in property <string> foot-badge;
     in property <string> note;
     // An install that runs (ADR 0092): a bar between the buttons and the note.
     in property <bool> progress;
@@ -87,7 +86,6 @@ export component VelvetCinema inherits Rectangle {
         visible: (root.note == "" || note-words.y + note-words.preferred-height + root.gap * 0.5 <= self.y) && root.buttons-y + buttons-row.block + root.gap * 0.5 <= self.y;
         width: parent.width - 2 * Tokens.screen.pad-x * root.u;
         facts: root.foot-facts;
-        badge: root.foot-badge;
         size: Tokens.screen.detail-fact * root.u;
     }
 }

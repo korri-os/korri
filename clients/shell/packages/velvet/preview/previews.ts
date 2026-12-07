@@ -234,7 +234,7 @@ const one = (component: string, props: string) => `${component} { ${props} }`
   const cinema = (name: string, scene: string) => {
     const v = view(scene)
     const height = v.page === "home" ? `Tokens.screen.stage-h * ${U}` : "parent.height"
-    return { name, body: one("VelvetCinema", `x: 0; y: 0; width: parent.width; height: ${height}; mark: ${l(v.detail.mark)}; buttons: ${l(v.detailButtons)}; stack: ${v.detail.stack}; foot-facts: ${l(v.detail.facts)}; foot-badge: ${JSON.stringify(v.detail.badge)}; note: ${JSON.stringify(v.detail.note)}; progress: ${v.detail.progress}; share: ${v.detail.share}; foot: ${v.detail.foot}; top: ${v.detail.top};`) }
+    return { name, body: one("VelvetCinema", `x: 0; y: 0; width: parent.width; height: ${height}; mark: ${l(v.detail.mark)}; buttons: ${l(v.detailButtons)}; stack: ${v.detail.stack}; foot-facts: ${l(v.detail.facts)}; note: ${JSON.stringify(v.detail.note)}; progress: ${v.detail.progress}; share: ${v.detail.share}; foot: ${v.detail.foot}; top: ${v.detail.top};`) }
   }
   add("organisms", "VelvetCinema", [cinema("Home", "home"), cinema("Alone", "detail"), cinema("NoArt", "detail-no-art"), cinema("TwoPlaces", "detail-two-places"), cinema("Installing", "install-running"), cinema("NoRunner", "install-no-runner")])
   const programme = (component: string, layer: Layer) => (name: string, scene: string) => {

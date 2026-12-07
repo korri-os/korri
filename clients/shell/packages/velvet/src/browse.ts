@@ -824,10 +824,9 @@ export function detailView(asked: Pictures, state: State, model: Model, plan: Pl
   const facts = [...factsOf(game, model.publishedAt), ...extra]
   // The detail page's facts stand in the strip at the window's foot (`strip`), on one line
   // with the button hints (src/hints.ts): the hints' room first; the facts give way from
-  // the end, then the badge with them.
+  // the end. No system badge leads them (owner, 2026-12-07).
   const footW = plan.width - 2 * plan.padX - (strip ? hintsReserve(plan, model.buttonLabels) : 0)
-  const footLead = game.system === undefined ? 0 : plan.detailFact * (1.6 + textWidth(game.system, true))
-  const footFits = !strip || footW >= footLead + plan.detailFact * 4
+  const footFits = !strip || footW >= plan.detailFact * 4
   // Cinema (owner, 2026-11-13): no card. The picture lights the stage when there is one; the
   // logo, or the title set large, stands at the left either way.
   const mark: MarqueeView = marqueeOf(asked, game, { width: cinema.logoW, logoH: cinema.logoH, title: cinema.title, fact: plan.detailFact, mark: true, badge: false, room: cinema.logoH }, model.publishedAt, [])
@@ -836,8 +835,7 @@ export function detailView(asked: Pictures, state: State, model: Model, plan: Pl
       shown: true,
       mark,
       stack: detailStacks(buttons, plan),
-      badge: footFits ? game.system ?? "" : "",
-      facts: footFits ? factLines(facts, plan.detailFact, footW, footLead, strip ? 1 : cinema.factLines) : NO_FACTS,
+      facts: footFits ? factLines(facts, plan.detailFact, footW, 0, strip ? 1 : cinema.factLines) : NO_FACTS,
       note: downloadWords(game, model),
       share: hereShare(game, model) ?? 0,
       progress: hereShare(game, model) !== undefined,

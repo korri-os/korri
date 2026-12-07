@@ -180,8 +180,10 @@ shell, `VELVET_FRAMES` (below) through the test harness.
 - The Stage names the game; the row does not name it again (owner,
   2026-11-20, "the name in one place", carried to the Stage on 2026-12-06):
   no marquee over the row and no name line under its focused tile
-  (`rowNameH` is 0). The pick's facts (resume, when, how long, where, the
-  system) are all on the detail's foot. `test/browse.test.ts`.
+  (`rowNameH` is 0). The pick's facts (resume, when, how long, where) are
+  all on the detail's foot, with no system badge before them (owner,
+  2026-12-07); the focused tile's badge names the system.
+  `test/browse.test.ts`.
 - One catalog window. Home needs several lists and has one window and one
   query at a time. `src/lists.ts` asks one after another, one question an
   update: `recent` from the start, `mostPlayed`, `recent` from the end,
