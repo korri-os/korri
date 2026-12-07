@@ -8,8 +8,9 @@
 //   2  the lobby: the library's head and its shelves
 //
 // On one window the Stage stands over the row (ADR 0086). On the Floor's own
-// window there is no Stage here (the other window is the Stage): the row
-// stands at the top and the library peeks under it.
+// window there is no Stage here (the other window is the Stage): the
+// library's head stands at the top at every depth (`home-head`), the row
+// under it, and the library peeks under the row.
 //
 // Every part stays on the page at every depth, above or below the window
 // when it is not the one in view, so a press always has somewhere drawn to
@@ -164,9 +165,11 @@ export component VelvetBrowse inherits Rectangle {
                 }
                 slid => { root.carried = 0px; }
             }
+            // The library. Over home's row (`home-head`) its head stands still at the top and
+            // only its shelves move; else it comes and goes whole.
             Rectangle {
                 x: 0;
-                y: root.depth == 2 ? 0px : root.depth == 1 && Tokens.screen.peek-y > 0 ? (Tokens.screen.peek-y - Tokens.screen.lib-top) * Tokens.unit : root.height;
+                y: root.depth == 2 || Tokens.screen.home-head ? 0px : root.depth == 1 && Tokens.screen.peek-y > 0 ? (Tokens.screen.peek-y - Tokens.screen.lib-top) * Tokens.unit : root.height;
                 width: root.width;
                 height: root.height;
                 // The lobby has its own page bounds, including while it enters.
@@ -181,7 +184,7 @@ export component VelvetBrowse inherits Rectangle {
                     width: Math.max(0px, Math.min(self.preferred-width, parent.width - 2 * root.pad-x - (cluster.used > 0 ? cluster.used + Tokens.screen.fact * root.u * 1.4 : 0px)));
                     height: Tokens.screen.head-h * root.u;
                     spacing: Tokens.screen.fact * root.u * 0.8;
-                    opacity: root.depth == 2 ? 1 : 0;
+                    opacity: root.depth == 2 || Tokens.screen.home-head ? 1 : 0;
                     animate opacity { duration: Tokens.t-level; easing: cubic-bezier(0.4, 0, 0.2, 1); }
                     lib := VelvetHead {
                         horizontal-stretch: 0;
@@ -204,7 +207,7 @@ export component VelvetBrowse inherits Rectangle {
                     height: Tokens.screen.fact * root.u * 1.5;
                     alignment: Tokens.screen.narrow ? start : end;
                     spacing: Tokens.screen.fact * root.u * 0.6;
-                    opacity: root.depth == 2 ? 1 : 0;
+                    opacity: root.depth == 2 || Tokens.screen.home-head ? 1 : 0;
                     animate opacity { duration: Tokens.t-level; easing: cubic-bezier(0.4, 0, 0.2, 1); }
                     VelvetWords {
                         text: root.lobby-readout-shown ? root.home.now-title : "";
@@ -218,9 +221,10 @@ export component VelvetBrowse inherits Rectangle {
                 }
                 VelvetLobby {
                     x: 0;
-                    y: Tokens.screen.lib-top * root.u;
+                    y: root.depth < 2 && Tokens.screen.home-head ? (Tokens.screen.peek-y > 0 ? Tokens.screen.peek-y * Tokens.unit : root.height) : Tokens.screen.lib-top * Tokens.unit;
                     width: parent.width;
-                    height: parent.height - self.y;
+                    height: parent.height - Tokens.screen.lib-top * Tokens.unit;
+                    animate y { duration: Tokens.t-layer; easing: cubic-bezier(0.22, 1, 0.36, 1); }
                     shelves: root.shelves;
                     tiles: root.shelf-tiles;
                     shelf-at: root.shelf-at;

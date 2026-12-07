@@ -122,6 +122,12 @@ export interface Plan {
   readonly rowNameH: number
   /** Where the library shows under the shelf; 0 when there is no room. */
   readonly peekY: number
+  /**
+   * The library's head stands over home's row, where the lobby has it (the Floor's own
+   * window: owner, 2026-12-07, home and the library read as one page). Under the Stage the
+   * Stage's own top line has the room, and the head comes with the library.
+   */
+  readonly homeHead: boolean
   // ---- the library ----
   readonly headY: number
   readonly headH: number
@@ -226,11 +232,15 @@ export function plan(width: number, height: number, floor = false): Plan {
   const typeFloor = ft(28, 15)
   const fact = typeFloor
   const label = typeFloor
+  // The library's head, and where its shelves start under it.
+  const head = ft(48, 22)
+  const headH = Math.round(head * 1.2)
+  const libTop = padY + headH + fs(26, 10) + (narrow ? Math.round(fact * 1.7) : 0)
 
   // Home. Where the Stage and the Floor share the window, the row stands at its foot, its
   // tiles a share of the height, the name line under the focused one, and the Stage has the
-  // room above it. On the Floor's own window the row stands at the top, a shelf, and the
-  // library takes the room under it.
+  // room above it. On the Floor's own window the row stands at the top, a shelf under the
+  // library's head (`homeHead`), and the library takes the room under it.
   let rowH = floor
     ? Math.round(narrow ? Math.max(100, (W - 2 * padX) / 2.3 / R) : Math.max(100, H * 0.32))
     : Math.round(Math.max(56, Math.min(H * ROW_SHARE, (W - 2 * padX) / (narrow ? 2.6 : 5.2) / R)))
@@ -238,7 +248,7 @@ export function plan(width: number, height: number, floor = false): Plan {
   const rowNameH = 0
   let rowY = 0
   if (floor) {
-    rowY = padY + growOf(rowH)
+    rowY = libTop + growOf(rowH)
     // The shelf and the line under it never leave the window: on a short one the shelf yields height first.
     rowH = Math.min(rowH, Math.max(60, Math.round((H - padY - rowY - rowNameH) / FOCUS_SCALE)))
   } else {
@@ -254,9 +264,6 @@ export function plan(width: number, height: number, floor = false): Plan {
   const peek = floor ? rowY + Math.round(rowH * FOCUS_SCALE) + Math.round(rowGap * 2) : H
 
   // The library.
-  const head = ft(48, 22)
-  const headH = Math.round(head * 1.2)
-  const libTop = padY + headH + fs(26, 10) + (narrow ? Math.round(fact * 1.7) : 0)
   const shelfLabel = Math.round(label * 1.75)
   const shelfH = Math.round(Math.max(84, Math.min((H - libTop - padY) / 1.5 - shelfLabel, H * 0.3, (W - 2 * padX) / (narrow ? 2.3 : 5.2) / R)))
   const shelfGap = gapOf(shelfH)
@@ -304,6 +311,7 @@ export function plan(width: number, height: number, floor = false): Plan {
     stageH,
     rowY, rowH, rowGap, rowNameGap, rowNameH,
     peekY: peek < H - 24 ? peek : 0,
+    homeHead: floor,
     headY: padY, headH, libTop, shelfLabel, shelfRowY, shelfH, shelfGap, shelfPitch, halo,
     columns, tileW, tileH, gridGap, gridInset, gridRows, poolRows,
     sheetW: Math.round(Math.min(W, Math.max(260, Math.min(W * 0.3, measure(SHEET_MEASURE))))),

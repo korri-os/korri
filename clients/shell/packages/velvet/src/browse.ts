@@ -250,8 +250,12 @@ const ROW_UP: Standing = { rests: false }
 const ROW_IDS = Array.from({ length: 12 }, (_, at) => `row:${at}`)
 
 /** The line at the library's head: the focused thing's name and one fact. */
-function nowOf(state: State, model: Model, shelves: readonly ShelfSpec[]): { title: string; fact: string } {
-  if (state.depth < 2) return { title: "", fact: "" }
+function nowOf(state: State, model: Model, shelves: readonly ShelfSpec[], plan: Plan): { title: string; fact: string } {
+  if (state.depth < 2) {
+    // Over home's row (the Floor's own window) the head names the game the row lights.
+    const lit = plan.homeHead ? litGame(state, model) : undefined
+    return lit === undefined ? { title: "", fact: "" } : { title: lit.title, fact: ago(lit.lastPlayedAt, model.publishedAt) }
+  }
   const shelf = shelves[shelfAt(state, shelves)]
   const item = shelf?.items[columnOf(state, shelf)]
   if (item === undefined) return { title: "", fact: "" }
@@ -291,7 +295,7 @@ export function homeView(asked: Pictures, state: State, model: Model, plan: Plan
   // under it, and in the library, where the row has left the stage, the shelves before the row.
   if (depth < 2) fillRow()
   const shelfAtNow = shelfAt(state, shelves)
-  const now = nowOf(state, model, shelves)
+  const now = nowOf(state, model, shelves, plan)
   // The shelves' tiles, the focused shelf first.
   const tiles: TileView[] = []
   // Only what is on the stage is sent: the shelves in sight, and on each the tiles in sight.

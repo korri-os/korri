@@ -55,21 +55,24 @@ describe("the plan", () => {
     }
   })
 
-  test("the Floor's own window: no Stage; the row under the pad, the library under it", () => {
+  test("the Floor's own window: no Stage; the library's head, the row under it, the library under that", () => {
     for (const [width, height] of all) {
       const p = plan(width, height, true)
       const one = plan(width, height)
       const at = `${width}x${height}`
       expect(p.stageH, at).toBe(0)
       expect(p.rowY, at).toBeLessThanOrEqual(one.rowY)
-      expect(p.rowY - Math.ceil(p.rowH * (FOCUS_SCALE - 1)), at).toBeGreaterThanOrEqual(p.padY)
+      // The library's head stands over the row (owner, 2026-12-07), where the lobby has it.
+      expect(p.homeHead, at).toBe(true)
+      expect(one.homeHead, at).toBe(false)
+      expect(p.rowY - Math.ceil(p.rowH * (FOCUS_SCALE - 1)), at).toBeGreaterThanOrEqual(p.libTop)
       expect(p.rowY + Math.round(p.rowH * FOCUS_SCALE), at).toBeLessThanOrEqual(height)
       // Under the Stage the library does not peek; on the Floor's own window it does where it has room.
       expect(one.peekY, at).toBe(0)
       // Everything else is the window's plan.
       expect(p.rowNameH, at).toBe(0)
       expect(p.rowNameGap, at).toBe(0)
-      const rest = { stageH: 0, rowY: 0, rowH: 0, rowGap: 0, rowNameGap: 0, rowNameH: 0, peekY: 0 }
+      const rest = { stageH: 0, rowY: 0, rowH: 0, rowGap: 0, rowNameGap: 0, rowNameH: 0, peekY: 0, homeHead: false }
       expect({ ...p, ...rest }, at).toEqual({ ...one, ...rest })
     }
   })

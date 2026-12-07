@@ -243,12 +243,30 @@ describe("a window each", () => {
     expect(s.detail.mark.key).toBe("tide-pool")
     expect((f.homeRow as any[]).filter(entry => entry.focused === true).map(entry => entry.name)).toEqual([""])
     expect(f.screen.rowNameH).toBe(0)
-    // The row stands at the top of the Floor, and the library under it has the room.
+    // The row stands at the top of the Floor under the library's head, and the library under it has the room.
     const one = new Play(scenario("home").models[0], 1240, 1080)
     const whole = globalThis.surface.view(one.state, one.model, 0) as any
     expect(f.screen.rowY).toBeLessThan(whole.screen.rowY)
-    expect(f.screen.rowY - f.screen.padY).toBeLessThanOrEqual(Math.ceil(f.screen.rowH * 0.08))
+    expect(f.screen.rowY - f.screen.libTop).toBeLessThanOrEqual(Math.ceil(f.screen.rowH * 0.08))
     expect(f.screen.peekY).toBeGreaterThan(0)
+  })
+
+  // Home and the library read as one page (owner, 2026-12-07): the Floor's head stands over
+  // home's row too, and names the game the Stage shows, never another.
+  test("the Floor's head over home's row names the Stage's game, as the library's does", () => {
+    const run = opened("home", TWO)
+    expect(floor(run).screen.homeHead).toBe(true)
+    expect(stage(run).screen.homeHead).toBe(false)
+    expect(floor(run).home.libTitle).toBe("LIBRARY")
+    expect(floor(run).home.nowTitle).toBe("Ember Road")
+    expect(floor(run).home.nowFact).toBe("2H ago")
+    run.press("down", "right")
+    expect(stage(run).detail.mark.key).toBe("tide-pool")
+    expect(floor(run).home.nowTitle).toBe("Tide Pool")
+    // One window: the Stage over the row has the top line; the head comes with the library.
+    const one = new Play(scenario("home").models[0], 1240, 1080)
+    const whole = globalThis.surface.view(one.state, one.model, 0) as any
+    expect(whole.home.nowTitle).toBe("")
   })
 
   test("a further window's Resized sizes the Floor and leaves the Stage", () => {
