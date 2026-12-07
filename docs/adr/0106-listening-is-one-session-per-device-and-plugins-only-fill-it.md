@@ -31,8 +31,12 @@ The session's rules (round 2):
   episodes. Audiobooks and playlists come later.
 - Play on an album or a track replaces what listening plays: the album
   from that track. Play next and Add to queue are actions under More.
-- When an episode ends, the next unplayed episode of the same podcast
-  plays, and then listening stops.
+- When an episode ends, the next unplayed episode of the same podcast,
+  forward in time, plays. After the newest, listening stops.
+- A person sees Up next, may remove an item from it, and may jump to one.
+  There is no reordering.
+- Shuffle is a way to start an album or an artist. It is not a mode of
+  the session. Repeat comes later.
 - After a restart or a long pause, listening keeps its item and position,
   paused. It never starts by itself.
 - Each device has one music level and one game level. Both stay set across
@@ -49,7 +53,13 @@ Velvet's presentation, chosen in the same rounds:
 - In the gameplay overlay, listening is a dock at the panel's foot, on every
   page of the panel. Exploring goes one level deeper in the same panel.
 - On home, a person explores music and podcasts in the lobby, on shelves
-  after the game shelves. There is no separate room or app for them.
+  after the game shelves, in this order: Continue listening, Recently
+  played, Podcasts, Albums, Artists. An empty shelf is hidden. There is no
+  separate room or app for them.
+- An artist's page is a detail page like an album's: their albums as a
+  list, then all their tracks.
+- Outside a game, the music level is a row in the now-playing sheet. The
+  game level is set only in the gameplay overlay.
 
 ## Considered options
 
