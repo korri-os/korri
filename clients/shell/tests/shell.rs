@@ -982,10 +982,7 @@ impl Rig {
 
 /// Velvet's focus before a Down and after it, the second None when focus
 /// had not moved two seconds later (no neighbour, or the press never arrived).
-fn focus_after(
-    rig: &mut Rig,
-    press: impl FnOnce(&mut Rig),
-) -> (Option<String>, Option<String>) {
+fn focus_after(rig: &mut Rig, press: impl FnOnce(&mut Rig)) -> (Option<String>, Option<String>) {
     rig.run_for(Duration::from_secs(2));
     let before = velvet_focus(rig);
     assert!(before.is_some(), "Velvet draws no focus on home");
