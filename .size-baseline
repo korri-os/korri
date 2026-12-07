@@ -27,12 +27,11 @@ services/korrid/src/acquisition/provider_tests.rs 2303
 services/korrid/src/authorization.rs 2400
 services/korrid/src/catalog_migrate.rs 3136
 services/korrid/src/game_assets.rs 1656
-services/korrid/src/host/display_placement.rs 2161
 services/korrid/src/host/mod.rs 3766
 services/korrid/src/host/moonlight_certificate.rs 1750
 services/korrid/src/host/play_log.rs 1529
 services/korrid/src/host/saves.rs 2452
-services/korrid/src/host/session_state.rs 11665
+services/korrid/src/host/session_state.rs 11619
 services/korrid/src/host/systemd_unit.rs 4831
 services/korrid/src/identity.rs 1966
 services/korrid/src/launcher/plugin_launch.rs 2345
