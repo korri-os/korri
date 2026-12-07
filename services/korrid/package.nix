@@ -28,12 +28,7 @@ let
   );
   # Each binary the runtime check runs: in a cross build the aarch64 binary
   # under qemu-user, since aka runs no aarch64 code natively.
-  checkBinary =
-    name:
-    if isCross then
-      "$NIX_BUILD_TOP/qemu-bin/${name}"
-    else
-      "$out/bin/${name}";
+  checkBinary = name: if isCross then "$NIX_BUILD_TOP/qemu-bin/${name}" else "$out/bin/${name}";
   crossInstall = lib.optionalString isCross ''
     for binary in "$out"/bin/*; do
       ${cross.fixElf}/bin/korri-cross-fix-elf korrid "$binary" "$binary"

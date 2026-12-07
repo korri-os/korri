@@ -80,7 +80,7 @@ tests). fuji and yari were idle (load under 3).
 | korrid final, cold | 396 s (yari, log) | 351 s, 383 s |
 | korrid after a one-line edit (`src/lib.rs`) | 395 s (fuji, measured, wall) | 612 s (derivation), 625 s (wall) |
 | korrid final, history 2026-12-05 to 07 | 367 to 950 s (yari), 538 to 1167 s (fuji) | |
-| korri-shell, every change | 2250 to 3024 s (logs, 9 builds) | deps 238 s + final 186 s |
+| korri-shell, cold (native: every change) | 2250 to 3024 s (logs, 9 builds) | deps 238 s + final 186 s |
 | korri CLI (`korri`), every korrid change | 470 to 989 s (logs) | not built |
 
 One-time costs of the first cross build: rust toolchain download about 8 min;
