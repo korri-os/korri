@@ -8,27 +8,30 @@
 # with the device's own `korri-shell install` into /var/lib/korri-shell/dev/cache,
 # and write /run/systemd/system/korri-shell.service.d/dev.conf, which runs the
 # unit's command with --packages and --cache pointed there.
-# --binary also builds korri-shell incrementally on an aarch64 builder and runs
-# it from /run/korri-shell-dev/korri-shell. A reboot or --revert removes the
+# --binary also builds korri-shell incrementally and runs it from
+# /run/korri-shell-dev/korri-shell. The default builder, aka (x86_64),
+# cross-compiles with the cross-aarch64 devshell (nix/cross-aarch64/devshell.nix)
+# in ~/korri-cross, the tree korrid-dev-device --builder aka uses; fuji or yari
+# build natively and stay as fallbacks. A reboot or --revert removes the
 # drop-in and /run/korri-shell-dev. Nothing is compiled here or on the device.
 # On the device the script writes only below /run and /var/lib/korri-shell,
 # plus Nix store paths the binary needs (nix copy from the builder).
 #
 # Usage: nix run .#shell-dev-device -- [--host HOST] [--port PORT] [--binary]
-#          [--builder fuji|yari|USER@HOST] [--logic-builder aka|USER@HOST]
+#          [--builder aka|fuji|yari|USER@HOST] [--logic-builder aka|USER@HOST]
 #          [--screenshot FILE.png] [--revert]
 set -euo pipefail
 
 host=thor.local
 port=2222
-builder=fuji
+builder=aka
 logic_builder=aka
 binary=0
 mode=deploy
 screenshot=''
 
 usage() {
-  sed -n '17,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '20,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while (($#)); do
@@ -48,6 +51,11 @@ done
 user_at() { case "$1" in *@*) echo "$1" ;; *) echo "simon@$1" ;; esac; }
 builder_ssh=$(user_at "$builder")
 logic_ssh=$(user_at "$logic_builder")
+# aka is x86_64: it cross-compiles. Every other builder is aarch64.
+case "${builder_ssh#*@}" in
+  aka) cross=1 ;;
+  *) cross=0 ;;
+esac
 # mDNS lookups of thor.local fail now and then ("Device or resource busy").
 # Resolve an IPv4 address once, with retries, and use it for every connection.
 device_address="$host"
@@ -263,7 +271,56 @@ LOGIC
 fi
 
 shell_bin=$image_bin
-if ((binary)); then
+if ((binary && cross)); then
+  step "sync working tree to $builder_ssh:~/korri-cross"
+  on_builder "mkdir -p ~/korri-cross"
+  # As korrid-dev-device does: .gitignore decides what is source, and the
+  # builder keeps its scratch .git and its .cache across runs.
+  rsync -a --delete --info=stats0 -e "ssh ${ssh_options[*]}" \
+    --filter=':- .gitignore' \
+    --exclude='.git' --exclude='/.cache/' --exclude='target/' \
+    ./ "$builder_ssh:korri-cross/"
+  step "build korri-shell (profile dev-device) on $builder_ssh (cross)"
+  on_builder bash -s <<'BUILDER' | tee "$build_log"
+set -euo pipefail
+root="$HOME/korri-cross"
+cd "$root"
+exec 9>"$HOME/.korri-cross.lock"
+flock 9
+if [[ ! -d .git ]]; then
+  git init -q
+  git -c user.name=korrid-dev-device -c user.email=korrid-dev-device@localhost \
+    commit -q --allow-empty -m 'korrid-dev-device scratch'
+fi
+git add -A
+# The environment file korrid-dev-device --builder aka writes, with the same key.
+key=$(cat flake.nix flake.lock nix/cross-aarch64/devshell.nix services/korrid/proseql-source.nix | sha256sum | cut -c1-16)
+env_dir="$root/.cache/cross-aarch64"
+env_file="$env_dir/cross-aarch64-$key.sh"
+mkdir -p "$env_dir"
+if [[ ! -s "$env_file" ]]; then
+  echo "evaluating the cross-aarch64 devshell ($key)"
+  nix print-dev-env "$root#cross-aarch64" >"$env_file.tmp"
+  mv "$env_file.tmp" "$env_file"
+fi
+export KORRI_ROOT="$root"
+# shellcheck disable=SC1090
+source "$env_file"
+export CARGO_TARGET_DIR="$root/.cache/shell-target-aarch64"
+cd clients/shell
+cargo build --locked --profile dev-device --bin korri-shell --target "$KORRI_CROSS_TARGET"
+out="$root/.cache/korri-shell-aarch64"
+# Interpreter and RUNPATH point at the device's aarch64 store paths, and every
+# DT_NEEDED entry is checked against the RUNPATH. The device runs --list below.
+korri-cross-fix-elf shell "$CARGO_TARGET_DIR/$KORRI_CROSS_TARGET/dev-device/korri-shell" "$out" >"$out.needs"
+interp=$(readelf -l "$out" | sed -n 's/.*Requesting program interpreter: \(.*\)]/\1/p')
+echo "KSD bin $out"
+echo "KSD size $(stat -c %s "$out")"
+echo "KSD sha256 $(sha256sum "$out" | cut -d' ' -f1)"
+echo "KSD interp $interp"
+sed 's/^/KSD need /' "$out.needs"
+BUILDER
+elif ((binary)); then
   step "build korri-shell (profile dev-device) on $builder_ssh"
   tools_file="$eval_cache/aarch64-tools-$lock_key"
   libs_file="$eval_cache/aarch64-libs-$lock_key"
@@ -318,6 +375,8 @@ if "$interp" --list "$out" | grep -q 'not found'; then
   exit 1
 fi
 BUILDER
+fi
+if ((binary)); then
   step_end
   field() { sed -n "s/^KSD $1 //p" "$build_log" | head -n 1; }
   remote_bin=$(field bin) size=$(field size) sha=$(field sha256) interp=$(field interp)

@@ -90,9 +90,11 @@ assert lib.assertMsg (crossCc.libc.version == targetGlibc.version)
 assert lib.assertMsg (crossCc.cc.version == targetPkgs.stdenv.cc.cc.version)
   "cross gcc ${crossCc.cc.version} differs from the device's ${targetPkgs.stdenv.cc.cc.version}";
 pkgs.mkShell {
+  # The cross compiler is named only through the variables below: on PATH its
+  # setup hook would set CC to the aarch64 compiler for host build scripts too
+  # (rquickjs-sys, built for rquickjs-macro, then fails on -m64).
   packages = [
     rustToolchain
-    crossCc
     pkgs.llvmPackages.libclang
     pkgs.patchelf
     pkgs.zstd

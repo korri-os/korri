@@ -1,24 +1,28 @@
 #!/usr/bin/env bash
 # korrid-dev-device: run a development korrid on a device (ADR 0085).
 #
-# Builds korrid incrementally on an aarch64 builder, copies the binary to
+# Builds korrid incrementally, copies the binary to
 # /run/korrid-dev/korrid on the device and starts it through a systemd drop-in
 # in /run/systemd/system/korrid.service.d/dev.conf. A reboot or --revert
-# removes both, and the signed bundle's korrid runs again. Nothing is compiled
-# on this machine or on the device. The script writes only below /run on the
-# device, plus Nix store paths that korrid needs (nix copy from the builder).
+# removes both, and the signed bundle's korrid runs again. The default builder,
+# aka (x86_64), cross-compiles with the cross-aarch64 devshell
+# (nix/cross-aarch64/devshell.nix) and keeps its target dir in
+# ~/korri-cross/.cache; fuji or yari build natively in ~/korri-dev and stay as
+# fallbacks. Nothing is compiled on this machine or on the device. The script
+# writes only below /run on the device, plus Nix store paths that korrid needs
+# (nix copy from the builder).
 #
 # Usage: nix run .#korrid-dev-device -- [--host HOST] [--port PORT]
-#          [--builder fuji|yari|USER@HOST] [--revert] [--dry-run]
+#          [--builder aka|fuji|yari|USER@HOST] [--revert] [--dry-run]
 set -euo pipefail
 
 host=thor.local
 port=2222
-builder=fuji
+builder=aka
 mode=deploy
 
 usage() {
-  sed -n '11,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '15,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while (($#)); do
@@ -37,6 +41,11 @@ done
 case "$builder" in
   *@*) builder_ssh="$builder" ;;
   *) builder_ssh="simon@$builder" ;;
+esac
+# aka is x86_64: it cross-compiles. Every other builder is aarch64.
+case "${builder_ssh#*@}" in
+  aka) cross=1 ;;
+  *) cross=0 ;;
 esac
 # mDNS lookups of thor.local fail now and then ("Device or resource busy").
 # Resolve an IPv4 address once, with retries, and use it for every connection.
@@ -69,7 +78,7 @@ close_connections() {
 build_log=$(mktemp)
 trap 'rm -f "$build_log"; close_connections' EXIT
 
-remote_root='korri-dev'
+if ((cross)); then remote_root='korri-cross'; else remote_root='korri-dev'; fi
 dropin_dir=/run/systemd/system/korrid.service.d
 dropin=$dropin_dir/dev.conf
 dev_dir=/run/korrid-dev
@@ -180,12 +189,12 @@ rsync -a --delete --info=stats0 \
   --exclude='.git' --exclude='/.cache/' --exclude='target/' \
   ./ "$builder_ssh:$remote_root/"
 
-step "build korrid (profile dev-device) on $builder_ssh"
-on_builder bash -s -- "$remote_root" <<'BUILDER' | tee "$build_log"
+step "build korrid (profile dev-device) on $builder_ssh$( ((cross)) && echo ' (cross)')"
+on_builder bash -s -- "$remote_root" "$cross" <<'BUILDER' | tee "$build_log"
 set -euo pipefail
-root="$HOME/$1"
+root="$HOME/$1" cross=$2
 cd "$root"
-exec 9>"$HOME/.korri-dev.lock"
+if ((cross)); then exec 9>"$HOME/.korri-cross.lock"; else exec 9>"$HOME/.korri-dev.lock"; fi
 flock 9
 # A scratch Git index, so the flake sees new files and skips .cache. It is
 # never pushed; commits are not needed for a flake to read a dirty tree.
@@ -195,24 +204,40 @@ if [[ ! -d .git ]]; then
     commit -q --allow-empty -m 'korrid-dev-device scratch'
 fi
 git add -A
-# Evaluate the korrid devshell again only when the files that define it change.
-key=$(cat flake.nix flake.lock services/korrid/devshell.nix services/korrid/proseql-source.nix | sha256sum | cut -c1-16)
-env_dir="$root/.cache/korrid-dev-device"
-env_file="$env_dir/devshell-$key.sh"
+# Evaluate the devshell again only when the files that define it change.
+if ((cross)); then
+  shell=cross-aarch64
+  key=$(cat flake.nix flake.lock nix/cross-aarch64/devshell.nix services/korrid/proseql-source.nix | sha256sum | cut -c1-16)
+else
+  shell=korrid
+  key=$(cat flake.nix flake.lock services/korrid/devshell.nix services/korrid/proseql-source.nix | sha256sum | cut -c1-16)
+fi
+# shell-dev-device --builder aka shares the cross devshell's environment file.
+env_dir="$root/.cache/$( ((cross)) && echo cross-aarch64 || echo korrid-dev-device)"
+env_file="$env_dir/$shell-$key.sh"
 mkdir -p "$env_dir"
 if [[ ! -s "$env_file" ]]; then
-  echo "evaluating the korrid devshell ($key)"
-  nix print-dev-env "$root#korrid" >"$env_file.tmp"
+  echo "evaluating the $shell devshell ($key)"
+  nix print-dev-env "$root#$shell" >"$env_file.tmp"
   mv "$env_file.tmp" "$env_file"
 fi
 export KORRI_ROOT="$root"
 # shellcheck disable=SC1090
 source "$env_file"
-# The devshell's shellHook sets CARGO_TARGET_DIR="$KORRI_ROOT/.cache/korrid-target".
-target="${CARGO_TARGET_DIR:-$root/.cache/korrid-target}"
 cd services/korrid
-cargo build --profile dev-device --bin korrid
-bin="$target/dev-device/korrid"
+if ((cross)); then
+  # The cross target dir; the devshell sets none.
+  export CARGO_TARGET_DIR="$root/.cache/korrid-target-aarch64"
+  cargo build --profile dev-device --bin korrid --target "$KORRI_CROSS_TARGET"
+  # Interpreter and RUNPATH point at the device's aarch64 store paths.
+  bin="$root/.cache/korrid-aarch64"
+  korri-cross-fix-elf korrid "$CARGO_TARGET_DIR/$KORRI_CROSS_TARGET/dev-device/korrid" "$bin" >"$root/.cache/korrid-aarch64.needs"
+else
+  # The devshell's shellHook sets CARGO_TARGET_DIR="$KORRI_ROOT/.cache/korrid-target".
+  target="${CARGO_TARGET_DIR:-$root/.cache/korrid-target}"
+  cargo build --profile dev-device --bin korrid
+  bin="$target/dev-device/korrid"
+fi
 interp=$(readelf -l "$bin" | sed -n 's/.*Requesting program interpreter: \(.*\)]/\1/p')
 [[ -n "$interp" ]] || { echo 'no ELF interpreter in the binary' >&2; exit 1; }
 echo "KDD bin $bin"
@@ -225,6 +250,12 @@ if [[ -z "${KORRID_BWRAP:-}" ]] || ! grep -qaF "$KORRID_BWRAP" "$bin"; then
   exit 1
 fi
 top() { sed -n 's|^\(/nix/store/[^/]*\).*|\1|p'; }
+if ((cross)); then
+  # An aarch64 loader does not run here; korri-cross-fix-elf checked every
+  # DT_NEEDED entry against the RUNPATH, and the device runs --list below.
+  { cat "$root/.cache/korrid-aarch64.needs"; echo "$KORRID_BWRAP"; } | top | sort -u | sed 's/^/KDD need /'
+  exit 0
+fi
 {
   echo "$interp"
   echo "$KORRID_BWRAP"
