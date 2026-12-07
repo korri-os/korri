@@ -220,10 +220,12 @@ export function plan(width: number, height: number, floor = false): Plan {
   const narrow = W / H < NARROW_RATIO
   const R = TILE_RATIO
   // The type floor (owner, 2026-12-06): the detail's facts are the smallest text Velvet
-  // draws in a window, and no type token stands under them (Tokens.type-floor).
-  const typeFloor = ft(24, 15)
-  const fact = ft(26, 15)
-  const label = ft(26, 15)
+  // draws in a window, and no type token stands under them (Tokens.type-floor). Raised
+  // (owner, 2026-12-07: the Thor's Floor, 1240 x 1080, read 23 px small): 27 px there, 30 on
+  // its Stage. A fact and a label stand at the floor.
+  const typeFloor = ft(28, 15)
+  const fact = typeFloor
+  const label = typeFloor
 
   // Home. Where the Stage and the Floor share the window, the row stands at its foot, its
   // tiles a share of the height, the name line under the focused one, and the Stage has the
