@@ -72,7 +72,8 @@ export component VelvetSheet inherits Rectangle {
             ground: Tokens.house-down;
             activated(target, at, released) => { root.activated(target, at, released); }
         }
-        if root.hints-shown: VelvetHints {
+        // Only in a strip: a window too low for one shows no hints (src/hints.ts: HINTS_MIN_H).
+        if root.hints-shown && root.foot > 0: VelvetHints {
             x: root.pad-x;
             y: root.line-y - self.height / 2;
             room: parent.width - 2 * root.pad-x;
