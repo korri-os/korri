@@ -1,8 +1,15 @@
-//! The placed catalog's receipt for the window it placed. Its lower pane
-//! windows take their output back in pane_reclaim.rs.
+//! The placed catalog's receipt for the window it placed, and the main
+//! display's name. The lower pane windows take their output back in
+//! pane_reclaim.rs.
 use super::*;
 
 impl HostSessionControl {
+    /// The main display's output name, for the paused frame's capture (ADR 0108).
+    pub(super) fn main_display_name(&self) -> Option<String> {
+        let displays = self.placement_displays().ok()?;
+        displays.into_iter().find(|d| d.main).map(|d| d.name)
+    }
+
     /// A catalog receipt holds only for the exact window it placed. A window
     /// the same process maps in its place is placed again.
     pub(super) fn cached_catalog_rectangles(

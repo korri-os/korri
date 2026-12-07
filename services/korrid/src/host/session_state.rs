@@ -3944,14 +3944,10 @@ impl HostSessionControl {
                 },
             };
             if target == FreezerTarget::Frozen {
-                // ADR 0108: hold the frozen game's last frame for the overlay,
-                // now, before `place_overlay` lets the shell cover the game.
-                // It never fails Leave; without `KORRID_GRIM` it does nothing.
+                // ADR 0108: before `place_overlay` lets the shell cover the game, hold its
+                // last frame for the overlay. Never fails Leave; no-op without KORRID_GRIM.
                 trace.time("paused_frame", || {
-                    crate::paused_frame::capture(&launch_id, || {
-                        let displays = self.placement_displays().ok()?;
-                        displays.into_iter().find(|d| d.main).map(|d| d.name)
-                    })
+                    crate::paused_frame::capture(&launch_id, || self.main_display_name())
                 });
                 if let Err(message) = trace
                     .time("input_route", || self.input_seats.route(None))

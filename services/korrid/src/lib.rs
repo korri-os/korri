@@ -4637,32 +4637,11 @@ async fn dispatch(
             })
         }
         RpcRequest::SurfaceDisplays(request) => {
-            use host::display_placement::{
-                surface_windows, SurfaceDisplaysOutcome, SurfaceDisplaysPlaced,
+            let host = match &state.mode {
+                ServerMode::Host(host) => Some(host),
+                ServerMode::Brain(_) => None,
             };
-            let result = match &state.mode {
-                ServerMode::Host(host) => {
-                    host.surface_displays(request)
-                        .await
-                        .map(|p| SurfaceDisplaysPlaced {
-                            windows: p.windows,
-                            over_game: p.over_game,
-                        })
-                }
-                // A brain places nothing: both panes share window 0, and an
-                // overlay has nothing else to stand on than the game.
-                ServerMode::Brain(_) => Ok(SurfaceDisplaysPlaced {
-                    windows: surface_windows(request.panes.as_ref(), None),
-                    over_game: request.overlay,
-                }),
-            };
-            RpcResponse::SurfaceDisplays(match result {
-                Ok(placed) => SurfaceDisplaysOutcome::Ok(placed),
-                Err(message) => {
-                    eprintln!("korrid: PlacementFailed {{ reason: {message} }}");
-                    SurfaceDisplaysOutcome::Err(RpcFailure::new("PlacementFailed", message))
-                }
-            })
+            RpcResponse::SurfaceDisplays(host::display_placement::answer(host, request).await)
         }
         RpcRequest::SurfaceModel(request) => RpcResponse::SurfaceModel(match &state.surfaces {
             None => surface::SurfaceModelOutcome::Err(surface::surface_unavailable()),

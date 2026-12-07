@@ -718,6 +718,35 @@ pub enum SurfaceDisplaysOutcome {
     Err(crate::RpcFailure),
 }
 
+/// `app.surface.displays`: the host places the shell's windows. A brain
+/// places nothing: both panes share window 0, and an overlay has nothing
+/// else to stand on than the game.
+pub(crate) async fn answer(
+    host: Option<&super::HostRuntime>,
+    request: SurfaceDisplaysRequest,
+) -> SurfaceDisplaysOutcome {
+    let result = match host {
+        Some(host) => host
+            .surface_displays(request)
+            .await
+            .map(|p| SurfaceDisplaysPlaced {
+                windows: p.windows,
+                over_game: p.over_game,
+            }),
+        None => Ok(SurfaceDisplaysPlaced {
+            windows: surface_windows(request.panes.as_ref(), None),
+            over_game: request.overlay,
+        }),
+    };
+    match result {
+        Ok(placed) => SurfaceDisplaysOutcome::Ok(placed),
+        Err(message) => {
+            eprintln!("korrid: PlacementFailed {{ reason: {message} }}");
+            SurfaceDisplaysOutcome::Err(crate::RpcFailure::new("PlacementFailed", message))
+        }
+    }
+}
+
 /// ADR 0086: the output a surface's lower pane gets. A configured display
 /// that is not the main one, that Sway reports active (connected and
 /// enabled), and that sits directly under the main display with some
