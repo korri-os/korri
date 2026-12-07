@@ -60,7 +60,12 @@ time remain separate steps in the hosted job timings.
 
 Shell and surface package code under `clients/shell/` selects the `shell` lane,
 and Velvet paths (its package and `clients/shell/tests/velvet_package.rs`) also
-select `velvet`, without korrid compilation. The separate Python `parity`
+select `velvet`, without korrid compilation. The `velvet` lane also runs the
+shell's tests that load Velvet, so it does not depend on the `shell` lane
+reaching its tests. On aka (load about 25 on 12 cores), a cold `--fast` run took
+471 s; `velvet_package` alone then took 1014 s of test time, which is too slow
+for every PR, so it runs per PR only in the `shell` lane and in the `velvet`
+lane in full mode. The separate Python `parity`
 lane runs only when one of the four producer files read by
 `clients/cli/tests/parity.py` changes, or the parity guard itself changes. Those
 files are korrid's `surface/settings_model.rs`, `surface/plugins.rs` and
@@ -116,7 +121,7 @@ consumers. New documentation is unknown until reviewed, not silently skipped.
 | `korrid` | `korrid-host-check`: pinned fixture hashes, script setup, all Rust tests, config review, dev binaries, socket-activated signer and real surface host RPC smoke. No individual Rust-test selection. |
 | `inputd` | Affected/probe: `inputd-check -- --fast` retains all Rust/core, wasm, portability and deployment-shell checks. Explicit full/scheduled/`ci-full`: default `inputd-check` also retains all eight module/package/VM gates. |
 | `limitsd` | Existing `limitsd-check`: fmt, clippy, real filesystem/socket tests. |
-| `velvet` | Its surface package check app, separate from shell tests. The `pico` and `zone` lanes went with their packages (#666). |
+| `velvet` | `velvet-check`, its surface package check app, then `velvet-shell-check`: the shell's tests that load Velvet. Affected/probe: `-- --fast` runs `shell` and `velvet_first_model` (25-minute step limit). Explicit full/scheduled/`ci-full`: it also runs `velvet_package` (50-minute step limit). The `pico` and `zone` lanes went with their packages (#666). |
 | `product` | `product-check`: the six `korri-product-module-*` checks and `korri-product`, one `nix build` each. Evaluation only; nothing is deployed. |
 
 The separate, unselected published workflow always runs its existing

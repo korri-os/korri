@@ -79,6 +79,8 @@ in
 
     nix run .#shell-check
         Native shell: fmt, clippy, all tests with the fixture korrid.
+    nix run .#velvet-shell-check [-- --fast]
+        The shell's tests that load Velvet: shell, velvet_first_model and (without --fast) velvet_package.
     nix run .#shell-run -- ARGS
         Run korri-shell from the checkout (needs korrid's credential and address; see clients/shell/README.md).${velvetDev.help}'';
 
@@ -101,6 +103,25 @@ in
         fi
         cargo clippy --locked --release --all-targets --features fixture -- -D warnings
         cargo test --locked --release --features fixture
+      '';
+    };
+    # Velvet's own check (velvet-check) runs no Rust. These are the shell's
+    # tests that load Velvet; a Velvet change can break them.
+    velvet-shell-check = makeApp {
+      name = "velvet-shell-check";
+      description = "Run the shell's tests that load Velvet; --fast leaves out velvet_package.";
+      script = ''
+        tests=(--test shell --test velvet_first_model)
+        case "$*" in
+          "") tests+=(--test velvet_package) ;;
+          --fast) ;;
+          *)
+            echo "usage: velvet-shell-check [--fast]" >&2
+            exit 2
+            ;;
+        esac
+        cd "$crate"
+        cargo test --locked --release --features fixture "''${tests[@]}"
       '';
     };
     shell-run = makeApp {

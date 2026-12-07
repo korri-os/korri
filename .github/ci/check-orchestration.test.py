@@ -346,6 +346,41 @@ class WorkflowContractTest(unittest.TestCase):
         full = (ROOT / "nix/tasks.nix").read_text().split("    ci-full-check = {", 1)[1]
         self.assertIn("product-check", full.split("    };", 1)[0])
 
+    def test_velvet_lane_runs_the_shell_tests_that_load_velvet(self):
+        app = (
+            (ROOT / "clients/shell/default.nix")
+            .read_text()
+            .split("    velvet-shell-check = makeApp {", 1)[1]
+            .split("\n    };", 1)[0]
+        )
+        self.assertIn("tests=(--test shell --test velvet_first_model)", app)
+        self.assertIn('"") tests+=(--test velvet_package) ;;', app)
+        self.assertIn(
+            'cargo test --locked --release --features fixture "\'\'${tests[@]}"', app
+        )
+        for target in ("shell", "velvet_first_model", "velvet_package"):
+            self.assertTrue((ROOT / f"clients/shell/tests/{target}.rs").is_file())
+        self.assertTrue(
+            {"velvet", "shell"}
+            <= ci.affected(["clients/shell/packages/velvet/src/update.ts"])
+        )
+        workflow = yaml.safe_load(
+            (ROOT / ".github/workflows/korri-checks.yml").read_text()
+        )
+        steps = workflow["jobs"]["velvet"]["steps"]
+        by_run = {step.get("run"): step for step in steps}
+        fast = by_run["nix run .#velvet-shell-check -- --fast"]
+        full = by_run["nix run .#velvet-shell-check"]
+        self.assertEqual(fast["if"], "fromJSON(needs.select.outputs.plan).mode != 'full'")
+        self.assertEqual(full["if"], "fromJSON(needs.select.outputs.plan).mode == 'full'")
+        for step in (fast, full):
+            self.assertLess(
+                step["timeout-minutes"], workflow["jobs"]["velvet"]["timeout-minutes"]
+            )
+        self.assertLess(
+            steps.index(by_run["nix run .#velvet-check"]), steps.index(fast)
+        )
+
     def test_parity_runs_without_installing_nix_or_compiling_rust(self):
         workflow = yaml.safe_load(
             (ROOT / ".github/workflows/korri-checks.yml").read_text()

@@ -345,7 +345,8 @@ jobs:
     needs: select
     if: needs.select.outputs.velvet == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Full mode adds velvet_package, about 17 minutes of tests on aka.
+    timeout-minutes: 60
     steps:
       - name: Check out the exact tested source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -364,6 +365,15 @@ jobs:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
       - name: Run velvet-check
         run: nix run .#velvet-check
+      # The shell's tests that load Velvet: a Velvet change can break them.
+      - name: Run velvet-shell-check --fast (shell, velvet_first_model)
+        if: fromJSON(needs.select.outputs.plan).mode != 'full'
+        timeout-minutes: 25
+        run: nix run .#velvet-shell-check -- --fast
+      - name: Run velvet-shell-check (shell, velvet_first_model, velvet_package)
+        if: fromJSON(needs.select.outputs.plan).mode == 'full'
+        timeout-minutes: 50
+        run: nix run .#velvet-shell-check
   product:
     name: Product module and systems
     needs: select
