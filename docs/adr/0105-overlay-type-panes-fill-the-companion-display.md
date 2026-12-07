@@ -64,7 +64,9 @@ the same rule.
 
 Velvet does not learn how many displays the device has, or which one is the
 companion. It gets one window and a size, as today, and knows whether the
-window lies over the game. It chooses its layout from that alone:
+window lies over the game: `app.surface.displays` answers `overGame`, true
+only when an overlay fell back to the main display because the session has
+no companion display. It chooses its layout from that alone:
 
 - In a window that does not lie over the game (the companion display), the
   overlay fills the window with the D2 aside look.
