@@ -173,10 +173,10 @@ let
       ]
       ++ lib.optionals readScript [
         (expect "${label}: the grant gives korrid rw on the socket inode only" (
-          lib.hasInfix "setfacl -m 'u:korrid:rw-' \"$socket\"" grantText
+          lib.hasInfix "/bin/setfacl -m u:korrid:rw- \"$socket\"\n" grantText
           && builtins.length (lib.splitString "setfacl" grantText) == 2
           && lib.hasInfix "[ -S \"$socket\" ]" grantText
-          && lib.hasInfix "= '${runtimeDir}' ]" grantText
+          && lib.hasInfix "= ${runtimeDir} ]" grantText
         ))
       ];
 
