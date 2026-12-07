@@ -66,6 +66,19 @@ in
         shows only whether the battery is charging.
       '';
     };
+    builtInPad.labels = lib.genAttrs [ "confirm" "back" "options" "menu" ] (
+      button:
+      lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = ''
+          What the device's built-in pad prints at the position of the
+          ${button} button (ADR 0105), for the button hints. Confirm is the
+          bottom face button, back the right one, options the left one and
+          menu Start. Null shows the role glyph instead.
+        '';
+      }
+    );
     runtimeAccount.uid = lib.mkOption {
       # systemd treats 1000-60000 as regular users, and the runtime account
       # needs a regular user manager and /run/user directory.
@@ -190,6 +203,10 @@ in
       KORRID_BATTERY_VERIFIED = builtins.toJSON config.services.korriProduct.battery.verified;
       # services/korrid/src/idle_power.rs reads it (ADR 0103).
       KORRID_SLEEP_STATES = builtins.toJSON config.services.korriProduct.sleep.states;
+      # services/korrid/src/surface/button_labels.rs reads it (ADR 0105).
+      KORRID_BUILT_IN_PAD_LABELS = builtins.toJSON (
+        lib.filterAttrs (_: label: label != null) config.services.korriProduct.builtInPad.labels
+      );
     };
 
     # Polkit's rule stays product-owned and identical on every device. Only

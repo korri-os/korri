@@ -202,6 +202,14 @@ assert c.systemd.services.korrid.environment.KORRID_SLEEP_STATES == ''["deep sle
 assert builtins.any (s: s.device == "/var/lib/swapfile") c.swapDevices;
 # ADR 0094: the battery driver's capacity events are verified.
 assert c.services.korriProduct.battery.verified == [ "percent" ];
+# ADR 0105: the built-in pad's labels reach korrid, by position.
+assert
+  c.systemd.services.korrid.environment.KORRID_BUILT_IN_PAD_LABELS
+  == builtins.toJSON {
+    confirm = "B";
+    back = "A";
+    options = "Y";
+  };
 assert c.systemd.services.korrid.environment.KORRID_BATTERY_VERIFIED == ''["percent"]'';
 
 # The shared product: korrid, the shell as its own user, SSH by plugin.

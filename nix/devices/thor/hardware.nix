@@ -62,6 +62,14 @@ in
   };
 
   services.korriLinuxInput.provider.extraDataPackages = [ thorInputplumberData ];
+  # The built-in pad's Switch-style print, by position (ADR 0105): B at the
+  # bottom (confirm), A on the right (back), Y on the left (options). Start
+  # carries no letter, so the hints draw the menu glyph.
+  services.korriProduct.builtInPad.labels = {
+    confirm = "B";
+    back = "A";
+    options = "Y";
+  };
 
   # USB gadget identity. 10.42.7.0/24 is taken by the Galaxy Tab S6 Korri
   # gadget (serial tabs6-nixos), which shares the dock; on 2026-11-18 both
