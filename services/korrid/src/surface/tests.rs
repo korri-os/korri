@@ -2344,7 +2344,9 @@ async fn a_launch_is_one_busy_with_one_game_id_from_the_press_until_the_game_run
 
     // Every publish, as the watch would carry it.
     let seen = Arc::new(std::sync::Mutex::new(Vec::<SurfaceStatus>::new()));
-    let choices = Arc::new(std::sync::Mutex::new(Vec::<korri_surface_treaty::SurfaceRunnerChoice>::new()));
+    let choices = Arc::new(std::sync::Mutex::new(Vec::<
+        korri_surface_treaty::SurfaceRunnerChoice,
+    >::new()));
     let watcher = {
         let hub = Arc::clone(&hub);
         let seen = Arc::clone(&seen);
