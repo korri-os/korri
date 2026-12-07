@@ -139,14 +139,23 @@
             // pluginHost.apps
             // shell.apps
           );
-        devShells.default = import ./devshell.nix {
-          inherit pkgs;
-          hooksInstall = tasks.hooks-install.program;
+        devShells = {
+          default = import ./devshell.nix {
+            inherit pkgs;
+            hooksInstall = tasks.hooks-install.program;
+          };
+          viewer = viewer.devShell;
+          korrid = import ./services/korrid/devshell.nix { inherit pkgs proseql; };
+          inputd = import ./services/inputd/devshell.nix { inherit pkgs; };
+          plugin-host = pluginHost.devShell;
+        }
+        // pkgs.lib.optionalAttrs (system == "x86_64-linux") {
+          # aarch64 development binaries cross-built on aka (ADR 0085, 0104).
+          cross-aarch64 = import ./nix/cross-aarch64/devshell.nix {
+            inherit pkgs proseql;
+            targetPkgs = nixpkgs.legacyPackages.aarch64-linux;
+          };
         };
-        devShells.viewer = viewer.devShell;
-        devShells.korrid = import ./services/korrid/devshell.nix { inherit pkgs proseql; };
-        devShells.inputd = import ./services/inputd/devshell.nix { inherit pkgs; };
-        devShells.plugin-host = pluginHost.devShell;
         lib = import ./services/korrid/plugin-host/interface.nix;
         packages = {
           korrid = korridPackage;
