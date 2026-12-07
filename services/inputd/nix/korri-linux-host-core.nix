@@ -302,6 +302,16 @@ let
       ${pkgs.coreutils}/bin/rm -f -- ${lib.escapeShellArg xwaylandLock}
     fi
   '';
+  # korrid's grant on the compositor's one published Wayland socket, the
+  # shell's korri-shell-wayland-access for another user.
+  grantKorridWaylandAccess = pkgs.writeShellScript "korri-korrid-wayland-access" ''
+    set -eu
+    socket=$(${pkgs.coreutils}/bin/readlink -f ${lib.escapeShellArg "${runtimeDir}/${waylandDisplay}"})
+    [ -S "$socket" ]
+    [ "$(${pkgs.coreutils}/bin/dirname "$socket")" = ${lib.escapeShellArg runtimeDir} ]
+    [ "$(${pkgs.coreutils}/bin/stat -c %U "$socket")" = ${lib.escapeShellArg cfg.runtimeUser} ]
+    ${lib.getBin pkgs.acl}/bin/setfacl -m ${lib.escapeShellArg "u:${config.systemd.services.korrid.serviceConfig.User}:rw-"} "$socket"
+  '';
   validationActions = lib.optionalAttrs cfg.validation.enable {
     workspace-next.command = [
       "${pkgs.sway-unwrapped}/bin/swaymsg"
@@ -571,6 +581,23 @@ in
     );
     systemd.services.korrid.environment.KORRID_COMPOSITOR_WAYLAND_SOCKET =
       "${runtimeDir}/${waylandDisplay}";
+    # ADR 0106: korrid captures a still of the paused frame with grim on the
+    # compositor's published Wayland socket. This access equals korrid's Sway
+    # IPC access (its SupplementaryGroups in services/korrid/nixos-module.nix;
+    # Sway IPC can exec as the compositor user). Whoever restricts one must
+    # restrict both.
+    systemd.services.korrid.environment.KORRID_GRIM = lib.getExe pkgs.grim;
+    systemd.services.korrid.serviceConfig = {
+      # Keep home directories and the rest of /run/user hidden: no grant on
+      # the runtime directory, whose PipeWire and bus sockets are 0666. Only
+      # the one published socket crosses into korrid's mount namespace, at
+      # the same path game units bind it from. korrid binds to the
+      # compositor, so a new socket always meets a new korrid.
+      ProtectHome = lib.mkForce "tmpfs";
+      BindReadOnlyPaths = [ "-${runtimeDir}/${waylandDisplay}" ];
+      # The ACL on that one socket inode; never fails korrid's start.
+      ExecStartPre = lib.mkBefore [ "-+${grantKorridWaylandAccess}" ];
+    };
 
     systemd.services.korri-compositor = {
       description = "Korri Sway compositor";

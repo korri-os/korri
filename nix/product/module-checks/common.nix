@@ -121,6 +121,65 @@ let
     else
       [ "${label}: got ${builtins.toJSON actual}, expected ${builtins.toJSON expected}" ];
 
+  # ADR 0106: korrid captures the paused frame with grim on the compositor's
+  # one published Wayland socket, and gets nothing else of /run/user. The
+  # grant script's text is read only when `readScript` is set: reading it
+  # builds it for the device's platform.
+  korridDisplayAccess =
+    label: readScript: config:
+    let
+      korrid = config.systemd.services.korrid;
+      compositor = config.systemd.services.korri-compositor;
+      runtimeDir = compositor.environment.XDG_RUNTIME_DIR;
+      socket = "${runtimeDir}/${compositor.environment.KORRI_WAYLAND_DISPLAY}";
+      pre = korrid.serviceConfig.ExecStartPre or [ ];
+      grants = builtins.filter (lib.hasSuffix "-korri-korrid-wayland-access") pre;
+      grant = lib.removePrefix "-+" (builtins.head grants);
+      grantText = builtins.readFile grant;
+    in
+    if !(config.systemd.services ? korri-compositor) then
+      [ ]
+    else
+      [
+        (expect "${label}: korrid names grim in KORRID_GRIM" (
+          lib.hasPrefix builtins.storeDir (korrid.environment.KORRID_GRIM or "")
+          && lib.hasSuffix "/bin/grim" korrid.environment.KORRID_GRIM
+        ))
+        (expectEqual "${label}: korrid's Wayland socket is the published one"
+          korrid.environment.KORRID_COMPOSITOR_WAYLAND_SOCKET
+          socket
+        )
+        (expectEqual "${label}: korrid hides /run/user and the homes" korrid.serviceConfig.ProtectHome
+          "tmpfs"
+        )
+        (expectEqual "${label}: only the published socket crosses into korrid's namespace"
+          korrid.serviceConfig.BindReadOnlyPaths
+          [ "-${socket}" ]
+        )
+        (expect "${label}: korrid has no other path under /run/user" (
+          lib.all (path: !(lib.hasInfix "/run/user" path)) (
+            (korrid.serviceConfig.BindPaths or [ ]) ++ (korrid.serviceConfig.ReadWritePaths or [ ])
+          )
+        ))
+        (expectEqual "${label}: one grant, as root, never failing korrid's start" (map (
+          path: builtins.substring 0 2 path
+        ) grants) [ "-+" ])
+        (expect "${label}: no tmpfiles rule touches /run/user" (
+          lib.all (rule: !(lib.hasInfix "/run/user" rule)) config.systemd.tmpfiles.rules
+        ))
+        (expect "${label}: korrid binds to the compositor, so a new socket meets a new korrid" (
+          builtins.elem "korri-compositor.service" korrid.bindsTo
+        ))
+      ]
+      ++ lib.optionals readScript [
+        (expect "${label}: the grant gives korrid rw on the socket inode only" (
+          lib.hasInfix "setfacl -m 'u:korrid:rw-' \"$socket\"" grantText
+          && builtins.length (lib.splitString "setfacl" grantText) == 2
+          && lib.hasInfix "[ -S \"$socket\" ]" grantText
+          && lib.hasInfix "= '${runtimeDir}' ]" grantText
+        ))
+      ];
+
   # Fail once with every failure, or build `name` with `script` when all pass.
   report =
     name: results: script:
@@ -157,6 +216,7 @@ in
     patchAt
     expect
     expectEqual
+    korridDisplayAccess
     report
     ;
   inherit (check) requirements requiredUnits;
