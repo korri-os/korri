@@ -4214,7 +4214,10 @@ impl HostSessionControl {
                 self.backend.stop(&launch_id).map_err(|error| {
                     failure(
                         "HostRecoveryBlocked",
-                        format!("host launch {launch_id} could not be stopped: {}", error.message),
+                        format!(
+                            "host launch {launch_id} could not be stopped: {}",
+                            error.message
+                        ),
                     )
                 })?;
                 match self.backend.state(&launch_id) {
@@ -11011,7 +11014,10 @@ printf '[{{"success":true}}]'
             }
         );
         assert!(answered.elapsed() < Duration::from_millis(SLOW_RECOVERY_MS as u64));
-        assert!(restarted.save_in_use(PERSON, "gba/wario").unwrap().is_some());
+        assert!(restarted
+            .save_in_use(PERSON, "gba/wario")
+            .unwrap()
+            .is_some());
         assert_eq!(
             restarted.end_local_session().unwrap(),
             HostSessionStop::Completed {
@@ -11023,7 +11029,10 @@ printf '[{{"success":true}}]'
         assert_eq!(records.len(), 1);
         assert!(!records[0].interrupted);
         assert_eq!(records[0].duration_seconds, 30);
-        assert_eq!(restarted.end_local_session().unwrap(), HostSessionStop::NoActive);
+        assert_eq!(
+            restarted.end_local_session().unwrap(),
+            HostSessionStop::NoActive
+        );
     }
 
     #[test]

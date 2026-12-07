@@ -5,7 +5,9 @@ use super::*;
 impl SystemdLaunchUnitBackend {
     fn audio_unit(launch: &str) -> Result<String, LaunchUnitError> {
         validate_launch_id(launch)?;
-        Ok(format!("{UNIT_PREFIX}{AUDIO_UNIT_INFIX}{launch}{UNIT_SUFFIX}"))
+        Ok(format!(
+            "{UNIT_PREFIX}{AUDIO_UNIT_INFIX}{launch}{UNIT_SUFFIX}"
+        ))
     }
 
     pub(super) fn prepare_audio(&self, launch: &str) -> Result<(), LaunchUnitError> {
