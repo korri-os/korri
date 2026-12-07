@@ -32,7 +32,30 @@ KORRI_SCRIPT_FIXTURES_IN_SHELL=1 bash "$CRATE/script-fixtures-setup.sh"
 "$CRATE/deploy/test-migrate-measured-media.py"
 cargo test --manifest-path "$ROOT/contracts/settings/Cargo.toml"
 cargo test --manifest-path "$ROOT/contracts/viewer/Cargo.toml"
-cargo test
+# These tests hold a real sub-second budget: the save check's 700 ms peer
+# share and 1 s answer, a 200 ms peer transfer, a 200 ms history read. With
+# the rest of the suite on the same CPUs they miss it (CI run 47917214878;
+# aka under load, 2026-12-07). The suite skips them; they run after it, one
+# at a time, and must all run.
+timing_tests=(
+  host::saves::tests::prelaunch_check_confirms_peer_during_slow_local_declaration
+  saves::peer::tests::object_nonces_share_replay_guard_and_known_warning_survives_transfer_deadline
+  saves::store::observation_tests::a_slow_object_import_does_not_hold_the_store_lock
+)
+skip_timing=()
+for name in "${timing_tests[@]}"; do
+  skip_timing+=(--skip "$name")
+done
+cargo test -- "${skip_timing[@]}"
+timing_output="$(cargo test --lib -- --exact --test-threads=1 "${timing_tests[@]}" 2>&1)" || {
+  printf '%s\n' "$timing_output"
+  exit 1
+}
+printf '%s\n' "$timing_output"
+grep -q "test result: ok. ${#timing_tests[@]} passed" <<<"$timing_output" || {
+  echo "korrid timing tests: expected ${#timing_tests[@]} to run" >&2
+  exit 1
+}
 # The federation fixture and its in-memory launch units need the `fixture`
 # feature, which no shipped korrid enables (package.nix checks that).
 cargo test --features fixture --example federation_fixture

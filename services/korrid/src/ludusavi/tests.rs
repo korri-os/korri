@@ -1148,14 +1148,15 @@ fn a_worker_stuck_past_the_deadline_releases_the_claim_and_never_publishes() {
     assert!(matches!(error, FetchError::Deadline(_)), "{error:?}");
     assert!(started.elapsed() < Duration::from_secs(5));
     assert!(!store.refreshing());
-    // Released past their deadline, the workers send their request but stop
-    // at the deadline that bounds the whole check (c988a79d4): they never
-    // publish and leave nothing behind. Whether a worker got far enough to
-    // create the folder depends on timing, so a missing folder is empty too.
+    // Released past their deadline, the workers stop at the deadline that
+    // bounds the whole check (c988a79d4): they never publish and leave
+    // nothing behind. Their download runs under a timeout of zero, so
+    // whether a request reaches the server, or a worker gets far enough to
+    // create the folder, depends on timing (a loaded host, 2026-12-07): a
+    // missing folder is empty too, and no request is asserted.
     hooks.release();
     assert!(hooks.wait_finished(2, Duration::from_secs(10)));
     fetch::hooks::remove(&folder);
-    assert!(!server.requests().is_empty());
     assert!(!store.manifest_path().exists());
     let left = if folder.exists() {
         names(&folder)

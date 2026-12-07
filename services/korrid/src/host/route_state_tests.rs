@@ -31,6 +31,20 @@ fn library_router(root: &Path, registry: crate::plugin::PluginRegistry) -> Route
     )
     .with_route_registry(root.into(), registry);
     runtime.claim_save_owner();
+    // The router's library discovery starts a rescan in its own thread. A
+    // test's own discovery write that overlaps it ends in Conflict (seen in
+    // CI under load), so the router is returned only once that scan is idle.
+    let runtime = runtime.with_library_discovery();
+    let discovery = runtime.library_discovery().expect("a route root");
+    let snapshot = discovery.wait_until_idle(std::time::Duration::from_secs(60));
+    assert!(
+        !matches!(
+            snapshot.state,
+            crate::discovery::DiscoveryPhase::Scanning
+                | crate::discovery::DiscoveryPhase::Enriching
+        ),
+        "the startup scan did not finish: {snapshot:?}"
+    );
     crate::plain_host_routers_for_tests(runtime).0
 }
 

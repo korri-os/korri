@@ -188,8 +188,19 @@ async fn os_action_calls_the_declared_logind_method_noninteractively_on_a_privat
             let _ = self.0.wait();
         }
     }
+    // The dbus package's session policy on one private socket; `--session`
+    // reads /etc/dbus-1/session.conf, which a CI runner lacks.
+    let config = std::env::var_os("DBUS_TEST_SESSION_CONFIG")
+        .expect("DBUS_TEST_SESSION_CONFIG from the korrid dev shell");
+    let directory = tempfile::tempdir().unwrap();
+    let listen = format!("unix:path={}", directory.path().join("bus").display());
     let mut child = Command::new("dbus-daemon")
-        .args(["--session", "--nofork", "--print-address=1"])
+        .arg(format!(
+            "--config-file={}",
+            std::path::Path::new(&config).display()
+        ))
+        .arg(format!("--address={listen}"))
+        .args(["--nofork", "--nopidfile", "--print-address=1"])
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
@@ -197,6 +208,7 @@ async fn os_action_calls_the_declared_logind_method_noninteractively_on_a_privat
     BufReader::new(child.stdout.take().unwrap())
         .read_line(&mut address)
         .unwrap();
+    assert!(address.starts_with(&listen), "no private bus: {address:?}");
     let _bus = Bus(child);
     let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
     let _server = zbus::connection::Builder::address(address.trim())

@@ -189,7 +189,10 @@ fn remote_runtime_process() {
             tokio::spawn(async move {
                 axum::serve(tcp, peer).await.unwrap();
             });
-            fs::write(root.join("ready"), origin).unwrap();
+            // `wait` returns once `ready` exists: publish it whole, by rename,
+            // or a reader can see the file before its origin (CI, 2026-12-07).
+            fs::write(root.join("ready.partial"), origin).unwrap();
+            fs::rename(root.join("ready.partial"), root.join("ready")).unwrap();
             axum::serve(unix, cli).await.unwrap();
         });
 }

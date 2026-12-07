@@ -154,6 +154,7 @@ pub mod process {
     };
 
     pub struct ProcessHosts {
+        /// A shell script from `script`; `/bin/sh` runs it.
         pub program: PathBuf,
     }
 
@@ -162,7 +163,11 @@ pub mod process {
             let (ours, theirs) = UnixStream::pair()?;
             let input: OwnedFd = theirs.try_clone()?.into();
             let output: OwnedFd = theirs.into();
-            let mut child = std::process::Command::new(&self.program)
+            // `/bin/sh <script>`, not the script itself: another test thread
+            // that forks while `script` still holds the file open for writing
+            // makes an exec of it fail with ETXTBSY ("Text file busy").
+            let mut child = std::process::Command::new("/bin/sh")
+                .arg(&self.program)
                 .stdin(Stdio::from(input))
                 .stdout(Stdio::from(output))
                 .spawn()?;

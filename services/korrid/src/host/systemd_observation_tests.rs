@@ -10,14 +10,27 @@ use std::{
 
 const PATH: &str = "/org/freedesktop/systemd1/unit/game";
 
+/// A private bus on one socket in its own directory. The dbus package's
+/// session policy (`DBUS_TEST_SESSION_CONFIG`, korrid dev shell), not
+/// `--session`: that reads `/etc/dbus-1/session.conf`, which a CI runner lacks.
 struct PrivateBus {
     child: Child,
+    _directory: tempfile::TempDir,
     address: String,
 }
 impl PrivateBus {
     fn start() -> Self {
+        let config = std::env::var_os("DBUS_TEST_SESSION_CONFIG")
+            .expect("DBUS_TEST_SESSION_CONFIG from the korrid dev shell");
+        let directory = tempfile::tempdir().unwrap();
+        let listen = format!("unix:path={}", directory.path().join("bus").display());
         let mut child = Command::new("dbus-daemon")
-            .args(["--session", "--nofork", "--print-address=1"])
+            .arg(format!(
+                "--config-file={}",
+                std::path::Path::new(&config).display()
+            ))
+            .arg(format!("--address={listen}"))
+            .args(["--nofork", "--nopidfile", "--print-address=1"])
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .spawn()
@@ -26,8 +39,10 @@ impl PrivateBus {
         BufReader::new(child.stdout.take().unwrap())
             .read_line(&mut address)
             .unwrap();
+        assert!(address.starts_with(&listen), "no private bus: {address:?}");
         Self {
             child,
+            _directory: directory,
             address: address.trim().into(),
         }
     }

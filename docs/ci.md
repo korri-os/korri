@@ -118,7 +118,7 @@ consumers. New documentation is unknown until reviewed, not silently skipped.
 | `shell` | `shell-check`: the native shell's fmt, clippy and tests with the fixture korrid. |
 | `parity` | `cli-parity-check` / existing Python producer guard, without Nix setup or Rust compilation in the hosted job. Standalone `cli-check` also retains its original parity guard. |
 | `cli` | Existing `cli-check`: parity, fmt, clippy, real-process tests. The CLI carries no source commit; a system records it in `system.configurationRevision`. |
-| `korrid` | `korrid-host-check`: pinned fixture hashes, script setup, all Rust tests, config review, dev binaries, socket-activated signer and real surface host RPC smoke. No individual Rust-test selection. |
+| `korrid` | `korrid-host-check`: pinned fixture hashes, script setup, all Rust tests, config review, dev binaries, socket-activated signer and real surface host RPC smoke. No individual Rust-test selection, except that three tests with a sub-second budget run after the suite, one at a time (`timing_tests` in `services/korrid/check-in-shell.sh`). |
 | `inputd` | Affected/probe: `inputd-check -- --fast` retains all Rust/core, wasm, portability and deployment-shell checks. Explicit full/scheduled/`ci-full`: default `inputd-check` also retains all eight module/package/VM gates. |
 | `limitsd` | Existing `limitsd-check`: fmt, clippy, real filesystem/socket tests. |
 | `velvet` | `velvet-check`, its surface package check app, then `velvet-shell-check`: the shell's tests that load Velvet. Affected/probe: `-- --fast` runs `shell` and `velvet_first_model` (25-minute step limit). Explicit full/scheduled/`ci-full`: it also runs `velvet_package` (50-minute step limit). The `pico` and `zone` lanes went with their packages (#666). |

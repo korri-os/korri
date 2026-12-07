@@ -24,6 +24,10 @@ pkgs.mkShell {
     unzip
   ];
 
+  # Tests' private buses use the daemon package's native session policy,
+  # not /etc on the build host (src/private_bus_tests.rs).
+  DBUS_TEST_SESSION_CONFIG = "${pkgs.dbus}/share/dbus-1/session.conf";
+
   LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
 
   # ADR 0015: the bubblewrap korrid names at build time (package.nix).
