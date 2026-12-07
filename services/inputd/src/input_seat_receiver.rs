@@ -799,19 +799,6 @@ fn stalled(last_turn_ms: u64, now_ms: u64) -> bool {
     now_ms.saturating_sub(last_turn_ms) >= STALL_MS
 }
 
-#[cfg(test)]
-mod stall_tests {
-    use super::*;
-
-    #[test]
-    fn only_a_turn_longer_than_any_normal_one_is_a_stall() {
-        assert!(!stalled(1_000, 1_020));
-        assert!(!stalled(1_000, 1_000 + STALL_MS - 1));
-        assert!(stalled(1_000, 1_000 + 1_850));
-        const { assert!(STALL_MS < COORDINATOR_TIMEOUT_MS) };
-    }
-}
-
 fn monotonic_ms() -> u64 {
     let mut time: libc::timespec = unsafe { std::mem::zeroed() };
     if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut time) } != 0 {
@@ -846,4 +833,17 @@ fn last(operation: &str) -> String {
 }
 fn display(error: impl std::fmt::Display) -> String {
     error.to_string()
+}
+
+#[cfg(test)]
+mod stall_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_turn_longer_than_any_normal_one_is_a_stall() {
+        assert!(!stalled(1_000, 1_020));
+        assert!(!stalled(1_000, 1_000 + STALL_MS - 1));
+        assert!(stalled(1_000, 1_000 + 1_850));
+        const { assert!(STALL_MS < COORDINATOR_TIMEOUT_MS) };
+    }
 }

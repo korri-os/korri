@@ -12,7 +12,7 @@ use std::{
 use korri_inputd::{
     dbus::{DbusRuntimeError, INPUTPLUMBER_BUS_NAME, INPUTPLUMBER_ROOT_PATH},
     devices::{parse_proc_bus_input_devices, validate_opened_descriptor, DeviceDescriptor},
-    physical_sources::{discover_physical_sources, PhysicalSources},
+    physical_sources::{discover_physical_sources, PhysicalSources, PHYSICAL_DISCOVERY_TIMEOUT},
     source_topology::SysfsSourceClassifier,
 };
 use tokio::{
@@ -724,11 +724,16 @@ async fn a_stalled_provider_has_a_bounded_deadline() {
     let _server = bus.serve(&[one_composite()], &[(TARGET0, target)]).await;
     let discovery = start_discovery(&bus);
     entered(&gate).await;
+    // The pass has PHYSICAL_DISCOVERY_TIMEOUT (5 s since 223b6812d); this
+    // wait outlasts it, so only the pass's own deadline can end it.
     assert!(matches!(
-        tokio::time::timeout(Duration::from_secs(2), discovery)
-            .await
-            .unwrap()
-            .unwrap(),
+        tokio::time::timeout(
+            PHYSICAL_DISCOVERY_TIMEOUT + Duration::from_secs(2),
+            discovery
+        )
+        .await
+        .unwrap()
+        .unwrap(),
         Err(DbusRuntimeError::TimedOut)
     ));
     gate.resume.notify_one();
