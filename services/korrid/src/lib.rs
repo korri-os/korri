@@ -10345,7 +10345,11 @@ command = ["game-one"]
     async fn the_local_cli_ends_the_tracked_session_without_naming_it() {
         let root = tempfile::tempdir().unwrap();
         let config = root.path().join("host.toml");
-        std::fs::write(&config, "label = \"zao\"\n[[games]]\nid = \"one\"\ntitle = \"One\"\ncommand = [\"game-one\"]\n").unwrap();
+        std::fs::write(
+            &config,
+            "label = \"zao\"\n[[games]]\nid = \"one\"\ntitle = \"One\"\ncommand = [\"game-one\"]\n",
+        )
+        .unwrap();
         let backend = Arc::new(host::control::InMemoryLaunchUnitBackend::default());
         let runtime = host::HostRuntime::from_paths_with_backend(
             &config,
@@ -10364,7 +10368,10 @@ command = ["game-one"]
         .await
         .unwrap();
         let prepared = serde_json::to_value(prepared).unwrap();
-        assert!(prepared["outcome"]["payload"]["session"]["launchId"].is_string(), "{prepared}");
+        assert!(
+            prepared["outcome"]["payload"]["session"]["launchId"].is_string(),
+            "{prepared}"
+        );
         let end: RpcRequest =
             serde_json::from_str(r#"{"_tag":"app.session.end","payload":{}}"#).unwrap();
         let ended = dispatch(&lan, &authorization::AuthorizationContext::LocalCli, end)
