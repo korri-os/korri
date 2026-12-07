@@ -11,6 +11,7 @@ fn displays() -> Vec<Display> {
         Display {
             name: "DSI-2".into(),
             main: true,
+            companion: false,
             unwatched: false,
             mode: "640x480@60Hz".into(),
             x: 0,
@@ -23,6 +24,7 @@ fn displays() -> Vec<Display> {
         Display {
             name: "DSI-1".into(),
             main: false,
+            companion: true,
             unwatched: false,
             mode: "640x480@60Hz".into(),
             x: 0,
@@ -35,14 +37,53 @@ fn displays() -> Vec<Display> {
     ]
 }
 #[test]
-fn stacked_panes_fill_matching_displays_and_overlay_uses_main() {
+fn stacked_panes_fill_matching_displays_and_the_overlay_covers_the_companion() {
     let ds = displays();
     let p = choose(Some(&system()), &runner(), &ds).unwrap();
     assert_eq!(p.layout.as_deref(), Some("Top/Bottom"));
     assert!(p.global);
     assert_eq!((p.width, p.height), (640, 960));
     assert_eq!(p.outputs, vec!["DSI-2", "DSI-1"]);
-    assert!(overlay_display(&ds, &p).unwrap().main);
+    // ADR 0105: the lower pane is on the companion display; the overlay
+    // covers it there and does not move to the main display.
+    assert_eq!(overlay_display(&ds).unwrap().name, "DSI-1");
+    assert_eq!(surface_rectangles(&ds, Some(&p))[0].id, "DSI-1");
+}
+#[test]
+fn without_a_companion_the_overlay_goes_over_the_game_on_main() {
+    let mut ds = displays();
+    ds[1].companion = false;
+    assert_eq!(companion_display(&ds), None);
+    let mut one_pane = runner();
+    one_pane.layouts.clear();
+    for game in [
+        choose(Some(&system()), &runner(), &ds).unwrap(),
+        choose(Some(&system()), &one_pane, &ds).unwrap(),
+    ] {
+        // A free display does not take the overlay: only a declared
+        // companion does.
+        assert_eq!(overlay_display(&ds).unwrap().name, "DSI-2");
+        assert_eq!(surface_rectangles(&ds, Some(&game))[0].id, "DSI-2");
+    }
+    assert_eq!(overlay_display(&ds[..1]).unwrap().name, "DSI-2");
+}
+#[test]
+fn the_companion_is_asked_as_a_role_and_follows_the_swap() {
+    let ds = displays();
+    let active = r#"[{"name":"DSI-2","active":true},{"name":"DSI-1","active":true}]"#;
+    let swapped = DisplayOrder::Swapped
+        .displays(ds.clone(), Some(active))
+        .unwrap();
+    assert_eq!(companion_display(&swapped).unwrap().name, "DSI-2");
+    assert_eq!(overlay_display(&swapped).unwrap().name, "DSI-2");
+    // With only the companion panel active it becomes the main display and
+    // no companion is left.
+    let only = DisplayOrder::Configured
+        .displays(ds, Some(r#"[{"name":"DSI-1","active":true}]"#))
+        .unwrap();
+    assert_eq!(only.len(), 1);
+    assert!(only[0].main && !only[0].companion);
+    assert_eq!(companion_display(&only), None);
 }
 #[test]
 fn one_display_or_different_arrangement_keeps_panes_on_main() {
@@ -57,14 +98,14 @@ fn one_display_or_different_arrangement_keeps_panes_on_main() {
     }
 }
 #[test]
-fn no_layouts_is_one_pane_and_overlay_uses_empty_display() {
+fn no_layouts_is_one_pane_and_overlay_uses_the_companion() {
     let ds = displays();
     let mut r = runner();
     r.layouts.clear();
     let p = choose(Some(&system()), &r, &ds).unwrap();
     assert_eq!(p.layout, None);
     assert_eq!(p.outputs, vec!["DSI-2"]);
-    assert_eq!(overlay_display(&ds, &p).unwrap().name, "DSI-1");
+    assert_eq!(overlay_display(&ds).unwrap().name, "DSI-1");
 }
 #[test]
 fn missing_layout_is_an_error_not_a_different_choice() {
@@ -77,7 +118,7 @@ fn missing_layout_is_an_error_not_a_different_choice() {
     assert!(choose(Some(&system()), &r, &displays()).is_err());
 }
 #[test]
-fn catalog_uses_main_and_overlay_still_uses_the_free_display() {
+fn catalog_uses_main_and_overlay_uses_the_companion() {
     let ds = displays();
     assert_eq!(surface_rectangles(&ds, None).len(), 1);
     let all = surface_rectangles(&ds, None);
@@ -740,6 +781,7 @@ fn catalog_handles_irregular_display_arrangements_without_a_bounding_viewport() 
     ds.push(Display {
         name: "SIDE".into(),
         main: false,
+        companion: false,
         unwatched: false,
         mode: "1920x1080@60Hz".into(),
         x: 1280,
@@ -901,7 +943,7 @@ fn real_swaymsg_path_places_game_and_overlay_and_restores_game_power() {
             .last()
             .unwrap()
             .ends_with("[con_id=20] fullscreen enable; [con_id=20] opacity 1; [con_id=20] focus; output DSI-1 power off"));
-    // End returns from the free-display overlay to the main-only catalog.
+    // End returns from the companion-display overlay to the main-only catalog.
     place_surface(
         &control,
         &ds,
@@ -1014,7 +1056,7 @@ fn unmapped_window_waits_and_command_rejection_recovers_on_main_display() {
 /// sizes, both panels turned 90 degrees, the bottom centred under the top.
 fn thor_facts(top_mode: &str) -> String {
     format!(
-        r#"[{{"name":"DSI-2","main":true,"unwatched":false,"mode":"{top_mode}","x":0,"y":0,"width":1080,"height":1920,"touch":"/soc@0/geniqup@ac0000/i2c@a90000/touchscreen@38","transform":"90"}},{{"name":"DSI-1","main":false,"unwatched":false,"mode":"1080x1240@60Hz","x":340,"y":1080,"width":1080,"height":1240,"touch":"/soc@0/geniqup@9c0000/i2c@98c000/touchscreen@38","transform":"90"}}]"#
+        r#"[{{"name":"DSI-2","main":true,"unwatched":false,"mode":"{top_mode}","x":0,"y":0,"width":1080,"height":1920,"touch":"/soc@0/geniqup@ac0000/i2c@a90000/touchscreen@38","transform":"90"}},{{"name":"DSI-1","main":false,"companion":true,"unwatched":false,"mode":"1080x1240@60Hz","x":340,"y":1080,"width":1080,"height":1240,"touch":"/soc@0/geniqup@9c0000/i2c@98c000/touchscreen@38","transform":"90"}}]"#
     )
 }
 
@@ -1091,7 +1133,7 @@ fn watched_stack_swaps_surface_and_game_placement() {
                 assert_eq!(stacked.outputs, [main.name.clone(), other.name.clone()]);
                 assert_eq!(
                     surface_rectangles(&effective, Some(&stacked))[0].id,
-                    main.name
+                    other.name
                 );
             } else {
                 assert_eq!(
@@ -1207,10 +1249,22 @@ fn unturned_facts_keep_their_size() {
         vec![(640, 480), (640, 480)]
     );
     assert!(parse_displays(r#"[{"name":"DSI-2","main":true,"unwatched":false,"mode":"640x480@60Hz","x":0,"y":0,"width":640,"height":480,"touch":null}]"#).is_err());
+    // Absent means not the companion; the Thor's facts declare its bottom.
+    assert!(ds.iter().all(|d| !d.companion));
+    let thor = parse_displays(&thor_facts("1080x1920@120Hz")).unwrap();
+    assert_eq!(companion_display(&thor).unwrap().name, "DSI-1");
+    let two = thor_facts("1080x1920@120Hz").replacen(
+        r#""main":true,"#,
+        r#""main":true,"companion":true,"#,
+        1,
+    );
+    assert!(parse_displays(&two).is_err());
+    let main_companion = two.replacen(r#""main":false,"companion":true,"#, r#""main":false,"#, 1);
+    assert!(parse_displays(&main_companion).is_err());
 }
 
 #[test]
-fn the_overlay_on_a_quarter_turned_free_display_fits_it() {
+fn the_overlay_on_a_quarter_turned_companion_fits_it() {
     let dir = tempfile::tempdir().unwrap();
     let control = sway_program(dir.path(), r#"[{"success":true}]"#);
     let ds = parse_displays(&thor_facts("1080x1920@120Hz")).unwrap();
@@ -1238,7 +1292,7 @@ fn the_overlay_on_a_quarter_turned_free_display_fits_it() {
 }
 
 #[test]
-fn the_overlay_stays_on_main_while_the_free_display_is_absent() {
+fn the_overlay_stays_on_main_while_the_companion_is_absent() {
     let dir = tempfile::tempdir().unwrap();
     let control = sway_program(dir.path(), r#"[{"success":true}]"#);
     // Unplugged at boot: Sway does not list the output at all.

@@ -210,6 +210,7 @@ mod tests {
             vec![Display {
                 name: "HDMI-1".into(),
                 main: true,
+                companion: false,
                 x: 0,
                 y: 0,
                 width: 1920,

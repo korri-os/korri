@@ -163,6 +163,30 @@ report "korri-product-module-devices" [
   (expectEqual "thor: DRM device" thorCompositor.drmDevice "/dev/dri/card0")
   (expectEqual "thor: render device" thorCompositor.renderDevice "/dev/dri/renderD128")
   (expectEqual "thor: main display" thorCompositor.mainDisplay "DSI-2")
+  # ADR 0105: the Thor declares its bottom panel its companion display; the
+  # Tab S6 declares none.
+  (expectEqual "thor: companion display" thorCompositor.companionDisplay "DSI-1")
+  (expectEqual "thor: korrid reads the companion display"
+    (map (d: {
+      inherit (d) name main companion;
+    }) (builtins.fromJSON thor.systemd.services.korrid.environment.KORRID_DISPLAYS))
+    [
+      {
+        name = "DSI-2";
+        main = true;
+        companion = false;
+      }
+      {
+        name = "DSI-1";
+        main = false;
+        companion = true;
+      }
+    ]
+  )
+  (expectEqual "tabs6: no companion display"
+    tabs6System.config.services.korriLinuxHost.compositor.companionDisplay
+    null
+  )
   (expectEqual "thor: first display mode" (builtins.head thorCompositor.displays).mode
     "1080x1920@120Hz"
   )

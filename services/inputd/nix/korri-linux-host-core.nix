@@ -461,6 +461,15 @@ in
         message = "services.korriLinuxHost compositor display touch must be an I2C touch controller's devicetree path, [/parent]/i2c@<controller>/touchscreen@<address>.";
       }
       {
+        assertion =
+          cfg.compositor.companionDisplay == null
+          || (
+            cfg.compositor.companionDisplay != cfg.compositor.mainDisplay
+            && lib.any (d: d.name == cfg.compositor.companionDisplay) cfg.compositor.displays
+          );
+        message = "services.korriLinuxHost compositor companionDisplay must name one of its displays other than the main display.";
+      }
+      {
         assertion = lib.all (name: builtins.match "[A-Za-z0-9_.:-]+" name != null) cfg.firewallInterfaces;
         message = "services.korriLinuxHost firewall interface names are invalid.";
       }
@@ -554,6 +563,7 @@ in
             mode
             ;
           main = display.name == cfg.compositor.mainDisplay;
+          companion = display.name == cfg.compositor.companionDisplay;
           width = lib.toInt (builtins.elemAt mode 0);
           height = lib.toInt (builtins.elemAt mode 1);
         }

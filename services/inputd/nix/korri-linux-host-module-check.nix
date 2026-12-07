@@ -286,6 +286,7 @@ assert
     {
       name = "HEADLESS-1";
       main = true;
+      companion = false;
       unwatched = true;
       mode = "1920x1080@120Hz";
       x = 0;

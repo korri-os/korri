@@ -1699,7 +1699,7 @@ impl HostSessionControl {
             )));
         }
         // Catalog requests return only main-display facts, even when the surface
-        // asks for all. Overlay requests retain their free-display placement.
+        // asks for all. Overlay requests take the companion display (ADR 0105).
         // A live unit PID keys the effect-free catalog cache.
         let catalog_shell_pids = if !request.overlay {
             let shell_pids = self.shell_pids()?;

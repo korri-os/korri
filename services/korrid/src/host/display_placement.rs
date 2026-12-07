@@ -7,6 +7,11 @@ use serde::{Deserialize, Serialize};
 pub struct Display {
     pub name: String,
     pub main: bool,
+    /// ADR 0105: the device declares this display its companion display,
+    /// where overlay-type panes go. Absent means not the companion, as the
+    /// host option `compositor.companionDisplay` defaults to none.
+    #[serde(default)]
+    pub companion: bool,
     pub unwatched: bool,
     pub mode: String,
     pub x: i32,
@@ -79,8 +84,10 @@ pub(crate) fn parse_displays(value: &str) -> Result<Vec<Display>, String> {
         }
     }
     if displays.iter().filter(|d| d.main).count() != 1
+        || displays.iter().filter(|d| d.companion).count() > 1
         || displays.iter().any(|d| {
-            d.width == 0
+            (d.main && d.companion)
+                || d.width == 0
                 || d.height == 0
                 || configured_refresh(d).is_err()
                 || d.name.is_empty()
@@ -90,7 +97,7 @@ pub(crate) fn parse_displays(value: &str) -> Result<Vec<Display>, String> {
                     .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
         })
     {
-        return Err("invalid display geometry or main display".into());
+        return Err("invalid display geometry, main or companion display".into());
     }
     Ok(displays)
 }
@@ -152,10 +159,15 @@ impl DisplayOrder {
                     .map_err(|_| "display position overflow")?;
                 ds[bottom].y = y;
                 (ds[top].main, ds[bottom].main) = (ds[bottom].main, ds[top].main);
+                // ADR 0105: the companion is a role, and the AYN key
+                // exchanges roles, so it trades panels with the main one.
+                (ds[top].companion, ds[bottom].companion) =
+                    (ds[bottom].companion, ds[top].companion);
             }
             (Some(i), None) => {
                 let mut only = ds.swap_remove(i);
                 only.main = true;
+                only.companion = false;
                 return Ok(vec![only]);
             }
             (None, _) => ds.retain(|d| d.main),
@@ -475,11 +487,18 @@ fn position_commands(displays: &[Display]) -> Vec<String> {
         .collect()
 }
 
-pub fn overlay_display<'a>(displays: &'a [Display], placement: &Placement) -> Option<&'a Display> {
-    displays
-        .iter()
-        .find(|d| !placement.outputs.contains(&d.name))
-        .or_else(|| displays.iter().find(|d| d.main))
+/// ADR 0105: the session's companion display, asked as a role. Today the
+/// only source is a display the device declares; `displays` is already
+/// narrowed to what is present and in the current role order.
+pub fn companion_display(displays: &[Display]) -> Option<&Display> {
+    displays.iter().find(|d| d.companion && !d.main)
+}
+
+/// ADR 0105: overlay-type panes fill the companion display whenever the
+/// session has one, whatever shows there; otherwise they go over the game
+/// on the main display. What the game occupies never moves them.
+pub fn overlay_display(displays: &[Display]) -> Option<&Display> {
+    companion_display(displays).or_else(|| displays.iter().find(|d| d.main))
 }
 
 /// Every output power transition uses the same content assignment.
@@ -791,8 +810,8 @@ pub(crate) fn surface_rectangles(
     displays: &[Display],
     game: Option<&Placement>,
 ) -> Vec<SurfaceDisplay> {
-    let selected: Vec<&Display> = if let Some(game) = game {
-        overlay_display(displays, game).into_iter().collect()
+    let selected: Vec<&Display> = if game.is_some() {
+        overlay_display(displays).into_iter().collect()
     } else {
         displays.iter().filter(|d| d.main).collect()
     };
@@ -860,7 +879,7 @@ pub(crate) fn place_surface_timed(
     // A lower pane belongs to the catalog only; a game holds the displays then.
     let lower = lower.filter(|_| game.is_none());
     use super::compositor_focus::{select_focus_target, FocusTarget};
-    // A game's overlay takes a free display only if Sway has that output now.
+    // A game's overlay takes the companion display only if Sway has that output now.
     let rectangles = match game {
         Some(_) if displays.len() > 1 => surface_rectangles(
             &present_displays(displays, control.outputs().ok().as_deref()),
@@ -917,7 +936,7 @@ pub(crate) fn place_surface_timed(
     let power = power_commands(displays, &occupied);
     if game.is_none() {
         // Surfaces never span outputs. Normal fullscreen selects the main
-        // output even when the previous shell presentation was a free-display
+        // output even when the previous shell presentation was a companion-display
         // overlay. Focus before the blocking unused-output power-off tail.
         commands.extend([
             format!("[con_id={shell}] move container to workspace current"),

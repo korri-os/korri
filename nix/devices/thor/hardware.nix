@@ -114,6 +114,9 @@ in
       drmDevice = "/dev/dri/card0";
       renderDevice = "/dev/dri/renderD128";
       mainDisplay = top;
+      # ADR 0105: the bottom panel is the Thor's companion screen, so the
+      # gameplay overlay fills it whatever shows there.
+      companionDisplay = bottom;
       # Both panels as Korri displays (ADR 0039, ADR 0086), as the RG DS
       # declares its two.
       #

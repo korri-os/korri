@@ -253,6 +253,10 @@ _Avoid_: layout, display setup, topology
 The display that shows content with a single pane, the portal and Korri's own notices when nothing says otherwise. A device declares it; a device with one display has it as its main display.
 _Avoid_: primary screen, default output
 
+**Companion display**:
+The display that is a session's companion screen: overlay-type panes, such as the gameplay overlay, fill it whatever shows there. It is a role, not a position. Today only a device's own display can hold it, and only when the device declares it (the AYN Thor's bottom panel). A session without one shows the gameplay overlay over the game on the main display (ADR 0105).
+_Avoid_: second screen, secondary display, bottom screen, free display
+
 **Shape owner**:
 The connected device whose screen determines a streamed session's display shape.
 The first connected viewer owns the shape. When it leaves, the longest-connected
