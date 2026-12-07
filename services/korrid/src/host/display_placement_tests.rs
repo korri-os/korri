@@ -68,6 +68,22 @@ fn without_a_companion_the_overlay_goes_over_the_game_on_main() {
     assert_eq!(overlay_display(&ds[..1]).unwrap().name, "DSI-2");
 }
 #[test]
+fn the_overlay_lies_over_the_game_only_without_a_companion() {
+    let with = displays();
+    let mut without = displays();
+    without[1].companion = false;
+    let game = choose(None, &runner(), &with).unwrap();
+    // ADR 0105: a declared companion takes the overlay off the game.
+    assert!(!over_game(true, &surface_rectangles(&with, Some(&game))));
+    assert!(over_game(true, &surface_rectangles(&without, Some(&game))));
+    assert!(over_game(
+        true,
+        &surface_rectangles(&with[..1], Some(&game))
+    ));
+    // A catalog placement never lies over a game.
+    assert!(!over_game(false, &surface_rectangles(&with, None)));
+}
+#[test]
 fn the_companion_is_asked_as_a_role_and_follows_the_swap() {
     let ds = displays();
     let active = r#"[{"name":"DSI-2","active":true},{"name":"DSI-1","active":true}]"#;

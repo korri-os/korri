@@ -1648,7 +1648,8 @@ impl HostSessionControl {
         };
         let windows =
             super::display_placement::surface_windows(request.panes.as_ref(), lower.as_deref());
-        let placed = |rectangles| super::display_placement::SurfacePlaced {
+        let placed = |rectangles: Vec<_>| super::display_placement::SurfacePlaced {
+            over_game: super::display_placement::over_game(request.overlay, &rectangles),
             rectangles,
             windows: windows.clone(),
         };
@@ -5711,15 +5712,17 @@ printf '[{{"success":true}}]'
             let (_, ownership, _) = control.status_with_recovered_overlay_intent();
             assert_eq!(ownership, Some(FocusOwnership::Excluded));
             let before_surface_rpc = fs::read_to_string(root.path().join("commands")).unwrap();
-            let rectangles = control
+            let placed = control
                 .surface_displays(super::super::display_placement::SurfaceDisplaysRequest {
                     panes: None,
                     check: false,
                     overlay: true,
                     launch_id: Some(prepared.launch_id.clone()),
                 })
-                .unwrap()
-                .rectangles;
+                .unwrap();
+            // ADR 0105: on the companion display, the overlay is not over the game.
+            assert!(!placed.over_game);
+            let rectangles = placed.rectangles;
             assert_eq!(rectangles.len(), 1);
             assert_eq!(rectangles[0].id, "DSI-1");
             assert_eq!(
@@ -8336,7 +8339,7 @@ printf '[{{"success":true}}]'
             // catalog from Open Korri) covers the game as well.
             for overlay in [true, false] {
                 compositor.commands.lock().unwrap().clear();
-                control
+                let placed = control
                     .surface_displays(super::super::display_placement::SurfaceDisplaysRequest {
                         panes: None,
                         check: false,
@@ -8345,6 +8348,9 @@ printf '[{{"success":true}}]'
                     })
                     .unwrap();
                 assert_eq!(*compositor.commands.lock().unwrap(), [fullscreen(2)]);
+                // ADR 0105: no companion display, so the overlay lies over
+                // the game; the catalog never does.
+                assert_eq!(placed.over_game, overlay);
             }
             // Another launch's overlay is not this one's to place.
             compositor.commands.lock().unwrap().clear();

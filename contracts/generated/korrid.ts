@@ -2578,6 +2578,16 @@ export interface SurfaceDisplay {
 	touch: boolean;
 }
 
+/**
+ * What a placement tells the surface root: the windows a package's panes
+ * get (absent for a package without panes), and whether the gameplay
+ * overlay's window lies over the game (ADR 0105).
+ */
+export interface SurfaceDisplaysPlaced {
+	windows?: import("./surface").SurfaceWindow[];
+	overGame: boolean;
+}
+
 export interface SurfaceDisplaysRequest {
 	/** The shown package's panes (ADR 0086); absent for a package with one. */
 	panes?: import("./surface").SurfacePackagePanes;
@@ -3086,9 +3096,8 @@ export type SurfaceAcceptedOutcome =
 	| { _tag: "Ok", payload: SurfaceAccepted }
 	| { _tag: "Err", payload: RpcFailure };
 
-/** The windows a package's panes get: absent for a package without panes. */
 export type SurfaceDisplaysOutcome =
-	| { _tag: "Ok", payload?: import("./surface").SurfaceWindow[] }
+	| { _tag: "Ok", payload: SurfaceDisplaysPlaced }
 	| { _tag: "Err", payload: RpcFailure };
 
 export type SurfaceModelOutcome =

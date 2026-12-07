@@ -675,6 +675,15 @@ pub struct SurfaceDisplaysRequest {
 pub struct SurfacePlaced {
     pub rectangles: Vec<SurfaceDisplay>,
     pub windows: Option<Vec<korri_surface_treaty::SurfaceWindow>>,
+    /// ADR 0105: the overlay's window lies over the game.
+    pub over_game: bool,
+}
+
+/// ADR 0105: an overlay lies over the game when it fell back to the main
+/// display, because the session has no companion display. A catalog
+/// placement never does.
+pub(crate) fn over_game(overlay: bool, rectangles: &[SurfaceDisplay]) -> bool {
+    overlay && rectangles.first().is_some_and(|d| d.main)
 }
 
 #[typeshare::typeshare]
@@ -689,12 +698,23 @@ pub struct SurfaceDisplay {
     pub touch: bool,
 }
 
-/// The windows a package's panes get: absent for a package without panes.
+/// What a placement tells the surface root: the windows a package's panes
+/// get (absent for a package without panes), and whether the gameplay
+/// overlay's window lies over the game (ADR 0105).
+#[typeshare::typeshare]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SurfaceDisplaysPlaced {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub windows: Option<Vec<korri_surface_treaty::SurfaceWindow>>,
+    pub over_game: bool,
+}
+
 #[typeshare::typeshare]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "_tag", content = "payload")]
 pub enum SurfaceDisplaysOutcome {
-    Ok(Option<Vec<korri_surface_treaty::SurfaceWindow>>),
+    Ok(SurfaceDisplaysPlaced),
     Err(crate::RpcFailure),
 }
 

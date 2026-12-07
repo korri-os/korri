@@ -58,7 +58,15 @@ async fn surface_windows_over_localhost_http() {
         assert!(response.status().is_success(), "{payload}");
         let reply: serde_json::Value = response.json().await.unwrap();
         assert_eq!(reply["outcome"]["_tag"], "Ok", "{payload}: {reply}");
-        assert_eq!(reply["outcome"]["payload"], windows, "{payload}: {reply}");
+        assert_eq!(
+            reply["outcome"]["payload"]["windows"], windows,
+            "{payload}: {reply}"
+        );
+        // ADR 0105: a catalog placement never lies over a game.
+        assert_eq!(
+            reply["outcome"]["payload"]["overGame"], false,
+            "{payload}: {reply}"
+        );
     }
     // The old wire is gone: a display scope is refused.
     let response = client

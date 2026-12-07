@@ -1876,7 +1876,7 @@ async fn a_second_declare_places_the_new_window_and_keeps_preferences() {
         )]
         .into()
     };
-    let window = |id: &str| json!({ "_tag": "Ok", "payload": [{ "panes": [id] }] });
+    let window = |id: &str| json!({ "_tag": "Ok", "payload": { "windows": [{ "panes": [id] }], "overGame": false } });
     let shown = |hub: &Arc<SurfaceHub>| {
         hub.model("velvet").unwrap().windows.map(|windows| {
             windows
@@ -3867,7 +3867,7 @@ async fn windows_follow_the_declared_panes() {
     let mut outcomes = idle_outcomes(1);
     outcomes.insert(
         "app.surface.displays".into(),
-        json!({ "_tag": "Ok", "payload": [{ "panes": ["stage"] }, { "panes": ["floor"] }] }),
+        json!({ "_tag": "Ok", "payload": { "windows": [{ "panes": ["stage"] }, { "panes": ["floor"] }], "overGame": false } }),
     );
     let (hub, _, _directory) = hub_with(outcomes);
     settled(&hub, "velvet").await;

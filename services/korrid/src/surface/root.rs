@@ -910,7 +910,9 @@ impl Root {
                     .korrid
                     .surface_displays(Some(panes.clone()), false, None, true)
                     .await;
-                let crate::host::display_placement::SurfaceDisplaysOutcome::Ok(windows) = outcome
+                let crate::host::display_placement::SurfaceDisplaysOutcome::Ok(
+                    crate::host::display_placement::SurfaceDisplaysPlaced { windows, .. },
+                ) = outcome
                 else {
                     continue;
                 };
@@ -964,10 +966,12 @@ impl Root {
                 .korrid
                 .surface_displays(key.0.clone(), key.1, key.2.clone(), false)
                 .await;
+            // `over_game` waits for the overlay model's setter (ADR 0105),
+            // which another branch adds; it is not used here yet.
             let windows = match outcome {
                 // Only a package with panes gets windows published.
-                crate::host::display_placement::SurfaceDisplaysOutcome::Ok(windows) => {
-                    windows.filter(|_| key.0.is_some())
+                crate::host::display_placement::SurfaceDisplaysOutcome::Ok(placed) => {
+                    placed.windows.filter(|_| key.0.is_some())
                 }
                 crate::host::display_placement::SurfaceDisplaysOutcome::Err(_) => {
                     this.displays

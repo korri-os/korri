@@ -6,7 +6,7 @@ use crate::surface::{placement::backoff, root::Root};
 const DISPLAYS: &str = "app.surface.displays";
 
 fn placed(id: &str) -> Value {
-    json!({ "_tag": "Ok", "payload": [{ "panes": [id] }] })
+    json!({ "_tag": "Ok", "payload": { "windows": [{ "panes": [id] }], "overGame": false } })
 }
 fn no_window() -> Value {
     json!({ "_tag": "Err", "payload": { "code": "SurfacePlacementFailed", "message": "no unique shell window" } })
@@ -110,8 +110,8 @@ async fn a_redeclaration_after_a_failed_switch_applies_its_displays() {
 #[tokio::test(start_paused = true)]
 async fn a_display_under_the_main_one_places_the_panes_again() {
     let (korrid, script) = scripted();
-    let one = json!({ "_tag": "Ok", "payload": [{ "panes": ["stage", "floor"] }] });
-    let two = json!({ "_tag": "Ok", "payload": [{ "panes": ["stage"] }, { "panes": ["floor"] }] });
+    let one = json!({ "_tag": "Ok", "payload": { "windows": [{ "panes": ["stage", "floor"] }], "overGame": false } });
+    let two = json!({ "_tag": "Ok", "payload": { "windows": [{ "panes": ["stage"] }, { "panes": ["floor"] }], "overGame": false } });
     push(&script, DISPLAYS, one.clone());
     push(&script, DISPLAYS, one.clone());
     push(&script, DISPLAYS, two.clone());
