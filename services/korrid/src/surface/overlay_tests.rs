@@ -512,3 +512,43 @@ async fn the_overlay_carries_its_game_its_place_and_the_paused_frame() {
 }
 
 use korri_surface_treaty::SurfacePresentation;
+
+/// ADR 0105, ADR 0106: the overlay's placement answers whether it left the
+/// overlay's window over the game, and the overlay carries that answer.
+#[tokio::test]
+async fn the_overlay_placement_says_whether_it_lies_over_the_game() {
+    let launch = "overlay-place-L1";
+    let mut outcomes = idle_outcomes(1);
+    let frozen = json!({ "launchId": launch, "gameId": "g00000", "title": "Game 00000", "phase": "frozen", "initialHandoff": "observed" });
+    outcomes.insert(
+        "app.session.status".into(),
+        json!({ "_tag": "Ok", "payload": { "active": frozen, "overlay": frozen } }),
+    );
+    outcomes.insert(
+        "app.session.controls".into(),
+        json!({ "_tag": "Ok", "payload": { "launchId": launch, "title": "Game 00000", "groups": [] } }),
+    );
+    // The companion display took the overlay: it does not lie over the game.
+    outcomes.insert(
+        "app.surface.displays".into(),
+        json!({ "_tag": "Ok", "payload": { "windows": null, "overGame": false } }),
+    );
+    let (hub, _, _directory) = hub_with(outcomes);
+    settled(&hub, "pico").await;
+    hub.declare("pico", HashMap::new(), None).unwrap();
+    home_intent(launch);
+    tokio::time::timeout(Duration::from_secs(4), async {
+        loop {
+            if let SurfacePresentation::GameplayOverlay(presentation) =
+                hub.model("pico").unwrap().presentation
+            {
+                if !presentation.over_game {
+                    return;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the overlay learns it has a display of its own");
+}
