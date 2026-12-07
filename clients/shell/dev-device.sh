@@ -386,8 +386,9 @@ if ((binary)); then
 
   step "check store paths on $device_ssh"
   missing=()
-  # shellcheck disable=SC2016
-  mapfile -t missing < <(on_device 'for p; do [[ -e $p ]] || echo "$p"; done' _ "${needs[@]}")
+  # ssh joins its arguments into one command line, so the paths go to bash -s.
+  # shellcheck disable=SC2016 # expands on the device
+  mapfile -t missing < <(on_device bash -s -- "${needs[@]}" <<<'for p; do [[ -e $p ]] || echo "$p"; done')
   echo "${#needs[@]} needed, ${#missing[@]} missing"
   if ((${#missing[@]})); then
     step "nix copy ${#missing[@]} missing closure(s) builder -> device"
