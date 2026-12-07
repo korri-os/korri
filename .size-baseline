@@ -50,7 +50,7 @@ services/korrid/src/surface/launchables/driver.rs 1769
 services/korrid/src/surface/launchables/state.rs 1705
 services/korrid/src/surface/launchables/state_tests.rs 1514
 services/korrid/src/surface/plugins.rs 1981
-services/korrid/src/surface/root.rs 2362
+services/korrid/src/surface/root.rs 2339
 services/korrid/src/surface/tests.rs 7245
 services/korrid/src/upstream_native.rs 1650
 services/korrid/src/upstreams.rs 5801
