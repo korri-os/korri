@@ -147,3 +147,10 @@ portrait and shown at 90, so its bottom panel is under the top only in the
 turned sizes. korrid also places a game's overlay on a free display only
 while Sway reports that output active; otherwise the overlay stays on the
 main display.
+
+## Amended 2026-12-07 — the overlay goes to the companion display
+
+ADR 0105 replaces the overlay's free-display rule above. A device may declare
+a companion display; korrid places the gameplay overlay there, filling it,
+whatever shows there. Without a companion display, the overlay goes over the
+game on the main display. A free display no longer takes it.
