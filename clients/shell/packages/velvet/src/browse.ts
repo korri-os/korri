@@ -403,6 +403,14 @@ export function homeExits(state: State, model: Model, peek = true): Record<strin
 export const SET_WINDOW = 60
 const SET_EDGE_ROWS = 3
 
+/**
+ * The games a set's window asks for in a plan: SET_WINDOW, or more where the set has so
+ * many columns that its two edges would meet in it. A window around the focused game then
+ * always stands it clear of both edges; with fewer, a wide short set (1920 x 460, 20
+ * columns: edges of 60 in a window of 60) asked for the same window again without end.
+ */
+export const setWindowCount = (plan: Plan): number => Math.max(SET_WINDOW, plan.columns * (2 * SET_EDGE_ROWS + 2))
+
 export function setQuery(set: SetState): CatalogQuery {
   return { text: "", order: set.order, ...(set.section === undefined ? {} : { section: set.section }), ...(set.systemId === undefined ? {} : { systemId: set.systemId }) }
 }
@@ -425,9 +433,9 @@ export function setGame(set: SetState, catalog: SurfaceCatalog, at: number): Gam
  * played game before it, so where the set begins), else for the end of the
  * recent order.
  */
-export function openSet(set: SetState): Request {
+export function openSet(set: SetState, plan: Plan): Request {
   const from = !set.fromEnd ? { _tag: "Start" as const } : set.gameId !== undefined ? { _tag: "Around" as const, gameId: set.gameId } : { _tag: "End" as const }
-  return { _tag: "MoveCatalog", query: setQuery(set), from, count: SET_WINDOW }
+  return { _tag: "MoveCatalog", query: setQuery(set), from, count: setWindowCount(plan) }
 }
 
 /**
@@ -487,7 +495,7 @@ export function settleSet(set: SetState, catalog: SurfaceCatalog, plan: Plan): {
   const nearStart = window.before !== undefined && at - start < edge && (start > low || !lowKnown)
   const nearEnd = window.after !== undefined && end - 1 - at < edge
   if (!next.moving && gameId !== undefined && (nearStart || nearEnd)) {
-    return { set: { ...next, moving: true }, request: { _tag: "MoveCatalog", query: setQuery(next), from: { _tag: "Around", gameId }, count: SET_WINDOW } }
+    return { set: { ...next, moving: true }, request: { _tag: "MoveCatalog", query: setQuery(next), from: { _tag: "Around", gameId }, count: setWindowCount(plan) } }
   }
   return { set: next }
 }

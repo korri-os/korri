@@ -190,7 +190,7 @@ export function perform(state: State, act: Act | undefined, model: Model, out: R
       return { ...state, sheet: act.installId === undefined ? { kind: act.sheet } : { kind: act.sheet, installId: act.installId }, panels }
     }
     case "set":
-      out.push(openSet(act.set))
+      out.push(openSet(act.set, setPlan({ ...state, set: act.set }, model)))
       // The set takes the window: a list's question that is out is asked again later.
       return { ...state, set: act.set, depth: 2, lists: state.lists.asked === undefined ? state.lists : { ...state.lists, asked: undefined } }
     case "sort": {
@@ -198,7 +198,7 @@ export function perform(state: State, act: Act | undefined, model: Model, out: R
       const { systemId: _was, gameId: _game, ...rest } = state.set
       const systemId = act.systemId === undefined ? state.set.systemId : act.systemId ?? undefined
       const next = { ...rest, order: act.order ?? state.set.order, ...(systemId === undefined ? {} : { systemId }), at: 0, first: 0, low: 0, moving: true, pill: state.set.pill }
-      out.push(openSet(next))
+      out.push(openSet(next, setPlan(state, model)))
       return { ...state, set: next }
     }
     case "detail":
@@ -539,7 +539,7 @@ function settle(state: State, model: Model, out: Request[], tick: boolean): Stat
   if (next.set !== undefined) {
     const settled = settleSet(next.set, model.catalog, setPlan(next, model))
     if (settled.request !== undefined) out.push(settled.request)
-    else if (tick && setWindow(next.set, model.catalog) === undefined && model.catalog._tag === "Ready") out.push(openSet(next.set))
+    else if (tick && setWindow(next.set, model.catalog) === undefined && model.catalog._tag === "Ready") out.push(openSet(next.set, setPlan(next, model)))
     if (settled.set !== next.set) next = { ...next, set: settled.set }
     // The games the home keeps are as the set's window has them now.
     if (model.catalog._tag === "Ready") {
