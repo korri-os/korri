@@ -1,12 +1,14 @@
 /**
  * Button hints: one quiet row along the foot of the Floor, each live action
- * as the controller's button and what it does ("A Play", "B Back", "Y More",
- * "☰ Menu"), as on a Switch or a Steam Deck.
+ * as the controller's button and what it does ("B Play", "A Back", "Y More",
+ * "☰ Menu" on the Thor), as on a Switch or a Steam Deck.
  *
- * PLACEHOLDER. Korri does not yet tell a surface which labels its controller
- * prints, so the labels here are fixed by whoever builds the list (the
- * preview states today). When Korri publishes the controller's labels, the
- * view looks each semantic button up there; `button` stays the key.
+ * A button acts by its position; its hint shows the label the pad prints
+ * there, which Korri publishes in `SurfaceModel.buttonLabels` (ADR 0105).
+ * Where Korri knows no label (no declared pad, a keyboard, touch), the cap
+ * draws the button's role glyph instead (`GLYPHS`), never a guessed letter.
+ * The actions are still fixed (`ACTIONS`): a PLACEHOLDER until each page says
+ * what its buttons do.
  *
  * How much of the row stands is a pure function of the room the pane gives
  * it (intrinsic-design rule 6): a short room drops the words from the tail,
@@ -17,7 +19,7 @@
  *
  * Every width is in font sizes of the row's type (`Tokens.screen.small`).
  */
-import type { SurfaceButton } from "../../../../../contracts/generated/surface"
+import type { SurfaceButton, SurfaceButtonLabels } from "../../../../../contracts/generated/surface"
 import { textWidth } from "./fit"
 import { plan } from "./plan"
 
@@ -36,11 +38,18 @@ export const HINT_INNER = 0.4
 export const HINT_GAP = 1.2
 
 /**
- * The labels Velvet draws as marks, because its faces have no glyph for them:
- * PlayStation's four, and the Menu button's three bars. Any other label is set
- * in Archivo bold.
+ * The role glyphs, for a button whose printed label Korri does not know (ADR
+ * 0105): a filled dot for confirm, a back arrow, three dots for options (more)
+ * and the Menu button's three bars.
  */
-export const SYMBOLS: readonly string[] = ["✕", "○", "△", "□", "☰"]
+export const GLYPHS = { confirm: "●", back: "←", options: "⋯", menu: "☰" } as const
+
+/**
+ * The labels Velvet draws as marks, because its faces have no glyph for them:
+ * PlayStation's four, and the role glyphs. Any other label is set in Archivo
+ * bold.
+ */
+export const SYMBOLS: readonly string[] = ["✕", "○", "△", "□", ...Object.values(GLYPHS)]
 
 /** One hint as whoever builds the list gives it. */
 export interface HintInput {
@@ -101,13 +110,18 @@ export function wordsIn(row: HintRow, room: number, size: number): readonly bool
   return row.hints.map(hint => hint.wordsW > 0 && hint.wordsFrom * at <= room)
 }
 
-/** The fixed labels of the placeholder (main.slint draws the same list): an Xbox pad's. */
-export const PLACEHOLDER: readonly HintInput[] = [
-  { button: "confirm", label: "A", action: "Play" },
-  { button: "back", label: "B", action: "Back" },
-  { button: "options", label: "Y", action: "More" },
-  { button: "menu", label: "\u2630", action: "Menu" },
+/** The buttons the row shows and what each does: fixed, a PLACEHOLDER (see the top). */
+export const ACTIONS: readonly { readonly button: keyof typeof GLYPHS; readonly action: string }[] = [
+  { button: "confirm", action: "Play" },
+  { button: "back", action: "Back" },
+  { button: "options", action: "More" },
+  { button: "menu", action: "Menu" },
 ]
+
+/** The row's hints with the labels Korri publishes, or the role glyph where it knows none. */
+export function hintsFor(labels: SurfaceButtonLabels | undefined): HintInput[] {
+  return ACTIONS.map(({ button, action }) => ({ button, label: labels?.[button] ?? GLYPHS[button], action }))
+}
 
 /** A line of facts is this many of its type sizes tall (ui/molecules/VelvetFacts.slint). */
 export const FACT_PITCH = 1.7
@@ -135,8 +149,8 @@ export function hintStrip(width: number, height: number): number {
  * What the hints take of the strip's line in a plan, with the gap before them, in px: the
  * detail's facts have the rest of the line and give way first (src/browse.ts).
  */
-export function hintsReserve(p: { readonly width: number; readonly padX: number; readonly small: number }): number {
-  const row = hintsOf(PLACEHOLDER)
+export function hintsReserve(p: { readonly width: number; readonly padX: number; readonly small: number }, labels?: SurfaceButtonLabels): number {
+  const row = hintsOf(hintsFor(labels))
   const room = p.width - 2 * p.padX
   const size = fitSize(row, room, p.small)
   const words = wordsIn(row, room, size)

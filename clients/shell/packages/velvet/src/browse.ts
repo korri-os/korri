@@ -825,7 +825,7 @@ export function detailView(asked: Pictures, state: State, model: Model, plan: Pl
   // The detail page's facts stand in the strip at the window's foot (`strip`), on one line
   // with the button hints (src/hints.ts): the hints' room first; the facts give way from
   // the end, then the badge with them.
-  const footW = plan.width - 2 * plan.padX - (strip ? hintsReserve(plan) : 0)
+  const footW = plan.width - 2 * plan.padX - (strip ? hintsReserve(plan, model.buttonLabels) : 0)
   const footLead = game.system === undefined ? 0 : plan.detailFact * (1.6 + textWidth(game.system, true))
   const footFits = !strip || footW >= footLead + plan.detailFact * 4
   // Cinema (owner, 2026-11-13): no card. The picture lights the stage when there is one; the

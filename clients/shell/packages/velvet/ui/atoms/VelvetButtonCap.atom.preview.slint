@@ -36,3 +36,15 @@ export component Plus inherits VelvetPreview {
 export component Word inherits VelvetPreview {
     VelvetButtonCap { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; label: "OPTIONS"; symbol: false; cap-w: 4.951; size: Tokens.screen.small * Tokens.unit * 2; }
 }
+
+export component ConfirmGlyph inherits VelvetPreview {
+    VelvetButtonCap { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; label: "●"; symbol: true; cap-w: 1.75; size: Tokens.screen.small * Tokens.unit * 2; }
+}
+
+export component BackGlyph inherits VelvetPreview {
+    VelvetButtonCap { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; label: "←"; symbol: true; cap-w: 1.75; size: Tokens.screen.small * Tokens.unit * 2; }
+}
+
+export component OptionsGlyph inherits VelvetPreview {
+    VelvetButtonCap { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; label: "⋯"; symbol: true; cap-w: 1.75; size: Tokens.screen.small * Tokens.unit * 2; }
+}

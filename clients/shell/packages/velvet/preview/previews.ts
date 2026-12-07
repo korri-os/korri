@@ -19,7 +19,7 @@ import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { PACKAGE, play, scenario } from "../test/korri"
 import { literal } from "./slint-literal"
-import { hintsOf, type HintInput } from "../src/hints"
+import { hintsFor, hintsOf, type HintInput } from "../src/hints"
 
 const LAYERS = { atoms: "atom", molecules: "molecule", organisms: "organism", pages: "page" } as const
 type Layer = keyof typeof LAYERS
@@ -283,14 +283,17 @@ const one = (component: string, props: string) => `${component} { ${props} }`
 }
 
 // ---- Button hints ----
-// A placeholder (src/hints.ts): Korri does not yet say which labels the controller prints,
-// so each state fixes a controller's. Data from the logic's widths, not from a scenario.
+// Each state is a pad's printed labels as Korri publishes them (ADR 0105), by position:
+// confirm the bottom face button, back the right one, options the left one. Data from the
+// logic's widths, not from a scenario.
 {
   const sets: Record<string, HintInput[]> = {
-    Xbox: [{ button: "confirm", label: "A", action: "Play" }, { button: "back", label: "B", action: "Back" }, { button: "options", label: "Y", action: "More" }, { button: "menu", label: "☰", action: "Menu" }],
-    PlayStation: [{ button: "confirm", label: "✕", action: "Play" }, { button: "back", label: "○", action: "Back" }, { button: "options", label: "△", action: "More" }],
-    // Confirm on the right face button (A), Back on the bottom one (B), More on the top one (X).
-    Nintendo: [{ button: "confirm", label: "A", action: "Play" }, { button: "back", label: "B", action: "Back" }, { button: "options", label: "X", action: "More" }, { button: "menu", label: "+", action: "Menu" }],
+    // The AYN Thor's Switch-style print: B bottom, A right, Y left; Start carries no letter.
+    Thor: hintsFor({ confirm: "B", back: "A", options: "Y" }),
+    Xbox: hintsFor({ confirm: "A", back: "B", options: "X" }),
+    // No label known (no declared pad, a keyboard, touch): the role glyphs.
+    Glyphs: hintsFor(undefined),
+    PlayStation: [{ button: "confirm", label: "✕", action: "Play" }, { button: "back", label: "○", action: "Back" }, { button: "options", label: "□", action: "More" }],
     TwoActions: [{ button: "confirm", label: "A", action: "Open" }, { button: "back", label: "B", action: "Back" }],
     // The longest real words Velvet has for an action, and every button a hint can name.
     Longest: [{ button: "confirm", label: "✕", action: "Install and play" }, { button: "back", label: "○", action: "Back" }, { button: "options", label: "△", action: "Sort and filter" }, { button: "menu", label: "OPTIONS", action: "Menu" }, { button: "system", label: "PS", action: "Home" }],
@@ -312,6 +315,7 @@ const one = (component: string, props: string) => `${component} { ${props} }`
   add("molecules", "VelvetHint", [
     { name: "Letter", body: one("VelvetHint", `${middle} hint: ${lit("molecules")(firstOf(sets.Xbox!))};`) },
     { name: "Symbol", body: one("VelvetHint", `${middle} hint: ${lit("molecules")(firstOf(sets.PlayStation!))};`) },
+    { name: "Glyph", body: one("VelvetHint", `${middle} hint: ${lit("molecules")(firstOf(sets.Glyphs!))};`) },
     { name: "CapAlone", body: one("VelvetHint", `${middle} hint: ${lit("molecules")(firstOf(sets.Xbox!))}; words: false;`) },
     { name: "Longest", body: one("VelvetHint", `${middle} hint: ${lit("molecules")(firstOf(sets.Longest!))};`) },
   ])
@@ -319,7 +323,7 @@ const one = (component: string, props: string) => `${component} { ${props} }`
     const hint = hintsOf([{ button, label, action: "" }]).hints[0]!
     return { name, body: one("VelvetButtonCap", `${middle} label: ${lit("atoms")(label)}; symbol: ${hint.symbol}; cap-w: ${lit("atoms")(hint.capW)}; size: Tokens.screen.small * ${U} * 2;`) }
   }
-  add("atoms", "VelvetButtonCap", [cap("Letter", "A"), cap("Cross", "✕"), cap("Circle", "○"), cap("Triangle", "△"), cap("Square", "□"), cap("Menu", "☰", "menu"), cap("Plus", "+", "menu"), cap("Word", "OPTIONS", "menu")])
+  add("atoms", "VelvetButtonCap", [cap("Letter", "A"), cap("Cross", "✕"), cap("Circle", "○"), cap("Triangle", "△"), cap("Square", "□"), cap("Menu", "☰", "menu"), cap("Plus", "+", "menu"), cap("Word", "OPTIONS", "menu"), cap("ConfirmGlyph", "●"), cap("BackGlyph", "←", "back"), cap("OptionsGlyph", "⋯", "options")])
 }
 
 // Old previews go first, so a component that left takes its preview with it.

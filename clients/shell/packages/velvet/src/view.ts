@@ -28,6 +28,7 @@ import { cinemaOf, plan, type Plan } from "./plan"
 import type { PageSize, PanelSpec, RowSpec, State } from "./types"
 import { emptyAt, emptyButtons, houseMenu, panelFocus, panelStacks, split, takesFocus, topLayer } from "./update"
 import { caps } from "./phrases"
+import { hintsFor, hintsOf } from "./hints"
 
 interface RowView {
   readonly kind: string
@@ -410,6 +411,7 @@ function whole(state: State, model: Model, size: Size, part: Part) {
   const list = page === "list" && panel !== undefined ? pageView(asked, panel, state, p, live) : undefined
   const keyboard = part.layersOff === true ? { keyboard: NO_KEYBOARD, keys: [] } : keyboardView(state, top === "keyboard")
   const sideOnly = part.sideOnly === true
+  const hintRow = hintsOf(hintsFor(model.buttonLabels))
   const drawn = {
     screen: screenOf(p),
     still: state.still,
@@ -418,8 +420,11 @@ function whole(state: State, model: Model, size: Size, part: Part) {
     // in the other window draws its page, inert (`elsewhere`), under no layer of its own.
     layer: part.elsewhere === true || (part.layersOff === true && top !== "curtain") ? "screen" : top,
     elsewhere: part.elsewhere === true,
-    // Button hints (a placeholder, src/hints.ts) follow the focus: the window that holds it.
+    // Button hints (src/hints.ts) follow the focus: the window that holds it. Each shows the
+    // label the pad prints there (ADR 0105), else the button's role glyph.
     hintsShown: part.elsewhere !== true && part.unfocused !== true && size.noHints !== true,
+    hints: hintRow.hints,
+    hintsLeastW: hintRow.leastW,
     page,
     stage,
     // The clock, the network and the battery, top right (ADR 0094). One window holds them: with

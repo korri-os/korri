@@ -418,8 +418,8 @@ export struct Cluster {
 }
 
 // A button hint (src/hints.ts): the semantic button, the label the controller
-// prints on it, and what it does here. A placeholder: the labels are fixed
-// until Korri says which labels the controller has. Widths in font sizes.
+// prints on it (ADR 0105; else its role glyph), and what it does here. Widths
+// in font sizes.
 export struct Hint {
     // "confirm", "back", "options", "menu", "system": never a key code.
     button: string,

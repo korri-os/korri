@@ -5,16 +5,20 @@ import { Tokens } from "../tokens.slint";
 import { VelvetPreview } from "../preview-frame.slint";
 import { VelvetHints } from "VelvetHints.slint";
 
+export component Thor inherits VelvetPreview {
+    VelvetHints { x: parent.width - Tokens.screen.pad-x * Tokens.unit - self.width; y: parent.height - self.height - Tokens.screen.pad-y * Tokens.unit * 0.7; hints: [{ button: "confirm", label: "B", action: "Play", cap-w: 1.75, words-w: 1.81, words-from: 13.56 }, { button: "back", label: "A", action: "Back", cap-w: 1.75, words-w: 2.129, words-from: 16.089 }, { button: "options", label: "Y", action: "More", cap-w: 1.75, words-w: 2.158, words-from: 18.647 }, { button: "menu", label: "☰", action: "Menu", wide: true, symbol: true, cap-w: 2.5, words-w: 2.36, words-from: 21.406 }]; least-w: 11.35; room: parent.width - 2 * Tokens.screen.pad-x * Tokens.unit; }
+}
+
 export component Xbox inherits VelvetPreview {
-    VelvetHints { x: parent.width - Tokens.screen.pad-x * Tokens.unit - self.width; y: parent.height - self.height - Tokens.screen.pad-y * Tokens.unit * 0.7; hints: [{ button: "confirm", label: "A", action: "Play", cap-w: 1.75, words-w: 1.81, words-from: 13.56 }, { button: "back", label: "B", action: "Back", cap-w: 1.75, words-w: 2.129, words-from: 16.089 }, { button: "options", label: "Y", action: "More", cap-w: 1.75, words-w: 2.158, words-from: 18.647 }, { button: "menu", label: "☰", action: "Menu", wide: true, symbol: true, cap-w: 2.5, words-w: 2.36, words-from: 21.406 }]; least-w: 11.35; room: parent.width - 2 * Tokens.screen.pad-x * Tokens.unit; }
+    VelvetHints { x: parent.width - Tokens.screen.pad-x * Tokens.unit - self.width; y: parent.height - self.height - Tokens.screen.pad-y * Tokens.unit * 0.7; hints: [{ button: "confirm", label: "A", action: "Play", cap-w: 1.75, words-w: 1.81, words-from: 13.56 }, { button: "back", label: "B", action: "Back", cap-w: 1.75, words-w: 2.129, words-from: 16.089 }, { button: "options", label: "X", action: "More", cap-w: 1.75, words-w: 2.158, words-from: 18.647 }, { button: "menu", label: "☰", action: "Menu", wide: true, symbol: true, cap-w: 2.5, words-w: 2.36, words-from: 21.406 }]; least-w: 11.35; room: parent.width - 2 * Tokens.screen.pad-x * Tokens.unit; }
+}
+
+export component Glyphs inherits VelvetPreview {
+    VelvetHints { x: parent.width - Tokens.screen.pad-x * Tokens.unit - self.width; y: parent.height - self.height - Tokens.screen.pad-y * Tokens.unit * 0.7; hints: [{ button: "confirm", label: "●", action: "Play", symbol: true, cap-w: 1.75, words-w: 1.81, words-from: 13.56 }, { button: "back", label: "←", action: "Back", symbol: true, cap-w: 1.75, words-w: 2.129, words-from: 16.089 }, { button: "options", label: "⋯", action: "More", symbol: true, cap-w: 1.75, words-w: 2.158, words-from: 18.647 }, { button: "menu", label: "☰", action: "Menu", wide: true, symbol: true, cap-w: 2.5, words-w: 2.36, words-from: 21.406 }]; least-w: 11.35; room: parent.width - 2 * Tokens.screen.pad-x * Tokens.unit; }
 }
 
 export component PlayStation inherits VelvetPreview {
-    VelvetHints { x: parent.width - Tokens.screen.pad-x * Tokens.unit - self.width; y: parent.height - self.height - Tokens.screen.pad-y * Tokens.unit * 0.7; hints: [{ button: "confirm", label: "✕", action: "Play", symbol: true, cap-w: 1.75, words-w: 1.81, words-from: 9.86 }, { button: "back", label: "○", action: "Back", symbol: true, cap-w: 1.75, words-w: 2.129, words-from: 12.389 }, { button: "options", label: "△", action: "More", symbol: true, cap-w: 1.75, words-w: 2.158, words-from: 14.947 }]; least-w: 7.65; room: parent.width - 2 * Tokens.screen.pad-x * Tokens.unit; }
-}
-
-export component Nintendo inherits VelvetPreview {
-    VelvetHints { x: parent.width - Tokens.screen.pad-x * Tokens.unit - self.width; y: parent.height - self.height - Tokens.screen.pad-y * Tokens.unit * 0.7; hints: [{ button: "confirm", label: "A", action: "Play", cap-w: 1.75, words-w: 1.81, words-from: 13.56 }, { button: "back", label: "B", action: "Back", cap-w: 1.75, words-w: 2.129, words-from: 16.089 }, { button: "options", label: "X", action: "More", cap-w: 1.75, words-w: 2.158, words-from: 18.647 }, { button: "menu", label: "+", action: "Menu", wide: true, cap-w: 2.5, words-w: 2.36, words-from: 21.406 }]; least-w: 11.35; room: parent.width - 2 * Tokens.screen.pad-x * Tokens.unit; }
+    VelvetHints { x: parent.width - Tokens.screen.pad-x * Tokens.unit - self.width; y: parent.height - self.height - Tokens.screen.pad-y * Tokens.unit * 0.7; hints: [{ button: "confirm", label: "✕", action: "Play", symbol: true, cap-w: 1.75, words-w: 1.81, words-from: 9.86 }, { button: "back", label: "○", action: "Back", symbol: true, cap-w: 1.75, words-w: 2.129, words-from: 12.389 }, { button: "options", label: "□", action: "More", symbol: true, cap-w: 1.75, words-w: 2.158, words-from: 14.947 }]; least-w: 7.65; room: parent.width - 2 * Tokens.screen.pad-x * Tokens.unit; }
 }
 
 export component TwoActions inherits VelvetPreview {
@@ -26,7 +30,7 @@ export component Longest inherits VelvetPreview {
 }
 
 export component ShortRoom inherits VelvetPreview {
-    VelvetHints { x: parent.width - Tokens.screen.pad-x * Tokens.unit - self.width; y: parent.height - self.height - Tokens.screen.pad-y * Tokens.unit * 0.7; hints: [{ button: "confirm", label: "A", action: "Play", cap-w: 1.75, words-w: 1.81, words-from: 13.56 }, { button: "back", label: "B", action: "Back", cap-w: 1.75, words-w: 2.129, words-from: 16.089 }, { button: "options", label: "Y", action: "More", cap-w: 1.75, words-w: 2.158, words-from: 18.647 }, { button: "menu", label: "☰", action: "Menu", wide: true, symbol: true, cap-w: 2.5, words-w: 2.36, words-from: 21.406 }]; least-w: 11.35; room: Tokens.screen.small * Tokens.unit * 17.37; }
+    VelvetHints { x: parent.width - Tokens.screen.pad-x * Tokens.unit - self.width; y: parent.height - self.height - Tokens.screen.pad-y * Tokens.unit * 0.7; hints: [{ button: "confirm", label: "A", action: "Play", cap-w: 1.75, words-w: 1.81, words-from: 13.56 }, { button: "back", label: "B", action: "Back", cap-w: 1.75, words-w: 2.129, words-from: 16.089 }, { button: "options", label: "X", action: "More", cap-w: 1.75, words-w: 2.158, words-from: 18.647 }, { button: "menu", label: "☰", action: "Menu", wide: true, symbol: true, cap-w: 2.5, words-w: 2.36, words-from: 21.406 }]; least-w: 11.35; room: Tokens.screen.small * Tokens.unit * 17.37; }
 }
 
 export component TinyRoom inherits VelvetPreview {

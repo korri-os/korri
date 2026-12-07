@@ -13,6 +13,10 @@ export component Symbol inherits VelvetPreview {
     VelvetHint { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; hint: { button: "confirm", label: "✕", action: "Play", symbol: true, cap-w: 1.75, words-w: 1.81, words-from: 9.86 }; }
 }
 
+export component Glyph inherits VelvetPreview {
+    VelvetHint { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; hint: { button: "confirm", label: "●", action: "Play", symbol: true, cap-w: 1.75, words-w: 1.81, words-from: 13.56 }; }
+}
+
 export component CapAlone inherits VelvetPreview {
     VelvetHint { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; hint: { button: "confirm", label: "A", action: "Play", cap-w: 1.75, words-w: 1.81, words-from: 13.56 }; words: false; }
 }
