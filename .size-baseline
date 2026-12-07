@@ -2,7 +2,7 @@
 # Written by `nix run .#size-check -- --update`; counts only go down.
 clients/android-app/proof/play.py 2421
 clients/android-app/src/viewer.rs 2020
-clients/cli/tests/play_library.rs 2075
+clients/cli/tests/play_library.rs 2048
 clients/cli/tests/settings_process.rs 1739
 clients/shell/packages/velvet/src/browse.ts 853
 clients/shell/src/shell.rs 1787

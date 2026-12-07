@@ -261,18 +261,7 @@ fn play_library_folder_remove_only_unregisters_and_preserves_files() {
 fn play_library_ambiguous_titles_piped_list_exact_choices() {
     let server = Server::start(vec![RpcResponse::LocalGamesList(
         LocalGamesListOutcome::Ok(LocalGames {
-            games: ["a", "b"]
-                .map(|id| launcher::LocalGame {
-                    id: id.into(),
-                    title: "Same".into(),
-                    system: "sys".into(),
-                    system_id: Some("sys".into()),
-                    identity: None,
-                    cover_asset_id: None,
-                    media: None,
-                    play_stats: None,
-                })
-                .to_vec(),
+            games: ["a", "b"].map(|id| local_game(id, "Same")).to_vec(),
             failures: None,
             unrouted: None,
         }),
@@ -285,18 +274,24 @@ fn play_library_ambiguous_titles_piped_list_exact_choices() {
     assert!(error.message.contains("Same (b)"));
 }
 
+/// A local game in system "sys" with nothing else known.
+fn local_game(id: &str, title: &str) -> launcher::LocalGame {
+    launcher::LocalGame {
+        id: id.into(),
+        title: title.into(),
+        system: "sys".into(),
+        system_id: Some("sys".into()),
+        identity: None,
+        release_identity: None,
+        cover_asset_id: None,
+        media: None,
+        play_stats: None,
+    }
+}
+
 fn games() -> RpcResponse {
     RpcResponse::LocalGamesList(LocalGamesListOutcome::Ok(LocalGames {
-        games: vec![launcher::LocalGame {
-            id: "game".into(),
-            title: "A Game".into(),
-            system: "sys".into(),
-            system_id: Some("sys".into()),
-            identity: None,
-            cover_asset_id: None,
-            media: None,
-            play_stats: None,
-        }],
+        games: vec![local_game("game", "A Game")],
         failures: None,
         unrouted: None,
     }))
@@ -1075,18 +1070,7 @@ fn play_library_release_and_profile_changes_use_games_revision() {
 fn play_library_terminal_picker_requires_an_exact_game_id() {
     let server = Server::start(vec![
         RpcResponse::LocalGamesList(LocalGamesListOutcome::Ok(LocalGames {
-            games: ["a", "b"]
-                .map(|id| launcher::LocalGame {
-                    id: id.into(),
-                    title: "Same".into(),
-                    system: "sys".into(),
-                    system_id: Some("sys".into()),
-                    identity: None,
-                    cover_asset_id: None,
-                    media: None,
-                    play_stats: None,
-                })
-                .to_vec(),
+            games: ["a", "b"].map(|id| local_game(id, "Same")).to_vec(),
             failures: None,
             unrouted: None,
         })),
@@ -1137,18 +1121,7 @@ fn play_library_terminal_picker_numbers_filters_and_cancel_never_guess() {
     ] {
         let mut responses = vec![RpcResponse::LocalGamesList(LocalGamesListOutcome::Ok(
             LocalGames {
-                games: ids
-                    .map(|id| launcher::LocalGame {
-                        id: id.into(),
-                        title: "Same".into(),
-                        system: "sys".into(),
-                        system_id: Some("sys".into()),
-                        identity: None,
-                        cover_asset_id: None,
-                        media: None,
-                        play_stats: None,
-                    })
-                    .to_vec(),
+                games: ids.map(|id| local_game(id, "Same")).to_vec(),
                 failures: None,
                 unrouted: None,
             },
