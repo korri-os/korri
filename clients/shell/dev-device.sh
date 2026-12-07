@@ -280,7 +280,7 @@ if ((binary && cross)); then
     --filter=':- .gitignore' \
     --exclude='.git' --exclude='/.cache/' --exclude='target/' \
     ./ "$builder_ssh:korri-cross/"
-  step "build korri-shell (profile dev-device) on $builder_ssh (cross)"
+  step "build korri-shell (dev-device) on $builder_ssh, cross"
   on_builder bash -s <<'BUILDER' | tee "$build_log"
 set -euo pipefail
 root="$HOME/korri-cross"

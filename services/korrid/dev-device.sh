@@ -189,7 +189,7 @@ rsync -a --delete --info=stats0 \
   --exclude='.git' --exclude='/.cache/' --exclude='target/' \
   ./ "$builder_ssh:$remote_root/"
 
-step "build korrid (profile dev-device) on $builder_ssh$( ((cross)) && echo ' (cross)')"
+step "build korrid (dev-device) on $builder_ssh$( ((cross)) && echo ", cross")"
 on_builder bash -s -- "$remote_root" "$cross" <<'BUILDER' | tee "$build_log"
 set -euo pipefail
 root="$HOME/$1" cross=$2
