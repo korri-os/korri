@@ -169,3 +169,14 @@ describe("Sort and filter as an aside", () => {
     expect(stage(run).sheet.shown).toBe(false)
   })
 })
+
+describe("an install entry as an aside", () => {
+  test("its head is the entry's name, and no row repeats it; the row that opened it keeps a half mark", () => {
+    const run = play(scenario("installs-sheet"), 1280, 720)
+    expect(run.view.sheet.title).toBe("mGBA core")
+    expect((run.view.sheetRows as any[]).some(row => row.label === "mGBA core")).toBe(false)
+    const held = (run.view.listRows as any[]).filter(row => row.held)
+    expect(held.length).toBe(1)
+    expect(held[0].label).toBe("mGBA core")
+  })
+})

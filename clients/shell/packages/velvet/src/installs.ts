@@ -205,8 +205,8 @@ export function installSheet(id: string | undefined, model: Model): PanelSpec {
     // The way out says what it keeps: "Cancel" beside "Cancel install" would read as either.
     press: { t: "ask", ask: { title: label, lines: [install.title, line], buttons: [{ label: "Keep it", act: NONE }, { label, danger: true, act: seq(send({ _tag: "CancelInstall", installId: install.id }), CLOSE) }] } },
   })
-  // The sheet draws no title of its own: its first row names the install, so it is never a list of verbs about nothing.
-  const rows: RowSpec[] = [{ id: "i:title", kind: "head", label: install.title }]
+  // The aside's head names the install (src/aside.ts), so it is never a list of verbs about nothing.
+  const rows: RowSpec[] = []
   const state = install.state
   switch (state._tag) {
     case "Installing":

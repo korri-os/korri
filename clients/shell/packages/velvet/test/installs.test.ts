@@ -173,7 +173,7 @@ describe("an install that yields to play (#556)", () => {
   })
   test("its sheet and the menu say it is paused", () => {
     const sheet = play(scenario("installs-paused-sheet"))
-    expect(sheet.view.sheetRows[1].label).toBe(`Installing: 3.1 GB of 8.4 GB. ${yielded("paused", "sourcesBusy")}`)
+    expect(sheet.view.sheetRows[0].label).toBe(`Installing: 3.1 GB of 8.4 GB. ${yielded("paused", "sourcesBusy")}`)
     const menu = new Play(model("installs-paused"))
     menu.press("menu")
     expect((menu.view.sheetRows as any[]).find(row => row.label === "Installs").value).toBe("Paused, 36%")
@@ -250,7 +250,8 @@ describe("the list of installs", () => {
   test("one that waits: Install next, Move up, Move down; the sheet stays for the next press", () => {
     const run = play(scenario("installs-sheet"))
     expect(run.view.sheet.title).toBe("mGBA core")
-    expect(run.view.sheetRows[0]).toMatchObject({ kind: "head", label: "mGBA core" })
+    // The aside's head names it; no row says the name again.
+    expect((run.view.sheetRows as any[]).map(row => row.label)).not.toContain("mGBA core")
     expect(own(run.press("confirm"))).toEqual([{ _tag: "MoveInstall", installId: "artifact:@korri:mgba/core", index: 0 }])
     expect(run.view.sheet.shown).toBe(true)
     expect(own(run.press("down", "confirm"))).toEqual([{ _tag: "MoveInstall", installId: "artifact:@korri:mgba/core", index: 1 }])
@@ -279,7 +280,8 @@ describe("the list of installs", () => {
     const running = play(scenario("installs-sheet-running"))
     expect((running.view.sheetRows as any[]).filter(row => row.focusId !== "").map(row => row.label)).toEqual(["Cancel install"])
     const failed = play(scenario("installs-sheet-failed"))
-    expect((failed.view.sheetRows as any[]).map(row => row.label)).toEqual(["Antidisestablishmentarianism", expect.stringContaining("stopped answering"), "Try again", "Throw away"])
+    expect((failed.view.sheetRows as any[]).map(row => row.label)).toEqual([expect.stringContaining("stopped answering"), "Try again", "Throw away"])
+    expect(failed.view.sheet.title).toBe("Antidisestablishmentarianism")
     expect(own(failed.press("confirm"))).toEqual([{ _tag: "InstallGame", gameId: "antidisestablishmentarianism", play: false }])
     const away = play(scenario("installs-sheet-failed"))
     away.press("down", "confirm", "right")
