@@ -1,4 +1,5 @@
 use korri_inputd::input_seat::*;
+use korri_inputd::seat_rumble::RumbleEffect;
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Default)]
@@ -10,8 +11,13 @@ struct Record {
     states: Vec<(u8, GamepadState)>,
     fail_create: Option<u8>,
     fail_write: bool,
+    /// Requests a game makes on the seat devices, as the kernel delivers them.
+    force_feedback: Vec<ForceFeedback>,
 }
 impl RecordingSeatBackend {
+    fn game(&self, requests: impl IntoIterator<Item = ForceFeedback>) {
+        self.0.lock().unwrap().force_feedback.extend(requests);
+    }
     fn state(&self, slot: u8) -> GamepadState {
         self.0
             .lock()
@@ -46,6 +52,10 @@ impl SeatBackend for RecordingSeatBackend {
     }
     fn destroy(&mut self, slot: u8) -> Result<(), String> {
         self.0.lock().unwrap().destroyed.push(slot);
+        Ok(())
+    }
+    fn take_force_feedback(&mut self, requests: &mut Vec<ForceFeedback>) -> Result<(), String> {
+        requests.append(&mut self.0.lock().unwrap().force_feedback);
         Ok(())
     }
 }
@@ -1178,5 +1188,142 @@ fn a_receiver_stall_restarts_source_silence_instead_of_expiring_sources() {
             .expire_stale(2 * STALE_SOURCE_TIMEOUT_MS + 1_850)
             .unwrap(),
         1
+    );
+}
+
+fn upload(slot: u8, strong: u16, weak: u16, length_ms: u16) -> ForceFeedback {
+    ForceFeedback::Upload {
+        slot,
+        id: 0,
+        effect: RumbleEffect {
+            strong_magnitude: strong,
+            weak_magnitude: weak,
+            length_ms,
+            delay_ms: 0,
+        },
+    }
+}
+fn play(slot: u8, count: i32) -> ForceFeedback {
+    ForceFeedback::Play { slot, id: 0, count }
+}
+fn rumble_at(runtime: &mut Runtime, now_ms: u64) -> Vec<PhysicalRumble> {
+    runtime.service_force_feedback(now_ms).unwrap();
+    let reply = runtime.coordinate(SeatRequest::Poll, now_ms);
+    assert_eq!(reply.failure, None);
+    reply.rumble
+}
+fn physical_rumble(device_id: &str, strong: u16, weak: u16) -> PhysicalRumble {
+    PhysicalRumble {
+        device_id: device_id.into(),
+        strong_magnitude: strong,
+        weak_magnitude: weak,
+    }
+}
+
+#[test]
+fn game_rumble_reaches_only_the_physical_source_that_holds_the_seat() {
+    let (mut runtime, backend) = runtime(2);
+    assert_eq!(connect(&mut runtime, "pad-a"), Some(1));
+    assert_eq!(connect(&mut runtime, "pad-b"), Some(2));
+    assert!(rumble_at(&mut runtime, 100).is_empty());
+    backend.game([upload(1, 0x8000, 0x4000, 0), play(1, 1)]);
+    assert_eq!(
+        rumble_at(&mut runtime, 110),
+        vec![physical_rumble("pad-a", 0x8000, 0x4000)]
+    );
+    assert_eq!(
+        rumble_at(&mut runtime, 60_000),
+        vec![physical_rumble("pad-a", 0x8000, 0x4000)],
+        "length 0 plays until the game stops it"
+    );
+    backend.game([play(1, 0)]);
+    assert!(rumble_at(&mut runtime, 60_010).is_empty());
+}
+
+#[test]
+fn a_timed_effect_ends_without_a_stop_from_the_game() {
+    let (mut runtime, backend) = runtime(1);
+    connect(&mut runtime, "pad-a");
+    backend.game([upload(1, 0xffff, 0, 200), play(1, 1)]);
+    runtime.service_force_feedback(1_000).unwrap();
+    assert_eq!(
+        runtime.coordinate(SeatRequest::Poll, 1_199).rumble,
+        vec![physical_rumble("pad-a", 0xffff, 0)]
+    );
+    assert!(runtime
+        .coordinate(SeatRequest::Poll, 1_200)
+        .rumble
+        .is_empty());
+}
+
+#[test]
+fn a_new_seat_owner_never_receives_the_previous_owners_rumble() {
+    let (mut runtime, backend) = runtime(1);
+    connect(&mut runtime, "pad-a");
+    backend.game([upload(1, 0xffff, 0xffff, 0), play(1, 1)]);
+    assert_eq!(rumble_at(&mut runtime, 10).len(), 1);
+    ok(
+        &mut runtime,
+        SeatRequest::PhysicalDisconnected {
+            device_id: "pad-a".into(),
+        },
+    );
+    assert_eq!(connect(&mut runtime, "pad-b"), Some(1));
+    assert!(
+        rumble_at(&mut runtime, 20).is_empty(),
+        "the owner change stopped the effect the game left playing"
+    );
+    backend.game([play(1, 1)]);
+    assert_eq!(
+        rumble_at(&mut runtime, 30),
+        vec![physical_rumble("pad-b", 0xffff, 0xffff)],
+        "the upload survives, so the game can play it for the new owner"
+    );
+}
+
+#[test]
+fn session_end_stops_every_effect_and_restores_full_gain() {
+    let (mut runtime, backend) = runtime(1);
+    begin(&mut runtime);
+    connect(&mut runtime, "pad-a");
+    backend.game([
+        upload(1, 0xffff, 0x8000, 0),
+        ForceFeedback::Gain {
+            slot: 1,
+            gain: 0x8000,
+        },
+        play(1, 1),
+    ]);
+    assert_eq!(
+        rumble_at(&mut runtime, 10),
+        vec![physical_rumble("pad-a", 0x8000, 0x4000)]
+    );
+    let reply = ok(
+        &mut runtime,
+        SeatRequest::EndSession {
+            launch_id: LAUNCH.into(),
+        },
+    );
+    assert!(reply.rumble.is_empty(), "the ended game rumbles no more");
+    backend.game([play(1, 1)]);
+    assert_eq!(
+        rumble_at(&mut runtime, 20),
+        vec![physical_rumble("pad-a", 0xffff, 0x8000)],
+        "the next game starts at full gain"
+    );
+}
+
+#[test]
+fn a_seat_held_by_a_streamed_controller_carries_no_rumble() {
+    let (mut runtime, backend) = runtime(1);
+    begin(&mut runtime);
+    assert_eq!(
+        remote(&mut runtime, 0, GamepadState::neutral()),
+        MirrorOutcome::Accepted { slot: 1 }
+    );
+    backend.game([upload(1, 0xffff, 0, 0), play(1, 1)]);
+    assert!(
+        rumble_at(&mut runtime, 10).is_empty(),
+        "a streamed controller has no physical motor on this device"
     );
 }

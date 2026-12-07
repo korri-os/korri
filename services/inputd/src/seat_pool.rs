@@ -13,7 +13,9 @@
 //! A successful backend write must establish the requested full state, even after
 //! a prior partial failure. This engine cannot repair a backend's stale diff cache.
 
-use crate::input_seat::{validate_launch_id, GamepadState, SeatBackend, SeatSpec, MAX_SEATS};
+use crate::input_seat::{
+    validate_launch_id, ForceFeedback, GamepadState, SeatBackend, SeatSpec, MAX_SEATS,
+};
 use std::{num::NonZeroU8, path::PathBuf};
 
 /// Grounded in the current boot-time seat count, not a configuration schema.
@@ -226,6 +228,36 @@ impl<K: Eq, B: SeatBackend> SeatPool<K, B> {
 
     pub fn slot(&self, source: &K) -> Option<u8> {
         self.index(source).map(|index| self.seats[index].slot)
+    }
+
+    /// Every seat with the source connected to it. A free seat and a
+    /// disconnected reservation have none.
+    pub fn connected_sources(&self) -> impl Iterator<Item = (u8, Option<&K>)> {
+        self.seats.iter().map(|seat| {
+            (
+                seat.slot,
+                seat.binding
+                    .as_ref()
+                    .filter(|binding| binding.connected)
+                    .map(|binding| &binding.source),
+            )
+        })
+    }
+
+    /// Force feedback is the games' output to the seats; it never changes
+    /// seat state, so the pool only passes it through.
+    pub fn force_feedback_fds(&self) -> Vec<std::os::fd::RawFd> {
+        self.backend
+            .as_ref()
+            .expect("live pool owns backend")
+            .force_feedback_fds()
+    }
+
+    pub fn take_force_feedback(&mut self, requests: &mut Vec<ForceFeedback>) -> Result<(), String> {
+        self.backend
+            .as_mut()
+            .expect("live pool owns backend")
+            .take_force_feedback(requests)
     }
 
     /// Connected bindings only. Disconnected reservations and unbound devices

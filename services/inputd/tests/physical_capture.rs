@@ -1,14 +1,23 @@
 use evdev::InputEvent;
-use korri_input_contract::{GamepadState, RemoteEvent, RemoteSource, SeatRequest};
+use korri_input_contract::{GamepadState, PhysicalRumble, RemoteEvent, RemoteSource, SeatRequest};
 use korri_inputd::{
     action_catalog::{ActionId, ActionRoutes, DispatchMode},
     capture::{apply_event, CaptureRuntime},
     dbus::{DBUS_INPUT_MEMBER, DBUS_TARGET_INTERFACE},
-    devices::{parse_proc_bus_input_devices, CaptureProvider, DeviceDescriptor, OpenedCapture},
+    devices::{
+        parse_proc_bus_input_devices, CaptureProvider, DeviceDescriptor, OpenedCapture,
+        RumbleOutput,
+    },
     physical_sources::{identify_sources, IdentifiedSource, PhysicalSource, PhysicalSources},
     source_topology::SysfsSourceClassifier,
 };
-use std::{collections::BTreeMap, io, path::Path};
+use std::{
+    collections::BTreeMap,
+    io,
+    path::Path,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 use tokio::sync::mpsc;
 
 fn identities() -> Vec<IdentifiedSource> {
@@ -53,6 +62,14 @@ impl Provider {
         identity: &IdentifiedSource,
         initial: GamepadState,
     ) -> mpsc::Sender<io::Result<InputEvent>> {
+        self.add_with_rumble(identity, initial, None)
+    }
+    fn add_with_rumble(
+        &mut self,
+        identity: &IdentifiedSource,
+        initial: GamepadState,
+        rumble: Option<Box<dyn RumbleOutput>>,
+    ) -> mpsc::Sender<io::Result<InputEvent>> {
         let (tx, rx) = mpsc::channel(32);
         let events = futures_util::stream::unfold(rx, |mut rx| async {
             rx.recv().await.map(|event| (event, rx))
@@ -63,6 +80,7 @@ impl Provider {
                 descriptor: identity.source.descriptor.clone(),
                 initial,
                 events: Box::pin(events),
+                rumble,
             },
         );
         tx
@@ -79,6 +97,53 @@ impl CaptureProvider for Provider {
             .ok_or_else(|| io::Error::other("not present"))
     }
 }
+/// Records what capture plays on a target, as the kernel would receive it.
+#[derive(Clone, Default)]
+struct RecordingRumble(Arc<Mutex<Vec<Played>>>);
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Played {
+    Play {
+        strong: u16,
+        weak: u16,
+        lease_ms: u16,
+    },
+    Stop,
+    Erased,
+}
+impl RecordingRumble {
+    fn take(&self) -> Vec<Played> {
+        std::mem::take(&mut *self.0.lock().unwrap())
+    }
+}
+struct RecordingRumbleOutput(RecordingRumble);
+impl RumbleOutput for RecordingRumbleOutput {
+    fn play(&mut self, strong: u16, weak: u16, lease_ms: u16) -> io::Result<()> {
+        self.0 .0.lock().unwrap().push(Played::Play {
+            strong,
+            weak,
+            lease_ms,
+        });
+        Ok(())
+    }
+    fn stop(&mut self) -> io::Result<()> {
+        self.0 .0.lock().unwrap().push(Played::Stop);
+        Ok(())
+    }
+}
+impl Drop for RecordingRumbleOutput {
+    fn drop(&mut self) {
+        // Closing the real descriptor erases its effect in the kernel.
+        self.0 .0.lock().unwrap().push(Played::Erased);
+    }
+}
+fn rumble(device_id: &str, strong: u16, weak: u16) -> PhysicalRumble {
+    PhysicalRumble {
+        device_id: device_id.into(),
+        strong_magnitude: strong,
+        weak_magnitude: weak,
+    }
+}
+
 fn runtime() -> CaptureRuntime {
     let mut runtime = CaptureRuntime::with_action_routes(ActionRoutes::default());
     runtime.set_dbus_owner(Some(":1.42"));
@@ -869,4 +934,77 @@ fn remote_home_never_modifies_local_system_keys() {
         runtime.handle_remote_event(RemoteEvent::State { source: remote(0) })[0].id,
         ActionId::SystemPanel
     );
+}
+
+#[tokio::test]
+async fn seat_rumble_plays_on_the_holding_source_with_a_renewed_lease_and_stops_when_absent() {
+    let ids = identities();
+    let mut provider = Provider::default();
+    let (one, two) = (RecordingRumble::default(), RecordingRumble::default());
+    let _one = provider.add_with_rumble(
+        &ids[0],
+        GamepadState::neutral(),
+        Some(Box::new(RecordingRumbleOutput(one.clone()))),
+    );
+    let _two = provider.add_with_rumble(
+        &ids[1],
+        GamepadState::neutral(),
+        Some(Box::new(RecordingRumbleOutput(two.clone()))),
+    );
+    let mut runtime = runtime();
+    runtime
+        .reconcile_sources(&mut provider, ids.clone())
+        .unwrap();
+    let start = Instant::now();
+
+    runtime.apply_rumble(&[rumble("controller-0", 0xffff, 0x4000)], start);
+    let lease = |strong, weak| Played::Play {
+        strong,
+        weak,
+        lease_ms: 1_000,
+    };
+    assert_eq!(one.take(), vec![lease(0xffff, 0x4000)]);
+    assert!(two.take().is_empty(), "only the seat's own source rumbles");
+
+    // Every 20 ms poll repeats the set; an unchanged level is not replayed
+    // until its lease needs renewal.
+    runtime.apply_rumble(
+        &[rumble("controller-0", 0xffff, 0x4000)],
+        start + Duration::from_millis(20),
+    );
+    assert!(one.take().is_empty());
+    runtime.apply_rumble(
+        &[rumble("controller-0", 0xffff, 0x4000)],
+        start + Duration::from_millis(500),
+    );
+    assert_eq!(one.take(), vec![lease(0xffff, 0x4000)], "lease renewed");
+    runtime.apply_rumble(
+        &[rumble("controller-0", 0x1000, 0)],
+        start + Duration::from_millis(520),
+    );
+    assert_eq!(
+        one.take(),
+        vec![lease(0x1000, 0)],
+        "a new level plays at once"
+    );
+
+    runtime.apply_rumble(&[], start + Duration::from_millis(540));
+    assert_eq!(one.take(), vec![Played::Stop]);
+    runtime.apply_rumble(&[], start + Duration::from_millis(560));
+    assert!(
+        one.take().is_empty(),
+        "a stopped target is not stopped again"
+    );
+    runtime.apply_rumble(
+        &[rumble("controller-1", 0, 0)],
+        start + Duration::from_millis(580),
+    );
+    assert!(two.take().is_empty(), "a zero level is no rumble");
+
+    // Source loss closes the target, which erases its effect.
+    runtime.apply_rumble(&[rumble("controller-1", 0x2000, 0)], start);
+    assert_eq!(two.take(), vec![lease(0x2000, 0)]);
+    runtime.transport_lost();
+    assert_eq!(two.take(), vec![Played::Erased]);
+    assert_eq!(one.take(), vec![Played::Erased]);
 }

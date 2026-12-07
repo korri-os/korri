@@ -24,6 +24,7 @@ fn baseline() -> SeatReply {
             slot: None,
         }],
         remote_events: vec![],
+        rumble: vec![],
     }
 }
 fn connect() -> SeatRequest {

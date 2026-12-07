@@ -1,13 +1,18 @@
-use crate::input_seat::{GamepadState, SeatBackend, SeatSpec, GAMEPAD_STICK_FLAT};
+use crate::input_seat::{ForceFeedback, GamepadState, SeatBackend, SeatSpec, GAMEPAD_STICK_FLAT};
+use crate::seat_rumble::RumbleEffect;
 use evdev::{
-    uinput::VirtualDevice, AbsInfo, AbsoluteAxisCode, AttributeSet, BusType, EventType, InputEvent,
-    InputId, KeyCode, UinputAbsSetup,
+    uinput::VirtualDevice, AbsInfo, AbsoluteAxisCode, AttributeSet, BusType, EventSummary,
+    EventType, FFEffectCode, FFEffectKind, InputEvent, InputId, KeyCode, UInputCode,
+    UinputAbsSetup,
 };
 use std::{
     collections::BTreeMap,
     ffi::CString,
-    fs,
-    os::unix::fs::MetadataExt,
+    fs, io,
+    os::{
+        fd::{AsRawFd, RawFd},
+        unix::fs::MetadataExt,
+    },
     path::PathBuf,
     thread,
     time::{Duration, Instant},
@@ -40,6 +45,9 @@ const DPAD_UP: u32 = 0x0001;
 const DPAD_DOWN: u32 = 0x0002;
 const DPAD_LEFT: u32 = 0x0004;
 const DPAD_RIGHT: u32 = 0x0008;
+/// Rumble effects one seat holds at once. A wired Xbox 360 pad (xpad) and
+/// InputPlumber's xb360 target both offer 16.
+const FF_EFFECTS_MAX: u32 = 16;
 
 struct SeatDevice {
     event_device: PathBuf,
@@ -105,7 +113,13 @@ impl UinputSeatBackend {
             .with_phys(&physical)
             .map_err(display)?
             .with_keys(&keys)
-            .map_err(display)?;
+            .map_err(display)?
+            .with_ff(&AttributeSet::from_iter([
+                FFEffectCode::FF_RUMBLE,
+                FFEffectCode::FF_GAIN,
+            ]))
+            .map_err(display)?
+            .with_ff_effects_max(FF_EFFECTS_MAX);
         for (axis, minimum, maximum, flat) in [
             (
                 AbsoluteAxisCode::ABS_X,
@@ -144,7 +158,15 @@ impl UinputSeatBackend {
                 ))
                 .map_err(display)?;
         }
-        builder.build().map_err(display)
+        let device = builder.build().map_err(display)?;
+        // The receiver reads force feedback requests between other work and
+        // must never block on an empty device.
+        let fd = device.as_raw_fd();
+        let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+        if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+            return Err(io::Error::last_os_error().to_string());
+        }
+        Ok(device)
     }
 
     fn wait_for_event_node(&self, device: &mut VirtualDevice) -> Result<PathBuf, String> {
@@ -206,6 +228,91 @@ impl SeatBackend for UinputSeatBackend {
 
     fn destroy(&mut self, slot: u8) -> Result<(), String> {
         self.devices.remove(&slot);
+        Ok(())
+    }
+
+    fn force_feedback_fds(&self) -> Vec<RawFd> {
+        self.devices
+            .values()
+            .map(|seat| seat.device.as_raw_fd())
+            .collect()
+    }
+
+    fn take_force_feedback(&mut self, requests: &mut Vec<ForceFeedback>) -> Result<(), String> {
+        let mut errors = Vec::new();
+        for (&slot, seat) in &mut self.devices {
+            if let Err(error) = seat.take_force_feedback(slot, requests) {
+                errors.push(format!("seat {slot}: {error}"));
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors.join("; "))
+        }
+    }
+}
+
+impl SeatDevice {
+    fn take_force_feedback(
+        &mut self,
+        slot: u8,
+        requests: &mut Vec<ForceFeedback>,
+    ) -> io::Result<()> {
+        let events = match self.device.fetch_events() {
+            Ok(events) => events.collect::<Vec<_>>(),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        for event in events {
+            match event.destructure() {
+                EventSummary::UInput(event, UInputCode::UI_FF_UPLOAD, _) => {
+                    // Dropping the upload answers the kernel, which holds the
+                    // game's EVIOCSFF until then.
+                    let mut upload = self.device.process_ff_upload(event)?;
+                    let data = upload.effect();
+                    match data.kind {
+                        FFEffectKind::Rumble {
+                            strong_magnitude,
+                            weak_magnitude,
+                        } => requests.push(ForceFeedback::Upload {
+                            slot,
+                            id: upload.effect_id(),
+                            effect: RumbleEffect {
+                                strong_magnitude,
+                                weak_magnitude,
+                                length_ms: data.replay.length,
+                                delay_ms: data.replay.delay,
+                            },
+                        }),
+                        // The kernel admits only advertised types.
+                        _ => upload.set_retval(-libc::EINVAL),
+                    }
+                }
+                EventSummary::UInput(event, UInputCode::UI_FF_ERASE, _) => {
+                    let erase = self.device.process_ff_erase(event)?;
+                    if let Ok(id) = i16::try_from(erase.effect_id()) {
+                        requests.push(ForceFeedback::Erase { slot, id });
+                    }
+                }
+                EventSummary::ForceFeedback(_, FFEffectCode::FF_GAIN, gain) => {
+                    requests.push(ForceFeedback::Gain {
+                        slot,
+                        gain: gain.clamp(0, i32::from(u16::MAX)) as u16,
+                    });
+                }
+                EventSummary::ForceFeedback(_, FFEffectCode(code), count)
+                    if u32::from(code) < FF_EFFECTS_MAX =>
+                {
+                    requests.push(ForceFeedback::Play {
+                        slot,
+                        id: code as i16,
+                        count,
+                    });
+                }
+                _ => {}
+            }
+        }
         Ok(())
     }
 }

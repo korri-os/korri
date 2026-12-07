@@ -72,6 +72,7 @@ class SeatReceiver:
             "slot": None,
             "remoteSources": [],
             "remoteEvents": [],
+            "rumble": [],
         }
 
     def answer(self, request: dict) -> dict:

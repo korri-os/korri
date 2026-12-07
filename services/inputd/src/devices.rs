@@ -5,7 +5,10 @@ use std::{
     pin::Pin,
 };
 
-use evdev::{raw_stream::RawDevice, InputEvent, InputId};
+use evdev::{
+    raw_stream::RawDevice, FFEffect, FFEffectData, FFEffectKind, FFReplay, FFTrigger, InputEvent,
+    InputId,
+};
 use futures_util::Stream;
 
 use crate::virtual_targets::TargetRouter;
@@ -185,6 +188,55 @@ pub struct OpenedCapture {
     pub descriptor: DeviceDescriptor,
     pub events: InputEventStream,
     pub initial: korri_input_contract::GamepadState,
+    /// The captured target's force feedback; InputPlumber passes it on to
+    /// the pad's own motor. None when the open gave no write access.
+    pub rumble: Option<Box<dyn RumbleOutput>>,
+}
+
+/// Rumble on one captured target, as one `FF_RUMBLE` effect.
+pub trait RumbleOutput: Send {
+    /// Plays both motors at these magnitudes for `lease_ms`, replacing what
+    /// played before. The lease ends the rumble if no later call comes.
+    fn play(&mut self, strong_magnitude: u16, weak_magnitude: u16, lease_ms: u16)
+        -> io::Result<()>;
+    fn stop(&mut self) -> io::Result<()>;
+}
+
+/// The effect lives on a duplicate of the grabbing descriptor: while a
+/// client holds the grab, the kernel drops `EV_FF` writes from every other
+/// client. Closing the last descriptor erases the effect.
+struct EvdevRumble {
+    device: RawDevice,
+    effect: Option<FFEffect>,
+}
+impl RumbleOutput for EvdevRumble {
+    fn play(
+        &mut self,
+        strong_magnitude: u16,
+        weak_magnitude: u16,
+        lease_ms: u16,
+    ) -> io::Result<()> {
+        let data = FFEffectData {
+            direction: 0,
+            trigger: FFTrigger::default(),
+            replay: FFReplay {
+                length: lease_ms,
+                delay: 0,
+            },
+            kind: FFEffectKind::Rumble {
+                strong_magnitude,
+                weak_magnitude,
+            },
+        };
+        match self.effect.as_mut() {
+            Some(effect) => effect.update(data)?,
+            None => self.effect = Some(self.device.upload_ff_effect(data)?),
+        }
+        self.effect.as_mut().map_or(Ok(()), |effect| effect.play(1))
+    }
+    fn stop(&mut self) -> io::Result<()> {
+        self.effect.as_mut().map_or(Ok(()), FFEffect::stop)
+    }
 }
 
 pub trait CaptureProvider {
@@ -234,6 +286,17 @@ impl CaptureProvider for EvdevProvider {
         validate_opened_descriptor(expected, &descriptor)
             .map_err(|_| io::Error::other("capture descriptor changed after enumeration"))?;
         device.grab()?;
+        let rumble = (descriptor.capabilities.force_feedback && writable(&device))
+            .then(|| device.as_fd().try_clone_to_owned())
+            .transpose()?
+            .map(RawDevice::from_fd)
+            .transpose()?
+            .map(|device| {
+                Box::new(EvdevRumble {
+                    device,
+                    effect: None,
+                }) as Box<dyn RumbleOutput>
+            });
         let mut initial = korri_input_contract::GamepadState::neutral();
         for key in device.get_key_state()?.iter() {
             crate::capture::apply_event(&mut initial, 1, key.0, 1)?;
@@ -244,9 +307,18 @@ impl CaptureProvider for EvdevProvider {
         Ok(OpenedCapture {
             descriptor,
             initial,
+            rumble,
             events: Box::pin(device.into_event_stream()?),
         })
     }
+}
+
+/// True when the descriptor was opened for writing, which `EV_FF` play needs.
+/// `RawDevice::open` falls back to read-only where the ACL allows only that.
+fn writable(device: &RawDevice) -> bool {
+    use std::os::fd::AsRawFd;
+    let flags = unsafe { libc::fcntl(device.as_raw_fd(), libc::F_GETFL) };
+    flags >= 0 && flags & libc::O_ACCMODE == libc::O_RDWR
 }
 
 fn descriptor_from_opened_device(

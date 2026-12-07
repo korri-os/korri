@@ -231,12 +231,18 @@ fn mutate_held(
     )?;
     if let Some(users) = grant.filter(|users| !users.is_empty()) {
         rebind(held, sys_root)?;
+        // inputd plays rumble on a captured source target, which needs a
+        // writable descriptor. System keys stay read-only.
+        let mode = match held.kind {
+            TargetKind::Source => "rw",
+            TargetKind::SystemKeys => "r",
+        };
         let mut acl = users
             .iter()
-            .map(|uid| format!("u:{uid}:r"))
+            .map(|uid| format!("u:{uid}:{mode}"))
             .collect::<Vec<_>>()
             .join(",");
-        acl.push_str(",m::r");
+        acl.push_str(&format!(",m::{mode}"));
         run_setfacl(
             setfacl,
             [
@@ -500,10 +506,10 @@ mod tests {
         fs::set_permissions(&command, fs::Permissions::from_mode(0o700)).unwrap();
         let procfd = format!("/proc/self/fd/{}", held.fd);
         for (users, acl) in [
-            (vec![977, 1001], "u:977:r,u:1001:r,m::r"),
+            (vec![977, 1001], "u:977:rw,u:1001:rw,m::rw"),
             (
                 vec![977, 1001, 1234, 1235],
-                "u:977:r,u:1001:r,u:1234:r,u:1235:r,m::r",
+                "u:977:rw,u:1001:rw,u:1234:rw,u:1235:rw,m::rw",
             ),
         ] {
             fs::write(&log, "").unwrap();

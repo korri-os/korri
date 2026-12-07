@@ -4,10 +4,10 @@ use std::{
     future::poll_fn,
     io,
     task::Poll,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
-use korri_input_contract::{GamepadState, RemoteEvent, SeatRequest};
+use korri_input_contract::{GamepadState, PhysicalRumble, RemoteEvent, SeatRequest};
 
 use crate::{
     action_catalog::{ActionId, ActionRoutes, DispatchMode},
@@ -38,6 +38,12 @@ const BUTTONS: &[(u16, u32)] = &[
     (0x134, 0x8000),
 ];
 const MAX_UPDATES: usize = 1024;
+/// Each rumble plays for this long unless a later receiver reply renews it,
+/// so a motor stops by itself when the replies stop.
+const RUMBLE_LEASE_MS: u16 = 1_000;
+/// Renew an unchanged rumble this often. korrid polls every 20 ms while any
+/// seat rumbles, well inside the lease.
+const RUMBLE_RENEW: Duration = Duration::from_millis(500);
 
 pub fn apply_event(
     state: &mut GamepadState,
@@ -113,6 +119,8 @@ struct CapturedSource {
     state: GamepadState,
     published: GamepadState,
     armed: bool,
+    /// The magnitudes last played on this target and when.
+    rumbling: Option<((u16, u16), Instant)>,
 }
 struct RemoteShortcutSource {
     state: GamepadState,
@@ -358,6 +366,7 @@ impl CaptureRuntime {
                     state,
                     published: state,
                     armed: state.is_neutral_for_rearm(),
+                    rumbling: None,
                 },
             );
         }
@@ -371,6 +380,41 @@ impl CaptureRuntime {
             None => RuntimeState::Missing { raw_gamepads: 0 },
         };
         Ok(())
+    }
+    /// Plays the receiver's full rumble set on the captured targets. A source
+    /// absent from the set stops. Closing a target erases its effect, so a
+    /// removed source never keeps rumbling.
+    pub fn apply_rumble(&mut self, rumble: &[PhysicalRumble], now: Instant) {
+        for (id, source) in &mut self.sources {
+            let Some(output) = source.opened.rumble.as_mut() else {
+                continue;
+            };
+            let wanted = rumble
+                .iter()
+                .find(|entry| entry.device_id == *id)
+                .map(|entry| (entry.strong_magnitude, entry.weak_magnitude))
+                .filter(|level| *level != (0, 0));
+            let result = match (wanted, source.rumbling) {
+                (None, None) => continue,
+                (None, Some(_)) => {
+                    source.rumbling = None;
+                    output.stop()
+                }
+                (Some(level), Some((played, at)))
+                    if played == level && now.saturating_duration_since(at) < RUMBLE_RENEW =>
+                {
+                    continue
+                }
+                (Some((strong, weak)), _) => {
+                    // A failed play waits for the next renewal, not the next reply.
+                    source.rumbling = Some(((strong, weak), now));
+                    output.play(strong, weak, RUMBLE_LEASE_MS)
+                }
+            };
+            if let Err(error) = result {
+                tracing::warn!(event = "inputd_rumble_failed", error = %error, "physical rumble failed");
+            }
+        }
     }
     pub fn heartbeat(&mut self) {
         let states = self

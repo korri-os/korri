@@ -99,6 +99,7 @@ async fn run(services: ConfiguredServices, health: &mut impl HealthPublisher) {
             reply = next_producer_reply(&mut producer), if has_producer => {
                 match reply {
                     Some(reply) => {
+                        runtime.apply_rumble(&reply.rumble, std::time::Instant::now());
                         if remote_baseline {
                             for source in reply.remote_sources {
                                 runtime.handle_remote_event(korri_input_contract::RemoteEvent::Connected { source });

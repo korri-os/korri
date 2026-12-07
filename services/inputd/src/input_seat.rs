@@ -1,7 +1,8 @@
 use crate::seat_pool::{PoolError, SeatPool, DEFAULT_SEAT_COUNT};
+use crate::seat_rumble::{RumbleEffect, SeatRumble};
 pub use korri_input_contract::*;
 use serde::Deserialize;
-use std::{collections::BTreeMap, num::NonZeroU8, path::PathBuf};
+use std::{collections::BTreeMap, num::NonZeroU8, os::fd::RawFd, path::PathBuf};
 
 pub const MAX_SEATS: u8 = 4;
 pub const MAX_MIRROR_FRAME_BYTES: usize = 2048;
@@ -24,11 +25,47 @@ impl SeatSpec {
         }
     }
 }
+/// A force feedback request a game made on a seat device. The backend has
+/// already answered uploads and erasures to the kernel.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ForceFeedback {
+    Upload {
+        slot: u8,
+        id: i16,
+        effect: RumbleEffect,
+    },
+    Erase {
+        slot: u8,
+        id: i16,
+    },
+    Play {
+        slot: u8,
+        id: i16,
+        count: i32,
+    },
+    Gain {
+        slot: u8,
+        gain: u16,
+    },
+}
+
 pub trait SeatBackend: Send {
     fn create(&mut self, spec: &SeatSpec) -> Result<(), String>;
     fn event_device(&self, slot: u8) -> Result<PathBuf, String>;
     fn write_state(&mut self, slot: u8, state: GamepadState) -> Result<(), String>;
     fn destroy(&mut self, slot: u8) -> Result<(), String>;
+    /// Descriptors that become readable when a game makes a force feedback
+    /// request. The receiver waits on them so an upload never waits a turn.
+    fn force_feedback_fds(&self) -> Vec<RawFd> {
+        Vec::new()
+    }
+    /// Answers pending uploads and erasures and appends every request since
+    /// the last call. A device that fails does not hold back the others:
+    /// their requests are appended and the failure is returned after them.
+    /// A backend without force feedback appends none.
+    fn take_force_feedback(&mut self, _requests: &mut Vec<ForceFeedback>) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -77,6 +114,9 @@ pub struct SeatRuntime<B: SeatBackend> {
     faulted: bool,
     feedback_failed: bool,
     feedback: Vec<RemoteEvent>,
+    /// Per slot: the game's force feedback and the connected source it last
+    /// reached. A different connected source stops every effect first.
+    rumble: BTreeMap<u8, (SeatRumble, Option<SourceKey>)>,
 }
 impl<B: SeatBackend> SeatRuntime<B> {
     pub fn boot(backend: B) -> Result<Self, String> {
@@ -90,7 +130,63 @@ impl<B: SeatBackend> SeatRuntime<B> {
             faulted: false,
             feedback_failed: false,
             feedback: Vec::new(),
+            rumble: BTreeMap::new(),
         })
+    }
+    pub fn force_feedback_fds(&self) -> Vec<RawFd> {
+        self.pool.force_feedback_fds()
+    }
+    /// Records the games' force feedback requests. The backend has answered
+    /// them already; an error here means it could not read its devices.
+    pub fn service_force_feedback(&mut self, now_ms: u64) -> Result<(), String> {
+        let mut requests = Vec::new();
+        let result = self.pool.take_force_feedback(&mut requests);
+        for request in requests {
+            let slot = match request {
+                ForceFeedback::Upload { slot, .. }
+                | ForceFeedback::Erase { slot, .. }
+                | ForceFeedback::Play { slot, .. }
+                | ForceFeedback::Gain { slot, .. } => slot,
+            };
+            let seat = &mut self.rumble.entry(slot).or_default().0;
+            match request {
+                ForceFeedback::Upload { id, effect, .. } => seat.upload(id, effect),
+                ForceFeedback::Erase { id, .. } => seat.erase(id),
+                ForceFeedback::Play { id, count, .. } => seat.play(id, count, now_ms),
+                ForceFeedback::Gain { gain, .. } => seat.set_gain(gain),
+            }
+        }
+        result
+    }
+    /// Rumble for each physical source that holds a seat now. A seat whose
+    /// connected source differs from the one its rumble last reached stops
+    /// every effect before anything reaches the new source.
+    fn physical_rumble(&mut self, now_ms: u64) -> Vec<PhysicalRumble> {
+        let owners: BTreeMap<u8, Option<SourceKey>> = self
+            .pool
+            .connected_sources()
+            .map(|(slot, source)| (slot, source.cloned()))
+            .collect();
+        self.rumble.retain(|slot, _| owners.contains_key(slot));
+        let mut result = Vec::new();
+        for (slot, owner) in owners {
+            let (seat, last) = self.rumble.entry(slot).or_default();
+            if *last != owner {
+                seat.stop_all();
+                last.clone_from(&owner);
+            }
+            let level = seat.level(now_ms);
+            if let Some(SourceKey::Physical(device_id)) = owner {
+                if !level.is_off() {
+                    result.push(PhysicalRumble {
+                        device_id,
+                        strong_magnitude: level.strong_magnitude,
+                        weak_magnitude: level.weak_magnitude,
+                    });
+                }
+            }
+        }
+        result
     }
     pub fn faulted(&self) -> bool {
         self.faulted
@@ -120,6 +216,7 @@ impl<B: SeatBackend> SeatRuntime<B> {
             self.faulted = true;
             self.recovery_required = true;
         }
+        let rumble = self.physical_rumble(now_ms);
         SeatReply {
             occupied_local_seats,
             failure: result.as_ref().err().cloned(),
@@ -129,6 +226,7 @@ impl<B: SeatBackend> SeatRuntime<B> {
             slot: result.ok().flatten(),
             remote_sources: self.remote_sources(),
             remote_events: std::mem::take(&mut self.feedback),
+            rumble,
         }
     }
     fn apply(&mut self, request: SeatRequest, now_ms: u64) -> Result<Option<u8>, SeatFailure> {
@@ -189,6 +287,10 @@ impl<B: SeatBackend> SeatRuntime<B> {
             SeatRequest::EndSession { launch_id } => {
                 if self.pool.session() != Some(launch_id.as_str()) {
                     return Err(SeatFailure::Stale);
+                }
+                // The game is gone: none of its rumble or gain outlives it.
+                for (seat, _) in self.rumble.values_mut() {
+                    seat.reset();
                 }
                 self.unbind().map_err(|_| SeatFailure::Backend)?;
                 self.set_route(false)?;
@@ -784,5 +886,11 @@ impl<T: SeatBackend + ?Sized> SeatBackend for Box<T> {
     }
     fn destroy(&mut self, slot: u8) -> Result<(), String> {
         (**self).destroy(slot)
+    }
+    fn force_feedback_fds(&self) -> Vec<RawFd> {
+        (**self).force_feedback_fds()
+    }
+    fn take_force_feedback(&mut self, requests: &mut Vec<ForceFeedback>) -> Result<(), String> {
+        (**self).take_force_feedback(requests)
     }
 }

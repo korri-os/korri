@@ -99,7 +99,8 @@ async fn serve(
                 let Some(Ok(Message::Text(text))) = message else { break; };
                 let Ok(reply) = serde_json::from_str::<SeatReply>(text.as_ref()) else { break; };
                 if reply.failure.is_some() || reply.recovery_required || reply.remote_sources.len() > 16
-                    || reply.remote_events.len() > korri_input_contract::MAX_REMOTE_EVENTS { break; }
+                    || reply.remote_events.len() > korri_input_contract::MAX_REMOTE_EVENTS
+                    || reply.rumble.len() > korri_input_contract::MAX_PHYSICAL_SOURCES { break; }
                 deadline.as_mut().reset(tokio::time::Instant::now() + FEEDBACK_TIMEOUT);
                 if replies.try_send(reply).is_err() { break; }
             }

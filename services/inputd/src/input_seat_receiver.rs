@@ -222,9 +222,10 @@ fn run(options: Options) -> Result<(), String> {
     let mut lease: Option<Lease> = None;
     let mut generation = 0u64;
     let mut last_turn_ms = monotonic_ms();
+    let mut force_feedback_error: Option<String> = None;
     let result = (|| {
         while !STOPPING.load(Ordering::Relaxed) {
-            let mut fds = [
+            let mut fds = vec![
                 descriptor(control.fd.as_raw_fd()),
                 descriptor(
                     coordinator
@@ -238,6 +239,9 @@ fn run(options: Options) -> Result<(), String> {
                         .map_or(-1, |value| value.mirror.fd.as_raw_fd()),
                 ),
             ];
+            // A game's force feedback upload waits in the kernel until this
+            // loop answers it, so the seat devices wake the loop too.
+            fds.extend(runtime.force_feedback_fds().into_iter().map(descriptor));
             if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, 20) } < 0 {
                 if errno() == libc::EINTR {
                     continue;
@@ -245,6 +249,16 @@ fn run(options: Options) -> Result<(), String> {
                 return Err(last("poll"));
             }
             let now = monotonic_ms();
+            // Rumble is output only: a failed read never touches seat input.
+            match runtime.service_force_feedback(now) {
+                Ok(()) => force_feedback_error = None,
+                Err(error) => {
+                    if force_feedback_error.as_ref() != Some(&error) {
+                        eprintln!("korri-input-seat-receiver: force feedback: {error}");
+                    }
+                    force_feedback_error = Some(error);
+                }
+            }
             // The coordinator and the sources could not reach a receiver the
             // kernel had frozen; their silence starts again now.
             if stalled(last_turn_ms, now) {
@@ -522,6 +536,7 @@ fn rejected_coordination(failure: SeatFailure) -> SeatReply {
         slot: None,
         remote_sources: Vec::new(),
         remote_events: Vec::new(),
+        rumble: Vec::new(),
     }
 }
 fn send_coordination(fd: RawFd, reply: &SeatReply) -> Result<(), String> {

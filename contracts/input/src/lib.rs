@@ -171,6 +171,17 @@ pub enum RemoteEvent {
     },
 }
 
+/// Rumble a game plays on the seat that a physical source holds. The two
+/// magnitudes are the Linux `ff_rumble_effect` motors, summed over the seat's
+/// playing effects and scaled by the seat's gain. Absence means no rumble.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PhysicalRumble {
+    pub device_id: String,
+    pub strong_magnitude: u16,
+    pub weak_magnitude: u16,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SeatReply {
@@ -184,4 +195,6 @@ pub struct SeatReply {
     pub remote_sources: Vec<RemoteSource>,
     /// Ordered transitions since the previous reply; bounded, never silently lost.
     pub remote_events: Vec<RemoteEvent>,
+    /// Full current rumble of every physical source whose seat rumbles.
+    pub rumble: Vec<PhysicalRumble>,
 }

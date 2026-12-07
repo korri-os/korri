@@ -19,8 +19,9 @@ use tokio::sync::broadcast;
 
 const IO_TIMEOUT_MS: i32 = 2_000;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(3);
-/// Poll cadence while the receiver reports a session: remote input edges and
-/// shortcuts arrive only then, and its 128-event queue must not fill.
+/// Poll cadence while the receiver reports a session or rumble: remote input
+/// edges and shortcuts arrive only then, its 128-event queue must not fill,
+/// and a rumble's end reaches the motor no later than one poll.
 const LIVE_POLL: Duration = Duration::from_millis(20);
 /// Poll cadence with no session. Only local plugs and stale-source expiry can
 /// change the reply. It stays well inside the receiver's 1250 ms watchdog.
@@ -28,7 +29,7 @@ const IDLE_POLL: Duration = Duration::from_millis(250);
 
 /// Commands are sent at once whatever the cadence; this only spaces the polls.
 fn poll_cadence(reply: &SeatReply) -> Duration {
-    if reply.session.is_some() || !reply.remote_sources.is_empty() {
+    if reply.session.is_some() || !reply.remote_sources.is_empty() || !reply.rumble.is_empty() {
         LIVE_POLL
     } else {
         IDLE_POLL
@@ -437,6 +438,7 @@ pub(super) mod test_support {
             slot: None,
             remote_sources: vec![],
             remote_events: vec![],
+            rumble: vec![],
         }
     }
     /// Uses the actual seqpacket client and typed wire. Only root credential
@@ -544,7 +546,7 @@ mod tests {
     }
 
     #[test]
-    fn polls_fast_only_while_a_session_or_remote_source_exists() {
+    fn polls_fast_only_while_a_session_remote_source_or_rumble_exists() {
         let mut reply = test_support::reply();
         assert_eq!(poll_cadence(&reply), IDLE_POLL);
         reply.session = Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into());
@@ -559,6 +561,15 @@ mod tests {
                 state: GamepadState::neutral(),
                 slot: None,
             });
+        assert_eq!(poll_cadence(&reply), LIVE_POLL);
+        reply.remote_sources.clear();
+        assert_eq!(poll_cadence(&reply), IDLE_POLL);
+        // A rumble's end must reach the motor within one fast poll.
+        reply.rumble.push(korri_input_contract::PhysicalRumble {
+            device_id: "rsinput-gamepad/input0".into(),
+            strong_magnitude: 0xffff,
+            weak_magnitude: 0,
+        });
         assert_eq!(poll_cadence(&reply), LIVE_POLL);
     }
     #[test]
