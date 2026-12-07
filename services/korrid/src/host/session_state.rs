@@ -1701,7 +1701,8 @@ impl HostSessionControl {
         };
         let result = (|| {
             let displays = self.placement_displays()?;
-            let Some(lower) = super::display_placement::lower_output(&displays, &control.outputs()?)
+            let Some(lower) =
+                super::display_placement::lower_output(&displays, &control.outputs()?)
             else {
                 return Ok(None);
             };

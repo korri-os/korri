@@ -1598,7 +1598,11 @@ fi
             // and Sway shrinks it to its floating size.
             floor("floating_con", 1, "user_on"),
         ] {
-            assert_eq!(reclaim(thor_tree(floor_now.clone(), &[])), placed, "{floor_now}");
+            assert_eq!(
+                reclaim(thor_tree(floor_now.clone(), &[])),
+                placed,
+                "{floor_now}"
+            );
             // A window on the output that is not fullscreen does not hold it.
             assert_eq!(reclaim(thor_tree(floor_now.clone(), &[foreign(0)])), placed);
             // While another window holds DSI-1 fullscreen, the pane waits.
