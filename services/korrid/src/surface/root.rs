@@ -1916,7 +1916,8 @@ impl Root {
             }
             None => detail,
         };
-        let (actions, decline_action_id) = steady_cancel(plan.is_some(), actions, decline_action_id);
+        let (actions, decline_action_id) =
+            steady_cancel(plan.is_some(), actions, decline_action_id);
         SurfaceStatus::Busy {
             kicker,
             detail,

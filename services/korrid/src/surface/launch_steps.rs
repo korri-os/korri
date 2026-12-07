@@ -250,14 +250,24 @@ mod tests {
             assert_eq!(decline.as_deref(), Some(CANCEL_LAUNCH), "stage {index}");
             assert_eq!(actions[0], action(CANCEL_LAUNCH, "Cancel"), "stage {index}");
             let rest: Vec<_> = actions[1..].iter().map(|a| a.id.as_str()).collect();
-            assert_eq!(rest, if index == 0 { vec!["saves:1:skip"] } else { vec![] });
+            assert_eq!(
+                rest,
+                if index == 0 {
+                    vec!["saves:1:skip"]
+                } else {
+                    vec![]
+                }
+            );
         }
     }
 
     #[test]
     fn a_stage_without_a_cancel_shows_it_disabled_and_others_keep_theirs() {
         let (actions, decline) = steady_cancel(true, None, None);
-        assert_eq!(actions, Some(vec![SurfaceAction::new(CANCEL_LAUNCH, "Cancel", false)]));
+        assert_eq!(
+            actions,
+            Some(vec![SurfaceAction::new(CANCEL_LAUNCH, "Cancel", false)])
+        );
         assert_eq!(decline.as_deref(), Some(CANCEL_LAUNCH));
         // The pending launches' choices are not a launch's own cancel.
         let pending = vec![SurfaceAction::new("cancel-pending:a", "Cancel A", true)];
