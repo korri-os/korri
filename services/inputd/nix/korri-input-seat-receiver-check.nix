@@ -48,7 +48,7 @@ pkgs.runCommand "korri-input-seat-receiver-check"
     neutral = dict(buttons=0, left_trigger=0, right_trigger=0, left_stick_x=0,
                    left_stick_y=0, right_stick_x=0, right_stick_y=0)
     assert coordinate('physicalConnected', deviceId='fixture-physical', name='Fixture controller', state=neutral)['slot'] == 1
-    coordinate('beginSession', launchId=launch)
+    coordinate('beginSession', launchId=launch, seatOrder='attached')
     control = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
     control.settimeout(2)
     control.connect(str(root / "control.sock"))
@@ -101,6 +101,7 @@ pkgs.runCommand "korri-input-seat-receiver-check"
     reply = coordinate('poll')
     assert reply['session'] == launch
     assert reply['remoteSources'] == []
+    assert reply['rumble'] == []
     assert reply['count'] == 6
     coordinate('endSession', launchId=launch)
     coordinate('physicalDisconnected', deviceId='fixture-physical')
