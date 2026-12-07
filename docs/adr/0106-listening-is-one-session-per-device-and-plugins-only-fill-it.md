@@ -57,7 +57,9 @@ Velvet's presentation, chosen in the same rounds:
   played, Podcasts, Albums, Artists. An empty shelf is hidden. There is no
   separate room or app for them.
 - An artist's page is a detail page like an album's: their albums as a
-  list, then all their tracks.
+  list, then all their tracks. Its Play plays all their tracks album by
+  album, the newest album first, and replaces what listening plays. Its
+  Shuffle plays the same tracks in random order.
 - Outside a game, the music level is a row in the now-playing sheet. The
   game level is set only in the gameplay overlay.
 
