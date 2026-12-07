@@ -49,14 +49,13 @@ fn shared_load_budget_uses_the_explicit_clock() {
             ..limits
         },
     );
-    // A descheduled load can already fail; otherwise the wait crosses its
-    // shared wall-clock load budget. Neither can happen with the CPU clock.
-    let error = match wall {
-        Err(error) => error,
-        Ok(mut wall) => {
-            std::thread::sleep(Duration::from_millis(100));
-            wall.init(&Default::default()).unwrap_err()
-        }
-    };
-    assert_eq!(error.kind(), "time");
+    // The shell's wait between the load's calls is not the logic's time
+    // (037d9badf), so the wall clock does not charge it either. A load
+    // descheduled inside a call can still fail on the wall clock.
+    if let Ok(mut wall) = wall {
+        std::thread::sleep(Duration::from_millis(100));
+        wall.set_model("{}").unwrap();
+        wall.init(&Default::default()).unwrap();
+        assert!(wall.load_time() < limits.load);
+    }
 }
