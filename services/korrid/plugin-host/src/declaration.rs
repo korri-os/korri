@@ -186,3 +186,16 @@ where
 {
     T::deserialize(deserializer).map(Some)
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn installed_admission_refuses_the_dev_only_programs_export() {
+        let error = super::Declaration::evaluate(
+            "@korri",
+            "export const name = 'game'; export const programs = { play: { nix: { flake: 'x' } } }",
+        )
+        .unwrap_err();
+        assert!(error.contains("programs"), "{error}");
+    }
+}

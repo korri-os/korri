@@ -70,10 +70,34 @@ fn run(args: Vec<String>) -> Result<(), String> {
             println!("{output}");
             Ok(())
         }
+        ["dev-programs", source_root, sources @ ..] => {
+            // DEV-ONLY (korrid dev_plugins, `nix run .#korri-plugin-dev`): the
+            // raw `name` and placeholder `programs` exports, which installed
+            // plugin admission refuses. korrid checks their shape on the device.
+            let sources = sources.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+            let snapshot = korri_plugin_host::script::source::SourceSnapshot::package_plugin(
+                Path::new(source_root),
+                "plugin.ts",
+                &sources,
+            )?;
+            let json = korri_plugin_host::script::eval_plugin_snapshot(&snapshot)?;
+            let mut declaration: serde_json::Value =
+                serde_json::from_str(&json).map_err(|e| e.to_string())?;
+            let programs = declaration
+                .get_mut("programs")
+                .map(serde_json::Value::take)
+                .unwrap_or_else(|| serde_json::json!({}));
+            println!(
+                "{}",
+                serde_json::json!({ "name": declaration["name"], "programs": programs })
+            );
+            Ok(())
+        }
         _ => Err(concat!(
             "usage: korri-publish repository [--secret-key FILE] --release LABEL --base-url URL [--platform SYSTEM] [--self-contained] OUTPUT_DIR STORE_PATH...\n",
             "       korri-publish archive [--secret-key FILE] [--platform SYSTEM] [--self-contained] OUTPUT_DIR STORE_PATH\n",
-            "       korri-publish declaration NAMESPACE SOURCE_ROOT SOURCE..."
+            "       korri-publish declaration NAMESPACE SOURCE_ROOT SOURCE...\n",
+            "       korri-publish dev-programs SOURCE_ROOT SOURCE..."
         )
         .into()),
     }

@@ -7854,6 +7854,7 @@ pub mod android_plugin_admin;
 mod android_storage;
 #[cfg(test)]
 mod controller_count_tests;
+pub mod dev_plugins;
 mod file_changes;
 pub mod host;
 pub mod launcher;

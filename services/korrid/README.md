@@ -14,7 +14,14 @@ nix run .#korrid-dev-device                      # build, copy, start on the Tho
 nix run .#korrid-dev-device -- --builder fuji    # build natively on fuji (or yari) instead of aka
 nix run .#korrid-dev-device -- --dry-run         # build, check the device, print the drop-in
 nix run .#korrid-dev-device -- --revert          # back to the signed korrid
+nix run .#korrid-dev-device -- --build-dir korri-cross-mine  # own builder folder, not the shared one
 ```
+
+`~/korri-cross` (aka) and `~/korri-dev` (fuji, yari) are shared by every
+session that uses the default. When two sessions build at once, each
+overwrites the other's tree. Give each session its own `--build-dir`; its
+first build compiles everything once, unless you copy a cargo target dir
+into `<build-dir>/.cache/` first.
 
 The defaults are `--host thor.local --port 2222` (the Thor's SSH plugin) and
 `--builder aka`. aka (12-core x86_64) cross-compiles for aarch64; fuji and
@@ -56,3 +63,67 @@ local signer's helper still run the signed bundle's korrid.
 
 A development korrid is not a release build. Use the signed bundle for an
 acceptance record or a publication.
+
+## Dev plugins (DEV-ONLY)
+
+A dev plugin is a plugin folder that korrid loads from
+`/run/korrid-dev/plugins` with no plugin host, plugin signature or approval.
+It is the first proof of `docs/briefs/2026-12-04-plugin-model-sketch.md`.
+Nothing in it is an approved schema.
+
+```sh
+nix run .#korri-plugin-dev -- path/to/plugin-folder --host thor.local --port 2222
+```
+
+The device must run a korrid that has `src/dev_plugins.rs`. The command
+prints the time of each step:
+
+1. It evaluates `plugin.ts` with korrid's evaluator (`korri-publish
+   dev-programs`) and reads `name` and `programs`.
+2. It builds each `programs.<p>.nix.flake` for `--system` (default
+   `aarch64-linux`). Zao's `nix.conf` sends the build to aka, fuji or yari.
+   A relative flake reference is relative to the plugin folder.
+3. It signs, with `~/.config/korri/cache-key.secret` (the key of
+   `thor-dev-switch`), only the closure paths that the device does not have
+   and that have no signature of that key.
+4. It copies only those paths with `nix copy`.
+5. On the device it roots each program in
+   `/run/korrid-dev/plugins/<name>/roots/`, writes `programs.json`, and
+   rsyncs the folder's `.ts`, `.js`, `.mjs`, `.cjs` and `.json` files to
+   `/run/korrid-dev/plugins/<name>/plugin/`.
+6. It runs `korri library folders rescan` on the device and prints any
+   `korrid dev plugins:` line that korrid logged.
+
+The `programs` export is a placeholder that the owner has not approved:
+
+```ts
+export const programs = {
+  lasrecomp: { nix: { flake: "../..#lasrecomp-launcher", run: "bin/lasrecomp" } },
+}
+```
+
+`run` is a path inside the build output. Without `run`, the program is the
+output itself. `programs.json` maps each program name to its store path, for
+example `{"lasrecomp": "/nix/store/…-lasrecomp/bin/lasrecomp"}`. korrid
+puts that map in the `files` map that `plugin.nix` file keys fill for an
+installed plugin, so `program`, `core` and the launch input do not change.
+
+Rules in korrid:
+
+- The plugin's id is `@dev:<name>`. Its declared `name` must be the folder
+  name.
+- Only `@dev` plugins may export `programs`. The plugin host refuses the
+  export (`Declaration` denies unknown fields), so an installed plugin cannot
+  have it.
+- `programs.json` must name exactly the declared programs, each a plain path
+  under `/nix/store`.
+- Every folder and file must belong to root and must not be writable by group
+  or others. Symlinks are refused.
+- korrid reads the folder each time it builds its plugin registry, so an
+  edit is live at the next launch. A broken dev plugin is left out with a
+  `korrid dev plugins:` log line. If dev plugins and installed plugins cannot
+  load together, the installed plugins load alone.
+
+`/run/korrid-dev` is where `korrid-dev-device` puts its korrid, so a reboot or
+`korrid-dev-device --revert` removes the dev plugins and their GC roots
+together. Dev plugins do not get native units, ports, hosts or credentials.

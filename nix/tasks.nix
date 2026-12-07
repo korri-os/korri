@@ -701,6 +701,24 @@ let
       '';
     };
 
+    korri-plugin-dev = {
+      description = "DEV-ONLY: put a plugin folder on a device as @dev:<name>, its programs built off-device, signed and copied; no plugin host, signature or approval.";
+      usageSuffix = " -- <plugin-folder> [--host thor.local] [--port 2222] [--system aarch64-linux]";
+      runtimeInputs = [
+        pkgs.nix
+        pkgs.openssh
+        pkgs.rsync
+        pkgs.jq
+        pkgs.gawk
+        pkgs.gnused
+        pkgs.findutils
+        korri.packages.${pkgs.stdenv.hostPlatform.system}.korri-plugin-host
+      ];
+      script = ''
+        exec bash "$KORRI_ROOT/services/korrid/dev-plugin.sh" "$@"
+      '';
+    };
+
     inputd-plugins-prepare = {
       description = "Read the exact native Sunshine plugin signed by the product's bound publisher.";
       runtimeInputs = [

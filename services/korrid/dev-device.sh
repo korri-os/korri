@@ -13,16 +13,21 @@
 # (nix copy from the builder).
 #
 # Usage: nix run .#korrid-dev-device -- [--host HOST] [--port PORT]
-#          [--builder aka|fuji|yari|USER@HOST] [--revert] [--dry-run]
+#          [--builder aka|fuji|yari|USER@HOST] [--build-dir NAME] [--revert] [--dry-run]
+#
+# --build-dir NAME uses ~/NAME on the builder instead of the shared default
+# (~/korri-cross on aka, ~/korri-dev on fuji or yari), so two sessions never
+# overwrite each other's tree or cargo target dir. Its first build is a full one.
 set -euo pipefail
 
 host=thor.local
 port=2222
 builder=aka
+build_dir=''
 mode=deploy
 
 usage() {
-  sed -n '15,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '15,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while (($#)); do
@@ -30,6 +35,7 @@ while (($#)); do
     --host) host="${2:?--host needs a value}"; shift 2 ;;
     --port) port="${2:?--port needs a value}"; shift 2 ;;
     --builder) builder="${2:?--builder needs a value}"; shift 2 ;;
+    --build-dir) build_dir="${2:?--build-dir needs a value}"; shift 2 ;;
     --revert) mode=revert; shift ;;
     --dry-run) mode=dry-run; shift ;;
     -h | --help) usage; exit 0 ;;
@@ -79,6 +85,10 @@ build_log=$(mktemp)
 trap 'rm -f "$build_log"; close_connections' EXIT
 
 if ((cross)); then remote_root='korri-cross'; else remote_root='korri-dev'; fi
+if [[ -n "$build_dir" ]]; then
+  [[ "$build_dir" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "korrid-dev-device: --build-dir must be a plain folder name in the builder's home" >&2; exit 2; }
+  remote_root="$build_dir"
+fi
 dropin_dir=/run/systemd/system/korrid.service.d
 dropin=$dropin_dir/dev.conf
 dev_dir=/run/korrid-dev
@@ -194,7 +204,8 @@ on_builder bash -s -- "$remote_root" "$cross" <<'BUILDER' | tee "$build_log"
 set -euo pipefail
 root="$HOME/$1" cross=$2
 cd "$root"
-if ((cross)); then exec 9>"$HOME/.korri-cross.lock"; else exec 9>"$HOME/.korri-dev.lock"; fi
+# One lock per build folder: ~/.korri-cross.lock and ~/.korri-dev.lock by default.
+exec 9>"$HOME/.$1.lock"
 flock 9
 # A scratch Git index, so the flake sees new files and skips .cache. It is
 # never pushed; commits are not needed for a flake to read a dirty tree.

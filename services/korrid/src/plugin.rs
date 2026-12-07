@@ -498,6 +498,8 @@ pub struct Plugin {
     services: Vec<String>,
     /// ADR 0089: the plugin's account sign-in.
     account: Option<crate::plugin_references::AccountDeclaration>,
+    /// DEV-ONLY: the names of the `programs` export (`dev_plugins`).
+    programs: BTreeSet<String>,
 }
 
 impl Plugin {
@@ -838,6 +840,15 @@ impl PluginRegistry {
             let plugin = decode_plugin_declaration(namespace, &json)?;
             if plugin.id != package.id {
                 return Err(PluginError::InvalidPluginId(package.id));
+            }
+            // DEV-ONLY: the dev command resolves exactly the declared programs.
+            if namespace == crate::dev_plugins::NAMESPACE
+                && !plugin.programs.iter().eq(package.files.keys())
+            {
+                return Err(PluginError::Evaluation(format!(
+                    "{} resolved programs do not match its programs export",
+                    package.id
+                )));
             }
             if installed.insert(package.id.clone(), package).is_some() {
                 return Err(PluginError::DuplicatePluginId(plugin.id));
@@ -1298,6 +1309,9 @@ struct PluginDeclaration {
     /// installed package's files.
     #[serde(default)]
     account: Option<crate::plugin_references::AccountDeclaration>,
+    /// DEV-ONLY placeholder (`dev_plugins`): admitted only in its namespace.
+    #[serde(default)]
+    programs: BTreeMap<String, crate::dev_plugins::ProgramDeclaration>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1341,6 +1355,22 @@ fn normalize_plugin(
     let id = format!("{}:{}", declaration.namespace, declaration.name);
     if !is_provider_id(&id) {
         return Err(PluginError::InvalidPluginId(id));
+    }
+    for name in declaration.programs.keys() {
+        if declaration.namespace != crate::dev_plugins::NAMESPACE {
+            return Err(invalid_contribution(
+                "program",
+                name,
+                "programs are accepted only for dev plugins",
+            ));
+        }
+        if name.len() > 64 || !is_provider_segment(name) {
+            return Err(invalid_contribution(
+                "program",
+                name,
+                "invalid program name",
+            ));
+        }
     }
 
     // Native services belong to the Linux host, not the data registry. Accept
@@ -1930,6 +1960,7 @@ fn normalize_plugin(
         declared_games,
         services: declaration.services,
         account: declaration.account,
+        programs: declaration.programs.into_keys().collect(),
     })
 }
 
