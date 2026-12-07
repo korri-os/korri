@@ -10,8 +10,8 @@ use std::{collections::BTreeSet, path::PathBuf, sync::Arc, time::Duration};
 /// behind a trait means session tests never depend on a live compositor.
 pub(crate) trait CompositorControl: Send + Sync + std::fmt::Debug {
     fn tree(&self) -> Result<String, String>;
-    fn subscribe_windows(&self) -> Result<Box<dyn CompositorEvents>, String> {
-        Err("window subscription unavailable".into())
+    fn subscribe_events(&self) -> Result<Box<dyn CompositorEvents>, String> {
+        Err("event subscription unavailable".into())
     }
     fn outputs(&self) -> Result<String, String> {
         Err("output observation unavailable".into())
@@ -25,12 +25,22 @@ pub(crate) trait CompositorControl: Send + Sync + std::fmt::Debug {
     }
 }
 
-pub(crate) trait CompositorEvents: Send {
-    fn next(&mut self, wait: Duration) -> Result<Option<String>, String>;
+/// One compositor event korrid acts on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CompositorEvent {
+    /// A window event, as Sway's JSON.
+    Window(String),
+    /// An output appeared, went, or changed power or mode. Sway's output
+    /// event says no more than that, so the outputs are read again.
+    Output,
 }
 
-impl CompositorEvents for super::sway_ipc::SwayWindowEvents {
-    fn next(&mut self, wait: Duration) -> Result<Option<String>, String> {
+pub(crate) trait CompositorEvents: Send {
+    fn next(&mut self, wait: Duration) -> Result<Option<CompositorEvent>, String>;
+}
+
+impl CompositorEvents for super::sway_ipc::SwayEvents {
+    fn next(&mut self, wait: Duration) -> Result<Option<CompositorEvent>, String> {
         self.next(wait).map_err(|error| error.to_string())
     }
 }
@@ -88,9 +98,9 @@ impl SwayCompositorControl {
 }
 
 impl CompositorControl for SwayCompositorControl {
-    fn subscribe_windows(&self) -> Result<Box<dyn CompositorEvents>, String> {
+    fn subscribe_events(&self) -> Result<Box<dyn CompositorEvents>, String> {
         self.ipc
-            .subscribe_windows()
+            .subscribe_events()
             .map(|events| Box::new(events) as Box<dyn CompositorEvents>)
             .map_err(|error| error.to_string())
     }

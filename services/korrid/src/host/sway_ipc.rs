@@ -16,6 +16,8 @@ use std::{
 
 const MAGIC: &[u8; 6] = b"i3-ipc";
 const MAX_PAYLOAD: usize = 4 * 1024 * 1024;
+const OUTPUT_EVENT: u32 = 0x8000_0001;
+const WINDOW_EVENT: u32 = 0x8000_0003;
 
 #[derive(Debug, PartialEq, Eq)]
 struct SocketStamp {
@@ -78,8 +80,9 @@ impl SwayIpc {
         Ok(socket.into())
     }
 
-    /// Events have their own connection; they must never consume command replies.
-    pub(super) fn subscribe_windows(&self) -> io::Result<SwayWindowEvents> {
+    /// Window and output events. Events have their own connection; they
+    /// must never consume command replies.
+    pub(super) fn subscribe_events(&self) -> io::Result<SwayEvents> {
         let deadline = Instant::now() + self.timeout;
         let stamp = SocketStamp::read(&self.socket)?;
         let mut stream = self.connect(deadline)?;
@@ -89,16 +92,16 @@ impl SwayIpc {
                 "Sway socket changed during subscription",
             ));
         }
-        let reply = exchange(&mut stream, deadline, 2, br#"["window"]"#)?;
+        let reply = exchange(&mut stream, deadline, 2, br#"["window","output"]"#)?;
         #[derive(serde::Deserialize)]
         struct Reply {
             success: bool,
         }
         let reply: Reply = serde_json::from_str(&reply)?;
         if !reply.success {
-            return Err(io::Error::other("Sway refused window subscription"));
+            return Err(io::Error::other("Sway refused event subscription"));
         }
-        Ok(SwayWindowEvents {
+        Ok(SwayEvents {
             stream,
             timeout: self.timeout,
             socket: self.socket.clone(),
@@ -152,15 +155,19 @@ impl SwayIpc {
 }
 
 #[derive(Debug)]
-pub(super) struct SwayWindowEvents {
+pub(super) struct SwayEvents {
     stream: UnixStream,
     timeout: Duration,
     socket: PathBuf,
     stamp: SocketStamp,
 }
 
-impl SwayWindowEvents {
-    pub(super) fn next(&mut self, wait: Duration) -> io::Result<Option<String>> {
+impl SwayEvents {
+    pub(super) fn next(
+        &mut self,
+        wait: Duration,
+    ) -> io::Result<Option<super::compositor_focus::CompositorEvent>> {
+        use super::compositor_focus::CompositorEvent;
         use std::os::fd::AsRawFd;
         if SocketStamp::read(&self.socket)? != self.stamp {
             return Err(io::Error::new(
@@ -183,7 +190,14 @@ impl SwayWindowEvents {
         }
         // Once a frame begins, bound the whole read. An incomplete frame retires
         // this subscription rather than interpreting its tail as a new header.
-        read_frame(&mut self.stream, Instant::now() + self.timeout, 0x8000_0003).map(Some)
+        // Sway's output event carries only `{"change":"unspecified"}`.
+        let (kind, payload) = read_frame_of(&mut self.stream, Instant::now() + self.timeout, |kind| {
+            matches!(kind, OUTPUT_EVENT | WINDOW_EVENT)
+        })?;
+        Ok(Some(match kind {
+            OUTPUT_EVENT => CompositorEvent::Output,
+            _ => CompositorEvent::Window(payload),
+        }))
     }
 }
 
@@ -242,11 +256,20 @@ fn exchange(
 }
 
 fn read_frame(stream: &mut UnixStream, deadline: Instant, kind: u32) -> io::Result<String> {
+    read_frame_of(stream, deadline, |reply_kind| reply_kind == kind).map(|(_, reply)| reply)
+}
+
+/// One frame whose type `accept` allows, with that type.
+fn read_frame_of(
+    stream: &mut UnixStream,
+    deadline: Instant,
+    accept: impl Fn(u32) -> bool,
+) -> io::Result<(u32, String)> {
     let mut header = [0; 14];
     read_exact(stream, &mut header, deadline)?;
     let length = u32::from_le_bytes(header[6..10].try_into().expect("length field")) as usize;
     let reply_kind = u32::from_le_bytes(header[10..14].try_into().expect("type field"));
-    if &header[..6] != MAGIC || reply_kind != kind || length > MAX_PAYLOAD {
+    if &header[..6] != MAGIC || !accept(reply_kind) || length > MAX_PAYLOAD {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "invalid Sway IPC reply header",
@@ -254,7 +277,9 @@ fn read_frame(stream: &mut UnixStream, deadline: Instant, kind: u32) -> io::Resu
     }
     let mut reply = vec![0; length];
     read_exact(stream, &mut reply, deadline)?;
-    String::from_utf8(reply).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+    String::from_utf8(reply)
+        .map(|reply| (reply_kind, reply))
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
 #[cfg(test)]
@@ -277,33 +302,50 @@ mod tests {
         stream.write_all(bytes).unwrap();
     }
 
+    fn event(stream: &mut UnixStream, kind: u32, event: &[u8]) {
+        stream.write_all(MAGIC).unwrap();
+        stream
+            .write_all(&(event.len() as u32).to_le_bytes())
+            .unwrap();
+        stream.write_all(&kind.to_le_bytes()).unwrap();
+        stream.write_all(event).unwrap();
+    }
+
     #[test]
-    fn window_subscription_uses_a_separate_socket_and_bounded_event_frames() {
+    fn event_subscription_uses_a_separate_socket_and_bounded_event_frames() {
+        use super::super::compositor_focus::CompositorEvent;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sway.sock");
         let listener = UnixListener::bind(&path).unwrap();
         let server = thread::spawn(move || {
             let (mut events, _) = listener.accept().unwrap();
-            reply(&mut events, 2, br#"{"success":true}"#);
-            let event = br#"{"change":"new","container":{"id":3,"pid":9100}}"#;
-            events.write_all(MAGIC).unwrap();
-            events
-                .write_all(&(event.len() as u32).to_le_bytes())
-                .unwrap();
-            events.write_all(&0x8000_0003u32.to_le_bytes()).unwrap();
-            events.write_all(event).unwrap();
+            let mut request = [0; 14];
+            events.read_exact(&mut request).unwrap();
+            let mut body = vec![0; u32::from_le_bytes(request[6..10].try_into().unwrap()) as usize];
+            events.read_exact(&mut body).unwrap();
+            assert_eq!(body, br#"["window","output"]"#);
+            event(&mut events, 2, br#"{"success":true}"#);
+            let window = br#"{"change":"new","container":{"id":3,"pid":9100}}"#;
+            event(&mut events, WINDOW_EVENT, window);
+            event(&mut events, OUTPUT_EVENT, br#"{"change":"unspecified"}"#);
             let (mut requests, _) = listener.accept().unwrap();
             reply(&mut requests, 4, b"{}");
+            // A workspace event was never asked for.
+            event(&mut events, 0x8000_0000, b"{}");
         });
         let control = SwayIpc::new(path, Duration::from_secs(1)).unwrap();
-        let mut events = control.subscribe_windows().unwrap();
-        assert!(events
-            .next(Duration::from_secs(1))
-            .unwrap()
-            .unwrap()
-            .contains("9100"));
+        let mut events = control.subscribe_events().unwrap();
+        assert!(matches!(
+            events.next(Duration::from_secs(1)).unwrap(),
+            Some(CompositorEvent::Window(event)) if event.contains("9100")
+        ));
+        assert_eq!(
+            events.next(Duration::from_secs(1)).unwrap(),
+            Some(CompositorEvent::Output)
+        );
         assert_eq!(control.request(4, b"").unwrap(), "{}");
         server.join().unwrap();
+        assert!(events.next(Duration::from_secs(1)).is_err());
     }
 
     #[test]

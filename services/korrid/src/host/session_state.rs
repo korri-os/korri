@@ -2,6 +2,8 @@
 mod catalog_placement;
 #[path = "first_frame.rs"]
 mod first_frame;
+#[path = "pane_reclaim.rs"]
+mod pane_reclaim;
 #[path = "session_rights.rs"]
 mod session_rights;
 #[path = "stream_players.rs"]
@@ -7975,13 +7977,18 @@ printf '[{{"success":true}}]'
         return_events: Option<Arc<Mutex<Vec<&'static str>>>>,
         /// Each subscription replays its events, then waits quietly. With
         /// none queued, the compositor offers no window subscription.
-        subscriptions: Mutex<std::collections::VecDeque<Vec<Result<Option<String>, String>>>>,
+        subscriptions: Mutex<std::collections::VecDeque<Vec<ScriptedEvent>>>,
     }
 
-    struct ScriptedEvents(std::collections::VecDeque<Result<Option<String>, String>>);
+    type ScriptedEvent = Result<Option<super::super::compositor_focus::CompositorEvent>, String>;
+
+    struct ScriptedEvents(std::collections::VecDeque<ScriptedEvent>);
 
     impl super::super::compositor_focus::CompositorEvents for ScriptedEvents {
-        fn next(&mut self, wait: Duration) -> Result<Option<String>, String> {
+        fn next(
+            &mut self,
+            wait: Duration,
+        ) -> Result<Option<super::super::compositor_focus::CompositorEvent>, String> {
             self.0.pop_front().unwrap_or_else(|| {
                 std::thread::sleep(wait);
                 Ok(None)
@@ -7994,12 +8001,12 @@ printf '[{{"success":true}}]'
             Ok(self.tree.lock().unwrap().clone())
         }
 
-        fn subscribe_windows(
+        fn subscribe_events(
             &self,
         ) -> Result<Box<dyn super::super::compositor_focus::CompositorEvents>, String> {
             match self.subscriptions.lock().unwrap().pop_front() {
                 Some(events) => Ok(Box::new(ScriptedEvents(events.into()))),
-                None => Err("window subscription unavailable".into()),
+                None => Err("event subscription unavailable".into()),
             }
         }
 

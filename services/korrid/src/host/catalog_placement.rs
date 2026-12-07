@@ -1,5 +1,5 @@
-//! The placed catalog: its receipt for the window it placed, and (ADR 0086)
-//! its lower pane windows taking their output back after a window event.
+//! The placed catalog's receipt for the window it placed. Its lower pane
+//! windows take their output back in pane_reclaim.rs.
 use super::*;
 
 impl HostSessionControl {
@@ -49,70 +49,5 @@ impl HostSessionControl {
             instance,
             rectangles,
         });
-    }
-
-    /// ADR 0086: after a window event, give the catalog's lower pane windows
-    /// their output back when another window gave it up (it closed, or left
-    /// fullscreen) or when Sway dropped the pane's fullscreen. Only the
-    /// placed catalog's panes, only while no launch holds the displays.
-    pub(super) fn reclaim_lower_panes(&self, state: &ActiveState, event: &str) {
-        #[derive(serde::Deserialize)]
-        struct Event {
-            change: String,
-        }
-        // A new window has no title yet, and focus changes no placement.
-        let Ok(Event { change }) = serde_json::from_str::<Event>(event) else {
-            return;
-        };
-        if matches!(change.as_str(), "new" | "focus" | "mark" | "urgent") {
-            return;
-        }
-        if !matches!(
-            state,
-            ActiveState::NoActive | ActiveState::Completed { .. } | ActiveState::Failed { .. }
-        ) || self.peer_selection.active()
-        {
-            return;
-        }
-        let panes = match self
-            .placement_applied
-            .lock()
-            .expect("placement mutex poisoned")
-            .as_ref()
-        {
-            Some(AppliedDisplayPlacement::Catalog {
-                panes: Some(panes), ..
-            }) => panes.clone(),
-            _ => return,
-        };
-        let Some(control) = self.compositor.as_ref() else {
-            return;
-        };
-        let result = (|| {
-            let displays = self.placement_displays()?;
-            let Some(lower) =
-                super::super::display_placement::lower_output(&displays, &control.outputs()?)
-            else {
-                return Ok(None);
-            };
-            let commands = super::super::display_placement::lower_pane_reclaim_commands(
-                &control.tree()?,
-                &self.shell_pids()?,
-                &panes,
-                &lower,
-            )?;
-            if commands.is_empty() {
-                return Ok(None);
-            }
-            control.command(&commands.join("; "))?;
-            Ok::<_, String>(Some(lower))
-        })();
-        match result {
-            Ok(Some(output)) => {
-                eprintln!("<6>korrid: PaneReclaimed {{ output: {output}, after: {change} }}")
-            }
-            Ok(None) => (),
-            Err(reason) => eprintln!("korrid: PaneReclaimFailed {{ reason: {reason} }}"),
-        }
     }
 }

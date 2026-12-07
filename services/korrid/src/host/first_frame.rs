@@ -7,22 +7,29 @@ const EXIT_CHECK: Duration = Duration::from_millis(50);
 
 impl HostSessionControl {
     pub(crate) fn spawn_first_frame_watch(&self) {
+        use super::super::compositor_focus::CompositorEvent;
         let Some(compositor) = self.compositor.clone() else {
             return;
         };
         // Subscribe synchronously, before startup opens its launch entry points.
-        let subscription = compositor.subscribe_windows();
+        let subscription = compositor.subscribe_events();
         let control = self.clone();
         std::thread::Builder::new()
             .name("first-frame".into())
             .spawn(move || {
                 let mut subscription = subscription;
+                let mut outputs = super::pane_reclaim::OutputSettle::default();
                 loop {
                     match &mut subscription {
                         Ok(events) => match events.next(EXIT_CHECK) {
-                            Ok(event) => {
-                                control.observe_first_frame(event.as_deref(), Instant::now())
+                            Ok(Some(CompositorEvent::Window(event))) => {
+                                control.observe_first_frame(Some(&event), Instant::now())
                             }
+                            Ok(Some(CompositorEvent::Output)) => {
+                                outputs.changed(Instant::now());
+                                control.observe_first_frame(None, Instant::now())
+                            }
+                            Ok(None) => control.observe_first_frame(None, Instant::now()),
                             Err(reason) => {
                                 eprintln!(
                                     "korrid: FirstFrameSubscriptionLost {{ reason: {reason} }}"
@@ -33,14 +40,19 @@ impl HostSessionControl {
                         Err(_) => {
                             control.observe_first_frame(None, Instant::now());
                             std::thread::sleep(Duration::from_millis(250));
-                            subscription = compositor.subscribe_windows();
+                            subscription = compositor.subscribe_events();
                             // Events from the gap are gone. The new
                             // subscription exists first, so the tree read
-                            // after it misses no window.
+                            // after it misses no window, and an output
+                            // change in the gap is placed as one.
                             if subscription.is_ok() {
                                 control.reconcile_first_frame_windows(Instant::now());
+                                outputs.changed(Instant::now());
                             }
                         }
+                    }
+                    if outputs.take_due(Instant::now()) {
+                        control.reclaim_after_outputs();
                     }
                     if control
                         .shutting_down
@@ -56,7 +68,7 @@ impl HostSessionControl {
     pub(crate) fn observe_first_frame(&self, event: Option<&str>, now: Instant) {
         let mut state = self.lock_state_named("first_frame");
         if let Some(event) = event {
-            self.reclaim_lower_panes(&state, event);
+            self.reclaim_after_window(&state, event);
         }
         // The native hide rule also holds new shell windows. Only the shell
         // unit's own PIDs authorize showing its primary window; pane placement
