@@ -235,6 +235,12 @@ export component Surface inherits Window {
         sheet: root.sheet;
         rows: root.sheet-rows;
         inert: root.layer != "sheet";
+        // The hints stand at the sheet's foot while it holds the focus, and say what its
+        // buttons do (src/hints.ts: SHEET_ACTIONS).
+        foot: root.height - root.page-h;
+        hints-shown: root.hints-shown && root.layer == "sheet";
+        hints: root.hints;
+        hints-least-w: root.hints-least-w;
         activated(target, at, released) => { root.activated(target, at, released); }
     }
     if root.keyboard.shown: VelvetKeyboard {
@@ -263,8 +269,8 @@ export component Surface inherits Window {
     // Button hints (src/hints.ts): the labels the pad prints, else the role glyphs (ADR 0105).
     // In the strip at the window's foot, on the line the detail's facts stand on
     // (ui/molecules/VelvetFacts.slint); the keyboard and the curtain take the house, so they
-    // go under those.
-    if root.hints-shown && root.layer != "keyboard" && root.layer != "curtain": VelvetHints {
+    // go under those. A sheet that holds the focus draws them at its own foot.
+    if root.hints-shown && root.layer != "keyboard" && root.layer != "curtain" && root.layer != "sheet": VelvetHints {
         x: root.width - Tokens.screen.pad-x * Tokens.unit - self.width;
         y: root.height - Tokens.screen.pad-y * Tokens.unit - Tokens.screen.detail-fact * Tokens.unit * 0.85 - self.height / 2;
         room: root.width - 2 * Tokens.screen.pad-x * Tokens.unit;

@@ -8,7 +8,9 @@
  * Where Korri knows no label (no declared pad, a keyboard, touch), the cap
  * draws the button's role glyph instead (`GLYPHS`), never a guessed letter.
  * The actions are still fixed (`ACTIONS`): a PLACEHOLDER until each page says
- * what its buttons do.
+ * what its buttons do. A sheet says what its own two do (`SHEET_ACTIONS`), and
+ * its hints stand at its foot, inside its width (ui/organisms/VelvetSheet.slint),
+ * in place of the window's.
  *
  * How much of the row stands is a pure function of the room the pane gives
  * it (intrinsic-design rule 6): a short room drops the words from the tail,
@@ -118,9 +120,18 @@ export const ACTIONS: readonly { readonly button: keyof typeof GLYPHS; readonly 
   { button: "menu", action: "Menu" },
 ]
 
+/**
+ * A sheet's buttons while it holds the focus: confirm runs the focused row, back closes the
+ * sheet. The button that opened it closes it too (src/update.ts), but the hints name one way.
+ */
+export const SHEET_ACTIONS: readonly { readonly button: keyof typeof GLYPHS; readonly action: string }[] = [
+  { button: "confirm", action: "Choose" },
+  { button: "back", action: "Close" },
+]
+
 /** The row's hints with the labels Korri publishes, or the role glyph where it knows none. */
-export function hintsFor(labels: SurfaceButtonLabels | undefined): HintInput[] {
-  return ACTIONS.map(({ button, action }) => ({ button, label: labels?.[button] ?? GLYPHS[button], action }))
+export function hintsFor(labels: SurfaceButtonLabels | undefined, actions = ACTIONS): HintInput[] {
+  return actions.map(({ button, action }) => ({ button, label: labels?.[button] ?? GLYPHS[button], action }))
 }
 
 /** A line of facts is this many of its type sizes tall (ui/molecules/VelvetFacts.slint). */

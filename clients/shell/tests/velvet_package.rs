@@ -843,6 +843,110 @@ fn the_clock_stands_clear_of_the_menu_pill() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
+/// While a sheet holds the focus, its hints say what its buttons do there
+/// ("Choose", "Close") and stand at its foot, inside its column: the window
+/// draws no hints of its own, and no row of the sheet, walked from the first
+/// to the last, ever stands under a hint. At every size that keeps a strip;
+/// a window too low for one shows no hints.
+#[test]
+fn a_sheets_hints_stand_at_its_foot_under_its_rows() {
+    let _cpu = sharing();
+    use i_slint_backend_testing::ElementRoot;
+    install();
+    let root = package();
+    let views =
+        korri_shell::package::compile(&korri_shell::package::Package::at(&root).unwrap()).unwrap();
+    let mut failures = Vec::new();
+    for name in ["set-sort", "menu", "detail-actions", "installs-sheet", "installs-sheet-failed"] {
+        let scenario = scenario(&root, name);
+        for (width, height) in SIZES {
+            let (mut engine, mut korri) = start(&root, &scenario["models"][0], width, height);
+            for press in scenario["steps"].as_array().unwrap() {
+                step(&mut engine, &mut korri, &scenario, press.as_str().unwrap());
+            }
+            let instance = views.surface.create().unwrap();
+            instance
+                .window()
+                .set_size(slint::PhysicalSize::new(width, height));
+            instance.show().unwrap();
+            let mut binder = view::Binder::new(&views.surface);
+            let mut images = ImageCache::new(&root);
+            let rows = engine.view().unwrap()["sheetRows"].as_array().map_or(0, Vec::len);
+            for walk in 0..=rows {
+                if walk > 0 {
+                    step(&mut engine, &mut korri, &scenario, "down");
+                }
+                let view = engine.view().unwrap();
+                binder.apply(&instance, &view, &mut images).unwrap();
+                for _ in 0..3 {
+                    render(width, height);
+                    settle();
+                }
+                let at = format!("{name} {width}x{height} after {walk} downs");
+                let hints: Vec<(String, f32, f32, f32, f32)> = instance
+                    .root_element()
+                    .query_descendants()
+                    .match_predicate(|e| {
+                        e.accessible_role() == Some(i_slint_core::items::AccessibleRole::Text)
+                            && e.accessible_label().is_some_and(|l| {
+                                ["Choose", "Close", "Play", "Back", "More", "Menu"]
+                                    .iter()
+                                    .any(|verb| l.ends_with(&format!(" {verb}")))
+                            })
+                    })
+                    .find_all()
+                    .into_iter()
+                    .filter(|e| e.is_valid() && !e.is_hidden())
+                    .map(|e| {
+                        let (p, s) = (e.absolute_position(), e.size());
+                        (e.accessible_label().unwrap().to_string(), p.x, p.y, s.width, s.height)
+                    })
+                    .collect();
+                let said: Vec<&str> = hints.iter().map(|h| h.0.as_str()).collect();
+                if view["hintsShown"] != json!(true) {
+                    if !hints.is_empty() {
+                        failures.push(format!("{at}: no strip, yet hints {said:?}"));
+                    }
+                    continue;
+                }
+                if said.len() != 2
+                    || !said[0].ends_with(" Choose")
+                    || !said[1].ends_with(" Close")
+                {
+                    failures.push(format!("{at}: the hints say {said:?}"));
+                }
+                let selected: Vec<targets::Element> = targets::elements(&instance)
+                    .into_iter()
+                    .filter(|e| e.selected && !e.hidden)
+                    .collect();
+                let Some(row) = selected.first() else {
+                    failures.push(format!("{at}: no row is focused"));
+                    continue;
+                };
+                for (label, x, y, w, _) in &hints {
+                    // Inside the sheet's column: no further left than its rows, and in the window.
+                    if *x < row.x - 0.5 || x + w > width as f32 + 0.5 {
+                        failures.push(format!(
+                            "{at}: {label:?} stands at x {x:.0}..{:.0}, the sheet's rows at {:.0}",
+                            x + w,
+                            row.x
+                        ));
+                    }
+                    // Under the focused row, never over it.
+                    if row.y + row.h > y + 0.5 {
+                        failures.push(format!(
+                            "{at}: the focused row ends at {:.0}, under {label:?} at {y:.0}",
+                            row.y + row.h
+                        ));
+                    }
+                }
+            }
+            instance.hide().unwrap();
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
 /// Contract 8.4 in full, once a scenario at one size: every focus entry of
 /// the view selects exactly one element, none is selected with no entry
 /// focused, and the focused one is in the window.

@@ -28,7 +28,7 @@ import { cinemaOf, plan, type Plan } from "./plan"
 import type { PageSize, PanelSpec, RowSpec, State } from "./types"
 import { emptyAt, emptyButtons, houseMenu, panelFocus, panelStacks, split, takesFocus, topLayer } from "./update"
 import { caps } from "./phrases"
-import { hintsFor, hintsOf } from "./hints"
+import { hintsFor, hintsOf, SHEET_ACTIONS } from "./hints"
 
 interface RowView {
   readonly kind: string
@@ -411,14 +411,16 @@ function whole(state: State, model: Model, size: Size, part: Part) {
   const list = page === "list" && panel !== undefined ? pageView(asked, panel, state, p, live) : undefined
   const keyboard = part.layersOff === true ? { keyboard: NO_KEYBOARD, keys: [] } : keyboardView(state, top === "keyboard")
   const sideOnly = part.sideOnly === true
-  const hintRow = hintsOf(hintsFor(model.buttonLabels))
+  const layer = part.elsewhere === true || (part.layersOff === true && top !== "curtain") ? "screen" : top
+  // A sheet that holds the focus says what its buttons do there, at its own foot.
+  const hintRow = hintsOf(hintsFor(model.buttonLabels, layer === "sheet" && sheet !== undefined ? SHEET_ACTIONS : undefined))
   const drawn = {
     screen: screenOf(p),
     still: state.still,
     touching: state.touched,
     // A finger's way back, where there is a level to go back to. A window whose focus is
     // in the other window draws its page, inert (`elsewhere`), under no layer of its own.
-    layer: part.elsewhere === true || (part.layersOff === true && top !== "curtain") ? "screen" : top,
+    layer,
     elsewhere: part.elsewhere === true,
     // Button hints (src/hints.ts) follow the focus: the window that holds it. Each shows the
     // label the pad prints there (ADR 0105), else the button's role glyph.

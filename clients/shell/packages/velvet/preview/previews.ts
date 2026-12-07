@@ -19,7 +19,7 @@ import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { PACKAGE, play, scenario } from "../test/korri"
 import { literal } from "./slint-literal"
-import { hintsFor, hintsOf, type HintInput } from "../src/hints"
+import { hintsFor, hintsOf, SHEET_ACTIONS, type HintInput } from "../src/hints"
 
 const LAYERS = { atoms: "atom", molecules: "molecule", organisms: "organism", pages: "page" } as const
 type Layer = keyof typeof LAYERS
@@ -247,11 +247,20 @@ const one = (component: string, props: string) => `${component} { ${props} }`
     { name: "Settings", body: one("VelvetRows", `x: Tokens.screen.pad-x * ${U}; y: Tokens.screen.pad-y * ${U}; width: Tokens.screen.page-w * ${U}; height: parent.height - 2 * self.y; rows: ${l(view("settings").listRows)};`) },
     { name: "Launch", body: one("VelvetRows", `x: Tokens.screen.pad-x * ${U}; y: Tokens.screen.pad-y * ${U}; width: Tokens.screen.page-w * ${U}; height: parent.height - 2 * self.y; rows: ${l(view("launch-settings").listRows)};`) },
   ])
-  const sheet = (name: string, scene: string) => {
+  // The window's foot keeps the hints' strip, as main.slint gives it; while the sheet holds the
+  // focus its hints stand there (src/hints.ts: SHEET_ACTIONS), with the view's labels.
+  const sheet = (name: string, scene: string, hints = view(scene).hints) => {
     const v = view(scene)
-    return { name, body: one("VelvetSheet", `${FILL} sheet: ${l(v.sheet)}; rows: ${l(v.sheetRows)};`) }
+    const made = hintsOf(hints)
+    return { name, body: one("VelvetSheet", `${FILL} sheet: ${l(v.sheet)}; rows: ${l(v.sheetRows)}; foot: parent.height - Tokens.screen.height * ${U}; hints-shown: ${v.layer === "sheet"}; hints: ${l(made.hints)}; hints-least-w: ${l(made.leastW)};`) }
   }
-  add("organisms", "VelvetSheet", [sheet("Sort", "set-sort"), sheet("Menu", "menu"), sheet("Actions", "detail-actions"), sheet("InstallLater", "install-later"), sheet("Install", "installs-sheet"), sheet("InstallFailed", "installs-sheet-failed")])
+  add("organisms", "VelvetSheet", [
+    sheet("Sort", "set-sort"), sheet("Menu", "menu"), sheet("Actions", "detail-actions"), sheet("InstallLater", "install-later"), sheet("Install", "installs-sheet"), sheet("InstallFailed", "installs-sheet-failed"),
+    // The Thor's Switch-style print (ADR 0105): B chooses, A closes.
+    sheet("SortThor", "set-sort", hintsFor({ confirm: "B", back: "A", options: "Y" }, SHEET_ACTIONS)),
+    // A question over the sheet holds the focus: no hints, and the rows stay where they were.
+    sheet("Asking", "detail-actions-asking"),
+  ])
   const stage = (name: string, scene: string) => ({ name, body: one("VelvetStage", `${FILL} stage: ${l(view(scene).stage)};`) })
   add("organisms", "VelvetStage", [stage("Background", "home"), stage("WideHero", "row"), stage("Cinema", "detail"), stage("LightOnly", "row-no-art"), stage("Library", "lobby"), stage("House", "empty")])
 
