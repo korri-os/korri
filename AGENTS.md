@@ -38,7 +38,9 @@ the `legacy` branch apply here unless this file says so.
   `artemis-final` marks the last commit that carried Artemis, and
   `docs/briefs/2026-11-18-artemis-removal-scope.md` records what went. Port a
   missing Artemis behaviour into Rust from that tag.
-- Read before you touch. Do exactly what was asked. No bonus refactors.
+- Read before you touch. Do exactly what was asked. No bonus refactors. A
+  split that keeps a file or function under the code-shape limits (global
+  AGENTS.md, "Code shape") is part of the task, not a bonus refactor.
 - Backlog work lives in GitHub issues on `korri-os/korri`, not in
   `work/items/` (moved 2026-10-07; `work/items/.archive/` is history). Label
   every new issue from the existing labels only: one kind (`bug`,
@@ -279,6 +281,19 @@ multiply them.
   carry the source tree; compare what the device runs (kernel, firmware,
   units, config), and only where the change could reach it.
 - Report progress in plain words: what is done, what runs, what is next.
+
+## Code shape in korrid
+
+The global "Code shape" rules apply. In korrid (one crate of about 250,000
+lines in one dependency cycle, 2026-12-06 audit) they mean:
+
+- `services/korrid/src/lib.rs` is heading to module declarations and
+  re-exports only. A new RPC lives in its area: its wire types beside the
+  area, and one arm in `dispatch` that calls the area's own `dispatch`
+  (the `netplay::receiver` shape).
+- A lower module (`config`, `plugin`, wire types) imports nothing from a
+  higher one (`host`, `surface`, `acquisition`, `launcher`). Break such an
+  edge when you touch it; the crate split waits on these cycles.
 
 ## Agent skills
 
