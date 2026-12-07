@@ -302,8 +302,10 @@ let
       ${pkgs.coreutils}/bin/rm -f -- ${lib.escapeShellArg xwaylandLock}
     fi
   '';
-  # korrid's grant on the compositor's one published Wayland socket, the
-  # shell's korri-shell-wayland-access for another user.
+  # korrid's grant on the compositor's one published Wayland socket inode,
+  # as korri-shell-wayland-access grants the shell's. It runs as the
+  # compositor user, the socket's owner: a root ExecStartPre of korrid would
+  # meet korrid's read-only namespace (the capture-access VM proof).
   grantKorridWaylandAccess = pkgs.writeShellScript "korri-korrid-wayland-access" ''
     set -eu
     socket=$(${pkgs.coreutils}/bin/readlink -f ${lib.escapeShellArg "${runtimeDir}/${waylandDisplay}"})
@@ -595,8 +597,6 @@ in
       # compositor, so a new socket always meets a new korrid.
       ProtectHome = lib.mkForce "tmpfs";
       BindReadOnlyPaths = [ "-${runtimeDir}/${waylandDisplay}" ];
-      # The ACL on that one socket inode; never fails korrid's start.
-      ExecStartPre = lib.mkBefore [ "-+${grantKorridWaylandAccess}" ];
     };
 
     systemd.services.korri-compositor = {
@@ -672,6 +672,9 @@ in
         ExecStart = resolveDrmDevice;
         ExecStartPost = [
           publishWaylandSocket
+          # The compositor user owns the new socket and grants korrid's ACL
+          # on it before korrid starts. It never fails the compositor.
+          "-${grantKorridWaylandAccess}"
           waitForCompositor
         ];
         ExecStopPost = "+${cleanupCompositorSockets}";

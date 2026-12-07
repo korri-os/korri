@@ -82,11 +82,14 @@ compositor):
 - korrid's mount namespace hides `/run/user` (`ProtectHome=tmpfs`) and binds
   only the published socket back in, at the path game units bind it from
   (`BindReadOnlyPaths`). This mirrors how the shell reaches the same socket.
-- A root `ExecStartPre` of korrid grants `u:korrid:rw-` on that socket inode
-  only, as the shell's `korri-shell-wayland-access` does for `korri-shell`.
-  korrid binds to the compositor, so a new socket always meets a new korrid
-  and a new grant. The grant never fails korrid's start; a missing still is
-  journaled at Leave.
+- The compositor unit grants `u:korrid:rw-` on that socket inode only
+  (`korri-korrid-wayland-access`, an `ExecStartPost` right after it
+  publishes the socket), as the shell's `korri-shell-wayland-access` does
+  for `korri-shell`. It runs as the compositor user, who owns the socket. A
+  root `ExecStartPre` of korrid does not work: it met korrid's read-only
+  namespace in the VM proof. korrid binds to the compositor and starts after
+  it, so a new socket always carries the grant before korrid starts. The
+  grant never fails the compositor; a missing still is journaled at Leave.
 - Nothing is granted on `/run/user/<compositor uid>`. An ACL that lets korrid
   traverse that directory would reach its other sockets: on the Thor
   `pipewire-0`, `pipewire-0-manager` and `bus` are mode 0666. The bind gives
@@ -107,7 +110,7 @@ a restriction of only one buys nothing.
 
 The product check `korri-product-module-compositor` (reference) and
 `korri-product-module-devices` (Thor, Tab S6) assert `KORRID_GRIM`, the one
-bind, the one root grant of `u:korrid:rw-` on the socket, and that no other
+bind, the one compositor grant of `u:korrid:rw-` on the socket, and that no other
 path or tmpfiles rule reaches `/run/user`.
 
 ## Grounding of the data

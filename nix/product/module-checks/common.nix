@@ -132,9 +132,15 @@ let
       compositor = config.systemd.services.korri-compositor;
       runtimeDir = compositor.environment.XDG_RUNTIME_DIR;
       socket = "${runtimeDir}/${compositor.environment.KORRI_WAYLAND_DISPLAY}";
-      pre = korrid.serviceConfig.ExecStartPre or [ ];
-      grants = builtins.filter (lib.hasSuffix "-korri-korrid-wayland-access") pre;
-      grant = lib.removePrefix "-+" (builtins.head grants);
+      post = compositor.serviceConfig.ExecStartPost or [ ];
+      grants = builtins.filter (lib.hasSuffix "-korri-korrid-wayland-access") (
+        lib.concatMap (
+          unit:
+          map toString (lib.toList (unit.serviceConfig.ExecStartPre or [ ]))
+          ++ map toString (lib.toList (unit.serviceConfig.ExecStartPost or [ ]))
+        ) (builtins.attrValues config.systemd.services)
+      );
+      grant = lib.removePrefix "-" (builtins.head grants);
       grantText = builtins.readFile grant;
     in
     if !(config.systemd.services ? korri-compositor) then
@@ -161,9 +167,12 @@ let
             (korrid.serviceConfig.BindPaths or [ ]) ++ (korrid.serviceConfig.ReadWritePaths or [ ])
           )
         ))
-        (expectEqual "${label}: one grant, as root, never failing korrid's start" (map (
-          path: builtins.substring 0 2 path
-        ) grants) [ "-+" ])
+        (expect "${label}: one grant, by the compositor user after it publishes, never failing it" (
+          builtins.length grants == 1
+          && builtins.elem (builtins.head grants) post
+          && lib.hasPrefix "-/" (builtins.head grants)
+          && compositor.serviceConfig.User == config.services.korriLinuxHost.runtimeUser
+        ))
         (expect "${label}: no tmpfiles rule touches /run/user" (
           lib.all (rule: !(lib.hasInfix "/run/user" rule)) config.systemd.tmpfiles.rules
         ))
