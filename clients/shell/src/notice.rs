@@ -239,7 +239,10 @@ mod tests {
             notice.press(Button::Confirm),
             Some(Choice::Retry("velvet".into()))
         );
-        assert_eq!(notice.press(Button::Back), Some(Choice::Use("probe".into())));
+        assert_eq!(
+            notice.press(Button::Back),
+            Some(Choice::Use("probe".into()))
+        );
     }
 
     #[test]

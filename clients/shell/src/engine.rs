@@ -880,10 +880,10 @@ mod tests {
 
     #[test]
     fn declarations_follow_contract_3_6() {
-        assert!(
-            check_declaration(&json!({"velvet.motion": {"mark": "device", "initial": "full"}}))
-                .is_ok()
-        );
+        assert!(check_declaration(
+            &json!({"velvet.motion": {"mark": "device", "initial": "full"}})
+        )
+        .is_ok());
         assert!(check_declaration(&json!({"Velvet": {"mark": "shared", "initial": ""}})).is_err());
         assert!(check_declaration(&json!({"a": {"mark": "cloud", "initial": ""}})).is_err());
         assert!(

@@ -28,28 +28,27 @@ fn a_reused_definition_draws_what_a_fresh_compile_draws() {
     Headless::install();
     Headless::manual_clock();
     Headless::freeze_motion();
-    for id in ["velvet"] {
-        let package = Package::at(
-            &Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("packages")
-                .join(id),
-        )
-        .unwrap();
-        let kept = package::compile(&package).unwrap();
-        let first = frames(&kept.surface);
-        let reused = frames(&kept.surface);
-        let fresh = frames(&package::compile(&package).unwrap().surface);
-        assert!(
-            first.iter().any(|f| f.iter().any(|&p| p != first[0][0])),
-            "{id} drew nothing"
-        );
-        assert!(
-            reused == fresh,
-            "{id}: the reused definition drew other pixels"
-        );
-        assert!(
-            first == fresh,
-            "{id}: the first component drew other pixels"
-        );
-    }
+    let id = "velvet";
+    let package = Package::at(
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("packages")
+            .join(id),
+    )
+    .unwrap();
+    let kept = package::compile(&package).unwrap();
+    let first = frames(&kept.surface);
+    let reused = frames(&kept.surface);
+    let fresh = frames(&package::compile(&package).unwrap().surface);
+    assert!(
+        first.iter().any(|f| f.iter().any(|&p| p != first[0][0])),
+        "{id} drew nothing"
+    );
+    assert!(
+        reused == fresh,
+        "{id}: the reused definition drew other pixels"
+    );
+    assert!(
+        first == fresh,
+        "{id}: the first component drew other pixels"
+    );
 }

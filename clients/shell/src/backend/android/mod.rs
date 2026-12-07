@@ -349,9 +349,7 @@ pub fn run(app: AndroidApp, bootstrap: Bootstrap, host: Box<dyn Host>) -> anyhow
     let input = backend.input.clone();
     let package = bootstrap.packages;
     let mut shell = Shell::new(
-        vec![
-            Package::at(&package.join("velvet"))?,
-        ],
+        vec![Package::at(&package.join("velvet"))?],
         brain,
         backend.clone(),
         Arc::new(Queue(tx)),
