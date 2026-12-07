@@ -1,0 +1,62 @@
+---
+status: accepted
+---
+
+# Listening is one session per device, and plugins only fill it
+
+**Owner decisions, 2026-12-07.** Korri is games first, but it will also play
+music and podcasts. The owner wants plugins to fill spaces that Korri
+defines, not to become apps. A round-1 mockup of Velvet
+(`~/code/sandbox/korri-mockups/listen/`, outside the repository) set out the
+choices; the owner chose them in a grilling round.
+
+## Decision
+
+- **Listening** (`CONTEXT.md`) is one session per device, held by korrid:
+  what plays, what comes next, and the position. Surfaces and the gameplay
+  overlay show it and send requests. A plugin provides tracks, episodes and
+  audiobooks (ADR 0093) and plays nothing itself.
+- In the first cut, listening plays only on the device where it started.
+  Moving it to another device is a later decision.
+- When a game starts, listening keeps playing at the **music level**. The
+  gameplay overlay gets a Sound group with the game level and the music
+  level. A per-game default (for example, "start with music off") waits for
+  the settings cascade.
+- A podcast stays its own grouping over its episodes. It is not an artist
+  and an album: episodes resume, list newest first and keep a played mark.
+
+Velvet's presentation, chosen in the same round:
+
+- On home, what plays is a chip in the top-right cluster, beside the clock.
+  Up reaches it; it opens Velvet's sheet.
+- Over a running game at rest, nothing about listening is drawn (ADR 0053's
+  rule that status shows only while the overlay is open).
+- In the gameplay overlay, listening is a dock at the panel's foot, on every
+  page of the panel. Exploring goes one level deeper in the same panel.
+- On home, a person explores music and podcasts in the lobby, on shelves
+  after the game shelves. There is no separate room or app for them.
+
+## Considered options
+
+- **The providing plugin plays its own items.** Rejected: every source would
+  become its own player, which is the app model the owner rejects.
+- **"Music channel" as the name.** Rejected: podcasts and audiobooks use the
+  same session, and "channel" will collide with TV.
+- **A toast or a permanent line over a running game.** Rejected for now; a
+  toast may return as a per-game setting.
+- **A room of its own for music, behind a door tile.** Rejected: it starts
+  to look like an app per item kind.
+
+## Costs
+
+- korrid needs an audio player and a queue, which it does not have.
+- The cluster gets crowded on narrow windows; the chip gives up the artist
+  first.
+- Seeing the track during a game needs the overlay.
+- The lobby grows long as item kinds are added.
+
+## Not decided here
+
+The queue's rules, whether an album plays as a whole (issue #564), the
+wire types and their schema, the Thor's second screen during a game, and
+moving listening between devices.

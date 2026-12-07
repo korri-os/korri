@@ -321,6 +321,14 @@ _Avoid_: band, performer
 A library item that is one book read aloud.
 _Avoid_: book (alone), narration
 
+**Listening**:
+The one session per device that plays tracks, episodes and audiobooks: what plays, what comes next, and where it is in the item. korrid holds it; surfaces and the gameplay overlay show it and send requests to it; plugins only provide the items. A person sees it as "Music".
+_Avoid_: music channel, channel, now playing (for the session), player
+
+**Music level** and **Game level**:
+The two volumes a person sets while a game runs: the listening's and the game's. Listening keeps playing at the music level when a game starts.
+_Avoid_: channel volume, mix, ducking
+
 **System**:
 A kind of game, declared by plugins, with rules for what one game of that kind looks like. Korri knows no system of its own.
 _Avoid_: platform, console, core
