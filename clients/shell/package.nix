@@ -55,6 +55,18 @@ pkgs.rustPlatform.buildRustPackage {
   buildType = "dist";
   checkType = "release";
   checkFeatures = [ "fixture" ];
+  # The timing tests (Velvet's call and load budgets) run in `nix run .#shell-check`, not
+  # here: this build runs on whichever builder is free, beside other builds, and a
+  # timing verdict there blocks every device's system build. Each `--skip` is a test
+  # name, matched as a substring.
+  checkFlags = [
+    "--skip"
+    "view_calls_stay_well_inside_the_budget_on_a_slow_clock"
+    "--skip"
+    "logic_loads_well_inside_the_call_budget"
+    "--skip"
+    "the_thors_first_model_loads_well_inside_the_budget"
+  ];
   # Some tests draw text that no package font covers: they need fontconfig (opened with
   # dlopen, as at run time) and one system font, which the build sandbox lacks.
   preCheck = ''

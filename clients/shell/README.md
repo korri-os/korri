@@ -244,7 +244,11 @@ Contract amendment A5 (owner, 2026-11-06) decides what happens at run time:
   `performance defect: <id> <call> for <message> took N ms, …` once per
   surface and message type, then at most one summary line per minute
   (`SLOW_LOG_INTERVAL`). The surface keeps running. Each surface's timing
-  tests guard the budget (Velvet's in `tests/velvet_package.rs`).
+  tests guard the budget (Velvet's in `tests/velvet_package.rs`). They
+  scale this machine's CPU time to the slowest device by a fixed reference
+  view timed in the same run, so a slower or busier machine scales both
+  sides. They run in `nix run .#shell-check`; the package build skips them
+  (`package.nix`, `checkFlags`), because its builder is not chosen for them.
 - A call still running at `STUCK_LIMIT`, a throw, a broken contract (a wrong
   shape, a refused request or view), or the heap limit unloads the surface.
 - After an unload the shell never switches on its own. It shows its own
