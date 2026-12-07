@@ -13,12 +13,14 @@ export interface PillView {
   readonly quiet: boolean
   readonly dim: boolean
   readonly danger: boolean
+  /** The button that opened the aside in front: it keeps a half-strength mark (Tokens.mark-share), as Back returns there. */
+  readonly held: boolean
   readonly focusId?: string
   readonly focused?: boolean
   readonly focusRegion?: string
 }
 
-export const NO_PILL: PillView = { shown: false, label: "", icon: "", note: "", quiet: false, dim: false, danger: false }
+export const NO_PILL: PillView = { shown: false, label: "", icon: "", note: "", quiet: false, dim: false, danger: false, held: false }
 
 export const pill = (label: string, region: string, focusId: string, focused: boolean, more: Partial<PillView> = {}): PillView =>
   ({ ...NO_PILL, shown: true, label, focusId, focused, focusRegion: region, ...more })

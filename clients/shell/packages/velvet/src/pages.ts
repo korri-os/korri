@@ -109,7 +109,7 @@ function actionsSheet(state: State, model: Model): PanelSpec {
     const all = allDetailButtons(fresh, model)
     const p = plan(state.size.width, state.size.height)
     if (overflowsHere(all, p, stageCinema(state, model, p).height)) {
-      for (const button of all) if (button.id === "d:here" || button.id === "d:installs") rows.push({ id: `g:${button.id}`, kind: "row", label: button.label, ...(button.dim === true ? { dim: true, rests: true } : { press: button.id === "d:installs" ? seq(CLOSE, button.act) : seq(button.act, CLOSE) }) })
+      for (const button of all) if (button.id === "d:here" || button.id === "d:installs") rows.push({ id: `g:${button.id}`, kind: "row", label: button.label, icon: button.id === "d:here" ? "play" : "down", ...(button.dim === true ? { dim: true, rests: true } : { press: button.id === "d:installs" ? seq(CLOSE, button.act) : seq(button.act, CLOSE) }) })
     }
   }
   if (later) rows.push(laterRow(fresh))

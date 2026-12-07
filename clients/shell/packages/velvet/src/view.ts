@@ -27,7 +27,7 @@ import { overlayReadouts, overlayReadoutsInHead } from "./overlay"
 import { badgeModules, QUIET, qrPath } from "./account"
 import { cinemaOf, KEY_WORD_PAD, plan, TYPE_FLOOR, type Plan } from "./plan"
 import type { PageSize, PanelSpec, RowSpec, State } from "./types"
-import { emptyAt, emptyButtons, houseMenu, panelFocus, panelStacks, split, takesFocus, topLayer } from "./update"
+import { emptyAt, emptyButtons, panelFocus, panelStacks, split, takesFocus, topLayer } from "./update"
 import { caps } from "./phrases"
 import { hintsFor, hintsOf, hintStrip, SHEET_ACTIONS } from "./hints"
 import { asideView, greyed, recedes } from "./aside"
@@ -52,7 +52,7 @@ interface RowView {
 function rowView(row: RowSpec, region: string, focus: string, live: boolean): RowView {
   const base = {
     kind: row.kind, label: row.label, value: row.value ?? "", note: row.note ?? "", mark: row.mark ?? "none", signal: row.bars !== undefined, bars: row.bars ?? 0,
-    dim: row.dim === true, danger: row.danger === true, share: row.share ?? 0, tier: row.tier ?? "",
+    dim: row.dim === true, danger: row.danger === true, share: row.share ?? 0, tier: row.tier ?? "", icon: row.icon ?? "", held: false,
   }
   return takesFocus(row) ? { ...base, focusId: row.id, focused: live && row.id === focus, focusRegion: region } : { ...base, focusId: "" }
 }
@@ -356,8 +356,9 @@ function stageWindow(state: State, model: Model) {
   const home: State = lit === undefined ? state : { ...state, detail: { game: lit, at: 0 }, onMenu: false }
   // Korri's status and Velvet's questions take the Stage, over the page they came from.
   if (top === "curtain") return onStage(home, model, size, { stage: true, sideOnly: true })
-  // The detail, with its own sheet or keyboard over it; the house menu stands on the Floor.
-  if (what === "detail") return onStage(state, model, size, houseMenu(state, top) ? { stage: true, elsewhere: true, layersOff: true } : { stage: true })
+  // The detail, with its keyboard over it. An aside stands on the Floor (src/aside.ts): it never
+  // covers the game, and the Stage stays lit with the button that opened it marked.
+  if (what === "detail") return onStage(state, model, size, top === "sheet" ? { stage: true, elsewhere: true, layersOff: true } : { stage: true })
   if (what === "home" && lists.pick === undefined) return onStage(state, model, size, { stage: true })
   // Home's row holds the focus: its game's buttons and the Menu pill take a finger, and up
   // from the row lands on them.
@@ -380,12 +381,13 @@ function floorWindow(state: State, model: Model) {
   const lists = homeOf(state.lists, model.publishedAt)
   if (what === "home" && lists.pick === undefined) return whole(state, model, size, { pane: "floor", floor: true, elsewhere: true, blank: true, layersOff: true, veil: FLOOR_VEIL })
   // The detail stands on the Stage: the Floor keeps the row or the set it came from.
-  const behind: State = what === "detail" ? { ...state, detail: undefined, onMenu: false } : state
+  // An aside over the detail fills the Floor and is about the detail's game: it keeps it.
+  const behind: State = what === "detail" && top !== "sheet" ? { ...state, detail: undefined, onMenu: false } : state
   // Home's row stands on the Floor while the Stage holds the focus too.
   const floor: State = shown(behind, model) === "home" && behind.depth === 0 ? { ...behind, depth: 1 } : behind
   // Under home's Stage the row still takes a finger: it gives the focus back to the row.
   const homeDetail = what === "detail" && homeStage(state) && top === "screen"
-  const onStage = top === "curtain" || (what === "detail" && !houseMenu(state, top))
+  const onStage = top === "curtain" || (what === "detail" && top !== "sheet")
   return whole(floor, model, size, {
     pane: "floor",
     floor: true,
@@ -395,6 +397,41 @@ function floorWindow(state: State, model: Model) {
     sideOff: true,
     veil: FLOOR_VEIL,
   })
+}
+
+/**
+ * The target that opened the aside in front: Back returns there (src/aside.ts). A game's
+ * More (Y opens it too), the set's Sort and filter, the Menu pill, the install's row.
+ */
+function openerOf(state: State, model: Model): string {
+  const kind = state.sheet!.kind
+  if (kind === "actions") return "d:more"
+  if (kind === "sort") return "pill"
+  if (kind === "menu") return "menu"
+  const panel = screenPanel(state, model)
+  return panel === undefined ? "" : panelFocus(panel, state.panels[panel.key]).focus
+}
+
+/** Where the drawn page holds pills or rows: the detail's buttons, its Menu pill, a set's pill, a page's rows. */
+const HELD_IN = ["detail", "detailButtons", "set", "listRows", "empty", "emptyButtons"] as const
+
+/**
+ * The drawn view with the pill or row whose target is `id` held (VelvetPill, VelvetRow): new
+ * objects along the way, never the memoized ones changed in place.
+ */
+function holdOpener<T extends Record<string, unknown>>(drawn: T, id: string): T {
+  if (id === "") return drawn
+  const hold = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.some(item => (item as { focusId?: string } | null)?.focusId === id || ((item as Record<string, unknown> | null)?.["menu"] as { focusId?: string } | undefined)?.focusId === id) ? value.map(hold) : value
+    if (value === null || typeof value !== "object") return value
+    const entry = value as Record<string, unknown>
+    if (entry["focusId"] === id && "held" in entry) return { ...entry, held: true }
+    for (const key of ["menu", "pill"]) if ((entry[key] as { focusId?: string } | undefined)?.focusId === id) return { ...entry, [key]: hold(entry[key]) }
+    return value
+  }
+  const out: Record<string, unknown> = { ...drawn }
+  for (const key of HELD_IN) out[key] = hold(drawn[key])
+  return out as T
 }
 
 /** Every focus region a view draws a target in. */
@@ -436,7 +473,7 @@ function whole(state: State, model: Model, size: Size, part: Part) {
   // The aside this window draws, in the form its window and its subject choose (src/aside.ts).
   const sheet = state.sheet === undefined || part.layersOff === true ? undefined : sheetPanel(state.sheet.kind, state, model)
   const clustered = part.floor !== true
-  const aside = sheet === undefined || state.sheet === undefined ? undefined : asideView(state.sheet.kind, sheet.title, state, model, p, part.pane, clustered)
+  const aside = sheet === undefined || state.sheet === undefined ? undefined : asideView(asked, state.sheet.kind, sheet.title, sheet.rows.some(row => row.icon !== undefined), state, model, p, part.pane, clustered)
   // One window holds the Stage over home's row (ADR 0086): home's detail is drawn there, with the row.
   // An aside that fills the window is all it draws over the stage light.
   const page = part.blank === true || aside?.form === "fill" ? "none" : !library ? "list" : what === "detail" ? (part.stage !== true && homeStage(state) ? "home" : "detail") : what === "set" ? "set" : lists.pick === undefined ? "empty" : part.stage === true ? "detail" : "home"
@@ -531,11 +568,13 @@ function whole(state: State, model: Model, size: Size, part: Part) {
     notice: part.layersOff === true ? NO_NOTICE : noticeView(state, model),
     focusPlan: exits,
   }
+  // The button that opened the aside keeps a half mark, in whichever window draws it.
+  const held = top === "sheet" && state.sheet !== undefined ? holdOpener(drawn, openerOf(state, model)) : drawn
   // With a window each, a window's exits lead only to what it draws itself.
   if (part.stage === true || part.sideOnly === true || part.unfocused === true || part.veil !== undefined) {
-    return { ...drawn, focusPlan: exitsWithin(exits, regionsOf(drawn, new Set())) }
+    return { ...held, focusPlan: exitsWithin(exits, regionsOf(drawn, new Set())) }
   }
-  return drawn
+  return held
 }
 
 /** The gameplay overlay: Korri's controls over the running game, and Korri's status over those. */

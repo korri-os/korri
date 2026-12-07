@@ -35,7 +35,7 @@ export component VelvetPill inherits Rectangle {
     accessible-role: button;
     accessible-label: pill.label;
     accessible-item-selectable: pill.shown && pill.focus-id != "" && !inert;
-    accessible-item-selected: pill.shown && pill.focus-id != "" && pill.focused;
+    accessible-item-selected: pill.shown && pill.focus-id != "" && pill.focused && !inert;
     // The ring: a soft halo outside the pill.
     Rectangle {
         x: -size * 0.24;
@@ -45,6 +45,17 @@ export component VelvetPill inherits Rectangle {
         border-radius: self.height / 2;
         background: Tokens.light-20;
         opacity: (root.pill.shown && root.pill.focus-id != "" && root.pill.focused) && !root.inert ? 1 : 0;
+    }
+    // It opened the aside in front: the focus's ring at half strength (Tokens.mark-share).
+    if root.pill.held && !root.lit: Rectangle {
+        x: -root.size * 0.12;
+        y: -root.size * 0.12;
+        width: parent.width + root.size * 0.24;
+        height: parent.height + root.size * 0.24;
+        border-radius: self.height / 2;
+        border-width: Tokens.edge;
+        border-color: Tokens.house-light;
+        opacity: Tokens.mark-share;
     }
     Rectangle {
         width: parent.width;

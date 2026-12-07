@@ -28,6 +28,9 @@ export component VelvetRows inherits Rectangle {
     in property <int> qr-size;
     in property <length> code-side;
     in property <Page> page;
+    // An aside's rows: cards, with an icon column when `icons` (VelvetRow).
+    in property <bool> cards;
+    in property <bool> icons;
     in-out property <length> focus-y;
     in-out property <length> focus-h;
     in-out property <bool> focus-code;
@@ -57,7 +60,7 @@ export component VelvetRows inherits Rectangle {
             y: 0;
             width: root.width;
             height: self.preferred-height;
-            spacing: Math.max(Tokens.thin, root.size * 0.12);
+            spacing: Math.max(Tokens.thin, root.size * (root.cards ? 0.35 : 0.12));
             for r in root.rows: VelvetRow {
                 it: r;
                 // The overlay's tiers: its session's controls larger, a plugin's smaller.
@@ -69,6 +72,8 @@ export component VelvetRows inherits Rectangle {
                 qr-size: root.qr-size;
                 code-side: root.code-side;
                 page: root.page;
+                card: root.cards;
+                icons: root.icons;
                 // Slint cannot read a repeated row's place from outside, so the row reports it.
                 function keep() {
                     if (self.holds) {

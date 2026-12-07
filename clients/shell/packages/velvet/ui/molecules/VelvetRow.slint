@@ -39,14 +39,21 @@ export component VelvetRow inherits Rectangle {
     in property <int> qr-size;
     in property <length> code-side;
     in property <Page> page;
+    // An aside's row (D2 "Marquee"): a card at rest too, an icon column when the list has one,
+    // a focused destructive row filled with Exit, a dim row's reason always under it.
+    in property <bool> card;
+    in property <bool> icons;
     out property <bool> coded: it.kind == "code";
     property <bool> target: (it.kind == "row" || it.kind == "range" || it.kind == "code") && it.focus-id != "";
     property <bool> lit: target && it.focused && !inert;
     // The height the list shows: a focused row's note (words) gives way where the row with it
-    // would not stand whole in the list's window (VelvetRows hands it down).
+    // would not stand whole in the list's window (VelvetRows hands it down). A dim card keeps
+    // its reason while it fits.
     in property <length> room: size * 1000;
-    property <bool> noted: it.note != "" && (lit || it.kind == "range") && line + note.preferred-height + size * 0.35 <= room;
-    property <length> line: it.tier == "lead" ? size * 2.6 : it.tier == "minor" ? Math.max(Tokens.screen.row-height * Tokens.unit * 0.9, size * 2.3) : Math.max(Tokens.screen.row-height * Tokens.unit, size * 2.1);
+    property <bool> noted: it.note != "" && (lit || it.kind == "range" || (card && it.dim)) && line + note.preferred-height + size * 0.35 <= room;
+    property <length> line: it.tier == "lead" ? size * 2.6 : it.tier == "minor" ? Math.max(Tokens.screen.row-height * Tokens.unit * 0.9, size * 2.3) : card ? Math.max(Tokens.screen.row-height * Tokens.unit, size * 2.5) : Math.max(Tokens.screen.row-height * Tokens.unit, size * 2.1);
+    // The words' edge: after the icon column, where the list has one.
+    property <length> lead: root.card && root.icons ? root.size * 1.7 : 0px;
     property <color> ink: lit ? Tokens.ink : it.danger ? Tokens.exit : Tokens.house-light;
     property <color> quiet: lit ? Tokens.ink-quiet : Tokens.usher;
     // The words' inset inside the plate. A page whose pad is narrower hands its pad down
@@ -61,13 +68,13 @@ export component VelvetRow inherits Rectangle {
         : it.kind == "note" || it.kind == "problem" ? words.preferred-height + size * 0.7
         : it.kind == "meter" ? size * 2.6
         : it.kind == "code" ? code-side
-        : line + (noted ? note.preferred-height + size * 0.35 : 0px);
+        : line + (noted ? note.preferred-height + size * (card ? 0.6 : 0.35) : 0px);
     accessible-role: button;
     accessible-label: it.label;
     accessible-item-selectable: target && !inert;
     // `focused` counts only on a target: a row that is none may still carry the flag of the
     // row that stood in its place before (README, "What the interpreter taught us").
-    accessible-item-selected: target && it.focused;
+    accessible-item-selected: target && it.focused && !inert;
     // The code's focus: a ring of thinned light outside the plate, never over the code.
     if root.coded: Rectangle {
         x: root.pad - root.size * 0.3;
@@ -89,13 +96,31 @@ export component VelvetRow inherits Rectangle {
         logo-shown: root.page.code-logo-shown;
         logo: root.page.code-logo;
     }
+    // A card's ground at rest: a quiet tier; a dim one only its outline.
+    if root.card && root.target && !root.coded: Rectangle {
+        width: root.width;
+        height: root.height;
+        border-radius: Math.min(root.size * 0.55, Tokens.round-row * Math.max(1, Tokens.screen.k));
+        background: root.it.dim ? Tokens.clear : Tokens.light-05;
+        border-width: root.it.dim ? Tokens.thin : 0px;
+        border-color: Tokens.light-10;
+    }
     if root.target && !root.coded: Rectangle {
         width: root.width;
         height: root.height;
         border-radius: Math.min(root.size * 0.55, Tokens.round-row * Math.max(1, Tokens.screen.k));
-        background: Tokens.house-light;
+        background: root.card && root.it.danger ? Tokens.exit : Tokens.house-light;
         opacity: root.target && root.it.focused && !root.inert ? 1 : 0;
         animate opacity { duration: Tokens.t-ring; easing: cubic-bezier(0.4, 0, 0.2, 1); }
+    }
+    // It opened the aside in front (an install's row): the focus at half strength.
+    if root.it.held && !root.lit: Rectangle {
+        width: root.width;
+        height: root.height;
+        border-radius: Math.min(root.size * 0.55, Tokens.round-row * Math.max(1, Tokens.screen.k));
+        border-width: Tokens.edge;
+        border-color: Tokens.house-light;
+        opacity: Tokens.mark-share;
     }
     if root.it.kind == "rule": Rectangle {
         x: root.pad;
@@ -165,15 +190,22 @@ export component VelvetRow inherits Rectangle {
         width: root.width;
         height: root.line;
         opacity: root.it.dim ? 0.45 : 1;
-        HorizontalLayout {
+        if root.lead > 0 && root.it.icon != "": VelvetIcon {
             x: root.pad;
-            width: parent.width - 2 * root.pad;
+            y: (parent.height - self.height) / 2;
+            name: root.it.icon;
+            size: root.size * 1.05;
+            ink: root.ink;
+        }
+        HorizontalLayout {
+            x: root.pad + root.lead;
+            width: parent.width - 2 * root.pad - root.lead;
             height: parent.height;
             spacing: root.size * 0.6;
             // The label keeps its words while the row holds them: the value, a readout, gives way first.
             Text {
                 horizontal-stretch: 1;
-                min-width: Math.min(self.preferred-width, Math.max(0px, root.width - 2 * root.pad - root.size * 2.4));
+                min-width: Math.min(self.preferred-width, Math.max(0px, root.width - 2 * root.pad - root.lead - root.size * 2.4));
                 text: root.it.label;
                 color: root.ink;
                 font-family: Tokens.text;
@@ -253,9 +285,9 @@ export component VelvetRow inherits Rectangle {
         }
     }
     note := Text {
-        x: root.pad;
-        y: root.line - root.size * 0.25;
-        width: root.width - 2 * root.pad;
+        x: root.pad + root.lead;
+        y: root.line - root.size * (root.card ? 0.45 : 0.25);
+        width: root.width - 2 * root.pad - root.lead;
         visible: root.target && root.noted;
         text: root.it.note;
         color: root.quiet;

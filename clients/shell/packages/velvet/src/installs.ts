@@ -117,7 +117,7 @@ export function installsLater(game: Game): boolean {
 
 /** "Install for later" as a row of the game's More. */
 export function laterRow(game: Game): RowSpec {
-  return { id: "g:install-later", kind: "row", label: INSTALL_FOR_LATER, note: "Puts it on this device to play when you like. Play still streams it now.", press: seq(send({ _tag: "InstallGame", gameId: game.id, play: false }), CLOSE) }
+  return { id: "g:install-later", kind: "row", label: INSTALL_FOR_LATER, icon: "down", note: "Puts it on this device to play when you like. Play still streams it now.", press: seq(send({ _tag: "InstallGame", gameId: game.id, play: false }), CLOSE) }
 }
 
 /** The line under the detail's buttons, when the game can be installed here. Undefined: not an install's to say. */

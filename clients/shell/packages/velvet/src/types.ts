@@ -182,6 +182,8 @@ export interface RowSpec {
   readonly dim?: boolean
   readonly danger?: boolean
   readonly share?: number
+  /** A mark of what the row is, where Velvet knows it (its own rows): an icon name of ui/atoms/VelvetIcon.slint. */
+  readonly icon?: string
   /** What Confirm does. Absent on a row that takes no focus (a head, a note). */
   readonly press?: Act
   /** What left (-1) and right (1) do. */

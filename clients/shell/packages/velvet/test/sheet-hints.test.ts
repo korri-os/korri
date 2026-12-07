@@ -77,12 +77,12 @@ describe("the hints follow the sheet into its window (ADR 0086)", () => {
     return [globalThis.surface.view(run.state, run.model, 0) as any, globalThis.surface.view(run.state, run.model, 1) as any]
   }
 
-  test("a game's More on the Stage: the Stage's sheet says Choose and Close; the Floor shows none", () => {
+  test("a game's More fills the Floor (src/aside.ts): the Floor's aside says Choose and Close; the Stage shows none", () => {
     const [stage, floor] = opened("detail-actions")
-    expect(stage.layer).toBe("sheet")
-    expect(stage.hintsShown).toBe(true)
-    expect(said(stage)).toEqual(["B Choose", "A Close"])
-    expect(floor.hintsShown).toBe(false)
+    expect(floor.layer).toBe("sheet")
+    expect(floor.hintsShown).toBe(true)
+    expect(said(floor)).toEqual(["B Choose", "A Close"])
+    expect(stage.hintsShown).toBe(false)
   })
 
   test("the house menu on the Floor: the Floor's sheet says Choose and Close; the Stage shows none", () => {

@@ -104,3 +104,49 @@ describe("with a window each (the Thor)", () => {
     expect(floor(run).page).toBe("set")
   })
 })
+
+describe("a game's More (D2 Marquee)", () => {
+  test("on the Thor it fills the Floor with the game's poster beside the cards; the Stage stays lit and uncovered", () => {
+    const run = opened("detail-actions", TWO)
+    const f = floor(run)
+    const s = stage(run)
+    expect(f.layer).toBe("sheet")
+    expect(f.sheet.form).toBe("fill")
+    expect(f.sheet.posterShown).toBe(true)
+    expect(f.sheet.poster.shown).toBe(true)
+    expect(f.hintsShown).toBe(true)
+    expect(s.sheet.shown).toBe(false)
+    expect(s.page).toBe("detail")
+    expect(s.hintsShown).toBe(false)
+    // Lit and uncovered: no veil, and its light keeps its colour.
+    run.press("back")
+    const after = stage(run)
+    expect(s.stage.veil).toBe(after.stage.veil)
+    expect(s.stage.light).toBe(after.stage.light)
+  })
+  test("the button that opened it keeps a half mark, in whichever window draws it; none once it closes", () => {
+    const held = (view: any) => (view.detailButtons as any[]).filter(button => button.held).map(button => button.focusId)
+    const thor = opened("detail-actions", TWO)
+    expect(held(stage(thor))).toEqual(["d:more"])
+    const one = play(scenario("detail-actions"), 1920, 1080)
+    expect(held(one.view)).toEqual(["d:more"])
+    one.press("back")
+    expect(held(one.view)).toEqual([])
+  })
+  test("beside its subject, a strip of the game's own picture heads it, with its mark", () => {
+    const view = play(scenario("detail-actions"), 1920, 1080).view
+    expect(view.sheet.hero).toBe(true)
+    expect(view.sheet.heroH).toBeGreaterThan(0)
+    expect(view.sheet.mark.logoShown || view.sheet.mark.lines > 0).toBe(true)
+  })
+  test("Velvet's own rows carry an icon; Korri's actions none (Korri publishes no icon)", () => {
+    const view = play(scenario("install-later"), 1920, 1080).view
+    const later = (view.sheetRows as any[]).find(row => row.label === "Install for later")
+    expect(later.icon).toBe("down")
+    expect(view.sheet.icons).toBe(true)
+  })
+  test("a row Korri cannot run now keeps its reason under it at rest", () => {
+    const view = play(scenario("detail-actions"), 1920, 1080).view
+    for (const row of (view.sheetRows as any[]).filter(row => row.dim)) expect(row.note).not.toBe("")
+  })
+})

@@ -18,6 +18,7 @@
  * right, so the aside never half covers it (ui/organisms/VelvetSheet.slint).
  */
 import type { SurfaceModel as Model } from "../../../../../contracts/generated/surface"
+import { gameCard, marqueeOf, NO_IMAGE, NO_MARQUEE, NO_TILE, stageOf, type MarqueeView, type Pictures, type TileView } from "./art"
 import { clusterOf, NO_CLUSTER, type ClusterView } from "./cluster"
 import { luminance, mix, rgb } from "./colour"
 import { asideOf, ASIDE_BOTTOM_SHARE, type AsideForm, type Plan } from "./plan"
@@ -54,18 +55,56 @@ export interface AsideView {
   readonly share: number
   /** The device's cluster, on the aside's head line. None where the window has none. */
   readonly cluster: ClusterView
+  /** Its rows are cards (D2 "Marquee"), with a column for an icon when one of them has one. */
+  readonly icons: boolean
+  /**
+   * A game's More beside or instead of its subject: a strip of the game's own picture heads
+   * it, cut by the Stage's rule (fill, centred), with the logo over it; the title in the
+   * display face when there is no logo; the game's colour when there is no picture.
+   */
+  readonly hero: boolean
+  readonly heroH: number
+  readonly artShown: boolean
+  readonly art: unknown
+  readonly light: number
+  readonly mark: MarqueeView
+  /** Filling a window of its own: the game's poster stands lit beside the cards. */
+  readonly posterShown: boolean
+  readonly posterW: number
+  readonly poster: TileView
 }
+
+/** The hero strip's height for an aside `w` wide in a window `h` high, px: a wide cut, never more than a quarter of the window. */
+export const heroHeight = (w: number, h: number): number => Math.round(Math.min(w * 0.42, h * 0.26))
+
+/** The poster's width beside the cards in a filled window `w` x `h`, px: 2:3, under half the height's room. */
+export const posterWidth = (w: number, h: number): number => Math.round(Math.min(w * 0.34, h * 0.62 * (2 / 3)))
 
 /**
  * The aside of `kind` in a window with the plan `p`. `title`: the panel's own; the whole
  * form names the subject, because the subject is out of sight there. `clustered`: the
  * window shows the device's cluster.
  */
-export function asideView(kind: SheetKind, title: string, state: State, model: Model, p: Plan, pane: "stage" | "floor" | undefined, clustered: boolean): AsideView {
+export function asideView(asked: Pictures, kind: SheetKind, title: string, icons: boolean, state: State, model: Model, p: Plan, pane: "stage" | "floor" | undefined, clustered: boolean): AsideView {
   const form = asideOf(p.width, p.height, holdsSubject(kind, pane))
   const game = kind === "actions" ? state.detail?.game : undefined
   const head = kind === "actions" ? (form === "whole" && game !== undefined ? game.title : "More") : title
-  return { shown: true, form, title: head, share: ASIDE_BOTTOM_SHARE, cluster: clustered && form !== "fill" ? clusterOf(model) : NO_CLUSTER }
+  const base = { shown: true as const, form, title: head, share: ASIDE_BOTTOM_SHARE, cluster: clustered && form !== "fill" ? clusterOf(model) : NO_CLUSTER, icons }
+  const quiet = { ...base, hero: false, heroH: 0, artShown: false, art: NO_IMAGE, light: 0, mark: NO_MARQUEE, posterShown: false, posterW: 0, poster: NO_TILE }
+  if (game === undefined) return quiet
+  if (form === "fill") {
+    const w = posterWidth(p.width, p.height)
+    return { ...quiet, posterShown: true, posterW: w, poster: { ...gameCard(asked, game, Math.round(w * 1.5)), shown: true, focusId: "", focused: false } }
+  }
+  if (form === "bottom") return quiet
+  // The strip: the Stage's own picture of the game, cut to the strip as the Stage cuts it.
+  const w = form === "side" ? p.sheetW : p.width
+  const h = heroHeight(w, p.height)
+  const lit = stageOf(asked, game, 0, false, false, w, h)
+  const pictured = lit.artShown && !lit.key.startsWith("plate:")
+  const inset = Math.max(8, p.padX * 0.3)
+  const mark = marqueeOf(asked, game, { width: Math.round(w * 0.62), logoH: Math.round(h * 0.42), title: Math.round(h * 0.3), fact: p.detailFact, mark: true, badge: false }, model.publishedAt, [])
+  return { ...quiet, hero: true, heroH: h, artShown: pictured, art: pictured ? lit.art : NO_IMAGE, light: lit.light, mark: { ...mark, logoW: Math.min(mark.logoW, w - 2 * inset) } }
 }
 
 /** Whether an aside of `form` stands in the same window as its subject: that page steps back. */

@@ -20,6 +20,8 @@ import { Sheet, Row, Hint } from "../types.slint";
 import { VelvetRows } from "VelvetRows.slint";
 import { VelvetHints } from "VelvetHints.slint";
 import { VelvetCluster } from "VelvetCluster.slint";
+import { VelvetCaps } from "../atoms/VelvetCaps.slint";
+import { VelvetTile } from "../molecules/VelvetTile.slint";
 
 export component VelvetSheet inherits Rectangle {
     callback activated(target: string, at: float, released: bool);
@@ -33,16 +35,16 @@ export component VelvetSheet inherits Rectangle {
     in property <[Hint]> hints;
     in property <float> hints-least-w;
     property <length> u: Tokens.unit;
-    property <bool> side: root.sheet.form == "side";
-    property <bool> bottom: root.sheet.form == "bottom";
-    property <bool> fill: root.sheet.form == "fill";
+    property <bool> beside: root.sheet.form == "side";
+    property <bool> rising: root.sheet.form == "bottom";
+    property <bool> filled: root.sheet.form == "fill";
     // Beside: the plan's width, or what its rows' words need at the type floor (src/view.ts).
-    property <length> w: root.side ? Math.min(root.width, (root.sheet.width > 0 ? root.sheet.width : Tokens.screen.sheet-w) * u) : root.width;
-    property <length> h: root.bottom ? Math.round(root.height * root.sheet.share / 1px) * 1px : root.height;
+    property <length> w: root.beside ? Math.min(root.width, (root.sheet.width > 0 ? root.sheet.width : Tokens.screen.sheet-w) * u) : root.width;
+    property <length> h: root.rising ? Math.round(root.height * root.sheet.share / 1px) * 1px : root.height;
     property <length> pad-y: Math.max(Tokens.sheet-pad-least, Tokens.screen.pad-y * u * 0.8);
     // A filled window keeps the window's own pads: the aside is the page there.
-    property <length> pad-x: root.fill ? Tokens.screen.pad-x * u : Math.max(Tokens.type-least, Tokens.screen.pad-x * u * 0.3);
-    property <length> head-size: root.fill ? Tokens.screen.head * u * 0.8 : Tokens.screen.body * u;
+    property <length> pad-x: root.filled ? Tokens.screen.pad-x * u : Math.max(Tokens.type-least, Tokens.screen.pad-x * u * 0.3);
+    property <length> head-size: root.filled ? Tokens.screen.head * u * 0.8 : Tokens.screen.body * u;
     // It comes in from the edge it stands on, as the prototype's: 6 % of its size, fading up.
     // `in` turns true a frame after the sheet exists; set in `init`, it landed before the first
     // frame and the sheet opened in one. The first frame keeps the rows inside the window (the
@@ -56,9 +58,17 @@ export component VelvetSheet inherits Rectangle {
     property <length> shift: Math.min(root.w * 0.06, root.pad-x);
     // The hints' line: the one the window's hints and the detail's facts stand on (main.slint).
     property <length> line-y: root.h - Tokens.screen.pad-y * root.u - Tokens.screen.detail-fact * root.u * 0.85;
-    // The head: what the aside is, one line, the type it reads in.
+    // The head: what the aside is, one line, the type it reads in; under the hero strip when
+    // there is one.
+    property <length> hero-h: root.sheet.hero ? root.sheet.hero-h * root.u : 0px;
+    property <length> head-y: root.sheet.hero ? root.hero-h + root.head-size * 0.3 : root.pad-y;
     property <length> head-h: root.head-size * 1.5;
-    property <length> rows-y: root.pad-y + root.head-h + root.head-size * 0.5;
+    property <length> rows-y: root.head-y + root.head-h + root.head-size * 0.5;
+    // Filling a window of its own: the poster at the left, the head and the cards beside it.
+    property <length> poster-w: root.sheet.poster-shown ? root.sheet.poster-w * root.u : 0px;
+    property <length> poster-h: root.poster-w * 1.5;
+    property <length> side-x: root.poster-w > 0 ? root.pad-x + root.poster-w + root.pad-x * 0.6 : 0px;
+    property <length> cards-w: root.w - root.side-x;
     // The rows end above the hints' caps (CAP_H at the row's type, its most) by the side inset;
     // without a strip, at the foot's pad. The same whether the hints show or not, so the rows
     // stay where they are when a curtain takes the focus.
@@ -66,41 +76,104 @@ export component VelvetSheet inherits Rectangle {
     property <length> head-gap: Tokens.screen.small * root.u * 1.2;
     property <length> rows-end: root.foot > 0 ? root.line-y - Tokens.screen.small * root.u * 1.75 / 2 - root.pad-x : root.h - root.pad-y;
     panel := Rectangle {
-        x: root.width - root.w + (root.in || !root.side ? 0px : root.shift);
-        y: root.height - root.h + (root.in || !root.bottom ? 0px : root.shift);
+        x: root.width - root.w + (root.in || !root.beside ? 0px : root.shift);
+        y: root.height - root.h + (root.in || !root.rising ? 0px : root.shift);
         width: root.w;
         height: root.h;
         // One tier over House down, flat: the page does not read through it.
-        background: root.fill ? Tokens.clear : Tokens.house-tier;
+        background: root.filled ? Tokens.clear : Tokens.house-tier;
         opacity: root.in ? 1 : 0.3;
-        animate x, y, opacity { duration: root.fill ? Tokens.t-detail : Tokens.t-sheet; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+        animate x, y, opacity { duration: root.filled ? Tokens.t-detail : Tokens.t-sheet; easing: cubic-bezier(0.16, 1, 0.3, 1); }
         // A tap on the sheet itself is no tap beside it.
         TouchArea { }
         // The hairline on the edge it came from.
-        if root.side: Rectangle {
+        if root.beside: Rectangle {
             x: 0;
             width: Tokens.thin;
             height: parent.height;
             background: Tokens.light-10;
         }
-        if root.bottom: Rectangle {
+        if root.rising: Rectangle {
             y: 0;
             width: parent.width;
             height: Tokens.thin;
             background: Tokens.light-10;
         }
+        // The hero strip: the game's own picture cut to fill it, centred, as the Stage cuts it;
+        // the game's colour where it has no picture; its mark over it; a fall into the ground.
+        if root.sheet.hero: Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: root.hero-h;
+            clip: true;
+            Rectangle {
+                width: parent.width;
+                height: parent.height;
+                background: @linear-gradient(180deg, Tokens.tint(root.sheet.light) 0%, Tokens.house-tier 100%);
+            }
+            art := Image {
+                property <float> fit: self.source.width < 2 ? 1 : Math.max(parent.width / (self.source.width * 1px), parent.height / (self.source.height * 1px));
+                width: self.source.width * 1px * self.fit;
+                height: self.source.height * 1px * self.fit;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: root.sheet.art;
+                image-fit: fill;
+                visible: root.sheet.art-shown;
+            }
+            Rectangle {
+                y: parent.height * 0.4;
+                width: parent.width;
+                height: parent.height * 0.6 + 1px;
+                background: @linear-gradient(180deg, Tokens.clear 0%, Tokens.house-tier 100%);
+            }
+            mark := Rectangle {
+                x: root.pad-x + Tokens.screen.body * root.u * 0.9;
+                y: parent.height - self.height - root.head-size * 0.4;
+                width: parent.width - self.x - root.pad-x;
+                height: root.sheet.mark.logo-shown ? root.sheet.mark.logo-h * root.u : caps.block;
+                caps := VelvetCaps {
+                    y: parent.height - self.block;
+                    width: parent.width;
+                    lines: [root.sheet.mark.line1, root.sheet.mark.line2, root.sheet.mark.line3];
+                    count: root.sheet.mark.lines;
+                    size: root.sheet.mark.size * root.u;
+                    opacity: root.sheet.mark.logo-shown && logo.source.width > 1 ? 0 : 1;
+                }
+                logo := Image {
+                    width: Math.min(parent.width, root.sheet.mark.logo-w * root.u);
+                    height: parent.height;
+                    source: root.sheet.mark.logo;
+                    image-fit: contain;
+                    horizontal-alignment: left;
+                    vertical-alignment: bottom;
+                    visible: root.sheet.mark.logo-shown;
+                }
+            }
+        }
+        // The poster stands lit beside the cards: the game the aside is about.
+        if root.sheet.poster-shown: VelvetTile {
+            x: root.pad-x;
+            y: Math.max(root.pad-y, (root.rows-end - root.poster-h) / 2);
+            width: root.poster-w;
+            height: root.poster-h;
+            tile: root.sheet.poster;
+            fixed: true;
+            inert: true;
+        }
         // The device's cluster on the head's line, at the right (ADR 0094): a readout, it has
         // what the head leaves and gives up its percent, then its clock (VelvetCluster).
         cluster := VelvetCluster {
             x: parent.width - root.pad-x - self.width;
-            y: root.pad-y + (root.head-h - self.height) / 2;
+            y: root.head-y + (root.head-h - self.height) / 2;
             cluster: root.sheet.cluster;
             room: Math.max(0px, parent.width - title.x - title.preferred-width - root.pad-x - root.head-gap);
         }
         title := Text {
             // On the rows' words' edge (VelvetRow's pad).
-            x: root.pad-x + Tokens.screen.body * root.u * 0.9;
-            y: root.pad-y;
+            x: root.side-x + root.pad-x + Tokens.screen.body * root.u * (root.sheet.icons ? 2.6 : 0.9);
+            y: root.head-y;
             width: parent.width - self.x - root.pad-x - (cluster.used > 0 ? cluster.used + root.head-gap : 0px);
             height: root.head-h;
             text: root.sheet.title;
@@ -112,21 +185,23 @@ export component VelvetSheet inherits Rectangle {
             overflow: elide;
         }
         VelvetRows {
-            x: root.pad-x;
+            x: root.side-x + root.pad-x;
             y: root.rows-y;
-            width: parent.width - 2 * root.pad-x;
+            width: root.cards-w - 2 * root.pad-x;
+            cards: true;
+            icons: root.sheet.icons;
             height: Math.max(0px, root.rows-end - self.y);
             room: self.height;
             rows: root.rows;
             inert: root.inert;
-            ground: root.fill ? Tokens.house-down : Tokens.house-tier;
+            ground: root.filled ? Tokens.house-down : Tokens.house-tier;
             activated(target, at, released) => { root.activated(target, at, released); }
         }
         // Only in a strip: a window too low for one shows no hints (src/hints.ts: HINTS_MIN_H).
         if root.hints-shown && root.foot > 0: VelvetHints {
-            x: root.pad-x;
+            x: root.side-x + root.pad-x;
             y: root.line-y - self.height / 2;
-            room: parent.width - 2 * root.pad-x;
+            room: root.cards-w - 2 * root.pad-x;
             lead: true;
             hints: root.hints;
             least-w: root.hints-least-w;

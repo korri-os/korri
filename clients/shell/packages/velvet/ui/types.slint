@@ -185,6 +185,8 @@ export struct Pill {
     quiet: bool,
     dim: bool,
     danger: bool,
+    // It opened the aside in front: a half-strength mark (Tokens.mark-share), as Back returns here.
+    held: bool,
 }
 
 // What lights the stage. `key` names the picture: a new key crossfades.
@@ -231,6 +233,10 @@ export struct Row {
     share: float,
     // The overlay's tiers: "lead" (large), "minor" (compact), or "".
     tier: string,
+    // A mark of what the row is (an icon of VelvetIcon), where Velvet knows it; "": none.
+    icon: string,
+    // It opened the aside in front: a half-strength mark, as Back returns here.
+    held: bool,
 }
 
 // A key of the keyboard.
@@ -341,6 +347,22 @@ export struct Sheet {
     share: float,
     // The device's cluster on the aside's head line; not shown where the window has none.
     cluster: Cluster,
+    // Its rows are cards, with a column for an icon when one of them has one.
+    icons: bool,
+    // A game's More: a strip of the game's picture heads it (cut as the Stage cuts it), its
+    // mark over it; the game's colour (`light`) where it has no picture.
+    hero: bool,
+    // The strip's height, px (src/aside.ts: heroHeight).
+    hero-h: float,
+    art-shown: bool,
+    art: image,
+    light: int,
+    mark: Marquee,
+    // Filling a window of its own: the game's poster beside the cards.
+    poster-shown: bool,
+    // The poster's width, px (src/aside.ts: posterWidth).
+    poster-w: float,
+    poster: Tile,
 }
 
 // A list page: settings, Wi-Fi, the store, saves, a runner, first boot.
