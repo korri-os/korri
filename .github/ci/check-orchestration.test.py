@@ -315,6 +315,37 @@ class WorkflowContractTest(unittest.TestCase):
         self.assertIn('env.NIX_PATH = "nixpkgs=${pkgs.path}";', task)
         self.assertIn('bun test "$@"', task)
 
+    def test_product_lane_builds_every_product_module_check_and_the_product_gate(self):
+        exported = (ROOT / "nix/product/module-checks/default.nix").read_text()
+        module_checks = sorted(
+            line.split("=", 1)[0].strip()
+            for line in exported.splitlines()
+            if line.strip().startswith("korri-product-module-")
+        )
+        self.assertEqual(len(module_checks), 6)
+        task = (
+            (ROOT / "nix/product/tasks.nix")
+            .read_text()
+            .split("  product-check = {", 1)[1]
+            .split("\n  };", 1)[0]
+        )
+        self.assertIn(
+            "} // import ./product/tasks.nix { inherit pkgs; };",
+            (ROOT / "nix/tasks.nix").read_text(),
+        )
+        loop = task.split("for check in", 1)[1].split("; do", 1)[0]
+        self.assertEqual(
+            sorted(loop.replace("\\", " ").split()),
+            sorted([*module_checks, "korri-product"]),
+        )
+        workflow = yaml.safe_load(
+            (ROOT / ".github/workflows/korri-checks.yml").read_text()
+        )
+        steps = workflow["jobs"]["product"]["steps"]
+        self.assertEqual(steps[-1]["run"], "nix run .#product-check")
+        full = (ROOT / "nix/tasks.nix").read_text().split("    ci-full-check = {", 1)[1]
+        self.assertIn("product-check", full.split("    };", 1)[0])
+
     def test_parity_runs_without_installing_nix_or_compiling_rust(self):
         workflow = yaml.safe_load(
             (ROOT / ".github/workflows/korri-checks.yml").read_text()

@@ -74,7 +74,7 @@ let
         for task in ci-plan-check size-check korri-nix-cache-check \
           korrid-fmt-check korrid-treaty-check \
           cli-parity-check cli-check korrid-host-check inputd-check limitsd-check velvet-check \
-          shell-check korri-published-plugins-check; do
+          shell-check product-check korri-published-plugins-check; do
           nix run ".#$task"
         done
       '';
@@ -850,7 +850,7 @@ let
       '';
     };
 
-  };
+  } // import ./product/tasks.nix { inherit pkgs; };
 
   exports = pkgs.lib.mapAttrs (
     _: task:

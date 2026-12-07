@@ -34,6 +34,46 @@ class SelectionTest(unittest.TestCase):
         full_source = (SCRIPT.resolve().parents[2] / "services/inputd/nix/default.nix").read_text()
         self.assertIn("korridPackage", full_source)
 
+    def test_product_module_inputs_select_the_product_lane(self):
+        for path in [
+            "nix/product/nixos-module.nix",
+            "nix/product/module-checks/units.nix",
+            "nix/product/published-plugins-check.sh",
+            "nix/devices/thor/default.nix",
+            "nix/devices/thor/sm8550/kernel/config",
+            "clients/shell/nix/nixos-module.nix",
+            "clients/shell/nix/shell-unit.conf",
+            "services/korrid/nixos-module.nix",
+            "services/inputd/nix/default.nix",
+        ]:
+            with self.subTest(path=path):
+                self.assertIn("product", ci.affected([path]))
+        # A file in the shell's Nix directory that is not Nix reaches the
+        # product checks through the module, and the shell lane as before.
+        self.assertEqual(
+            ci.affected(["clients/shell/nix/shell-unit.conf"]),
+            {"policy", "shell", "product"},
+        )
+        for path in [
+            "clients/shell/src/shell.rs",
+            "clients/shell/packages/velvet/src/update.ts",
+            "services/korrid/src/main.rs",
+            "services/inputd/src/main.rs",
+            "docs/ci.md",
+        ]:
+            with self.subTest(path=path):
+                self.assertNotIn("product", ci.affected([path]))
+        self.assertTrue(ci.plan("full", [], "test")["lanes"]["product"])
+
+    def test_size_check_inputs_select_only_the_policy_lane(self):
+        for path in sorted(ci.SIZE_CHECK_INPUTS):
+            with self.subTest(path=path):
+                self.assertTrue((SCRIPT.resolve().parents[2] / path).is_file())
+                self.assertEqual(ci.affected([path]), {"policy"})
+        self.assertEqual(ci.affected(sorted(ci.SIZE_CHECK_INPUTS)), {"policy"})
+        # A neighbour of the size-check files is still unknown.
+        self.assertEqual(ci.affected([".github/ci/size-check.json"]), set(ci.LANES))
+
     def test_known_nonfixture_document_can_skip_checks(self):
         self.assertEqual(ci.affected(["docs/agents/domain.md"]), {"policy"})
 

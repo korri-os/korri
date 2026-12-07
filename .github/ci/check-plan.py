@@ -23,6 +23,7 @@ LANES = (
     "inputd",
     "limitsd",
     "velvet",
+    "product",
 )
 SURFACES = set()
 # Inputs of the existing cache tests. Shared Nix
@@ -75,6 +76,23 @@ SHARED_CSS = {
     "packages/intrinsic-design/intrinsic.css",
     "packages/intrinsic-design/recipe.css",
 }
+# Inputs of the product module checks and of korri-product, which evaluate the
+# product module with every device and service module it composes. The paths
+# also select their usual lanes below (most are Nix files: every lane).
+PRODUCT_PREFIXES = (
+    "nix/product/",
+    "nix/devices/",
+    "clients/shell/nix/",
+    "services/inputd/nix/",
+)
+PRODUCT_INPUTS = {"services/korrid/nixos-module.nix"}
+# The file-size ratchet and its own test, run only by the policy lane.
+SIZE_CHECK_INPUTS = {
+    ".size-baseline",
+    ".github/ci/size-check.py",
+    ".github/ci/size-check.toml",
+    ".github/ci/size-check.test.py",
+}
 # These files describe agent/CI operation and are not runtime fixtures. New docs
 # (including docs/research fixtures) stay unknown and therefore select all lanes.
 NONFIXTURE_DOCS = {
@@ -91,8 +109,10 @@ def affected(paths):
         parsed = PurePosixPath(path)
         if not path or parsed.is_absolute() or ".." in parsed.parts or "\n" in path:
             raise ValueError(f"invalid repository path: {path!r}")
-        if path in NONFIXTURE_DOCS:
+        if path in NONFIXTURE_DOCS or path in SIZE_CHECK_INPUTS:
             continue
+        if path in PRODUCT_INPUTS or path.startswith(PRODUCT_PREFIXES):
+            selected.add("product")
         if path in CACHE_POLICY_INPUTS:
             selected.add("cache")
             continue

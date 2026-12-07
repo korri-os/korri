@@ -49,6 +49,7 @@ jobs:
       inputd: ${{ steps.plan.outputs.inputd }}
       limitsd: ${{ steps.plan.outputs.limitsd }}
       velvet: ${{ steps.plan.outputs.velvet }}
+      product: ${{ steps.plan.outputs.product }}
     steps:
       - name: Check out the exact tested source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -363,10 +364,35 @@ jobs:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
       - name: Run velvet-check
         run: nix run .#velvet-check
+  product:
+    name: Product module and systems
+    needs: select
+    if: needs.select.outputs.product == 'true'
+    runs-on: ubuntu-24.04
+    # Evaluation only: the seven checks took 13-91 s each on aka.
+    timeout-minutes: 30
+    steps:
+      - name: Check out the exact tested source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
+      - name: Verify source identity
+        env:
+          EXPECTED_SOURCE_SHA: ${{ inputs.source_sha || github.sha }}
+        run: |
+          [[ "$EXPECTED_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE_SHA"
+      - name: Install Nix
+        uses: cachix/install-nix-action@630ae543ea3a38a9a4166f03376c02c50f408342 # v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Run product-check
+        run: nix run .#product-check
   check:
     name: Host, shell, and surface
     if: always()
-    needs: [select, policy, cache, fmt, treaty, shell, parity, cli, korrid, inputd, limitsd, velvet]
+    needs: [select, policy, cache, fmt, treaty, shell, parity, cli, korrid, inputd, limitsd, velvet, product]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

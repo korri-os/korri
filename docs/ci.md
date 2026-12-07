@@ -83,6 +83,19 @@ not treated as dependency-free. Manual `full`, the weekly schedule and the expli
 `ci-full` label run every Inputd check. Unknown/shared paths and missing history
 broaden affected lanes but never opt an ordinary run into this heavy profile.
 
+The `product` lane runs the six product module checks
+(`korri-product-module-settings`, `-units`, `-native`, `-publishers`,
+`-compositor`, `-devices`) and `korri-product`. A change under `nix/product/`,
+`nix/devices/`, `clients/shell/nix/` or `services/inputd/nix/`, or to
+`services/korrid/nixos-module.nix`, selects it. Most of those files are Nix,
+so they still select every lane as well. The product checks did not run in
+CI before this lane, and `korri-product-module` stayed broken for three weeks.
+
+The file-size ratchet's own files (`.size-baseline`,
+`.github/ci/size-check.py`, `size-check.toml` and `size-check.test.py`) select
+only `policy`, which runs `size-check` and the size-check tests. A change that
+only lowers the baseline does not select every lane.
+
 Only four named operation documents can omit product lanes: this file and the
 three existing `docs/agents/` documents listed in the selector. There is no
 `docs/**` exclusion. In particular, the RetroArch QuickJS probe, RetroArch route
@@ -104,6 +117,7 @@ consumers. New documentation is unknown until reviewed, not silently skipped.
 | `inputd` | Affected/probe: `inputd-check -- --fast` retains all Rust/core, wasm, portability and deployment-shell checks. Explicit full/scheduled/`ci-full`: default `inputd-check` also retains all eight module/package/VM gates. |
 | `limitsd` | Existing `limitsd-check`: fmt, clippy, real filesystem/socket tests. |
 | `velvet` | Its surface package check app, separate from shell tests. The `pico` and `zone` lanes went with their packages (#666). |
+| `product` | `product-check`: the six `korri-product-module-*` checks and `korri-product`, one `nix build` each. Evaluation only; nothing is deployed. |
 
 The separate, unselected published workflow always runs its existing
 `korri-published-plugins-check`: both signed architecture pins, stability,
