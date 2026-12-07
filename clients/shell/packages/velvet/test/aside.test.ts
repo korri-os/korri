@@ -180,3 +180,21 @@ describe("an install entry as an aside", () => {
     expect(held[0].label).toBe("mGBA core")
   })
 })
+
+describe("the house menu as an aside", () => {
+  test("Velvet's own places carry their icons; Korri's device actions none", () => {
+    const rows = play(scenario("menu"), 1280, 720).view.sheetRows as any[]
+    const icon = (label: string) => rows.find(row => row.label === label)?.icon
+    expect(icon("Find games")).toBe("plus")
+    expect(icon("Settings")).toBe("gear")
+    expect(icon("Wi-Fi")).toBe("wifi")
+    expect(icon("Restart Korri")).toBe("")
+  })
+  test("on the Thor it fills the Floor, with no poster: it is about no game; the Menu pill keeps a half mark", () => {
+    const run = opened("home", TWO)
+    run.press("menu")
+    expect(floor(run).sheet.form).toBe("fill")
+    expect(floor(run).sheet.posterShown).toBe(false)
+    expect(stage(run).detail.menu.held).toBe(true)
+  })
+})

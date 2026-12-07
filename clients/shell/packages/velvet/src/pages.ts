@@ -55,14 +55,14 @@ const actionButtons = (prefix: string, actions: readonly SurfaceAction[]): Butto
 
 function menuSheet(model: Model): PanelSpec {
   const rows: RowSpec[] = []
-  if (model.store !== undefined) rows.push({ id: "m:store", kind: "row", label: "Find games", mark: "more", press: seq(CLOSE, send({ _tag: "OpenStore" }), { t: "open", page: { p: "store" } }) })
+  if (model.store !== undefined) rows.push({ id: "m:store", kind: "row", label: "Find games", icon: "plus", mark: "more", press: seq(CLOSE, send({ _tag: "OpenStore" }), { t: "open", page: { p: "store" } }) })
   const invites = model.invites ?? []
-  if (invites.length > 0) rows.push({ id: "m:invites", kind: "row", label: "Invites", value: String(invites.length), mark: "more", press: seq(CLOSE, { t: "open", page: { p: "invites" } }) })
+  if (invites.length > 0) rows.push({ id: "m:invites", kind: "row", label: "Invites", icon: "person", value: String(invites.length), mark: "more", press: seq(CLOSE, { t: "open", page: { p: "invites" } }) })
   // ADR 0092: the list of installs, wherever the host runs installs; its value is how many there are.
-  if (model.installs !== undefined) rows.push({ id: "m:installs", kind: "row", label: INSTALLS, value: installsValue(model), mark: "more", press: seq(CLOSE, OPEN_INSTALLS) })
-  rows.push({ id: "m:settings", kind: "row", label: "Settings", mark: "more", press: seq(CLOSE, { t: "open", page: { p: "settings" } }) })
-  if (model.network !== undefined) rows.push({ id: "m:wifi", kind: "row", label: "Wi-Fi", value: connectionWords(model.network.connection), mark: "more", press: seq(CLOSE, { t: "open", page: { p: "wifi" } }) })
-  if (model.identityManagement !== undefined) rows.push({ id: "m:identity", kind: "row", label: "Identity", mark: "more", press: seq(CLOSE, { t: "open", page: { p: "identity" } }) })
+  if (model.installs !== undefined) rows.push({ id: "m:installs", kind: "row", label: INSTALLS, icon: "down", value: installsValue(model), mark: "more", press: seq(CLOSE, OPEN_INSTALLS) })
+  rows.push({ id: "m:settings", kind: "row", label: "Settings", icon: "gear", mark: "more", press: seq(CLOSE, { t: "open", page: { p: "settings" } }) })
+  if (model.network !== undefined) rows.push({ id: "m:wifi", kind: "row", label: "Wi-Fi", icon: "wifi", value: connectionWords(model.network.connection), mark: "more", press: seq(CLOSE, { t: "open", page: { p: "wifi" } }) })
+  if (model.identityManagement !== undefined) rows.push({ id: "m:identity", kind: "row", label: "Identity", icon: "key", mark: "more", press: seq(CLOSE, { t: "open", page: { p: "identity" } }) })
   if (model.actions.length > 0) rows.push(head("m:device", "This device"), ...actionRows("m:a:", model.actions, CLOSE))
   return { key: "sheet:menu", title: "Menu", rows, buttons: [], back: CLOSE, menu: CLOSE }
 }
