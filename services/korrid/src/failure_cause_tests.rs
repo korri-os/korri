@@ -16,8 +16,7 @@ fn a_failed_launch_status_carries_its_cause() {
     };
     assert_eq!(failure.code, "HostLaunchFailed");
     assert_eq!(failure.cause, Some(FailureCause::GameClosedAtStart));
-    let SessionStatusOutcome::Err(failure) = failed(Some(FailureCause::SteamCloudConflict))
-    else {
+    let SessionStatusOutcome::Err(failure) = failed(Some(FailureCause::SteamCloudConflict)) else {
         panic!("a failed launch is an error status")
     };
     assert_eq!(failure.cause, Some(FailureCause::SteamCloudConflict));
