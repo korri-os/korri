@@ -11,7 +11,7 @@ clients/viewer/src/android/decoder.rs 2402
 clients/viewer/src/android/feedback.rs 2119
 clients/viewer/src/android/input.rs 3989
 clients/viewer/src/network_core/nightjar.rs 1554
-contracts/surface/src/lib.rs 3423
+contracts/surface/src/lib.rs 3413
 nix/stream-cadence/cli.py 2548
 nix/tasks.nix 903
 services/inputd/deploy/device-check.sh 2754
@@ -36,7 +36,7 @@ services/korrid/src/host/session_state.rs 11665
 services/korrid/src/host/systemd_unit.rs 4831
 services/korrid/src/identity.rs 1966
 services/korrid/src/launcher/plugin_launch.rs 2345
-services/korrid/src/lib.rs 11933
+services/korrid/src/lib.rs 11872
 services/korrid/src/main.rs 1514
 services/korrid/src/peer_rpc.rs 2658
 services/korrid/src/plugin.rs 3462
@@ -50,7 +50,7 @@ services/korrid/src/surface/launchables/driver.rs 1769
 services/korrid/src/surface/launchables/state.rs 1705
 services/korrid/src/surface/launchables/state_tests.rs 1514
 services/korrid/src/surface/plugins.rs 1981
-services/korrid/src/surface/root.rs 2392
+services/korrid/src/surface/root.rs 2362
 services/korrid/src/surface/tests.rs 7245
 services/korrid/src/upstream_native.rs 1650
 services/korrid/src/upstreams.rs 5801
