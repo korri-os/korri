@@ -69,7 +69,46 @@ change Velvet; that is its own task.
 - The capture runs `grim` (wlr-screencopy) against the compositor's published
   Wayland socket (`KORRID_COMPOSITOR_WAYLAND_SOCKET`). It runs only when the
   device names grim in `KORRID_GRIM`, as it names `setfacl` in
-  `KORRID_SETFACL`. No device sets it yet; see "Not done".
+  `KORRID_SETFACL`.
+
+### How korrid reaches the display
+
+**Owner decision, 2026-12-07:** korrid connects to the compositor itself, as a
+Wayland client, scoped to the one published socket
+(`services/inputd/nix/korri-linux-host-core.nix`, every device with the
+compositor):
+
+- `KORRID_GRIM` names grim from korrid's closure.
+- korrid's mount namespace hides `/run/user` (`ProtectHome=tmpfs`) and binds
+  only the published socket back in, at the path game units bind it from
+  (`BindReadOnlyPaths`). This mirrors how the shell reaches the same socket.
+- A root `ExecStartPre` of korrid grants `u:korrid:rw-` on that socket inode
+  only, as the shell's `korri-shell-wayland-access` does for `korri-shell`.
+  korrid binds to the compositor, so a new socket always meets a new korrid
+  and a new grant. The grant never fails korrid's start; a missing still is
+  journaled at Leave.
+- Nothing is granted on `/run/user/<compositor uid>`. An ACL that lets korrid
+  traverse that directory would reach its other sockets: on the Thor
+  `pipewire-0`, `pipewire-0-manager` and `bus` are mode 0666. The bind gives
+  the narrower result the owner asked for: korrid can reach the one socket
+  and nothing else in the directory. korrid also holds the compositor's
+  group for Sway IPC, and the socket's group bits allow it; the ACL keeps the
+  grant explicit and independent of that group.
+
+**korrid's display access equals its Sway IPC access.** With the Wayland
+socket, korrid can act as any Wayland client of Sway: read every output
+(screencopy) and the clipboard, and send virtual keyboard and pointer input
+unless Sway restricts those protocols. With Sway's IPC socket, which it
+already holds (`SupplementaryGroups`, `services/korrid/nixos-module.nix`),
+korrid can run any Sway command, including `exec`, which runs any program as
+the compositor user. The Wayland access therefore adds client protocols, not
+more control. **Whoever later restricts one of the two must restrict both**;
+a restriction of only one buys nothing.
+
+The product check `korri-product-module-compositor` (reference) and
+`korri-product-module-devices` (Thor, Tab S6) assert `KORRID_GRIM`, the one
+bind, the one root grant of `u:korrid:rw-` on the socket, and that no other
+path or tmpfiles rule reaches `/run/user`.
 
 ## Grounding of the data
 
@@ -102,23 +141,6 @@ records it as the `paused_frame` phase.
 
 ## Not done
 
-- **No device captures yet.** korrid runs as the `korrid` user; the Wayland
-  socket is under `/run/user/<compositor uid>` (mode 0700), and grim is not on
-  the image. A follow-up must decide one of:
-  - give korrid grim (`KORRID_GRIM`) and access to the published Wayland
-    socket (an ACL for `korrid` on the runtime directory and the socket).
-    Effect: korrid can act as any Wayland client of Sway, which includes
-    reading every output (screencopy) and the clipboard, and sending virtual
-    keyboard and pointer input unless Sway restricts those protocols. korrid
-    already holds Sway's IPC socket, which can run any Sway command,
-    including `exec`; the ACL adds the client protocols, not more control.
-  - run a small capture helper as the compositor user (a socket-activated
-    unit), which korrid asks for one output's still. Effect: korrid gains no
-    Wayland access; one more unit and socket to keep.
-  - run grim through `systemd-run --uid=<compositor uid> --pipe` from korrid.
-    Effect: korrid gains no Wayland access; it already starts game units as
-    that user. Each capture pays for a transient unit, and the unit must be
-    allowed the socket as modifier launches are (`systemd_unit.rs`).
 - On a device with a companion display, the capture is not needed; korrid
   still takes it. The placement may skip it once it knows the overlay goes to
   the companion display.
