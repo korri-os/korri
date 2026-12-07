@@ -105,6 +105,6 @@ describe("where the sheet's hints stand", () => {
 
   test("the sheet draws them inside its panel, and its rows end above them", () => {
     expect(sheet).toMatch(/if root\.hints-shown && root\.foot > 0: VelvetHints \{/)
-    expect(sheet).toMatch(/height: root\.rows-end - self\.y;/)
+    expect(sheet).toMatch(/height: Math\.max\(0px, root\.rows-end - self\.y\);/)
   })
 })

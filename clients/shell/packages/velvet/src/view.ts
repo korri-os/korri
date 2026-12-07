@@ -30,6 +30,7 @@ import type { PageSize, PanelSpec, RowSpec, State } from "./types"
 import { emptyAt, emptyButtons, houseMenu, panelFocus, panelStacks, split, takesFocus, topLayer } from "./update"
 import { caps } from "./phrases"
 import { hintsFor, hintsOf, hintStrip, SHEET_ACTIONS } from "./hints"
+import { asideView, greyed, recedes } from "./aside"
 
 interface RowView {
   readonly kind: string
@@ -313,6 +314,11 @@ interface Part {
    * row has no marquee here; the plan stands the row at the top (plan's `floor`).
    */
   readonly floor?: boolean
+  /**
+   * With a window each: the pane this window draws (ADR 0086). An aside fills a window that
+   * does not draw its subject (src/aside.ts). Absent on one window, which draws both.
+   */
+  readonly pane?: "stage" | "floor"
 }
 
 /** The Floor's stage light: the Stage's own, under this veil at least. */
@@ -334,6 +340,9 @@ function leadOf(state: State, model: Model) {
   return focusedGame(state, model) ?? (state.reported === null ? lists.pick : gameById(state.lists, model, state.reported) ?? lists.pick)
 }
 
+/** A part of the Stage's own window. */
+const onStage = (state: State, model: Model, size: Size, part: Part) => whole(state, model, size, { ...part, pane: "stage" })
+
 /** The Stage's window: the lit game's detail, and Korri's status. */
 function stageWindow(state: State, model: Model) {
   const size = state.size
@@ -345,21 +354,21 @@ function stageWindow(state: State, model: Model) {
   const lit = what === "home" ? litGame(state, model) : undefined
   const home: State = lit === undefined ? state : { ...state, detail: { game: lit, at: 0 }, onMenu: false }
   // Korri's status and Velvet's questions take the Stage, over the page they came from.
-  if (top === "curtain") return whole(home, model, size, { stage: true, sideOnly: true })
+  if (top === "curtain") return onStage(home, model, size, { stage: true, sideOnly: true })
   // The detail, with its own sheet or keyboard over it; the house menu stands on the Floor.
-  if (what === "detail") return whole(state, model, size, houseMenu(state, top) ? { stage: true, elsewhere: true, layersOff: true } : { stage: true })
-  if (what === "home" && lists.pick === undefined) return whole(state, model, size, { stage: true })
+  if (what === "detail") return onStage(state, model, size, houseMenu(state, top) ? { stage: true, elsewhere: true, layersOff: true } : { stage: true })
+  if (what === "home" && lists.pick === undefined) return onStage(state, model, size, { stage: true })
   // Home's row holds the focus: its game's buttons and the Menu pill take a finger, and up
   // from the row lands on them.
-  if (lit !== undefined && top === "screen") return whole(home, model, size, { stage: true, unfocused: true })
+  if (lit !== undefined && top === "screen") return onStage(home, model, size, { stage: true, unfocused: true })
   // The Floor holds focus: the Stage shows the game in front of the person, or a page's
   // own side content (the backup's QR code), or the last lit game under a veil.
   const panel = library ? undefined : screenPanel(state, model)
-  if (panel?.side !== undefined) return whole(state, model, size, { elsewhere: true, sideOnly: true, layersOff: true })
+  if (panel?.side !== undefined) return onStage(state, model, size, { elsewhere: true, sideOnly: true, layersOff: true })
   const lead = leadOf(state, model)
-  if (lead === undefined) return whole(state, model, size, { elsewhere: true, blank: true, layersOff: true })
+  if (lead === undefined) return onStage(state, model, size, { elsewhere: true, blank: true, layersOff: true })
   const cinema: State = { ...state, detail: { game: lead, at: 0 }, onMenu: false, pages: [], sheet: undefined, keyboard: undefined }
-  return whole(cinema, model, size, { stage: true, elsewhere: true, layersOff: true, veil: library ? 0 : 0.86 })
+  return onStage(cinema, model, size, { stage: true, elsewhere: true, layersOff: true, veil: library ? 0 : 0.86 })
 }
 
 /** The Floor's window: home's row and lobby, sets, list pages, sheets and the keyboard. */
@@ -368,7 +377,7 @@ function floorWindow(state: State, model: Model) {
   const top = topLayer(state, model)
   const what = shown(state, model)
   const lists = homeOf(state.lists, model.publishedAt)
-  if (what === "home" && lists.pick === undefined) return whole(state, model, size, { floor: true, elsewhere: true, blank: true, layersOff: true, veil: FLOOR_VEIL })
+  if (what === "home" && lists.pick === undefined) return whole(state, model, size, { pane: "floor", floor: true, elsewhere: true, blank: true, layersOff: true, veil: FLOOR_VEIL })
   // The detail stands on the Stage: the Floor keeps the row or the set it came from.
   const behind: State = what === "detail" ? { ...state, detail: undefined, onMenu: false } : state
   // Home's row stands on the Floor while the Stage holds the focus too.
@@ -377,6 +386,7 @@ function floorWindow(state: State, model: Model) {
   const homeDetail = what === "detail" && homeStage(state) && top === "screen"
   const onStage = top === "curtain" || (what === "detail" && !houseMenu(state, top))
   return whole(floor, model, size, {
+    pane: "floor",
     floor: true,
     elsewhere: onStage && !homeDetail,
     unfocused: homeDetail,
@@ -422,15 +432,21 @@ function whole(state: State, model: Model, size: Size, part: Part) {
   const panel = screenPanel(state, model)
   const lists = homeOf(state.lists, model.publishedAt)
   const library = what === "home" || what === "set" || what === "detail" || what === "overlay"
+  // The aside this window draws, in the form its window and its subject choose (src/aside.ts).
+  const sheet = state.sheet === undefined || part.layersOff === true ? undefined : sheetPanel(state.sheet.kind, state, model)
+  const clustered = part.floor !== true
+  const aside = sheet === undefined || state.sheet === undefined ? undefined : asideView(state.sheet.kind, sheet.title, state, model, p, part.pane, clustered)
   // One window holds the Stage over home's row (ADR 0086): home's detail is drawn there, with the row.
-  const page = part.blank === true ? "none" : !library ? "list" : what === "detail" ? (part.stage !== true && homeStage(state) ? "home" : "detail") : what === "set" ? "set" : lists.pick === undefined ? "empty" : part.stage === true ? "detail" : "home"
+  // An aside that fills the window is all it draws over the stage light.
+  const page = part.blank === true || aside?.form === "fill" ? "none" : !library ? "list" : what === "detail" ? (part.stage !== true && homeStage(state) ? "home" : "detail") : what === "set" ? "set" : lists.pick === undefined ? "empty" : part.stage === true ? "detail" : "home"
   // The stage: lit by the game in front of the person; dimmer the further from it.
   const lead = what === "detail" ? detailGame(state, model) : leadOf(state, model)
   const veil = Math.max(part.veil ?? 0, page === "list" ? 0.86 : page === "set" ? 0.8 : page === "home" && state.depth === 2 ? 0.78 : 0)
   // The keyboard and the curtain take the house: its lights go down further.
   const taken = top === "curtain" || top === "keyboard"
-  const stage: StageView = page === "empty" || (page === "none" && lead === undefined) ? stageOf(asked, undefined, part.veil ?? 0, false) : stageOf(asked, lead, taken ? Math.max(veil, 0.84) : veil, state.drift && top === "screen" && (page === "home" || page === "detail"), page === "set" || page === "list" || (page === "home" && state.depth === 2), p.width, p.height)
-  const sheet = state.sheet === undefined || part.layersOff === true ? undefined : sheetPanel(state.sheet.kind, state, model)
+  const lit0: StageView = page === "empty" || (page === "none" && lead === undefined) ? stageOf(asked, undefined, part.veil ?? 0, false) : stageOf(asked, lead, taken ? Math.max(veil, 0.84) : veil, state.drift && top === "screen" && (page === "home" || page === "detail"), page === "set" || page === "list" || (page === "home" && state.depth === 2), p.width, p.height)
+  // Under an aside beside it, the page steps back: its light loses its colour (main.slint dims it).
+  const stage: StageView = aside !== undefined && recedes(aside.form) && top === "sheet" ? { ...lit0, light: greyed(lit0.light) } : lit0
   const exits = top !== "screen" || part.elsewhere === true ? {}
     : page === "home" || (page === "detail" && homeStage(state)) ? homeExits(state, model, p.peekY > 0)
       : page === "empty" ? (emptyButtons(model).length > 0 ? { menu: { down: { to: "empty", entry: "remembered" } }, empty: { up: { to: "menu", entry: "first" } } } : {})
@@ -471,7 +487,8 @@ function whole(state: State, model: Model, size: Size, part: Part) {
     stage,
     // The clock, the network and the battery, top right (ADR 0094). One window holds them: with
     // a window each, the Stage's, the upper one, so the Floor does not say them twice.
-    cluster: part.floor === true ? NO_CLUSTER : clusterOf(model),
+    // An aside in this window holds it at its own foot (src/aside.ts): it is never half covered.
+    cluster: !clustered || (aside !== undefined && aside.form !== "fill") ? NO_CLUSTER : clusterOf(model),
     home: home === undefined ? OFF : home.home,
     homeRow: home?.row ?? NONE,
     shelves: home?.shelves ?? NONE,
@@ -501,7 +518,7 @@ function whole(state: State, model: Model, size: Size, part: Part) {
     // The code changes about every 20 s; top-level, so the shell sets it only then.
     listQr: part.sideOff === true ? "" : list?.qr ?? "",
     listQrSize: part.sideOff === true ? 0 : list?.qrSize ?? 0,
-    sheet: sheet === undefined ? NO_SHEET : { shown: true, title: sheet.title, width: sheetWidth(sheet, p) },
+    sheet: aside === undefined || sheet === undefined ? NO_SHEET : { ...aside, width: sheetWidth(sheet, p) },
     sheetRows: sheet === undefined ? NONE : sheetRows(sheet, state, top === "sheet"),
     keyboard: keyboard.keyboard,
     keys: keyboard.keys,

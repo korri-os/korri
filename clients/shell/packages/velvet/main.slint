@@ -222,6 +222,15 @@ export component Surface inherits Window {
         inert: root.layer != "screen" || root.elsewhere;
         activated(target, at, released) => { root.activated(target, at, released); }
     }
+    // The page steps back under an aside beside it (src/aside.ts): its light has lost its
+    // colour, and then this dims it. Nothing on it keeps a focus look.
+    Rectangle {
+        width: root.width;
+        height: root.height;
+        background: Tokens.velvet-55;
+        opacity: root.sheet.shown && root.layer == "sheet" && (root.sheet.form == "side" || root.sheet.form == "bottom") ? 1 : 0;
+        animate opacity { duration: Tokens.t-sheet; delay: Tokens.t-ring; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    }
     // A tap beside a sheet, or over the keyboard's field, is Back.
     if root.layer == "sheet" || root.layer == "keyboard": VelvetTap {
         width: root.width;

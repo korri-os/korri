@@ -23,13 +23,15 @@ export component VelvetHints inherits Rectangle {
     // The width the page gives the row.
     in property <length> room;
     in property <length> size: Tokens.screen.small * Tokens.unit;
+    // At the left of its room (an aside's foot, with the cluster at the right), not the right.
+    in property <bool> lead;
     // fitSize: the row's own type, or smaller until the caps alone fit.
     out property <length> fit: root.least-w <= 0 ? root.size : Math.min(root.size, root.room / root.least-w);
     width: root.room;
     // src/hints.ts: CAP_H.
     height: root.fit * 1.75;
     HorizontalLayout {
-        alignment: end;
+        alignment: root.lead ? LayoutAlignment.start : LayoutAlignment.end;
         // HINT_GAP.
         spacing: root.fit * 1.2;
         for hint in root.hints: VelvetHint {

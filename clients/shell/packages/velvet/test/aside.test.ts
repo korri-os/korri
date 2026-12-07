@@ -1,0 +1,106 @@
+/**
+ * The aside (src/aside.ts): one kind of sheet, its form chosen by the plan
+ * from the window it is drawn in and whether that window draws its subject.
+ * It never covers its subject; the page beside it steps back; the device's
+ * cluster stands on its head line.
+ */
+import { describe, expect, test } from "bun:test"
+import "../logic"
+import { ASIDE_BESIDE_LEAST, ASIDE_BESIDE_RATIO, ASIDE_BOTTOM_LEAST_H, asideOf } from "../src/plan"
+import { greyed, holdsSubject, subjectPane } from "../src/aside"
+import { toHsl } from "../src/colour"
+import { Play, play, scenario } from "./korri"
+
+const TWO = [{ panes: ["stage"] }, { panes: ["floor"] }]
+
+function opened(name: string, windows: unknown) {
+  const scene = scenario(name)
+  const run = new Play({ ...scene.models[0], windows }, 1920, 1080)
+  run.deliver({ _tag: "Resized", width: 1240, height: 1080, window: 1 } as any)
+  for (const step of scene.steps) run.step(step, scene.models)
+  return run
+}
+const stage = (run: Play) => globalThis.surface.view(run.state, run.model, 0) as any
+const floor = (run: Play) => globalThis.surface.view(run.state, run.model, 1) as any
+
+describe("asideOf: the form is a pure function of the window and the subject", () => {
+  test("a window that does not draw the subject is filled, at any size", () => {
+    for (const [w, h] of [[1240, 1080], [320, 240], [480, 800], [1920, 1080]]) expect(asideOf(w, h, false)).toBe("fill")
+  })
+  test("side from the ratio and the least width up; one px under either is not", () => {
+    expect(asideOf(ASIDE_BESIDE_LEAST, ASIDE_BESIDE_LEAST / ASIDE_BESIDE_RATIO, true)).toBe("side")
+    expect(asideOf(ASIDE_BESIDE_LEAST - 1, 300, true)).toBe("whole")
+    expect(asideOf(800, 801, true)).toBe("bottom")
+    expect(asideOf(800, 800, true)).toBe("side")
+  })
+  test("bottom from its least height; under it, the whole window", () => {
+    expect(asideOf(470, ASIDE_BOTTOM_LEAST_H, true)).toBe("bottom")
+    expect(asideOf(470, ASIDE_BOTTOM_LEAST_H - 1, true)).toBe("whole")
+  })
+  test("the ladder", () => {
+    const ladder = [[1920, 1080], [1280, 720], [640, 480], [480, 800], [320, 240], [1240, 1080]].map(([w, h]) => asideOf(w!, h!, true))
+    expect(ladder).toEqual(["side", "side", "side", "bottom", "whole", "side"])
+  })
+})
+
+describe("the subject's pane", () => {
+  test("More is about the Stage's game; Sort and an install about the Floor's list; the menu about nothing", () => {
+    expect(subjectPane("actions")).toBe("stage")
+    expect(subjectPane("sort")).toBe("floor")
+    expect(subjectPane("install")).toBe("floor")
+    expect(subjectPane("menu")).toBeUndefined()
+  })
+  test("one window holds every subject", () => {
+    for (const kind of ["actions", "sort", "install", "menu"] as const) expect(holdsSubject(kind, undefined)).toBe(true)
+    expect(holdsSubject("menu", "floor")).toBe(false)
+    expect(holdsSubject("sort", "floor")).toBe(true)
+  })
+})
+
+describe("in one window", () => {
+  test("the form follows the window: side, bottom, whole", () => {
+    expect(play(scenario("detail-actions"), 1920, 1080).view.sheet.form).toBe("side")
+    expect(play(scenario("detail-actions"), 640, 480).view.sheet.form).toBe("side")
+    expect(play(scenario("detail-actions"), 480, 800).view.sheet.form).toBe("bottom")
+    expect(play(scenario("detail-actions"), 320, 240).view.sheet.form).toBe("whole")
+  })
+  test("a head says what the aside is; the whole form names the game, out of sight there", () => {
+    expect(play(scenario("detail-actions"), 1280, 720).view.sheet.title).toBe("More")
+    expect(play(scenario("set-sort"), 1280, 720).view.sheet.title).toBe("Sort and filter")
+    expect(play(scenario("menu"), 1280, 720).view.sheet.title).toBe("Menu")
+    const whole = play(scenario("detail-actions"), 320, 240)
+    expect(whole.view.sheet.title).toBe(whole.state.detail!.game.title)
+  })
+  test("the cluster leaves the page for the aside's head line, and comes back when it closes", () => {
+    const run = play(scenario("set-sort"), 1280, 720)
+    expect(run.view.cluster.shown).toBe(false)
+    expect(run.view.sheet.cluster.shown).toBe(true)
+    run.press("back")
+    expect(run.view.cluster.shown).toBe(true)
+  })
+  test("the page steps back: its light loses its colour while the aside holds the focus", () => {
+    const run = play(scenario("set-sort"), 1280, 720)
+    const under = run.view.stage.light
+    run.press("back")
+    const lit = run.view.stage.light
+    expect(under).toBe(greyed(lit))
+    expect(toHsl(under)[1]).toBeLessThan(toHsl(lit)[1] * 0.3 + 0.001)
+  })
+})
+
+describe("with a window each (the Thor)", () => {
+  test("the house menu has no subject: it fills the Floor, which draws no page under it", () => {
+    const run = opened("home", TWO)
+    run.press("menu")
+    const f = floor(run)
+    expect(f.sheet.form).toBe("fill")
+    expect(f.page).toBe("none")
+    expect(f.sheet.cluster.shown).toBe(false)
+    expect(stage(run).sheet.shown).toBe(false)
+  })
+  test("Sort is about the set on the Floor: a side sheet beside it there", () => {
+    const run = opened("set-sort", TWO)
+    expect(floor(run).sheet.form).toBe("side")
+    expect(floor(run).page).toBe("set")
+  })
+})

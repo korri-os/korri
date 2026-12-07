@@ -469,3 +469,36 @@ export function cinemaOf(p: Plan, height: number): Cinema {
     factLines,
   }
 }
+
+/**
+ * The aside (docs/design/surfaces/velvet/DIRECTION.md, "The aside"): a sheet,
+ * secondary content about a subject, never drawn over that subject. Its form is
+ * a pure function of the window it is drawn in and one pane fact: whether this
+ * window also draws the subject (ADR 0086). Velvet never asks how many displays
+ * there are.
+ *
+ *   fill    the window is not the subject's (the Thor's Floor while the game is
+ *           on the Stage, or a menu with no subject): the aside is the window
+ *   side    a wide window: a column of `sheetW` at the right edge
+ *   bottom  a tall window: a sheet up from the foot, at most `ASIDE_BOTTOM_SHARE`
+ *   whole   a window too small for either: the whole window
+ *
+ * The thresholds are guesses until they are measured on the devices.
+ */
+export type AsideForm = "fill" | "side" | "bottom" | "whole"
+/** A window this wide for its height, or wider, stands the aside beside its subject. */
+export const ASIDE_BESIDE_RATIO = 1.0
+/** ... and only from this width up, px: a narrower column cannot hold a row's words. */
+export const ASIDE_BESIDE_LEAST = 480
+/** A window this tall, or taller, holds a bottom sheet over the subject's top. */
+export const ASIDE_BOTTOM_LEAST_H = 400
+/** The bottom sheet's most share of the window's height: the subject keeps the rest in sight. */
+export const ASIDE_BOTTOM_SHARE = 0.62
+
+export function asideOf(width: number, height: number, holdsSubject: boolean): AsideForm {
+  if (!holdsSubject) return "fill"
+  if (width / Math.max(1, height) >= ASIDE_BESIDE_RATIO && width >= ASIDE_BESIDE_LEAST) return "side"
+  if (height >= ASIDE_BOTTOM_LEAST_H) return "bottom"
+  return "whole"
+}
+

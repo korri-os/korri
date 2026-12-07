@@ -1,16 +1,25 @@
-// VelvetSheet: a sheet over the right edge of the stage. More choice costs
-// one more step, and this is that step: a set's sort and filter, the house
-// menu, a game's other actions. What is under it stays where it was.
+// VelvetSheet: the aside (src/aside.ts). Secondary content about a subject,
+// never drawn over it: a set's sort and filter, the house menu, a game's
+// More, an install. More choice costs one more step, and this is that step.
 //
-// While it holds the focus, the button hints stand at its foot, inside its
-// width, on the line the window's hints stand on, and say what its buttons
-// do (src/hints.ts: SHEET_ACTIONS); the window draws none of its own. Its
-// rows end above that line, so a hint never lies over a row.
+// Its form is the plan's (src/plan.ts, asideOf):
+//
+//   side    a column of `sheet-w` at the right edge, its hairline on the edge it came from
+//   bottom  up from the foot, `share` of the window, its hairline along its top
+//   whole   the whole window
+//   fill    the window is the aside (a window that does not draw its subject):
+//           no ground of its own, the stage light shows through
+//
+// A head line says what it is, with the device's cluster at its right (the
+// window draws none of its own under an aside). While it holds the focus, the
+// button hints stand at its foot and say what its buttons do (src/hints.ts:
+// SHEET_ACTIONS). Its rows end above that line, so a hint never lies over a row.
 
 import { Tokens } from "../tokens.slint";
 import { Sheet, Row, Hint } from "../types.slint";
 import { VelvetRows } from "VelvetRows.slint";
 import { VelvetHints } from "VelvetHints.slint";
+import { VelvetCluster } from "VelvetCluster.slint";
 
 export component VelvetSheet inherits Rectangle {
     callback activated(target: string, at: float, released: bool);
@@ -24,12 +33,19 @@ export component VelvetSheet inherits Rectangle {
     in property <[Hint]> hints;
     in property <float> hints-least-w;
     property <length> u: Tokens.unit;
-    property <length> w: Math.min(root.width, (root.sheet.width > 0 ? root.sheet.width : Tokens.screen.sheet-w) * u);
+    property <bool> side: root.sheet.form == "side";
+    property <bool> bottom: root.sheet.form == "bottom";
+    property <bool> fill: root.sheet.form == "fill";
+    // Beside: the plan's width, or what its rows' words need at the type floor (src/view.ts).
+    property <length> w: root.side ? Math.min(root.width, (root.sheet.width > 0 ? root.sheet.width : Tokens.screen.sheet-w) * u) : root.width;
+    property <length> h: root.bottom ? Math.round(root.height * root.sheet.share / 1px) * 1px : root.height;
     property <length> pad-y: Math.max(Tokens.sheet-pad-least, Tokens.screen.pad-y * u * 0.8);
-    property <length> pad-x: Math.max(Tokens.type-least, Tokens.screen.pad-x * u * 0.3);
-    // It comes in from the edge, as the prototype's: 6 % of its width, fading up. `in` turns
-    // true a frame after the sheet exists; set in `init`, it landed before the first frame
-    // and the sheet opened in one. The first frame keeps the rows inside the window (the
+    // A filled window keeps the window's own pads: the aside is the page there.
+    property <length> pad-x: root.fill ? Tokens.screen.pad-x * u : Math.max(Tokens.type-least, Tokens.screen.pad-x * u * 0.3);
+    property <length> head-size: root.fill ? Tokens.screen.head * u * 0.8 : Tokens.screen.body * u;
+    // It comes in from the edge it stands on, as the prototype's: 6 % of its size, fading up.
+    // `in` turns true a frame after the sheet exists; set in `init`, it landed before the first
+    // frame and the sheet opened in one. The first frame keeps the rows inside the window (the
     // shift is never more than the inset) and not transparent.
     property <bool> in;
     Timer {
@@ -39,38 +55,71 @@ export component VelvetSheet inherits Rectangle {
     }
     property <length> shift: Math.min(root.w * 0.06, root.pad-x);
     // The hints' line: the one the window's hints and the detail's facts stand on (main.slint).
-    property <length> line-y: root.height - Tokens.screen.pad-y * root.u - Tokens.screen.detail-fact * root.u * 0.85;
+    property <length> line-y: root.h - Tokens.screen.pad-y * root.u - Tokens.screen.detail-fact * root.u * 0.85;
+    // The head: what the aside is, one line, the type it reads in.
+    property <length> head-h: root.head-size * 1.5;
+    property <length> rows-y: root.pad-y + root.head-h + root.head-size * 0.5;
     // The rows end above the hints' caps (CAP_H at the row's type, its most) by the side inset;
     // without a strip, at the foot's pad. The same whether the hints show or not, so the rows
     // stay where they are when a curtain takes the focus.
-    property <length> rows-end: root.foot > 0 ? root.line-y - Tokens.screen.small * root.u * 1.75 / 2 - root.pad-x : root.height - root.pad-y;
+    // Between the head and the cluster.
+    property <length> head-gap: Tokens.screen.small * root.u * 1.2;
+    property <length> rows-end: root.foot > 0 ? root.line-y - Tokens.screen.small * root.u * 1.75 / 2 - root.pad-x : root.h - root.pad-y;
     panel := Rectangle {
-        x: root.width - root.w + (root.in ? 0px : root.shift);
-        y: 0;
+        x: root.width - root.w + (root.in || !root.side ? 0px : root.shift);
+        y: root.height - root.h + (root.in || !root.bottom ? 0px : root.shift);
         width: root.w;
-        height: root.height;
-        background: @linear-gradient(90deg, Tokens.velvet-94 0%, Tokens.house-down 100%);
+        height: root.h;
+        // One tier over House down, flat: the page does not read through it.
+        background: root.fill ? Tokens.clear : Tokens.house-tier;
         opacity: root.in ? 1 : 0.3;
-        animate x, opacity { duration: Tokens.t-sheet; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+        animate x, y, opacity { duration: root.fill ? Tokens.t-detail : Tokens.t-sheet; easing: cubic-bezier(0.16, 1, 0.3, 1); }
         // A tap on the sheet itself is no tap beside it.
         TouchArea { }
-        // The edge the sheet throws on the stage.
-        Rectangle {
-            x: -Tokens.screen.pad-x * root.u;
-            width: Tokens.screen.pad-x * root.u;
+        // The hairline on the edge it came from.
+        if root.side: Rectangle {
+            x: 0;
+            width: Tokens.thin;
             height: parent.height;
-            background: @linear-gradient(90deg, Tokens.clear 0%, Tokens.velvet-55 100%);
+            background: Tokens.light-10;
         }
-        // No heading: the rows say what the sheet is (the prototype's sheets).
+        if root.bottom: Rectangle {
+            y: 0;
+            width: parent.width;
+            height: Tokens.thin;
+            background: Tokens.light-10;
+        }
+        // The device's cluster on the head's line, at the right (ADR 0094): a readout, it has
+        // what the head leaves and gives up its percent, then its clock (VelvetCluster).
+        cluster := VelvetCluster {
+            x: parent.width - root.pad-x - self.width;
+            y: root.pad-y + (root.head-h - self.height) / 2;
+            cluster: root.sheet.cluster;
+            room: Math.max(0px, parent.width - title.x - title.preferred-width - root.pad-x - root.head-gap);
+        }
+        title := Text {
+            // On the rows' words' edge (VelvetRow's pad).
+            x: root.pad-x + Tokens.screen.body * root.u * 0.9;
+            y: root.pad-y;
+            width: parent.width - self.x - root.pad-x - (cluster.used > 0 ? cluster.used + root.head-gap : 0px);
+            height: root.head-h;
+            text: root.sheet.title;
+            color: Tokens.house-light;
+            font-family: Tokens.text;
+            font-weight: Tokens.strong-weight;
+            font-size: root.head-size;
+            vertical-alignment: center;
+            overflow: elide;
+        }
         VelvetRows {
             x: root.pad-x;
-            y: root.pad-y;
+            y: root.rows-y;
             width: parent.width - 2 * root.pad-x;
-            height: root.rows-end - self.y;
+            height: Math.max(0px, root.rows-end - self.y);
             room: self.height;
             rows: root.rows;
             inert: root.inert;
-            ground: Tokens.house-down;
+            ground: root.fill ? Tokens.house-down : Tokens.house-tier;
             activated(target, at, released) => { root.activated(target, at, released); }
         }
         // Only in a strip: a window too low for one shows no hints (src/hints.ts: HINTS_MIN_H).
@@ -78,6 +127,7 @@ export component VelvetSheet inherits Rectangle {
             x: root.pad-x;
             y: root.line-y - self.height / 2;
             room: parent.width - 2 * root.pad-x;
+            lead: true;
             hints: root.hints;
             least-w: root.hints-least-w;
         }

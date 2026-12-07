@@ -302,12 +302,45 @@ export struct Curtain {
     logo-h: float,
 }
 
-// A sheet over the right edge: the sort and filter, the house menu, a game's actions.
+// The cluster at the top right of every screen (ADR 0094): the clock, the network, the
+// battery (src/cluster.ts). Widths are in font sizes of the cluster's type; the logic and
+// the view lay it out with the same ones.
+export struct Cluster {
+    shown: bool,
+    clock: string,
+    clock-w: float,
+    // "bars" (Wi-Fi, its strength in `bars`, 0 to 4), "wifi" (Wi-Fi, no strength known),
+    // "wired", "offline" (a struck-out Wi-Fi mark), "none".
+    network: string,
+    bars: int,
+    // "cell" (its level in `share`, 0 to 1), "bolt" (it charges), "none".
+    battery: string,
+    share: float,
+    percent: string,
+    percent-w: float,
+    // At or under 15 % and not charging: glyph and percent in Exit.
+    low: bool,
+    // With every part; without the percent; the glyphs alone; the battery's glyph alone.
+    full-w: float,
+    mid-w: float,
+    least-w: float,
+    battery-w: float,
+}
+
+// An aside (src/aside.ts): the sort and filter, the house menu, a game's More, an install.
 export struct Sheet {
     shown: bool,
+    // "fill" (the window is the aside), "side" (a column at the right edge), "bottom" (up
+    // from the foot), "whole" (the whole window): src/plan.ts, asideOf.
+    form: string,
+    // The head line: what the aside is.
     title: string,
     // Its width, px: the plan's, or what its rows' words need at the type floor (src/view.ts).
     width: float,
+    // The bottom form's share of the window's height.
+    share: float,
+    // The device's cluster on the aside's head line; not shown where the window has none.
+    cluster: Cluster,
 }
 
 // A list page: settings, Wi-Fi, the store, saves, a runner, first boot.
@@ -410,31 +443,6 @@ export struct Notice {
     shown: bool,
     title: string,
     words: string,
-}
-
-// The cluster at the top right of every screen (ADR 0094): the clock, the network, the
-// battery (src/cluster.ts). Widths are in font sizes of the cluster's type; the logic and
-// the view lay it out with the same ones.
-export struct Cluster {
-    shown: bool,
-    clock: string,
-    clock-w: float,
-    // "bars" (Wi-Fi, its strength in `bars`, 0 to 4), "wifi" (Wi-Fi, no strength known),
-    // "wired", "offline" (a struck-out Wi-Fi mark), "none".
-    network: string,
-    bars: int,
-    // "cell" (its level in `share`, 0 to 1), "bolt" (it charges), "none".
-    battery: string,
-    share: float,
-    percent: string,
-    percent-w: float,
-    // At or under 15 % and not charging: glyph and percent in Exit.
-    low: bool,
-    // With every part; without the percent; the glyphs alone; the battery's glyph alone.
-    full-w: float,
-    mid-w: float,
-    least-w: float,
-    battery-w: float,
 }
 
 // A button hint (src/hints.ts): the semantic button, the label the controller
