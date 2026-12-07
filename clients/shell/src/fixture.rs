@@ -263,7 +263,7 @@ impl Fixture {
     pub fn set_overlay(&self, shown: bool) {
         self.publish(|model| {
             model["presentation"] = if shown {
-                json!({"kind": "gameplay-overlay", "title": "Paused", "controls": [{"id": "resume", "label": "Resume", "enabled": true, "destructive": false, "dismissOnSuccess": true, "interaction": {"kind": "command"}}], "groups": []})
+                json!({"kind": "gameplay-overlay", "title": "Paused", "controls": [{"id": "resume", "label": "Resume", "enabled": true, "destructive": false, "dismissOnSuccess": true, "interaction": {"kind": "command"}}], "groups": [], "overGame": true})
             } else {
                 json!({"kind": "catalog"})
             };

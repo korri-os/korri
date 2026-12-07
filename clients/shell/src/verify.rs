@@ -189,7 +189,7 @@ impl Sweep<'_> {
             model["focusedGame"] = json!({"gameId": id, "actions": []});
         }
         if self.overlay {
-            model["presentation"] = json!({"kind": "gameplay-overlay", "title": "Paused", "controls": [{"id": "resume", "label": "Resume", "enabled": true, "destructive": false, "dismissOnSuccess": true, "interaction": {"kind": "command"}}], "groups": []});
+            model["presentation"] = json!({"kind": "gameplay-overlay", "title": "Paused", "controls": [{"id": "resume", "label": "Resume", "enabled": true, "destructive": false, "dismissOnSuccess": true, "interaction": {"kind": "command"}}], "groups": [], "overGame": true});
         }
         model
     }
