@@ -36,6 +36,8 @@ const lit = (layer: Layer) => (value: unknown) => literal(value, up(layer))
 const FILL = "x: 0; y: 0; width: parent.width; height: parent.height;"
 const centre = (width: string, height: string) => `x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: ${width}; height: ${height};`
 const U = "Tokens.unit"
+/** Centred at its own size: a component that sizes itself must not be given `width: self.width`. */
+const middle = "x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;"
 
 interface State { readonly name: string; readonly body: string }
 const files: { layer: Layer; component: string; states: State[] }[] = []
@@ -308,14 +310,14 @@ const one = (component: string, props: string) => `${component} { ${props} }`
   ])
   const firstOf = (list: HintInput[]) => hintsOf(list).hints[0]!
   add("molecules", "VelvetHint", [
-    { name: "Letter", body: one("VelvetHint", `${centre("self.width", "self.height")} hint: ${lit("molecules")(firstOf(sets.Xbox!))};`) },
-    { name: "Symbol", body: one("VelvetHint", `${centre("self.width", "self.height")} hint: ${lit("molecules")(firstOf(sets.PlayStation!))};`) },
-    { name: "CapAlone", body: one("VelvetHint", `${centre("self.width", "self.height")} hint: ${lit("molecules")(firstOf(sets.Xbox!))}; words: false;`) },
-    { name: "Longest", body: one("VelvetHint", `${centre("self.width", "self.height")} hint: ${lit("molecules")(firstOf(sets.Longest!))};`) },
+    { name: "Letter", body: one("VelvetHint", `${middle} hint: ${lit("molecules")(firstOf(sets.Xbox!))};`) },
+    { name: "Symbol", body: one("VelvetHint", `${middle} hint: ${lit("molecules")(firstOf(sets.PlayStation!))};`) },
+    { name: "CapAlone", body: one("VelvetHint", `${middle} hint: ${lit("molecules")(firstOf(sets.Xbox!))}; words: false;`) },
+    { name: "Longest", body: one("VelvetHint", `${middle} hint: ${lit("molecules")(firstOf(sets.Longest!))};`) },
   ])
   const cap = (name: string, label: string, button: HintInput["button"] = "confirm") => {
     const hint = hintsOf([{ button, label, action: "" }]).hints[0]!
-    return { name, body: one("VelvetButtonCap", `${centre("self.width", "self.height")} label: ${lit("atoms")(label)}; symbol: ${hint.symbol}; cap-w: ${lit("atoms")(hint.capW)}; size: Tokens.screen.small * ${U} * 2;`) }
+    return { name, body: one("VelvetButtonCap", `${middle} label: ${lit("atoms")(label)}; symbol: ${hint.symbol}; cap-w: ${lit("atoms")(hint.capW)}; size: Tokens.screen.small * ${U} * 2;`) }
   }
   add("atoms", "VelvetButtonCap", [cap("Letter", "A"), cap("Cross", "✕"), cap("Circle", "○"), cap("Triangle", "△"), cap("Square", "□"), cap("Menu", "☰", "menu"), cap("Plus", "+", "menu"), cap("Word", "OPTIONS", "menu")])
 }
