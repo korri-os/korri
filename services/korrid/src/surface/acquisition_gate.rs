@@ -554,9 +554,14 @@ impl AcquisitionGate {
         }
     }
 
-    async fn check(self: Arc<Self>, launch: GatedLaunch) {
+    /// Checking from the call on: the launch shows no frame without the gate.
+    fn begin_check(self: &Arc<Self>, launch: GatedLaunch) {
         let operation = self.bump();
         self.publish(Phase::Checking(launch.clone()));
+        tokio::spawn(Arc::clone(self).check(launch, operation));
+    }
+
+    async fn check(self: Arc<Self>, launch: GatedLaunch, operation: u64) {
         let result = self.read(&launch.game).await;
         if !self.current(operation) || !matches!(self.phase(), Phase::Checking(_)) {
             return;
@@ -706,13 +711,13 @@ impl AcquisitionGate {
         if !matches!(self.phase(), Phase::Idle) {
             return;
         }
-        tokio::spawn(Arc::clone(self).check(GatedLaunch {
+        self.begin_check(GatedLaunch {
             game,
             proceed,
             abandon,
             held: Arc::default(),
             owned: Arc::default(),
-        }));
+        });
     }
 
     /// A published `acquisition:` action id. True when the gate consumed it.
@@ -802,9 +807,7 @@ impl AcquisitionGate {
             return false;
         };
         match retry {
-            RetryKind::Check => {
-                tokio::spawn(Arc::clone(self).check(launch));
-            }
+            RetryKind::Check => self.begin_check(launch),
             RetryKind::Start => {
                 tokio::spawn(Arc::clone(self).start(launch, artifacts));
             }

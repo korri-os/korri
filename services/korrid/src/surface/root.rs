@@ -3,7 +3,7 @@
 //! from their facts, and performs each `SurfaceRequest` with the same rules
 //! the portal's `SurfaceHost` methods had.
 
-use super::launch_steps::{launch_kicker, LaunchPlan, LaunchStep};
+use super::launch_steps::{between_stages, steady_cancel, LaunchPlan, LaunchStep, CANCEL_LAUNCH};
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use korri_surface_treaty::{
@@ -1881,20 +1881,9 @@ impl Root {
             // the launch publishes nothing: its first Busy names them.
             if status == SurfaceStatus::Browsing && plan.is_some() && !self.steam.waiting() {
                 if let Some(game) = self.launching.lock().expect("launching poisoned").as_ref() {
-                    return SurfaceStatus::Busy {
-                        kicker: launch_kicker(&game.title),
-                        detail: self
-                            .launch_detail
-                            .lock()
-                            .expect("launch detail poisoned")
-                            .clone(),
-                        failure: None,
-                        progress: None,
-                        steps: plan.as_ref().map(LaunchPlan::surface_steps),
-                        actions: None,
-                        decline_action_id: None,
-                        game_id: Some(game.surface_id.clone()),
-                    };
+                    let detail = self.launch_detail.lock().expect("launch detail poisoned");
+                    let steps = plan.as_ref().map(LaunchPlan::surface_steps);
+                    return between_stages(&game.title, detail.clone(), steps, &game.surface_id);
                 }
             }
             return status;
@@ -1927,6 +1916,7 @@ impl Root {
             }
             None => detail,
         };
+        let (actions, decline_action_id) = steady_cancel(plan.is_some(), actions, decline_action_id);
         SurfaceStatus::Busy {
             kicker,
             detail,
@@ -1958,6 +1948,11 @@ impl Root {
             let done = Arc::clone(&proceed_done);
             tokio::spawn(async move {
                 root.reach_step(LaunchStep::Prepare);
+                // Cancel between the gate and the start ended the launch.
+                if root.launching.lock().expect("launching poisoned").is_none() {
+                    root.end_plan();
+                    return finish(&done, None);
+                }
                 let outcome = root
                     .launchables
                     .start_catalog_launch(&game.id, game.runner_id.clone())
@@ -2133,9 +2128,9 @@ impl Root {
                 }
                 if let Some(launch_id) = action_id.strip_prefix("cancel-pending:") {
                     launchables.cancel_pending_launch(launch_id);
-                } else if action_id == "cancel-launch" {
-                    // Before the startup, the same intent leaves the gate.
-                    if self.acquisition.back() {
+                } else if action_id == CANCEL_LAUNCH {
+                    // Before the startup, the stage under way takes it as its Back.
+                    if self.saves.back() || self.acquisition.back() {
                         return;
                     }
                     // The person ended this launch: it is no longer under way.

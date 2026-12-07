@@ -2634,8 +2634,8 @@ async fn a_starting_launch_marks_cancel_launch_and_running_it_cancels() {
         panic!("{:?}", hub.model("pico").unwrap().status)
     };
     assert_eq!(kicker, "Cancelling launch…");
-    // Cancelling is under way: nothing more to back out of.
-    assert_eq!(decline_action_id, None);
+    // Cancelling is under way: the one Cancel stays marked, korrid ignores it.
+    assert_eq!(decline_action_id.as_deref(), Some("cancel-launch"));
 }
 
 /// The watch rides the native-input socket: Origin, Bearer, then the watch

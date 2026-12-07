@@ -5,7 +5,7 @@
 //! passed at once, and a step never comes back. Unknown peer runner steps may
 //! replace Start exactly once when that session reports them.
 
-use korri_surface_treaty::SurfaceSteps;
+use korri_surface_treaty::{SurfaceAction, SurfaceStatus, SurfaceSteps};
 
 /// The stages of a launch the person waits on, in launch order.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -35,6 +35,77 @@ impl LaunchStep {
 /// The kicker of a launch under way, through every step until the game runs.
 pub fn launch_kicker(title: &str) -> String {
     format!("Starting {title}…")
+}
+
+/// The one Cancel of a launch under way. korrid routes it to the stage that
+/// runs when it arrives: the save check, the download gate or the start.
+pub const CANCEL_LAUNCH: &str = "cancel-launch";
+
+/// The Busy of a launch between two stages: one stage has finished and the
+/// next has not begun. It keeps the game, the words it last said and its
+/// Cancel, which ends the launch.
+pub fn between_stages(
+    title: &str,
+    detail: Option<String>,
+    steps: Option<SurfaceSteps>,
+    game_id: &str,
+) -> SurfaceStatus {
+    let (actions, decline_action_id) = cancel(true, None, None, true);
+    SurfaceStatus::Busy {
+        kicker: launch_kicker(title),
+        detail,
+        failure: None,
+        progress: None,
+        steps,
+        actions,
+        decline_action_id,
+        game_id: Some(game_id.into()),
+    }
+}
+
+/// A launch's Busy (`launch`) offers one Cancel with one id from its first
+/// frame to its end, first among its actions, and marks it as Back's. Any
+/// other Busy stays as it is. Each stage's own
+/// cancel (`saves:<n>:cancel`, `acquisition:<n>:cancel`) becomes that Cancel;
+/// a stage's other actions (the save check's Skip) stand after it. Between
+/// stages (`between`), Cancel stays enabled and ends the launch; a stage that
+/// offers no cancel shows it disabled. Actions that are not a launch's own
+/// (the pending launches' choices) stay as they are.
+pub fn steady_cancel(
+    launch: bool,
+    actions: Option<Vec<SurfaceAction>>,
+    decline: Option<String>,
+) -> (Option<Vec<SurfaceAction>>, Option<String>) {
+    cancel(launch, actions, decline, false)
+}
+
+fn cancel(
+    launch: bool,
+    actions: Option<Vec<SurfaceAction>>,
+    decline: Option<String>,
+    between: bool,
+) -> (Option<Vec<SurfaceAction>>, Option<String>) {
+    if !launch {
+        return (actions, decline);
+    }
+    let mut actions = actions.unwrap_or_default();
+    let stage = decline
+        .as_deref()
+        .filter(|id| id.starts_with("saves:") || id.starts_with("acquisition:"));
+    let own = actions
+        .iter()
+        .position(|action| action.id == CANCEL_LAUNCH || Some(action.id.as_str()) == stage);
+    let cancel = match own {
+        Some(at) => {
+            let mut cancel = actions.remove(at);
+            cancel.id = CANCEL_LAUNCH.into();
+            cancel
+        }
+        None if actions.is_empty() => SurfaceAction::new(CANCEL_LAUNCH, "Cancel", between),
+        None => return ((!actions.is_empty()).then_some(actions), decline),
+    };
+    actions.insert(0, cancel);
+    (Some(actions), Some(CANCEL_LAUNCH.into()))
 }
 
 /// One launch's steps and the one running now.
@@ -145,6 +216,58 @@ impl LaunchPlan {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Owner report 2026-12-06, the Thor's Wario Land 4 trace: the save
+    /// check, the download gate, the gap between them and the start each
+    /// published their own cancel. The launch publishes one, first, always.
+    #[test]
+    fn a_launch_keeps_one_cancel_first_through_every_stage() {
+        let action = |id: &str, label: &str| SurfaceAction::new(id, label, true);
+        let stages = [
+            (
+                Some(vec![
+                    action("saves:1:skip", "Skip"),
+                    action("saves:1:cancel", "Cancel"),
+                ]),
+                Some("saves:1:cancel".to_owned()),
+                false,
+            ),
+            (
+                Some(vec![action("acquisition:1:cancel", "Cancel")]),
+                Some("acquisition:1:cancel".to_owned()),
+                false,
+            ),
+            (None, None, true),
+            (
+                Some(vec![action(CANCEL_LAUNCH, "Cancel")]),
+                Some(CANCEL_LAUNCH.to_owned()),
+                false,
+            ),
+        ];
+        for (index, (actions, decline, between)) in stages.into_iter().enumerate() {
+            let (actions, decline) = cancel(true, actions, decline, between);
+            let actions = actions.expect("a Cancel at every stage");
+            assert_eq!(decline.as_deref(), Some(CANCEL_LAUNCH), "stage {index}");
+            assert_eq!(actions[0], action(CANCEL_LAUNCH, "Cancel"), "stage {index}");
+            let rest: Vec<_> = actions[1..].iter().map(|a| a.id.as_str()).collect();
+            assert_eq!(rest, if index == 0 { vec!["saves:1:skip"] } else { vec![] });
+        }
+    }
+
+    #[test]
+    fn a_stage_without_a_cancel_shows_it_disabled_and_others_keep_theirs() {
+        let (actions, decline) = steady_cancel(true, None, None);
+        assert_eq!(actions, Some(vec![SurfaceAction::new(CANCEL_LAUNCH, "Cancel", false)]));
+        assert_eq!(decline.as_deref(), Some(CANCEL_LAUNCH));
+        // The pending launches' choices are not a launch's own cancel.
+        let pending = vec![SurfaceAction::new("cancel-pending:a", "Cancel A", true)];
+        assert_eq!(
+            steady_cancel(true, Some(pending.clone()), None),
+            (Some(pending.clone()), None)
+        );
+        // A Busy that is not a launch's stays as it is.
+        assert_eq!(steady_cancel(false, None, None), (None, None));
+    }
 
     fn labels(plan: &LaunchPlan) -> Vec<String> {
         plan.surface_steps().labels
