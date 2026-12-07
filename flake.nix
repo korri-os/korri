@@ -193,8 +193,12 @@
           # (docs/briefs/2026-12-07-cross-release-spike.md).
           korri-shell = import ./clients/shell/package-cross.nix {
             inherit crane;
-            pkgs = nixpkgs.legacyPackages.x86_64-linux;
-            targetPkgs = pkgs;
+            # The build host's set, with the Rust toolchains the cross build takes.
+            pkgs = import nixpkgs {
+              system = "x86_64-linux";
+              overlays = [ rust-overlay.overlays.default ];
+            };
+            targetPkgs = nixpkgs.legacyPackages.aarch64-linux;
           };
           # The same shell built natively on an aarch64 builder, for comparison.
           korri-shell-native = shell.package;
