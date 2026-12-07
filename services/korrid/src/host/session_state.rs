@@ -6332,7 +6332,7 @@ printf '[{{"success":true}}]'
         assert_eq!(displays[0].id, "DSI-2");
         let commands = fs::read_to_string(root.path().join("commands")).unwrap();
         assert!(commands.contains("output DSI-2 power on\n"));
-        assert!(commands.contains("[con_id=10] move container to output DSI-2; [con_id=10] fullscreen enable; [con_id=10] focus; output DSI-1 power off\n"));
+        assert!(commands.contains("[con_id=10] move container to output DSI-2; [con_id=10] floating disable; [con_id=10] fullscreen enable; [con_id=10] focus; output DSI-1 power off\n"));
         assert!(!commands.contains(" global"), "{commands}");
         let main = control
             .surface_displays(super::super::display_placement::SurfaceDisplaysRequest {

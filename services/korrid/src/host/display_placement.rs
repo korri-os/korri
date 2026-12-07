@@ -1663,7 +1663,7 @@ fi
             batches.lines().next().unwrap(),
             "output DSI-2 position 0 0; output DSI-1 position 0 480; output DSI-2 power on; output DSI-1 power on"
         );
-        assert_eq!(batches.lines().nth(1).unwrap(), "[con_id=10] move container to workspace current; [con_id=10] fullscreen disable; [con_id=10] floating disable; [con_id=11] move container to workspace current; [con_id=11] fullscreen disable; [con_id=11] move container to output DSI-1; [con_id=11] floating disable; [con_id=11] fullscreen enable; [con_id=10] move container to output DSI-2; [con_id=10] fullscreen enable; [con_id=10] focus");
+        assert_eq!(batches.lines().nth(1).unwrap(), "[con_id=10] move container to workspace current; [con_id=10] fullscreen disable; [con_id=11] move container to workspace current; [con_id=11] fullscreen disable; [con_id=11] move container to output DSI-1; [con_id=11] floating disable; [con_id=11] fullscreen enable; [con_id=10] move container to output DSI-2; [con_id=10] floating disable; [con_id=10] fullscreen enable; [con_id=10] focus");
         assert!(!batches.contains("power off"), "{batches}");
         // The pane window does not count as the shell's own window.
         assert_eq!(
@@ -1698,7 +1698,7 @@ fi
             batches.lines().next().unwrap(),
             "output DSI-2 position 0 0; output DSI-1 position 0 480; output DSI-2 power on"
         );
-        assert_eq!(batches.lines().nth(1).unwrap(), "[con_id=10] move container to workspace current; [con_id=10] fullscreen disable; [con_id=10] floating disable; [con_id=10] move container to output DSI-2; [con_id=10] fullscreen enable; [con_id=10] focus; output DSI-1 power off");
+        assert_eq!(batches.lines().nth(1).unwrap(), "[con_id=10] move container to workspace current; [con_id=10] fullscreen disable; [con_id=10] move container to output DSI-2; [con_id=10] floating disable; [con_id=10] fullscreen enable; [con_id=10] focus; output DSI-1 power off");
         assert!(!batches.contains(" global"), "{batches}");
         assert!(!batches.contains("resize set"), "{batches}");
     }
@@ -1886,7 +1886,7 @@ fi
         )
         .unwrap();
         let batches = std::fs::read_to_string(dir.path().join("batches")).unwrap();
-        assert!(batches.lines().last().unwrap().ends_with("[con_id=10] move container to output DSI-2; [con_id=10] fullscreen enable; [con_id=10] focus; output DSI-1 power off"), "{batches}");
+        assert!(batches.lines().last().unwrap().ends_with("[con_id=10] move container to output DSI-2; [con_id=10] floating disable; [con_id=10] fullscreen enable; [con_id=10] focus; output DSI-1 power off"), "{batches}");
         let commands = std::fs::read_to_string(dir.path().join("commands")).unwrap();
         assert!(commands.ends_with(
             "[con_id=10] fullscreen enable\n[con_id=10] focus\noutput DSI-1 power off\n"
