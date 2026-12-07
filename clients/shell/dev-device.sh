@@ -294,7 +294,7 @@ if [[ ! -d .git ]]; then
 fi
 git add -A
 # The environment file korrid-dev-device --builder aka writes, with the same key.
-key=$(cat flake.nix flake.lock nix/cross-aarch64/devshell.nix services/korrid/proseql-source.nix | sha256sum | cut -c1-16)
+key=$(cat flake.nix flake.lock nix/cross-aarch64/devshell.nix nix/cross-aarch64/toolchain.nix services/korrid/proseql-source.nix | sha256sum | cut -c1-16)
 env_dir="$root/.cache/cross-aarch64"
 env_file="$env_dir/cross-aarch64-$key.sh"
 mkdir -p "$env_dir"

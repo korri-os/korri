@@ -242,7 +242,7 @@ git add -A
 # Evaluate the devshell again only when the files that define it change.
 if ((cross)); then
   shell=cross-aarch64
-  key=$(cat flake.nix flake.lock nix/cross-aarch64/devshell.nix services/korrid/proseql-source.nix | sha256sum | cut -c1-16)
+  key=$(cat flake.nix flake.lock nix/cross-aarch64/devshell.nix nix/cross-aarch64/toolchain.nix services/korrid/proseql-source.nix | sha256sum | cut -c1-16)
 else
   shell=korrid
   key=$(cat flake.nix flake.lock services/korrid/devshell.nix services/korrid/proseql-source.nix | sha256sum | cut -c1-16)
