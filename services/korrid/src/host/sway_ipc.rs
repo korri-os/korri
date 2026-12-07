@@ -191,9 +191,10 @@ impl SwayEvents {
         // Once a frame begins, bound the whole read. An incomplete frame retires
         // this subscription rather than interpreting its tail as a new header.
         // Sway's output event carries only `{"change":"unspecified"}`.
-        let (kind, payload) = read_frame_of(&mut self.stream, Instant::now() + self.timeout, |kind| {
-            matches!(kind, OUTPUT_EVENT | WINDOW_EVENT)
-        })?;
+        let (kind, payload) =
+            read_frame_of(&mut self.stream, Instant::now() + self.timeout, |kind| {
+                matches!(kind, OUTPUT_EVENT | WINDOW_EVENT)
+            })?;
         Ok(Some(match kind {
             OUTPUT_EVENT => CompositorEvent::Output,
             _ => CompositorEvent::Window(payload),

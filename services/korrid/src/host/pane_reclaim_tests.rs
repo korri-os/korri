@@ -108,10 +108,9 @@ fn catalog(root: &Path, outputs: &'static str) -> (HostSessionControl, Arc<Sway>
         outputs: Mutex::new(outputs),
         ..Sway::default()
     });
-    let control =
-        HostSessionControl::new(root, Arc::new(InMemoryLaunchUnitBackend::default()))
-            .with_compositor(sway.clone())
-            .with_shell(Arc::new(RecordingShellUnit::default()));
+    let control = HostSessionControl::new(root, Arc::new(InMemoryLaunchUnitBackend::default()))
+        .with_compositor(sway.clone())
+        .with_shell(Arc::new(RecordingShellUnit::default()));
     control.record_catalog_placement(
         Some(korri_surface_treaty::SurfacePackagePanes {
             panes: vec!["stage".into(), "floor".into()],
@@ -123,6 +122,8 @@ fn catalog(root: &Path, outputs: &'static str) -> (HostSessionControl, Arc<Sway>
         },
         Vec::new(),
     );
+    // Startup recovery: no launch was active.
+    assert!(matches!(control.status(), HostSessionStatus::NoActive));
     control.spawn_first_frame_watch();
     (control, sway)
 }
