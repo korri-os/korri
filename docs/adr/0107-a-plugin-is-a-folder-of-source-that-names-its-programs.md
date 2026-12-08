@@ -1,11 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # A plugin is a folder of source that names its programs
 
-**Owner direction, 2026-12-04; drafted 2026-12-08 for the owner to accept,
-change or reject.** Nothing here binds until the status is `accepted`.
+**Owner direction, 2026-12-04; accepted by the owner 2026-12-08 as the direction.**
 
 Grounding:
 
