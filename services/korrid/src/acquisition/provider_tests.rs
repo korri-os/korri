@@ -83,9 +83,9 @@ fn core_source(pinned: Option<(&str, &str)>) -> String {
     // With a pinned artifact the plugin also declares an ADR 0013 game whose
     // content file is that artifact's file.
     let artifacts = pinned.map_or(String::new(), |(url, sha256)| {
-        format!("export const artifacts = {{ big: {{ id: '@test:core/big', version: 'v1', files: [{{ url: '{url}', sha256: '{sha256}' }}] }} }};
+        format!("export const artifacts = {{ big: {{ version: 'v1', files: [{{ url: '{url}', sha256: '{sha256}' }}] }} }};
 export const games = {{ big: {{ title: 'Big Game', releases: {{ v1: {{ hashes: ['{sha256}'],
-  artifacts: ['@test:core/big'], file: {{ artifact: '@test:core/big', path: 'big.bin' }} }} }} }} }};")
+  artifacts: ['big'], file: {{ artifact: 'big', path: 'big.bin' }} }} }} }} }};")
     });
     format!(
         r#"

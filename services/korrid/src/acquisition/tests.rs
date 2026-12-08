@@ -150,8 +150,8 @@ fn failures_expose_only_bounded_plain_copy() {
 fn registry(url: &str, digest: &str) -> PluginRegistry {
     let declaration = serde_json::json!({
         "name":"runtime", "title":"Runtime",
-        "artifacts":{"payload":{"id":"@test:runtime/payload", "version":"v1", "files":[{"url":url, "sha256":format!("sha256:{digest}"), "bytes":4}]}},
-        "runners":{"run":{"command":"run", "artifacts":["@test:runtime/payload"]}}
+        "artifacts":{"payload":{"version":"v1", "files":[{"url":url, "sha256":format!("sha256:{digest}"), "bytes":4}]}},
+        "runners":{"run":{"command":"run", "artifacts":["payload"]}}
     });
     let plugin =
         crate::plugin::decode_plugin_declaration("@test", &declaration.to_string()).unwrap();
@@ -497,7 +497,7 @@ async fn unpacking_is_observable_and_cannot_be_cancelled() {
     let package = root.path().join("package");
     fs::create_dir(&package).unwrap();
     let digest = hex::encode(Sha256::digest(b"data"));
-    fs::write(package.join("plugin.ts"), format!("export const name='runtime'; export const artifacts={{payload:{{id:'@test:runtime/payload',version:'v1',files:[{{url:'https://example.com/data',sha256:'sha256:{digest}'}}],unpack:'unpack'}}}};")).unwrap();
+    fs::write(package.join("plugin.ts"), format!("export const name='runtime'; export const artifacts={{payload:{{version:'v1',files:[{{url:'https://example.com/data',sha256:'sha256:{digest}'}}],unpack:'unpack'}}}};")).unwrap();
     let program = package.join("unpack");
     fs::write(&program, "#!/bin/sh\nprintf begun > \"$1/begun\"\nwhile [ ! -f \"$1/release\" ]; do sleep 0.01; done\ncat \"$2\" > \"$1/data\"\n").unwrap();
     fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
@@ -609,7 +609,7 @@ async fn two_file_progress(declare_first_size: bool) {
     });
     let root = tempfile::tempdir().unwrap();
     let mut declaration = serde_json::json!({"name":"runtime", "artifacts":{"payload":{
-        "id":"@test:runtime/payload", "version":"v1", "files":[
+        "version":"v1", "files":[
             {"url":format!("http://{address}/first"), "sha256":format!("sha256:{}", hex::encode(Sha256::digest(&first))), "bytes":first.len()},
             {"url":format!("http://{address}/second"), "sha256":format!("sha256:{}", hex::encode(Sha256::digest(&second)))},
         ]

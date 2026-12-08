@@ -10,7 +10,7 @@ export const title = "Steam"
 export const description = "Runs Steam content through the native session program."
 
 export const discovery = [
-  { id: "@korri:steam/installed-apps", title: "Steam installed apps" },
+  { key: "installed-apps", title: "Steam installed apps" },
 ]
 
 export const systems = {

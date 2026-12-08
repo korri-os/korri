@@ -39,17 +39,17 @@ impl Fixture {
             export const title = 'Rock';
             const file = (name: string, sha256: string) => [{{url: `https://example.com/${{name}}`, sha256}}];
             export const artifacts = {{
-              content: {{id: '@test:rock/content', version: 'v1', title: 'Rock N Roll', files: file('data.pck', '{content}')}},
-              bonus: {{id: '@test:rock/bonus', version: 'v1', title: 'Bonus', files: file('bonus.pck', '{bonus}')}},
-              runtime: {{id: '@test:rock/runtime', version: 'v1', title: 'Runtime', files: file('runtime.bin', '{runtime}')}},
+              content: {{version: 'v1', title: 'Rock N Roll', files: file('data.pck', '{content}')}},
+              bonus: {{version: 'v1', title: 'Bonus', files: file('bonus.pck', '{bonus}')}},
+              runtime: {{version: 'v1', title: 'Runtime', files: file('runtime.bin', '{runtime}')}},
             }};
             export const runners = {{run: {{program: 'run',
-              releases: ['{content}', '{second}'], artifacts: ['@test:rock/runtime']}}}};
+              releases: ['{content}', '{second}'], artifacts: ['runtime']}}}};
             export const games = {{
               rock: {{title: 'Rock N Roll', releases: {{v1: {{hashes: ['{content}'],
-                artifacts: ['@test:rock/content'], file: {{artifact: '@test:rock/content', path: 'data.pck'}}}}}}}},
+                artifacts: ['content'], file: {{artifact: 'content', path: 'data.pck'}}}}}}}},
               second: {{title: 'Second', releases: {{v1: {{hashes: ['{second}'],
-                artifacts: ['@test:rock/content', '@test:rock/bonus'], file: {{artifact: '@test:rock/bonus', path: 'bonus.pck'}}}}}}}},
+                artifacts: ['content', 'bonus'], file: {{artifact: 'bonus', path: 'bonus.pck'}}}}}}}},
             }};
             export const handlers = {{'launch.prepare': (input: any) => ({{command: input.program, args: [input.contentPath]}})}};
         "#,

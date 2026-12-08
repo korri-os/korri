@@ -92,12 +92,22 @@ fn empty_service_packages_remain_valid_for_the_game_only_cutover() {
 
 #[test]
 fn modifier_data_is_retained_without_adding_effect_authority() {
-    let declaration = Declaration::evaluate("@example", "export const name='wrapper'; export const modifiers={main:{id:'@example:wrapper/main'}}; export const handlers={'launch.compose': input => input.plan};").unwrap();
+    let declaration = Declaration::evaluate("@example", "export const name='wrapper'; export const modifiers={main:{}}; export const handlers={'launch.compose': input => input.plan};").unwrap();
     assert_eq!(
-        declaration.modifiers.as_ref().unwrap()["main"]["id"],
-        "@example:wrapper/main"
+        declaration.modifiers.as_ref().unwrap()["main"],
+        serde_json::json!({})
     );
     assert!(declaration.services.is_empty());
+    // ADR 0045: korrid derives the modifier id; an authored one is refused.
+    let error = Declaration::evaluate(
+        "@example",
+        "export const name='wrapper'; export const modifiers={main:{id:'@example:wrapper/main'}};",
+    )
+    .unwrap_err();
+    assert!(
+        error.contains("modifier main: id is derived; remove it"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -109,17 +119,24 @@ fn steam_discovery_data_survives_admission_but_grants_no_native_effects() {
         "@korri:steam/installed-apps"
     );
     assert!(declaration.services.is_empty());
-    assert!(Declaration::evaluate("@thirdparty", source).is_err());
+    assert_eq!(
+        Declaration::evaluate("@thirdparty", source)
+            .unwrap()
+            .discovery
+            .unwrap()[0]
+            .id,
+        "@thirdparty:steam/installed-apps"
+    );
     assert!(Declaration::evaluate(
         "@korri",
-        &source.replace("@korri:steam/installed-apps", "@korri:steam/other")
+        &source.replace("key: \"installed-apps\"", "key: \"other\"")
     )
     .is_err());
 }
 
 #[test]
 fn artifacts_survive_admission_without_granting_services_or_file_authority() {
-    let source = "export const name='runtime'; export const artifacts={payload:{id:'@test:runtime/payload',version:'v1',files:[{url:'https://example.com/data',sha256:'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}],unpack:'unpack'}};";
+    let source = "export const name='runtime'; export const artifacts={payload:{version:'v1',files:[{url:'https://example.com/data',sha256:'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}],unpack:'unpack'}};";
     let declaration =
         korri_plugin_host::declaration::Declaration::evaluate("@test", source).unwrap();
     assert!(declaration.services.is_empty());

@@ -98,10 +98,10 @@ fn registry(server: &Server) -> PluginRegistry {
             "sha256": format!("sha256:{}", hex::encode(Sha256::digest(bytes)))}])
     };
     let declaration = serde_json::json!({"name":"queue", "artifacts":{
-        "slow":{"id":"@test:queue/slow", "version":"v1", "files":file("/slow", &server.slow)},
-        "a":{"id":"@test:queue/a", "version":"v1", "files":file("/a", b"/a")},
-        "b":{"id":"@test:queue/b", "version":"v1", "files":file("/b", b"/b")},
-        "multi":{"id":"@test:queue/multi", "version":"v1", "files":[
+        "slow":{"version":"v1", "files":file("/slow", &server.slow)},
+        "a":{"version":"v1", "files":file("/a", b"/a")},
+        "b":{"version":"v1", "files":file("/b", b"/b")},
+        "multi":{"version":"v1", "files":[
             file("/m1", b"/m1")[0].clone(), file("/m2", b"/m2")[0].clone(),
         ]},
     }});

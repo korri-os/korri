@@ -12,7 +12,6 @@ export const description =
 // read on 2026-10-19.
 export const artifacts = {
   cachyos: {
-    id: "@korri:proton/cachyos",
     // Build metadata derives Steam's tool name from this artifact version.
     version: "11.0-20260601-slr-arm64",
     files: [

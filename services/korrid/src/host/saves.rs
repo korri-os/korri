@@ -1391,7 +1391,7 @@ mod tests {
                     .append(true)
                     .open(package.join("plugin.ts"))
                     .unwrap();
-                writeln!(source,"export const artifacts={{runtime:{{id:'@korri:mgba/runtime',version:'v1',files:[{{url:'https://example.com/runtime',sha256:'{}'}}]}}}}; runners.mgba.artifacts=['@korri:mgba/runtime'];",crate::saves::record::hash(b"runtime")).unwrap();
+                writeln!(source,"export const artifacts={{runtime:{{version:'v1',files:[{{url:'https://example.com/runtime',sha256:'{}'}}]}}}}; runners.mgba.artifacts=['runtime'];",crate::saves::record::hash(b"runtime")).unwrap();
             }
             std::fs::write(
                 package.join("manifest.json"),
