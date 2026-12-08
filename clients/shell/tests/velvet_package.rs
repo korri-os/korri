@@ -425,33 +425,33 @@ fn the_backdrop_has_no_seam() {
         })
         .collect();
     let found = in_parallel(&cases, compiled, |results, &(at, state, width, height)| {
-                let (file, result) = (parts[at].0, &results[at]);
-                let definition = result
-                    .component(state)
-                    .unwrap_or_else(|| panic!("{file} has no state {state}"));
-                let screen = start(&root, &home["models"][0], width, height)
-                    .0
-                    .view()
-                    .unwrap()["screen"]
-                    .clone();
-                let instance = definition.create().unwrap();
-                instance
-                    .window()
-                    .set_size(slint::PhysicalSize::new(width, height));
-                let _ = instance.set_property("screen", screen_value(&screen));
-                instance.show().unwrap();
-                // The frame hands the plan to the tokens after its first draw.
-                for _ in 0..3 {
-                    render(width, height);
-                    settle();
-                }
-                let pixels = render(width, height);
-                let rows: Vec<u32> = (0..height).collect();
-                let (step, x, y) = worst_step(&pixels, width, height, &rows, true);
-                instance.hide().unwrap();
-                (step > SEAM_LEVELS).then(|| format!(
-                        "{file} {state} at {width}x{height}: a step of {step} levels at ({x},{y})"
-                ))
+        let (file, result) = (parts[at].0, &results[at]);
+        let definition = result
+            .component(state)
+            .unwrap_or_else(|| panic!("{file} has no state {state}"));
+        let screen = start(&root, &home["models"][0], width, height)
+            .0
+            .view()
+            .unwrap()["screen"]
+            .clone();
+        let instance = definition.create().unwrap();
+        instance
+            .window()
+            .set_size(slint::PhysicalSize::new(width, height));
+        let _ = instance.set_property("screen", screen_value(&screen));
+        instance.show().unwrap();
+        // The frame hands the plan to the tokens after its first draw.
+        for _ in 0..3 {
+            render(width, height);
+            settle();
+        }
+        let pixels = render(width, height);
+        let rows: Vec<u32> = (0..height).collect();
+        let (step, x, y) = worst_step(&pixels, width, height, &rows, true);
+        instance.hide().unwrap();
+        (step > SEAM_LEVELS).then(|| {
+            format!("{file} {state} at {width}x{height}: a step of {step} levels at ({x},{y})")
+        })
     });
     let mut checked = found.len();
     let mut failures: Vec<String> = found.into_iter().flatten().collect();
@@ -466,10 +466,13 @@ fn the_backdrop_has_no_seam() {
                 .map(move |(w, h)| (name, rows_of, scenario.clone(), w, h))
         })
         .collect();
-    let found = in_parallel(&cases, || {
-        platform();
-        compile(&root)
-    }, |views, (name, rows_of, scenario, width, height)| {
+    let found = in_parallel(
+        &cases,
+        || {
+            platform();
+            compile(&root)
+        },
+        |views, (name, rows_of, scenario, width, height)| {
             let (rows_of, width, height) = (*rows_of, *width, *height);
             let (mut engine, _korri) = start(&root, &scenario["models"][0], width, height);
             let instance = views.surface.create().unwrap();
@@ -493,10 +496,11 @@ fn the_backdrop_has_no_seam() {
             }
             let (step, x, y) = worst_step(&pixels, width, height, &rows, false);
             instance.hide().unwrap();
-            (step > SEAM_LEVELS).then(|| format!(
-                    "{name} at {width}x{height}: a step of {step} levels at ({x},{y})"
-            ))
-    });
+            (step > SEAM_LEVELS).then(|| {
+                format!("{name} at {width}x{height}: a step of {step} levels at ({x},{y})")
+            })
+        },
+    );
     checked += found.len();
     failures.extend(found.into_iter().flatten());
     assert!(failures.is_empty(), "{failures:#?}");
@@ -539,10 +543,13 @@ fn focus_stays_in_sight_through_every_scenario_at_every_size() {
         .iter()
         .flat_map(|(name, scenario)| sizes.iter().map(move |&(w, h)| (name, scenario, w, h)))
         .collect();
-    let walked = in_parallel(&cases, || {
-        platform();
-        compile(&root)
-    }, |views, &(name, scenario, width, height)| {
+    let walked = in_parallel(
+        &cases,
+        || {
+            platform();
+            compile(&root)
+        },
+        |views, &(name, scenario, width, height)| {
             let mut failures = Vec::new();
             let mut checked = 0;
             let mut focused_views = 0;
@@ -630,7 +637,8 @@ fn focus_stays_in_sight_through_every_scenario_at_every_size() {
             }
             instance.hide().unwrap();
             (failures, checked, focused_views)
-    });
+        },
+    );
     let mut failures = Vec::new();
     let (mut checked, mut focused_views) = (0, 0);
     for (found, views, focused) in walked {
@@ -768,10 +776,13 @@ fn a_sheets_hints_stand_at_its_foot_under_its_rows() {
         SIZES.map(|(w, h)| (name, scenario.clone(), w, h))
     })
     .collect();
-    let found = in_parallel(&cases, || {
-        platform();
-        compile(&root)
-    }, |views, (name, scenario, width, height)| {
+    let found = in_parallel(
+        &cases,
+        || {
+            platform();
+            compile(&root)
+        },
+        |views, (name, scenario, width, height)| {
             let (width, height) = (*width, *height);
             let mut failures = Vec::new();
             let (mut engine, mut korri) = start(&root, &scenario["models"][0], width, height);
@@ -863,7 +874,8 @@ fn a_sheets_hints_stand_at_its_foot_under_its_rows() {
             }
             instance.hide().unwrap();
             failures
-    });
+        },
+    );
     let failures: Vec<String> = found.into_iter().flatten().collect();
     assert!(failures.is_empty(), "{failures:#?}");
 }
@@ -876,48 +888,52 @@ fn every_focus_entry_selects_one_drawn_target() {
     let _cpu = sharing();
     install();
     let root = package();
-    let found = in_parallel(&scenarios(&root), || {
-        platform();
-        compile(&root)
-    }, |views, (name, scenario)| {
-        let (width, height) = (640, 480);
-        let (mut engine, mut korri) = start(&root, &scenario["models"][0], width, height);
-        for press in scenario["steps"].as_array().unwrap() {
-            step(&mut engine, &mut korri, scenario, press.as_str().unwrap());
-        }
-        let overlay = korri.model["presentation"]["kind"] == "gameplay-overlay";
-        let definition = if overlay {
-            views.overlay.clone().unwrap()
-        } else {
-            views.surface.clone()
-        };
-        let instance = definition.create().unwrap();
-        instance
-            .window()
-            .set_size(slint::PhysicalSize::new(width, height));
-        instance.show().unwrap();
-        let mut binder = view::Binder::new(&definition);
-        let mut images = ImageCache::new(&root);
-        let view = if overlay {
-            engine.overlay().unwrap().unwrap()
-        } else {
-            engine.view().unwrap()
-        };
-        binder.apply(&instance, &view, &mut images).unwrap();
-        // Three draws, the clock stepped past every motion between them: the home's load
-        // reveal turns on a timer after its first frame, and its motion starts on the draw
-        // that runs the timer.
-        for _ in 0..3 {
+    let found = in_parallel(
+        &scenarios(&root),
+        || {
+            platform();
+            compile(&root)
+        },
+        |views, (name, scenario)| {
+            let (width, height) = (640, 480);
+            let (mut engine, mut korri) = start(&root, &scenario["models"][0], width, height);
+            for press in scenario["steps"].as_array().unwrap() {
+                step(&mut engine, &mut korri, scenario, press.as_str().unwrap());
+            }
+            let overlay = korri.model["presentation"]["kind"] == "gameplay-overlay";
+            let definition = if overlay {
+                views.overlay.clone().unwrap()
+            } else {
+                views.surface.clone()
+            };
+            let instance = definition.create().unwrap();
+            instance
+                .window()
+                .set_size(slint::PhysicalSize::new(width, height));
+            instance.show().unwrap();
+            let mut binder = view::Binder::new(&definition);
+            let mut images = ImageCache::new(&root);
+            let view = if overlay {
+                engine.overlay().unwrap().unwrap()
+            } else {
+                engine.view().unwrap()
+            };
+            binder.apply(&instance, &view, &mut images).unwrap();
+            // Three draws, the clock stepped past every motion between them: the home's load
+            // reveal turns on a timer after its first frame, and its motion starts on the draw
+            // that runs the timer.
+            for _ in 0..3 {
+                render(width, height);
+                settle();
+            }
             render(width, height);
-            settle();
-        }
-        render(width, height);
-        let found = targets::drawn(&instance, &mut binder, &view, &mut images)
-            .map(|found| found.len())
-            .map_err(|problem| format!("{name}: {problem}"));
-        instance.hide().unwrap();
-        found
-    });
+            let found = targets::drawn(&instance, &mut binder, &view, &mut images)
+                .map(|found| found.len())
+                .map_err(|problem| format!("{name}: {problem}"));
+            instance.hide().unwrap();
+            found
+        },
+    );
     let mut failures = Vec::new();
     let mut entries = 0;
     for found in found {

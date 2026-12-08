@@ -53,11 +53,6 @@ pub(crate) fn in_parallel<C: Sync, S, R: Send>(
     });
     results
         .into_iter()
-        .map(|result| {
-            result
-                .into_inner()
-                .unwrap()
-                .expect("every case ran")
-        })
+        .map(|result| result.into_inner().unwrap().expect("every case ran"))
         .collect()
 }
