@@ -38,6 +38,9 @@ The player's rules (owner, 2026-12-08, the same round):
 - A player runs as a unit of the runtime user. korrid starts it at the first
   play and stops it when listening is cleared. It runs on while games start
   and end, and while listening is paused.
+- Listening is Linux only in the first cut. It comes to the Android app as
+  its own later epic, which decides how music keeps playing under another
+  app without Korri Java (ADR 0087).
 
 ## Considered options
 
@@ -71,4 +74,4 @@ The player's rules (owner, 2026-12-08, the same round):
 The protocol's messages and how a player declares what it can play: both
 come from the first real player (`@korri`'s) and ADR 0093's release needs,
 under the schema guard in `AGENTS.md`. How korrid finds the player's stream
-in PipeWire (untested). Android.
+in PipeWire (untested). How Android plays under another app.
