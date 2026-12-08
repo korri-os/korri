@@ -62,8 +62,11 @@ push() {
 }
 
 echo "dev-loop watch: $KORRI_ROOT${units:+, units: ${units[*]}}"
+# Exclusions match the whole path, so anchor them below the root: the root
+# itself may live under .worktree/.
+root_re=$(sed 's/[][\.*^$+?(){}|/]/\\&/g' <<<"$KORRI_ROOT")
 inotifywait -m -r -q -e close_write -e moved_to --format '%w%f' \
-  --exclude '/(\.git|\.cache|target|node_modules|result[^/]*|\.worktrees?)(/|$)|/logic\.js$|~$|\.sw.$' \
+  --exclude "^$root_re/(.*/)?(\.git|\.cache|target|node_modules|result[^/]*|\.worktrees?)(/|$)|/logic\.js$|~$|\.sw.$" \
   "$KORRI_ROOT" | while IFS= read -r first; do
   declare -A todo=()
   path=$first
