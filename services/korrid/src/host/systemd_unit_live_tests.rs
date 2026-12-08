@@ -19,8 +19,8 @@ fn a_launch_audio_unit_is_not_a_second_game() {
     )
     .unwrap();
     seal_test_executable(&helper);
-    let backend = SystemdLaunchUnitBackend::new(helper.clone(), helper.clone(), 1000, 1000)
-        .unwrap();
+    let backend =
+        SystemdLaunchUnitBackend::new(helper.clone(), helper.clone(), 1000, 1000).unwrap();
     assert_eq!(backend.live_launch_ids().unwrap(), vec![id.to_owned()]);
 
     // A malformed audio unit is still not trusted.
@@ -35,4 +35,3 @@ fn a_launch_audio_unit_is_not_a_second_game() {
         LaunchUnitErrorKind::InvalidConfiguration
     );
 }
-
