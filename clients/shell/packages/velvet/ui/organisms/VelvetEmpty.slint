@@ -34,10 +34,18 @@ export component VelvetEmpty inherits Rectangle {
     property <length> ghosts-w: 3 * ghost-w + 2 * ghost-gap;
     property <length> ghosts-x: wide ? self.width - pad-x - ghosts-w : (self.width - ghosts-w) / 2;
     property <length> ghosts-y: wide ? (self.height - ghost-h) / 2 : self.height - pad-y - ghost-h;
-    property <length> block: title.block + (lines.length > 0 ? body * 1.1 + lines.length * body * 1.3 : 0px) + (buttons.length > 0 ? body * 1.4 + pills.block : 0px);
+    // The column stands under the corner (the Menu pill and the cluster), never under them: the
+    // words give way first (src/view.ts sends what fits), then the buttons' padding.
+    property <length> corner-foot: pad-y * 0.7 + Tokens.screen.small * u * 2.3 + body * 0.5;
+    property <length> room: self.height - corner-foot - pad-y * 0.6;
+    property <length> button: Tokens.screen.button * u;
+    property <length> pills-whole: buttons.length == 0 ? 0px : empty.stack ? buttons.length * button * 2.8 - button * 0.5 : button * 2.3;
+    property <float> girth: pills-whole <= room ? 2.3 : Math.max(1.4, ((room + button * 0.3) / Math.max(1, empty.stack ? buttons.length : 1) - button * 0.3) / button);
+    property <length> title-block: root.title.length > 0 ? title.block : 0px;
+    property <length> block: title-block + (lines.length > 0 ? body * 1.1 + lines.length * body * 1.3 : 0px) + (buttons.length > 0 ? (title-block > 0 || lines.length > 0 ? body * 1.4 : 0px) + pills.block : 0px);
     // The empty places are decoration: they give way when the words and the buttons need their room.
-    property <bool> ghosts-fit: wide || pad-y * 2.6 + block + body * 0.6 <= ghosts-y;
-    property <length> top: wide || !empty.ghosts || !ghosts-fit ? Math.max(pad-y * 2.4, (self.height - block) / 2) : Math.max(pad-y * 2.6, (ghosts-y - block) / 2);
+    property <bool> ghosts-fit: wide ? !empty.stack : corner-foot + block + body * 0.6 <= ghosts-y;
+    property <length> top: wide || !empty.ghosts || !ghosts-fit ? Math.max(corner-foot, Math.min((self.height - block) / 2, self.height - pad-y * 0.6 - block)) : Math.max(corner-foot, (ghosts-y - block) / 2);
     if root.empty.ghosts: Rectangle {
         // The cone of warm light over the empty places. On whole pixels: a part that starts
         // on a fraction of one and runs past the window's edge leaves its last column undrawn.
@@ -65,7 +73,7 @@ export component VelvetEmpty inherits Rectangle {
     }
     for line[n] in root.lines: VelvetWords {
         x: root.pad-x;
-        y: root.top + title.block + root.body * 1.1 + n * root.body * 1.3;
+        y: root.top + root.title-block + root.body * 1.1 + n * root.body * 1.3;
         width: root.text-w;
         height: root.body * 1.3;
         text: line;
@@ -73,10 +81,11 @@ export component VelvetEmpty inherits Rectangle {
     }
     pills := VelvetButtons {
         x: root.pad-x;
-        y: root.top + title.block + (root.lines.length > 0 ? root.body * 1.1 + root.lines.length * root.body * 1.3 : 0px) + root.body * 1.4;
+        y: root.top + root.block - self.block;
         width: root.empty.stack ? root.width - 2 * root.pad-x : root.width - 2 * root.pad-x;
         pills: root.buttons;
         stack: root.empty.stack;
+        girth: root.girth;
         inert: root.inert;
         activated(target, at, released) => { root.activated(target, at, released); }
     }

@@ -5,9 +5,11 @@
  *
  * What it says comes from Korri's model alone; how much of it stands is a
  * pure function of the room the screen gives it. A short room gives up the
- * battery's percent first, then the clock; the glyphs always stay, and the
- * battery's glyph still shows its level as a fill, so the percent's fact
- * survives in it (intrinsic-design rule 6). ui/organisms/VelvetCluster.slint
+ * battery's percent first (the battery's glyph still shows its level as a
+ * fill, so the percent's fact survives in it), then the clock, then the
+ * network, then the battery: the readouts yield before a page's head or an
+ * action is cut (intrinsic-design rule 6; the house menu's settings keep the
+ * network's and the battery's facts). ui/organisms/VelvetCluster.slint
  * lays the parts out with the widths named here, so the logic and the view
  * agree on the cluster's width to the pixel.
  *
@@ -67,14 +69,15 @@ export interface ClusterView {
   readonly percentW: number
   /** Glyph and percent in Exit. */
   readonly low: boolean
-  /** The cluster's width with every part, without the percent, and with the glyphs alone. */
+  /** The cluster's width with every part, without the percent, with the glyphs alone, and with the battery's glyph alone. */
   readonly fullW: number
   readonly midW: number
   readonly leastW: number
+  readonly batteryW: number
 }
 
 export const NO_CLUSTER: ClusterView = {
-  shown: false, clock: "", clockW: 0, network: "none", bars: 0, battery: "none", share: 0, percent: "", percentW: 0, low: false, fullW: 0, midW: 0, leastW: 0,
+  shown: false, clock: "", clockW: 0, network: "none", bars: 0, battery: "none", share: 0, percent: "", percentW: 0, low: false, fullW: 0, midW: 0, leastW: 0, batteryW: 0,
 }
 
 function networkOf(network: SurfaceNetwork | undefined): { readonly glyph: NetworkGlyph; readonly bars: number } {
@@ -114,15 +117,27 @@ export function clusterOf(model: Pick<Model, "clockLabel" | "network" | "battery
   if (clock === "" && leastW === 0) return NO_CLUSTER
   return {
     shown: true, clock, clockW, network: network.glyph, bars: network.bars, battery: battery.glyph, share: battery.share,
-    percent: battery.percent, percentW, low: battery.low, fullW, midW, leastW,
+    percent: battery.percent, percentW, low: battery.low, fullW, midW, leastW, batteryW: batW,
   }
 }
 
-/** Which parts stand in `room` (in font sizes): the percent goes first, then the clock. */
-export function clusterFits(cluster: ClusterView, room: number): { readonly percent: boolean; readonly clock: boolean; readonly width: number } {
-  if (cluster.fullW <= room) return { percent: cluster.percent !== "", clock: cluster.clock !== "", width: cluster.fullW }
-  if (cluster.midW <= room) return { percent: false, clock: cluster.clock !== "", width: cluster.midW }
-  return { percent: false, clock: false, width: cluster.leastW }
+export interface ClusterFit {
+  readonly percent: boolean
+  readonly clock: boolean
+  readonly network: boolean
+  readonly battery: boolean
+  readonly width: number
+}
+
+/** Which parts stand in `room` (in font sizes): the percent goes first, then the clock, then the network, then the battery. */
+export function clusterFits(cluster: ClusterView, room: number): ClusterFit {
+  const network = cluster.network !== "none"
+  const battery = cluster.battery !== "none"
+  if (cluster.fullW <= room) return { percent: cluster.percent !== "", clock: cluster.clock !== "", network, battery, width: cluster.fullW }
+  if (cluster.midW <= room) return { percent: false, clock: cluster.clock !== "", network, battery, width: cluster.midW }
+  if (cluster.leastW <= room) return { percent: false, clock: false, network, battery, width: cluster.leastW }
+  if (battery && cluster.batteryW <= room) return { percent: false, clock: false, network: false, battery, width: cluster.batteryW }
+  return { percent: false, clock: false, network: false, battery: false, width: 0 }
 }
 
 /**
@@ -136,7 +151,8 @@ export function clusterIn(cluster: ClusterView, room: number): ClusterView {
   const percent = fits.percent ? cluster.percent : ""
   return {
     ...cluster, clock, clockW: fits.clock ? cluster.clockW : 0, percent, percentW: fits.percent ? cluster.percentW : 0,
-    fullW: fits.width, midW: fits.width, leastW: fits.width,
+    ...(fits.network ? {} : { network: "none" as const, bars: 0 }),
+    fullW: fits.width, midW: fits.width, leastW: fits.width, batteryW: fits.network ? cluster.batteryW : fits.width,
   }
 }
 

@@ -24,7 +24,7 @@ export component VelvetSheet inherits Rectangle {
     in property <[Hint]> hints;
     in property <float> hints-least-w;
     property <length> u: Tokens.unit;
-    property <length> w: Tokens.screen.sheet-w * u;
+    property <length> w: Math.min(root.width, (root.sheet.width > 0 ? root.sheet.width : Tokens.screen.sheet-w) * u);
     property <length> pad-y: Math.max(Tokens.sheet-pad-least, Tokens.screen.pad-y * u * 0.8);
     property <length> pad-x: Math.max(Tokens.type-least, Tokens.screen.pad-x * u * 0.3);
     // It comes in from the edge, as the prototype's: 6 % of its width, fading up. `in` turns

@@ -68,14 +68,17 @@ describe("what the cluster says", () => {
 describe("a short room: the percent gives way first, then the clock; the glyphs stay", () => {
   const cluster = of({ network: wifi(80), battery: { percent: 82, charging: false } })
   test("each threshold, and just under it", () => {
-    expect(clusterFits(cluster, cluster.fullW)).toEqual({ percent: true, clock: true, width: cluster.fullW })
-    expect(clusterFits(cluster, cluster.fullW - 0.01)).toEqual({ percent: false, clock: true, width: cluster.midW })
-    expect(clusterFits(cluster, cluster.midW - 0.01)).toEqual({ percent: false, clock: false, width: cluster.leastW })
-    expect(clusterFits(cluster, 0)).toEqual({ percent: false, clock: false, width: cluster.leastW })
+    const all = { network: true, battery: true }
+    expect(clusterFits(cluster, cluster.fullW)).toEqual({ percent: true, clock: true, ...all, width: cluster.fullW })
+    expect(clusterFits(cluster, cluster.fullW - 0.01)).toEqual({ percent: false, clock: true, ...all, width: cluster.midW })
+    expect(clusterFits(cluster, cluster.midW - 0.01)).toEqual({ percent: false, clock: false, ...all, width: cluster.leastW })
+    // Then the network, then the battery: the readouts give way before a head or an action is cut.
+    expect(clusterFits(cluster, cluster.leastW - 0.01)).toEqual({ percent: false, clock: false, network: false, battery: true, width: CELL_W })
+    expect(clusterFits(cluster, CELL_W - 0.01)).toEqual({ percent: false, clock: false, network: false, battery: false, width: 0 })
   })
 
   test("clusterIn keeps only what stands, at one width", () => {
-    const glyphs = clusterIn(cluster, 1)
+    const glyphs = clusterIn(cluster, cluster.leastW)
     expect(glyphs).toMatchObject({ shown: true, clock: "", percent: "", network: "bars", battery: "cell", share: 0.82 })
     expect(glyphs.fullW).toBeCloseTo(cluster.leastW)
     expect(clusterIn(cluster, cluster.midW)).toMatchObject({ clock: "21:47", percent: "" })

@@ -43,10 +43,13 @@ export component VelvetSet inherits Rectangle {
         room: Math.max(0px, root.width - 2 * root.pad-x - Math.min(title.preferred-width, title.max-width) - root.pill-need - root.cluster-gap);
     }
     property <length> head-room: root.width - 2 * root.pad-x - (cluster.used > 0 ? cluster.used + root.cluster-gap : 0px);
-    // The head's line when the cluster has given up all it can (its glyphs alone).
-    property <length> head-least: root.width - 2 * root.pad-x - (root.cluster.shown ? root.cluster.least-w * Tokens.screen.small * root.u + root.cluster-gap : 0px);
-    // What the pill takes of the head's line, with its gaps: the title leaves it that.
-    property <length> pill-need: root.set.pill.shown && !root.narrow ? pill-measure.natural + root.fact * 2.6 : root.fact * 0.8;
+    // The head's line when the cluster has given up all it can: every readout yields before the head.
+    property <length> head-least: root.width - 2 * root.pad-x;
+    // What the pill takes of the head's line, with its gaps: the title leaves it that. Where the
+    // line cannot hold the title and the pill's words at the floor, the pill keeps its icon
+    // alone (`bare`): its words give way before the title is cut.
+    property <bool> pill-bare: title.preferred-width + pill-measure.natural + root.fact * 2.6 > root.width - 2 * root.pad-x;
+    property <length> pill-need: root.set.pill.shown && !root.narrow ? (root.pill-bare ? bare-measure.natural + root.fact : pill-measure.natural + root.fact * 2.6) : root.fact * 0.8;
     // Its width alone: no target, never focused, never drawn.
     pill-measure := VelvetPill {
         visible: false;
@@ -54,6 +57,18 @@ export component VelvetSet inherits Rectangle {
         size: Tokens.screen.small * root.u;
         inert: true;
     }
+    bare-measure := VelvetPill {
+        visible: false;
+        pill: { shown: true, label: root.set.pill.label, icon: root.set.pill.icon, quiet: true };
+        size: Tokens.screen.small * root.u;
+        inert: true;
+        bare: true;
+    }
+    count-measure := VelvetWords {
+        visible: false;
+        text: root.set.count;
+    }
+    property <length> count-room: root.head-room - Math.min(title.preferred-width, title.max-width) - root.pill-need - root.fact * 0.8;
     head := HorizontalLayout {
         x: root.pad-x;
         y: root.head-y;
@@ -64,7 +79,8 @@ export component VelvetSet inherits Rectangle {
         // the line holds them (up to its share of the width).
         title := VelvetHead {
             horizontal-stretch: 0;
-            max-width: root.width * (root.narrow ? 0.62 : 0.4);
+            // Its share of the width, or all the line leaves beside the pill where that is more.
+            max-width: Math.max(root.width * (root.narrow ? 0.62 : 0.4), root.width - 2 * root.pad-x - root.pill-need);
             min-width: Math.min(self.preferred-width, self.max-width, Math.max(0px, root.head-least - root.pill-need));
             text: root.set.title;
         }
@@ -72,19 +88,22 @@ export component VelvetSet inherits Rectangle {
             horizontal-stretch: 1;
             alignment: end;
             padding-bottom: title.drop - root.fact * 0.24;
+            // Whole or not at all: a readout cut to "2…" says nothing.
             VelvetWords {
-                text: root.set.count;
+                text: root.count-room >= count-measure.preferred-width ? root.set.count : "";
             }
         }
         if root.set.pill.shown && !root.narrow: VerticalLayout {
             horizontal-stretch: 0;
             alignment: end;
-            padding-left: root.fact;
+            // Space yields first: a bare pill stands at the head's own spacing.
+            padding-left: root.pill-bare ? 0px : root.fact;
             padding-bottom: title.drop - Tokens.screen.small * root.u * 0.72;
             VelvetPill {
                 pill: root.set.pill;
                 size: Tokens.screen.small * root.u;
                 inert: root.inert;
+                bare: root.pill-bare;
                 activated(target, at, released) => { root.activated(target, at, released); }
             }
         }

@@ -55,12 +55,29 @@ function rowView(row: RowSpec, region: string, focus: string, live: boolean): Ro
 }
 
 const NO_SHEET = { shown: false }
+/** ui/tokens.slint's type-least, px: the least side inset of a sheet's rows. */
+const TYPE_LEAST_PX = 8
 const NO_PAGE = { shown: false }
 const NO_KEYBOARD = { shown: false }
 const NO_CURTAIN = { shown: false }
 const NO_NOTICE = { shown: false }
 const OFF = { shown: false }
 const NONE: readonly never[] = []
+
+/**
+ * A sheet's width: the plan's, or wider where a row's label (and its value and mark) would be
+ * cut at the type floor, up to the window. The sheet is a transient: it takes the room its
+ * words need (intrinsic-design rule 8), and the type stays.
+ */
+function sheetWidth(panel: PanelSpec, p: Plan): number {
+  const pad = Math.max(TYPE_LEAST_PX, p.padX * 0.3)
+  const need = panel.rows.reduce((most, row) => {
+    if (row.kind !== "row" && row.kind !== "head") return most
+    const words = textWidth(row.label, true) + (row.value === undefined || row.value === "" ? 0 : textWidth(row.value) + 0.8)
+    return Math.max(most, words * p.body + p.body * (0.9 * 2 + (row.mark === undefined ? 0.4 : 1.8)))
+  }, 0)
+  return Math.round(Math.min(p.width, Math.max(p.sheetW, need + 2 * pad)))
+}
 
 function sheetRows(panel: PanelSpec, state: State, live: boolean): RowView[] {
   const focus = panelFocus(panel, state.panels[panel.key]).focus
@@ -220,14 +237,19 @@ function emptyView(state: State, model: Model, p: Plan, live: boolean) {
     : catalog._tag === "Empty" ? "Bring your first games in through a plugin. Once you play, the game you come back to waits for you right here."
       : ""
   const width = p.emptyWide ? p.width * 0.44 : Math.min(p.width - 2 * p.padX, 900 * p.kt)
-  const fit = fitCaps(title, width, p.title * 2.2, Math.max(TYPE_FLOOR, Math.min(p.title, p.height * 0.11)), TYPE_FLOOR)
   const stack = pillsStack(buttons, p)
   // The words give way before a button leaves the window: as many lines as the column has
-  // room for under the title (ui/organisms/VelvetEmpty.slint), the last one cut short.
+  // room for under the corner and the title (ui/organisms/VelvetEmpty.slint), the last one cut
+  // short, and none where there is no room for one; the title is set in what the buttons
+  // leave (on fewer lines, smaller, to the type floor), and gives way last.
   const pills = buttons.length === 0 ? 0 : stack ? buttons.length * p.button * 2.8 - p.button * 0.5 : p.button * 2.3
+  const room = p.height - (p.padY * 0.7 + p.small * 2.3 + p.body * 0.5) - p.padY * 0.6
+  const titleRoom = Math.max(0, room - pills - p.body * 1.4)
+  const fit = fitCaps(title, width, Math.min(p.title * 2.2, titleRoom), Math.max(TYPE_FLOOR, Math.min(p.title, p.height * 0.11)), TYPE_FLOOR)
   const titleBlock = fit.lines.length === 0 ? 0 : (fit.lines.length - 1) * fit.size * 0.98 + fit.size * 0.8
-  const most = Math.max(1, Math.floor((p.height - p.padY * 2.9 - titleBlock - p.body * 2.5 - pills) / (p.body * 1.3)))
-  const lines = breakLines(words, p.body, Math.min(width, p.body * 26)).filter(line => line !== "")
+  const titled = fit.lines.length > 0 && titleBlock <= titleRoom
+  const most = Math.max(0, Math.floor((room - (titled ? titleBlock : 0) - p.body * 2.5 - pills) / (p.body * 1.3)))
+  const lines = most === 0 ? [] : breakLines(words, p.body, Math.min(width, p.body * 26)).filter(line => line !== "")
   return {
     empty: {
       shown: true,
@@ -236,7 +258,7 @@ function emptyView(state: State, model: Model, p: Plan, live: boolean) {
       menu: pill("Menu", "menu", "menu", live && (state.onMenu || buttons.length === 0), { icon: "menu", quiet: true }),
       ghosts: catalog._tag === "Empty",
     },
-    title: title === "" ? [] : fit.lines,
+    title: title === "" || !titled ? [] : fit.lines,
     lines: lines.length <= most ? lines : [...lines.slice(0, most - 1), `${lines[most - 1]!.replace(/[\s.,;:]+$/, "")}…`],
     buttons: buttons.map((button, index): PillView => pill(button.label, "empty", button.id, live && !state.onMenu && index === at, { icon: button.icon, quiet: index > 0 })),
   }
@@ -464,7 +486,7 @@ function whole(state: State, model: Model, size: Size, part: Part) {
     // The code changes about every 20 s; top-level, so the shell sets it only then.
     listQr: part.sideOff === true ? "" : list?.qr ?? "",
     listQrSize: part.sideOff === true ? 0 : list?.qrSize ?? 0,
-    sheet: sheet === undefined ? NO_SHEET : { shown: true, title: sheet.title },
+    sheet: sheet === undefined ? NO_SHEET : { shown: true, title: sheet.title, width: sheetWidth(sheet, p) },
     sheetRows: sheet === undefined ? NONE : sheetRows(sheet, state, top === "sheet"),
     keyboard: keyboard.keyboard,
     keys: keyboard.keys,

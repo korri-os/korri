@@ -167,9 +167,10 @@ export component VelvetRow inherits Rectangle {
             width: parent.width - 2 * root.pad;
             height: parent.height;
             spacing: root.size * 0.6;
+            // The label keeps its words while the row holds them: the value, a readout, gives way first.
             Text {
                 horizontal-stretch: 1;
-                min-width: 0px;
+                min-width: Math.min(self.preferred-width, Math.max(0px, root.width - 2 * root.pad - root.size * 2.4));
                 text: root.it.label;
                 color: root.ink;
                 font-family: Tokens.text;

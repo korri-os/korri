@@ -299,6 +299,8 @@ export struct Curtain {
 export struct Sheet {
     shown: bool,
     title: string,
+    // Its width, px: the plan's, or what its rows' words need at the type floor (src/view.ts).
+    width: float,
 }
 
 // A list page: settings, Wi-Fi, the store, saves, a runner, first boot.
@@ -371,6 +373,9 @@ export struct Detail {
     mark: Marquee,
     stack: bool,
     facts: Facts,
+    // The facts stand at the page's foot above the hints' strip, not on its line: a narrow
+    // window whose hints take the strip's width (src/browse.ts).
+    lifted: bool,
     note: string,
     // An install of the game that runs (ADR 0092): a bar over the note, `share` of the way.
     progress: bool,
@@ -418,10 +423,11 @@ export struct Cluster {
     percent-w: float,
     // At or under 15 % and not charging: glyph and percent in Exit.
     low: bool,
-    // With every part; without the percent; the glyphs alone.
+    // With every part; without the percent; the glyphs alone; the battery's glyph alone.
     full-w: float,
     mid-w: float,
     least-w: float,
+    battery-w: float,
 }
 
 // A button hint (src/hints.ts): the semantic button, the label the controller

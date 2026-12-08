@@ -186,15 +186,18 @@ export component VelvetBrowse inherits Rectangle {
                     spacing: Tokens.screen.fact * root.u * 0.8;
                     opacity: root.depth == 2 || Tokens.screen.home-head ? 1 : 0;
                     animate opacity { duration: Tokens.t-level; easing: cubic-bezier(0.4, 0, 0.2, 1); }
+                    // The title keeps its words: the count, then the cluster's readouts give way first.
                     lib := VelvetHead {
                         horizontal-stretch: 0;
+                        min-width: Math.min(self.preferred-width, root.width - 2 * root.pad-x);
                         text: root.home.lib-title;
                     }
                     VerticalLayout {
                         alignment: end;
                         padding-bottom: lib.drop - Tokens.screen.fact * root.u * 0.24;
+                        // Whole or not at all: a readout cut to "2…" says nothing.
                         VelvetWords {
-                            text: root.home.lib-count;
+                            text: root.width - 2 * root.pad-x - (cluster.used > 0 ? cluster.used + Tokens.screen.fact * root.u * 1.4 : 0px) - lib.preferred-width - Tokens.screen.fact * root.u * 0.8 >= lib-count-measure.preferred-width ? root.home.lib-count : "";
                         }
                     }
                 }
@@ -243,6 +246,10 @@ export component VelvetBrowse inherits Rectangle {
     // has gone with the Stage: the cluster stands at the right edge and has half the line
     // first; the lobby's readout gives way.
     property <bool> menu-shown: root.detail.menu.shown && root.depth < 2;
+    lib-count-measure := VelvetWords {
+        visible: false;
+        text: root.home.lib-count;
+    }
     menu-pill := VelvetPill {
         x: parent.width - root.pad-x - self.width;
         y: root.pad-y * 0.7;
@@ -256,6 +263,8 @@ export component VelvetBrowse inherits Rectangle {
         x: root.menu-shown ? menu-pill.x - Tokens.screen.small * root.u * 0.84 - self.width : root.width - root.pad-x - self.width;
         y: root.pad-y * 0.7;
         cluster: root.cluster;
-        room: root.menu-shown ? Math.max(0px, menu-pill.x - Tokens.screen.small * root.u * 0.84 - root.pad-x) : (root.width - 2 * root.pad-x) * 0.5;
+        // In the lobby it has half the line, and never the head's title's room: it yields first.
+        room: root.menu-shown ? Math.max(0px, menu-pill.x - Tokens.screen.small * root.u * 0.84 - root.pad-x)
+            : Math.max(0px, Math.min((root.width - 2 * root.pad-x) * 0.5, root.width - 2 * root.pad-x - lib.preferred-width - Tokens.screen.fact * root.u * 1.4));
     }
 }

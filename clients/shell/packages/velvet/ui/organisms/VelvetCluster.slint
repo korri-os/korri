@@ -3,8 +3,9 @@
 // puts the Menu pill after it where it has one, and gives it its room. Quiet:
 // House light in the small type, under the title in weight and size.
 //
-// A short room gives up the battery's percent first, then the clock; the
-// glyphs always stay (the cell keeps the level as its fill). The widths are
+// A short room gives up the battery's percent first (the cell keeps the
+// level as its fill), then the clock, then the network, then the battery:
+// the readouts yield before a page's head or an action is cut. The widths are
 // the logic's (src/cluster.ts), in font sizes, so the cluster is as wide here
 // as the logic says.
 //
@@ -29,12 +30,15 @@ export component VelvetCluster inherits Rectangle {
     in property <length> size: Tokens.screen.small * Tokens.unit;
     out property <bool> whole: root.cluster.full-w * root.size <= root.room;
     out property <bool> timed: root.cluster.mid-w * root.size <= root.room;
+    out property <bool> glyphs: root.cluster.least-w * root.size <= root.room;
+    out property <bool> charged: root.cluster.battery != "none" && root.cluster.battery-w * root.size <= root.room;
     // The width it takes in that room: the page stands it at its right edge by this.
-    out property <length> used: !root.cluster.shown ? 0px : (root.whole ? root.cluster.full-w : root.timed ? root.cluster.mid-w : root.cluster.least-w) * root.size;
+    out property <length> used: !root.cluster.shown ? 0px
+        : (root.whole ? root.cluster.full-w : root.timed ? root.cluster.mid-w : root.glyphs ? root.cluster.least-w : root.charged ? root.cluster.battery-w : 0) * root.size;
     property <color> charge-ink: root.cluster.low ? Tokens.exit : Tokens.house-light;
     width: root.used;
     height: root.size * 2.3;
-    if root.cluster.shown: HorizontalLayout {
+    if root.cluster.shown && (root.glyphs || root.charged): HorizontalLayout {
         // src/cluster.ts: CLUSTER_GAP.
         spacing: root.size * 0.55;
         if root.timed && root.cluster.clock != "": VelvetWords {
@@ -45,7 +49,7 @@ export component VelvetCluster inherits Rectangle {
             horizontal-alignment: right;
         }
         // NETWORK_W.
-        if root.cluster.network != "none": Rectangle {
+        if root.glyphs && root.cluster.network != "none": Rectangle {
             width: root.size * 1.05;
             if root.cluster.network == "bars": VelvetSignal {
                 x: (parent.width - self.width) / 2;

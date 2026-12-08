@@ -32,6 +32,8 @@ export component VelvetCinema inherits Rectangle {
     in property <float> foot;
     in property <float> top;
     in property <bool> inert;
+    // The facts stand above the hints' strip (the page's foot), not on its line (src/browse.ts).
+    in property <bool> lifted;
     property <length> u: Tokens.unit;
     property <bool> narrow: Tokens.screen.narrow;
     property <length> button: Tokens.screen.button * u;
@@ -82,7 +84,7 @@ export component VelvetCinema inherits Rectangle {
     // done (why an install cannot happen, how far it is), the facts are a readout.
     VelvetFacts {
         x: Tokens.screen.pad-x * root.u;
-        y: parent.height - Tokens.screen.pad-y * root.u - self.block;
+        y: (root.lifted ? Math.min(parent.height, Tokens.screen.height * root.u) : parent.height) - Tokens.screen.pad-y * root.u - self.block;
         visible: (root.note == "" || note-words.y + note-words.preferred-height + root.gap * 0.5 <= self.y) && root.buttons-y + buttons-row.block + root.gap * 0.5 <= self.y;
         width: parent.width - 2 * Tokens.screen.pad-x * root.u;
         facts: root.foot-facts;

@@ -17,13 +17,20 @@ export component VelvetPill inherits Rectangle {
     in property <bool> prompt;
     // Under another layer: drawn, but no target.
     in property <bool> inert;
+    // Its icon alone, where the line has no room for its words at the type floor: the words
+    // give way before the action does, and stay its name.
+    in property <bool> bare;
+    // Its height in sizes: where a column is short its padding yields first (VelvetButtons).
+    in property <float> girth: 2.3;
     // `focused` counts only on a pill that is a target now (see VelvetRow).
     property <bool> lit: pill.shown && pill.focus-id != "" && pill.focused && !inert;
     property <bool> filled: lit || prompt;
     property <color> words: filled ? Tokens.ink : pill.danger ? Tokens.exit : pill.quiet ? Tokens.usher : Tokens.house-light;
-    out property <length> natural: content.preferred-width + size * 2.6;
+    // Measured from its words (and its note), never from what it draws in the room it gets.
+    out property <length> natural: root.bare && root.pill.icon != "" ? size * 0.95 + size * 1.4
+        : Math.max(words-measure.preferred-width, note-measure.preferred-width) + (root.pill.icon != "" ? size * 1.45 : 0px) + size * 2.6;
     width: natural;
-    height: pill.note == "" ? size * 2.3 : size * 3.1;
+    height: pill.note == "" ? size * girth : size * (girth + 0.8);
     opacity: pill.dim ? 0.45 : 1;
     accessible-role: button;
     accessible-label: pill.label;
@@ -47,14 +54,32 @@ export component VelvetPill inherits Rectangle {
         border-width: root.filled || root.pill.quiet ? 0px : Tokens.hair * 1.5;
         border-color: Tokens.light-20;
     }
+    // Where the pill is narrower than its words at the floor, its ends yield first, then its
+    // icon (decoration beside the words); the words cut last.
+    property <length> ends: Math.max(root.size * 0.5, Math.min(root.size * 1.6, root.width - words-measure.preferred-width - (root.pill.icon != "" ? root.size * 1.45 : 0px)));
+    property <bool> iconed: root.pill.icon != "" && (root.bare || words-measure.preferred-width + root.size * 1.45 + root.size * 0.5 <= root.width);
+    words-measure := Text {
+        visible: false;
+        text: root.pill.label;
+        font-family: Tokens.text;
+        font-weight: Tokens.strong-weight;
+        font-size: root.size;
+    }
+    note-measure := Text {
+        visible: false;
+        text: root.pill.note;
+        font-family: Tokens.text;
+        font-weight: Tokens.text-weight;
+        font-size: Math.max(Tokens.type-floor, root.size * 0.72);
+    }
     content := HorizontalLayout {
         x: (parent.width - self.width) / 2;
         y: 0;
-        width: Math.min(self.preferred-width, parent.width - root.size * 1.6);
+        width: Math.min(self.preferred-width, parent.width - root.ends);
         height: parent.height;
         spacing: root.size * 0.5;
         alignment: center;
-        if root.pill.icon != "": VerticalLayout {
+        if root.iconed: VerticalLayout {
             alignment: center;
             VelvetIcon {
                 name: root.pill.icon;
@@ -62,7 +87,7 @@ export component VelvetPill inherits Rectangle {
                 ink: root.words;
             }
         }
-        VerticalLayout {
+        if !root.bare || root.pill.icon == "": VerticalLayout {
             alignment: center;
             spacing: root.size * 0.08;
             Text {
