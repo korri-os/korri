@@ -128,6 +128,12 @@ is no such concern, propose no schema change.
 
 ## Plugin boundaries
 
+A game is a library entry, not a plugin (ADR 0111). Add a native game with a
+`program:` release in `catalog/library.yaml`, run by `@korri:native`. Do not
+write a per-game plugin or a bespoke launcher wrapper; fix the program
+upstream instead. Plugins are for what many games share: system runners,
+launchers, modifiers, services, providers.
+
 Keep `plugin.ts` thin. It declares the plugin's identity and Korri integration,
 not a replacement configuration language for the systems the plugin uses.
 This rule applies to every plugin and platform, not only Tailscale.
