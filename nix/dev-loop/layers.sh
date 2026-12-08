@@ -129,8 +129,10 @@ edit_kernel() {
   edit_line 'boot.kernelParams = [ "video=${bottom}:d" ];' nix/devices/thor/hardware.nix \
     "s/boot.kernelParams = \[ \"video=\${bottom}:d\" \];/boot.kernelParams = [ \"video=\${bottom}:d\" \"korri.devloop=$1\" ];/"
 }
+# bench.sh runs a loop inside `|| rc=$?`, where errexit does not apply:
+# stop explicitly, so a failed switch never reboots the device.
 loop_baseline_kernel() {
-  task thor-dev-switch --boot
+  task thor-dev-switch --boot || return
   on_device "systemctl reboot" || true
 }
 probe_kernel() {
