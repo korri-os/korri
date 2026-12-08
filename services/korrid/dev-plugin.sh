@@ -175,7 +175,9 @@ resolve_nix() {
   flake=$(jq -r --arg p "$program" '.programs[$p].nix.flake' <<<"$declaration")
   run=$(jq -r --arg p "$program" '.programs[$p].nix.run // ""' <<<"$declaration")
   # A relative flake reference is relative to the plugin folder.
-  out=$(cd "$folder" && nix build --no-link --print-out-paths --system "$system" "$flake" | head -n 1)
+  # The `out` output when there are several (a package with `man` as well).
+  out=$(cd "$folder" && nix build --no-link --json --system "$system" "$flake" |
+    jq -r '.[0].outputs | .out // first(.[])')
   [[ "$out" == /nix/store/* ]] || fail "program $program: unexpected build result: $out"
   path="$out${run:+/$run}"
   [[ -e "$path" ]] || fail "program $program: $path does not exist"
