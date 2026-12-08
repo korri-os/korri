@@ -1,0 +1,57 @@
+---
+status: accepted
+---
+
+# Plugins declare the players that listening plays through
+
+**Owner decision, 2026-12-08.** ADR 0106 gives korrid the listening session
+and says a plugin plays nothing. It left open what turns a release into
+sound. ADR 0107 (proposed) lets a plugin name programs in several kinds
+(Nix, AppImage, Flatpak, Android).
+
+## Decision
+
+- A plugin may declare a **player**: a program that plays releases of
+  tracks and episodes, as a runner plays games. korrid chooses a player that
+  can play the release (its needs, ADR 0093) and drives it. korrid keeps the
+  session, the queue and the position; the player plays what korrid hands it.
+- A plugin that provides items (a media server, a podcast feed) stays a
+  source. It returns items and, when asked, how to reach a release, as data.
+  It does not play. A plugin may be both a source and a player, but the two
+  contributions stay separate.
+- Korri defines one control protocol for every player. It is a treaty in
+  `contracts/`, so a player from any plugin works the same way.
+
+## Considered options
+
+- **A. korrid plays audio in its own process.** Rejected: a decoder crash
+  would take down korrid, and korrid would carry the decoder's libraries.
+- **B. One player that Korri ships.** Rejected as the model: a new format or
+  platform would need a change to Korri.
+- **D. B now, plugin players later.** Not chosen: the owner chose the general
+  model from the start.
+- **E. The source plugin plays its own items.** Rejected in ADR 0106.
+
+## Grounding
+
+- PipeWire runs as the runtime user, and game units already play into it
+  (`research/media-decode-and-player`, "Audio-only playback, also under a
+  game"). A player unit of that user mixes with the game with no new path.
+- The same research: a player must not run in the shell (another user; a
+  shell restart would stop it) and not in a game's unit (it would stop with
+  the game).
+
+## Costs
+
+- Korri must design and keep a player protocol before the first track plays.
+- Playback quality depends on which player a device has.
+- A device with no player plugin cannot play anything; the first cut needs
+  at least one player plugin.
+- It depends on how ADR 0107 names programs, which is still proposed.
+
+## Not decided here
+
+The protocol's messages, how a player declares what it can play, which
+player korrid picks when several can, whether `@korri` publishes a default
+player, who sets the music level, the player's process lifetime, and
+Android. The schema guard in `AGENTS.md` applies to each.
