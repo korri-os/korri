@@ -19,12 +19,12 @@ import { gameCard, marqueeOf, NO_IMAGE, NO_MARQUEE, pictures, stageOf, take, typ
 import { detailGame, detailView, focusedGame, homeExits, homeStage, homeView, litGame, NO_PILL, pill, pillsStack, setExits, setView, stageCinema, type PillView } from "./browse"
 import { clusterIn, clusterOf, NO_CLUSTER, PAUSE_CLUSTER_SHARE, CLUSTER_GAP } from "./cluster"
 import { curtainLayout, curtainOf, headingLines } from "./curtain"
-import { breakLines, fitCaps } from "./fit"
+import { breakLines, fitCaps, textWidth } from "./fit"
 import { keyGrid } from "./keys"
 import { gameById, homeOf } from "./lists"
 import { entryHeading, pageTitle, screenPanel, sheetPanel, shown, stepWords } from "./pages"
 import { badgeModules, QUIET, qrPath } from "./account"
-import { cinemaOf, plan, TYPE_FLOOR, type Plan } from "./plan"
+import { cinemaOf, KEY_WORD_PAD, plan, TYPE_FLOOR, type Plan } from "./plan"
 import type { PageSize, PanelSpec, RowSpec, State } from "./types"
 import { emptyAt, emptyButtons, houseMenu, panelFocus, panelStacks, split, takesFocus, topLayer } from "./update"
 import { caps } from "./phrases"
@@ -127,11 +127,13 @@ function panelExits(panel: PanelSpec): Record<string, Record<string, { to: strin
   return rows && panel.buttons.length > 0 ? { rows: { down: { to: "buttons", entry: "active" } }, buttons: { up: { to: "rows", entry: "remembered" } } } : {}
 }
 
-function keyboardView(state: State, live: boolean) {
+function keyboardView(state: State, p: Plan, live: boolean) {
   const keyboard = state.keyboard
   if (keyboard === undefined) return { keyboard: NO_KEYBOARD, keys: [] }
   const heading = entryHeading(keyboard.entry)
-  const grid = keyGrid(keyboard.layer, heading.clearLabel)
+  const grid = keyGrid(keyboard.layer, heading.clearLabel, p.keySplit)
+  // A key's words stand while they fit it at the type floor; else its mark does (src/plan.ts).
+  const worded = (label: string, span: number) => span * (p.keyW + p.keyGap) - p.keyGap >= (textWidth(label) + KEY_WORD_PAD) * TYPE_FLOOR
   return {
     keyboard: {
       shown: true,
@@ -144,7 +146,8 @@ function keyboardView(state: State, live: boolean) {
     },
     keys: grid.map(key => ({
       focusId: key.id, focused: live && key.id === keyboard.key, focusRegion: "keys",
-      label: key.label, icon: key.icon, column: key.column, row: key.row, span: key.span,
+      label: key.label, icon: key.icon, short: key.short, column: key.column, row: key.row, span: key.span,
+      marked: key.key.kind !== "char" && (p.keyMarks || !worded(key.label, key.span)),
       lit: key.key.kind === "done", quiet: key.key.kind !== "char",
     })),
   }
@@ -409,7 +412,7 @@ function whole(state: State, model: Model, size: Size, part: Part) {
   const set = page === "set" && state.set !== undefined ? setView(asked, state, state.set, model, p, live) : undefined
   const empty = page === "empty" ? emptyView(state, model, p, live) : undefined
   const list = page === "list" && panel !== undefined ? pageView(asked, panel, state, p, live) : undefined
-  const keyboard = part.layersOff === true ? { keyboard: NO_KEYBOARD, keys: [] } : keyboardView(state, top === "keyboard")
+  const keyboard = part.layersOff === true ? { keyboard: NO_KEYBOARD, keys: [] } : keyboardView(state, p, top === "keyboard")
   const sideOnly = part.sideOnly === true
   const layer = part.elsewhere === true || (part.layersOff === true && top !== "curtain") ? "screen" : top
   // A sheet that holds the focus says what its buttons do there, at its own foot.
@@ -488,7 +491,7 @@ export function overlayView(state: State, model: Model) {
   const panel = overlay === undefined ? undefined : screenPanel(state, model)
   const focus = panel === undefined ? "" : panelFocus(panel, state.panels[panel.key]).focus
   const health = overlay?.streamHealth
-  const keyboard = keyboardView(state, top === "keyboard")
+  const keyboard = keyboardView(state, p, top === "keyboard")
   const curtain = curtainView(pictures(), state, model, p)
   // Value first, its name under it (owner, 2026-11-13: the overlay's head, version h2):
   // the number is what a glance at the stream's health looks for.

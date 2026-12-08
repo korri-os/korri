@@ -63,6 +63,10 @@ export struct Screen {
     key-h: float,
     key-gap: float,
     keys-y: float,
+    key-rows: int,
+    key-split: bool,
+    key-marks: bool,
+    key-head: bool,
     curtain-w: float,
     kicker: float,
     empty-wide: bool,
@@ -232,7 +236,10 @@ export struct Key {
     focus-id: string,
     focused: bool,
     label: string,
+    // Its mark, where its words do not fit it at the type floor (`marked`): the drawn icon, else one letter (`short`).
     icon: string,
+    short: string,
+    marked: bool,
     // Its column and row in the grid, and how many columns it spans.
     column: float,
     row: int,

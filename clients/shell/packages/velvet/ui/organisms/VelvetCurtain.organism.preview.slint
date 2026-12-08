@@ -22,7 +22,7 @@ export component LaunchBare inherits VelvetPreview {
 }
 
 export component Progress inherits VelvetPreview {
-    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "busy", kicker-size: 90, progress: "measured", progress-share: 0.528, solid: true, logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 345, logo-h: 103 }; kicker: []; lines: ["Downloading FEX rootfs", "612 MB of 1.2 GB · 6.4 MB/s · 1:30 left"]; steps: []; buttons: [{ shown: true, label: "Cancel", focus-id: "x:0", focused: true }]; }
+    VelvetCurtain { x: 0; y: 0; width: parent.width; height: parent.height; curtain: { shown: true, kind: "busy", kicker-size: 90, more-down: true, progress: "measured", progress-share: 0.528, solid: true, logo-shown: true, logo: @image-url("../../preview/art/logo-tide.png"), logo-w: 345, logo-h: 103 }; kicker: []; lines: ["Downloading FEX rootfs"]; steps: []; buttons: [{ shown: true, label: "Cancel", focus-id: "x:0", focused: true }]; }
 }
 
 export component Problem inherits VelvetPreview {

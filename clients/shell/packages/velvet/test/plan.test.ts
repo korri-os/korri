@@ -22,7 +22,7 @@
  */
 import { describe, expect, test } from "bun:test"
 import { decodedBytes, logoBox, LOGO_USUAL } from "../src/art"
-import { cinemaOf, FOCUS_SCALE, KEY_COLUMNS, KEY_ROWS, NARROW_RATIO, PANEL_BESIDE_RATIO, plan, SET_FIT_GROW, SET_LEAST, TILE_RATIO, TYPE_FLOOR } from "../src/plan"
+import { cinemaOf, FOCUS_SCALE, KEY_COLUMNS, KEY_EDGE, KEY_ROWS, NARROW_RATIO, PANEL_BESIDE_RATIO, plan, SET_FIT_GROW, SET_LEAST, TILE_RATIO, TYPE_FLOOR } from "../src/plan"
 import { SIZES } from "./korri"
 
 /**
@@ -221,16 +221,29 @@ describe("the plan", () => {
     expect(tv.fact).toBe(small.fact)
   })
 
-  test("the keyboard: five rows of ten inside the window", () => {
+  test("the keyboard: rows of ten inside the window", () => {
     for (const [width, height] of all) {
       const p = plan(width, height)
       const at = `${width}x${height}`
-      expect(KEY_COLUMNS * p.keyW + (KEY_COLUMNS - 1) * p.keyGap, at).toBeLessThanOrEqual(width - 2 * p.padX)
-      expect(p.keysY + KEY_ROWS * p.keyH + (KEY_ROWS - 1) * p.keyGap, at).toBeLessThanOrEqual(height)
+      // The pads give their width first where a key would be narrower than a character at the floor.
+      expect(KEY_COLUMNS * p.keyW + (KEY_COLUMNS - 1) * p.keyGap, at).toBeLessThanOrEqual(width - 2 * Math.min(p.padX, KEY_EDGE))
+      expect(p.keyRows, at).toBe(p.keySplit ? KEY_ROWS + 1 : KEY_ROWS)
+      expect(p.keySplit && p.keyMarks, at).toBe(false)
+      expect(p.keysY + p.keyRows * p.keyH + (p.keyRows - 1) * p.keyGap, at).toBeLessThanOrEqual(height)
       expect(p.keysY, at).toBeGreaterThan(height * 0.2)
       expect(p.keyW, at).toBeGreaterThanOrEqual(24)
       expect(p.keyH, at).toBeGreaterThanOrEqual(22)
     }
+  })
+
+  test("the keyboard's type stays at the floor: its bottom row's words take two rows where height allows, else their marks", () => {
+    const wide = plan(1920, 1080), tall = plan(480, 800), small = plan(320, 240)
+    expect([wide.keySplit, wide.keyMarks, wide.keyHead]).toEqual([false, false, true])
+    expect([tall.keySplit, tall.keyMarks, tall.keyHead]).toEqual([true, false, true])
+    expect([small.keySplit, small.keyMarks, small.keyHead]).toEqual([false, true, false])
+    // The pads gave a character key their width: the keys take the window to its least edge.
+    expect(small.keyW).toBe(Math.floor((320 - 2 * KEY_EDGE - (KEY_COLUMNS - 1) * small.keyGap) / KEY_COLUMNS))
+    expect(small.keyH).toBeGreaterThanOrEqual(TYPE_FLOOR - 4)
   })
 
   test("sheets, curtains and panels fit", () => {

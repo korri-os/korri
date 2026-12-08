@@ -21,7 +21,14 @@ export component VelvetKeyboard inherits Rectangle {
     property <length> keys-x: (self.width - keys-w) / 2;
     property <length> keys-y: Tokens.screen.keys-y * u;
     property <length> body: Tokens.screen.body * u;
-    property <length> draft-size: Math.max(Tokens.type-floor, Math.min(Tokens.screen.head * u, keys-y * 0.2));
+    // Where the window has the height, the heading over the draft and the note under it; else
+    // the draft's line alone over the keys, the heading its placeholder (src/plan.ts, keyHead).
+    property <bool> head: Tokens.screen.key-head;
+    property <length> draft-size: root.head ? Math.max(Tokens.type-floor, Math.min(Tokens.screen.head * u, keys-y * 0.2)) : Tokens.type-floor;
+    property <length> draft-h: root.head ? root.draft-size * 1.9 : Tokens.type-floor * 1.5;
+    property <length> draft-y: root.head ? root.keys-y - root.draft-size * 2.3 - root.body * 1.6 : root.keys-y - root.draft-h - root.gap - Tokens.nip;
+    property <length> top: root.head ? Math.max(0px, root.keys-y - root.draft-size * 2.3 - root.body * 3.4) : root.draft-y;
+    property <string> named: root.keyboard.name == "" ? root.keyboard.heading : root.keyboard.heading + ": " + root.keyboard.name;
     property <bool> in;
     init => { in = true; }
     background: Tokens.velvet-86;
@@ -30,17 +37,17 @@ export component VelvetKeyboard inherits Rectangle {
     // The keys and the field take their own taps; a tap anywhere else is Back (main.slint).
     TouchArea {
         x: root.keys-x;
-        y: Math.max(0px, root.keys-y - root.draft-size * 2.3 - root.body * 3.4);
+        y: root.top;
         width: root.keys-w;
         height: root.height - self.y;
     }
     // What is being typed, and for what.
-    Text {
+    if root.head: Text {
         x: root.keys-x;
-        y: Math.max(Tokens.nip, root.keys-y - root.draft-size * 2.3 - root.body * 3.4);
+        y: Math.max(Tokens.nip, root.top);
         width: root.keys-w;
         height: root.body * 1.4;
-        text: root.keyboard.name == "" ? root.keyboard.heading : root.keyboard.heading + ": " + root.keyboard.name;
+        text: root.named;
         color: Tokens.usher;
         font-family: Tokens.text;
         font-weight: Tokens.strong-weight;
@@ -51,22 +58,23 @@ export component VelvetKeyboard inherits Rectangle {
     // The draft, on a line of light.
     Rectangle {
         x: root.keys-x;
-        y: root.keys-y - root.draft-size * 2.3 - root.body * 1.6;
+        y: root.draft-y;
         width: root.keys-w;
-        height: root.draft-size * 1.9;
+        height: root.draft-h;
         Text {
             x: 0;
             width: parent.width - root.draft-size * 0.5;
             height: parent.height;
-            text: root.keyboard.before == "" ? root.keyboard.placeholder : root.keyboard.before;
+            text: root.keyboard.before != "" ? root.keyboard.before : root.head || root.keyboard.placeholder != "" ? root.keyboard.placeholder : root.named;
             color: root.keyboard.before == "" ? Tokens.light-45 : Tokens.house-light;
             font-family: Tokens.text;
             font-weight: Tokens.strong-weight;
             font-size: root.draft-size;
             vertical-alignment: center;
-            // A long draft keeps its end in view: that is where typing happens.
-            horizontal-alignment: self.preferred-width > self.width ? right : left;
-            overflow: clip;
+            // A long draft keeps its end in view: that is where typing happens. A placeholder
+            // keeps its start, cut short.
+            horizontal-alignment: root.keyboard.before != "" && self.preferred-width > self.width ? right : left;
+            overflow: root.keyboard.before == "" ? elide : clip;
         }
         Rectangle {
             y: parent.height - self.height;
@@ -75,7 +83,7 @@ export component VelvetKeyboard inherits Rectangle {
             background: Tokens.house-light;
         }
     }
-    Text {
+    if root.head: Text {
         x: root.keys-x;
         y: root.keys-y - root.body * 1.5;
         width: root.keys-w;

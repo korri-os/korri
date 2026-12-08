@@ -35,6 +35,8 @@
  * being readable or a finger misses it.
  */
 import { clamp } from "./colour"
+import { textWidth } from "./fit"
+import { CONTROL_SPANS, CONTROL_WORDS } from "./keys"
 import { onForget } from "./memo"
 
 /** Below this width / height the compositions stack. */
@@ -100,9 +102,19 @@ export const TYPE_FLOOR = 34
 export const PAUSE_LEAST_FLOORS = 10
 /** A body's size at the reference stage, px: what a gap measured in bodies scales from (src/curtain.ts). */
 export const BODY_PX = 30
-/** The keyboard's grid. */
+/** The keyboard's grid: ten columns, five rows, or six where the bottom row's words take two (`keySplit`). */
 export const KEY_COLUMNS = 10
 export const KEY_ROWS = 5
+/** The least height of a key, in type floors: a character at the floor stands inside it. */
+export const KEY_LEAST_FLOORS = 1.05
+/** The least width of a character key, in type floors: the widest character at the floor ("W", "@"). */
+export const KEY_CHAR_FLOORS = 0.86
+/** The keyboard's least edge where the pads give their width to its keys, px. */
+export const KEY_EDGE = 4
+/** The room a key's words leave at its sides, in type floors. */
+export const KEY_WORD_PAD = 0.5
+/** The draft's line over the keys where the heading has no room, in type floors. */
+export const DRAFT_LINE_FLOORS = 1.5
 /** The least a QR code's module may be on the screen, px: phones read the pleated code from about 3.6 (the QR brief). */
 export const CODE_MODULE_PX = 4
 
@@ -187,6 +199,14 @@ export interface Plan {
   readonly keyH: number
   readonly keyGap: number
   readonly keysY: number
+  /** The keyboard's rows: KEY_ROWS, or one more where the bottom row's words stand on two. */
+  readonly keyRows: number
+  /** The bottom row's keys on two rows: their words do not fit one row at the floor, and the height has room. */
+  readonly keySplit: boolean
+  /** The bottom row's keys wear their marks: their words fit neither one row nor (for want of height) two. */
+  readonly keyMarks: boolean
+  /** What is typed and for what, and the note, stand over the draft; else the draft's line alone. */
+  readonly keyHead: boolean
   // ---- the curtain (status and questions) ----
   readonly curtainW: number
   readonly kicker: number
@@ -318,11 +338,35 @@ export function plan(width: number, height: number, floor = false): Plan {
   const pageW = panelBeside ? Math.round(Math.min((W - 2 * padX) * 0.58, measure(PAGE_MEASURE))) : Math.min(W - 2 * padX, measure(PAGE_MEASURE))
   const panelW = panelBeside ? W - 2 * padX - pageW - Math.round(padX * 0.8) : W - 2 * padX
 
-  // The keyboard: five rows of ten, in the lower part of the window.
+  // The keyboard: rows of ten, in the lower part of the window. Its type stays at the floor and
+  // the layout gives way around it: first the pads give a key their width (space), then the
+  // bottom row's words take two rows where the height has room, else they give way to marks.
   const keyGap = Math.max(2, Math.round(4 * k))
-  const keyW = Math.floor((Math.min(W - 2 * padX, measure(KEYS_MEASURE)) - (KEY_COLUMNS - 1) * keyGap) / KEY_COLUMNS)
-  const keyH = Math.floor(Math.min(keyW * 0.92, (H * 0.56 - (KEY_ROWS - 1) * keyGap) / KEY_ROWS, measure(KEY_MEASURE)))
-  const keysY = H - Math.round(padY * 0.8) - KEY_ROWS * keyH - (KEY_ROWS - 1) * keyGap
+  const keyOf = (room: number) => Math.floor((room - (KEY_COLUMNS - 1) * keyGap) / KEY_COLUMNS)
+  const charLeast = Math.ceil(TYPE_FLOOR * KEY_CHAR_FLOORS)
+  const keysAt = Math.min(W - 2 * padX, measure(KEYS_MEASURE))
+  const keysRoom = keyOf(keysAt) >= charLeast ? keysAt : Math.max(keysAt, Math.min(W - 2 * KEY_EDGE, KEY_COLUMNS * charLeast + (KEY_COLUMNS - 1) * keyGap))
+  const keyW = keyOf(keysRoom)
+  const spanW = (span: number) => span * (keyW + keyGap) - keyGap
+  const wordsFit = (span: number, words: string) => spanW(span) >= (textWidth(words) + KEY_WORD_PAD) * TYPE_FLOOR
+  const layerW = CONTROL_WORDS.layer.reduce((widest, words) => (textWidth(words) > textWidth(widest) ? words : widest))
+  const rowOf = (spans: { readonly layer: number; readonly space: number; readonly delete: number; readonly done: number }) =>
+    wordsFit(spans.layer, layerW) && wordsFit(spans.space, CONTROL_WORDS.space) && wordsFit(spans.delete, CONTROL_WORDS.delete) && wordsFit(spans.done, CONTROL_WORDS.done)
+  const keyLeast = Math.ceil(TYPE_FLOOR * KEY_LEAST_FLOORS)
+  const draftLine = Math.round(TYPE_FLOOR * DRAFT_LINE_FLOORS)
+  // The height a key has with `rows` rows under the draft's line alone.
+  const keyRoomOf = (rows: number) => (H - Math.round(padY * 0.8) - Math.round(padY * 0.5) - draftLine - (rows - 1) * keyGap) / rows
+  const rowWords = rowOf(CONTROL_SPANS.row) && rowOf(CONTROL_SPANS.rowClear)
+  const keySplit = !rowWords && rowOf(CONTROL_SPANS.split) && rowOf(CONTROL_SPANS.splitClear) && keyRoomOf(KEY_ROWS + 1) >= keyLeast
+  const keyMarks = !rowWords && !keySplit
+  const keyRows = keySplit ? KEY_ROWS + 1 : KEY_ROWS
+  const keyH = Math.floor(Math.max(
+    Math.min(keyW * 0.92, (H * 0.56 - (keyRows - 1) * keyGap) / keyRows, measure(KEY_MEASURE)),
+    Math.min(keyLeast, keyRoomOf(keyRows)),
+  ))
+  const keysY = H - Math.round(padY * 0.8) - keyRows * keyH - (keyRows - 1) * keyGap
+  // The heading over the draft, the draft and the note under it (ui/organisms/VelvetKeyboard.slint).
+  const keyHead = keysY >= Math.round(padY * 0.5) + body * 3.4 + TYPE_FLOOR * 2.3
 
   const made: Plan = {
     width: W, height: H, k, kt, padX, padY, narrow,
@@ -337,7 +381,7 @@ export function plan(width: number, height: number, floor = false): Plan {
     detailFact: typeFloor, detailW,
     stack: narrow,
     pageW, rowHeight, panelBeside, panelW,
-    keyW, keyH, keyGap, keysY,
+    keyW, keyH, keyGap, keysY, keyRows, keySplit, keyMarks, keyHead,
     curtainW: Math.round(Math.min(W - 2 * padX, Math.max(280, Math.min(W * 0.6, measure(CURTAIN_MEASURE))))),
     kicker: ft(72),
     emptyWide: W / H >= EMPTY_WIDE_RATIO,

@@ -26,8 +26,10 @@ export component VelvetCurtain inherits Rectangle {
         ? Math.min(self.width * 0.6, self.width - 2 * Tokens.screen.pad-x * u)
         : Math.min(Tokens.screen.curtain-w * u, self.width - 2 * Tokens.screen.pad-x * u);
     property <length> body: Tokens.screen.body * u;
-    // The room of a launch's actions: one row beside each other, two one under the other.
-    property <length> launch-actions: root.curtain.stack ? Tokens.screen.button * u * (2 * 2.8 - 0.5) : Tokens.screen.button * u * 2.3;
+    // The room of a launch's actions: its most (Skip and Cancel, src/curtain.ts LAUNCH_ROWS) one
+    // under the other, however many it has now and however they stand, so its title and its
+    // steps hold their rows from its first frame to its last.
+    property <length> launch-actions: Tokens.screen.button * u * (2 * 2.8 - 0.5);
     property <bool> in;
     init => { in = true; }
     background: root.curtain.solid ? Tokens.house-down : Tokens.velvet-86;

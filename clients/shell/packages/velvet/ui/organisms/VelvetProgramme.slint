@@ -63,6 +63,8 @@ export component VelvetProgramme inherits Rectangle {
         : coded ? Math.max(0px, Math.min((self.height - body-top - pad-y - buttons-h) * 0.75, (self.width - 2 * pad-x) * 0.5))
         : Math.min((self.height - body-top - pad-y) * 0.4, self.width - 2 * pad-x);
     property <length> rows-y: alone ? pad-y : body-top + (panelled && !beside ? panel-h + fact : 0px);
+    // A row's plate stands out into the pad by its words' inset, never past the window's edge.
+    property <length> inset: Math.min(body * 0.9, pad-x);
     property <length> buttons-h: buttons.length == 0 ? 0px : pills.block + body * 0.9;
     property <length> rows-h: Math.max(0px, self.height - rows-y - pad-y - buttons-h);
     // One list: the code's row is as large as the list's width and height allow.
@@ -137,9 +139,10 @@ export component VelvetProgramme inherits Rectangle {
         vertical-alignment: TextVerticalAlignment.top;
     }
     list := VelvetRows {
-        x: root.pad-x - root.body * 0.9;
+        x: root.pad-x - root.inset;
         y: root.rows-y;
-        width: root.page-w + root.body * 0.9;
+        width: root.page-w + root.inset;
+        most-inset: root.inset;
         height: Math.min(root.rows-h, self.content);
         rows: root.rows;
         inert: root.inert;

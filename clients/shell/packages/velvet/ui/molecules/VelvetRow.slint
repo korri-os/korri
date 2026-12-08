@@ -46,7 +46,9 @@ export component VelvetRow inherits Rectangle {
     property <length> line: it.tier == "lead" ? size * 2.6 : it.tier == "minor" ? Math.max(Tokens.screen.row-height * Tokens.unit * 0.9, size * 2.3) : Math.max(Tokens.screen.row-height * Tokens.unit, size * 2.1);
     property <color> ink: lit ? Tokens.ink : it.danger ? Tokens.exit : Tokens.house-light;
     property <color> quiet: lit ? Tokens.ink-quiet : Tokens.usher;
-    property <length> pad: size * 0.9;
+    // The words' inset inside the plate. A page whose pad is narrower hands its pad down
+    // (VelvetRows, `most-inset`), so the plate never leaves the window.
+    in property <length> pad: size * 0.9;
     property <length> track-x: self.width * 0.45;
     property <length> track-w: self.width * 0.55 - pad - size * 3.2;
     out property <bool> holds: target && it.focused;

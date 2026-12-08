@@ -1,10 +1,13 @@
 // VelvetKeycap: one key of the keyboard. A character key is a quiet plate;
 // focused it is House light with ink, like every focused thing. Done is lit
-// at rest: it is where typing ends.
+// at rest: it is where typing ends. A key whose words do not fit it at the
+// type floor wears its mark (`marked`, src/plan.ts): its drawn icon, else
+// one letter; its words stay its name.
 
 import { Tokens } from "../tokens.slint";
 import { Key } from "../types.slint";
 import { VelvetTap } from "VelvetTap.slint";
+import { VelvetIcon } from "VelvetIcon.slint";
 
 export component VelvetKeycap inherits Rectangle {
     callback activated(target: string, at: float, released: bool);
@@ -17,10 +20,18 @@ export component VelvetKeycap inherits Rectangle {
     accessible-label: key.label;
     accessible-item-selectable: !inert;
     accessible-item-selected: key.focused;
-    Text {
+    property <color> words: root.lit ? Tokens.ink : root.key.quiet ? Tokens.usher : Tokens.house-light;
+    if root.key.marked && root.key.icon != "": VelvetIcon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        name: root.key.icon;
+        size: Tokens.type-floor;
+        ink: root.lit ? Tokens.ink : Tokens.house-light;
+    }
+    if !root.key.marked || root.key.icon == "": Text {
         width: parent.width;
         height: parent.height;
-        text: root.key.label;
+        text: root.key.marked ? root.key.short : root.key.label;
         color: root.lit ? Tokens.ink : root.key.quiet ? Tokens.usher : Tokens.house-light;
         font-family: Tokens.text;
         font-weight: root.key.quiet ? Tokens.text-weight : Tokens.strong-weight;

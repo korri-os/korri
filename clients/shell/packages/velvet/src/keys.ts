@@ -7,9 +7,13 @@
  *
  * The bottom row holds the two other layers, space, delete and Done; a
  * setting Korri lets a person clear gets Korri's clear key beside Done.
+ *
+ * The type stays at the floor; the layout gives way around it (src/plan.ts):
+ * where the bottom row's words do not fit their keys, they take two rows
+ * when the window has the height (`split`), else each key wears its mark
+ * (a drawn icon, or one letter for a layer) and keeps its words as its name.
  */
 import { nearest, type Box } from "./focus"
-import { KEY_COLUMNS } from "./plan"
 import type { Direction, KeyLayer } from "./types"
 
 export type KeyKind =
@@ -23,7 +27,9 @@ export type KeyKind =
 export interface GridKey {
   readonly id: string
   readonly label: string
+  /** The key's mark where its words do not fit: a drawn icon (ui/atoms/VelvetIcon.slint), else `short`, one letter. */
   readonly icon: string
+  readonly short: string
   readonly key: KeyKind
   readonly row: number
   /** Its left edge and its width, in columns. */
@@ -37,27 +43,46 @@ const ROWS: Readonly<Record<KeyLayer, readonly string[]>> = {
   symbols: ["1234567890", "!@#$%^&*()", "-_=+[]{}\\|", ":;/?\"<>~`."],
 }
 
-const LAYER_LABEL: Readonly<Record<KeyLayer, string>> = { letters: "abc", shift: "ABC", symbols: "#+=" }
+export const LAYER_LABEL: Readonly<Record<KeyLayer, string>> = { letters: "abc", shift: "ABC", symbols: "#+=" }
+const LAYER_MARK: Readonly<Record<KeyLayer, string>> = { letters: "a", shift: "A", symbols: "#" }
 
-/** Every key of a layer. `clear` adds Korri's clear key. */
-export function keyGrid(layer: KeyLayer, clear?: string): readonly GridKey[] {
+/** The bottom row's words, which the plan fits at the type floor (src/plan.ts). */
+export const CONTROL_WORDS = { layer: ["abc", "ABC", "#+="], space: "Space", delete: "Delete", done: "Done" } as const
+
+/**
+ * The bottom row's keys and their spans, in columns: one row of ten, or (`split`) two rows,
+ * the layers and delete over space, the clear key and Done.
+ */
+export const CONTROL_SPANS = {
+  row: { layer: 1.5, space: 3, delete: 2, done: 2 },
+  rowClear: { layer: 1.25, space: 2.5, delete: 1.5, clear: 1.5, done: 2 },
+  split: { layer: 3, space: 6, delete: 4, done: 4 },
+  splitClear: { layer: 3, space: 4, delete: 4, clear: 3, done: 3 },
+} as const
+
+/** Every key of a layer. `clear` adds Korri's clear key; `split` stands the bottom row's keys on two rows. */
+export function keyGrid(layer: KeyLayer, clear?: string, split = false): readonly GridKey[] {
   const keys: GridKey[] = []
   ROWS[layer].forEach((row, index) => {
-    [...row].forEach((char, column) => keys.push({ id: `k:${char}`, label: char, icon: "", key: { kind: "char", char }, row: index, column, span: 1 }))
+    [...row].forEach((char, column) => keys.push({ id: `k:${char}`, label: char, icon: "", short: char, key: { kind: "char", char }, row: index, column, span: 1 }))
   })
   const others = (["letters", "shift", "symbols"] as const).filter(other => other !== layer)
-  const controls: Omit<GridKey, "row" | "column">[] = [
-    ...others.map(other => ({ id: `k:layer:${other}`, label: LAYER_LABEL[other], icon: "", key: { kind: "layer", layer: other } as const, span: clear === undefined ? 1.5 : 1.25 })),
-    { id: "k:space", label: "Space", icon: "", key: { kind: "space" }, span: clear === undefined ? 3 : 2.5 },
-    { id: "k:delete", label: "Delete", icon: "", key: { kind: "delete" }, span: clear === undefined ? 2 : 1.5 },
-    ...(clear === undefined ? [] : [{ id: "k:clear", label: clear, icon: "", key: { kind: "clear" } as const, span: 1.5 }]),
-    { id: "k:done", label: "Done", icon: "", key: { kind: "done" }, span: 2 },
-  ]
-  let column = 0
-  for (const control of controls) {
-    keys.push({ ...control, row: ROWS[layer].length, column })
-    column += control.span
-  }
+  const spans: { layer: number; space: number; delete: number; clear?: number; done: number } =
+    split ? (clear === undefined ? CONTROL_SPANS.split : CONTROL_SPANS.splitClear) : clear === undefined ? CONTROL_SPANS.row : CONTROL_SPANS.rowClear
+  type Control = Omit<GridKey, "row" | "column">
+  const layers: Control[] = others.map(other => ({ id: `k:layer:${other}`, label: LAYER_LABEL[other], icon: "", short: LAYER_MARK[other], key: { kind: "layer", layer: other } as const, span: spans.layer }))
+  const space: Control = { id: "k:space", label: CONTROL_WORDS.space, icon: "space", short: "", key: { kind: "space" }, span: spans.space }
+  const del: Control = { id: "k:delete", label: CONTROL_WORDS.delete, icon: "erase", short: "", key: { kind: "delete" }, span: spans.delete }
+  const cleared: Control[] = clear === undefined ? [] : [{ id: "k:clear", label: clear, icon: "clear", short: "", key: { kind: "clear" } as const, span: spans.clear ?? 1.5 }]
+  const done: Control = { id: "k:done", label: CONTROL_WORDS.done, icon: "check", short: "", key: { kind: "done" }, span: spans.done }
+  const rows: Control[][] = split ? [[...layers, del], [space, ...cleared, done]] : [[...layers, space, del, ...cleared, done]]
+  rows.forEach((controls, index) => {
+    let column = 0
+    for (const control of controls) {
+      keys.push({ ...control, row: ROWS[layer].length + index, column })
+      column += control.span
+    }
+  })
   return keys
 }
 
@@ -81,5 +106,3 @@ export function keyInPlace(from: GridKey, grid: readonly GridKey[]): string {
     best === undefined || Math.abs(key.column + key.span / 2 - centre) < Math.abs(best.column + best.span / 2 - centre) ? key : best, undefined)
   return (found ?? keyAt(grid, undefined)).id
 }
-
-export const KEY_GRID_COLUMNS = KEY_COLUMNS

@@ -333,10 +333,12 @@ export function curtainLayout(spec: CurtainSpec, plan: Plan): CurtainLayout {
   const row = spec.buttons.reduce((sum, button) => sum + pill(button.label), 0) + Math.max(0, spec.buttons.length - 1) * plan.button * 0.8
   const stack = spec.column === true || plan.narrow || row > plan.curtainW || spec.buttons.some(button => button.note !== undefined)
   // What the window has left for words: the kicker, the name, the bars and the buttons come first.
-  // A launch keeps the room of its action row (two stacked, one beside) while it has no actions.
+  // A launch keeps the room of its most actions, LAUNCH_ROWS one under the other, whatever it
+  // has now and however they stand: its title never moves as they come and go.
   const launch = spec.kind === "busy" && spec.game !== undefined
-  const count = launch ? Math.max(spec.buttons.length, stack ? LAUNCH_ROWS : 1) : spec.buttons.length
-  const buttons = count === 0 ? 0 : stack ? count * plan.button * (spec.buttons.some(button => button.note !== undefined) ? 3.3 : 2.7) : plan.button * 2.7
+  const count = spec.buttons.length
+  const drawn = count === 0 ? 0 : stack ? count * plan.button * (spec.buttons.some(button => button.note !== undefined) ? 3.3 : 2.7) : plan.button * 2.7
+  const buttons = launch ? Math.max(drawn, LAUNCH_ROWS * plan.button * 2.7) : drawn
   // The column as VelvetCurtain stands it: each part, and the gap between parts. The kicker
   // may take two lines, a problem its mark, and words that do not all fit the two lines
   // that say so. An estimate on the safe side: a line too few shows; a button under the

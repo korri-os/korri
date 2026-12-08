@@ -257,7 +257,7 @@ function curtainPress(state: State, spec: CurtainSpec, button: SurfaceButton, p:
 
 function keyboardPress(state: State, keyboard: KeyboardState, button: SurfaceButton, p: Plan): Step {
   const heading = entryHeading(keyboard.entry)
-  const grid = keyGrid(keyboard.layer, heading.clearLabel)
+  const grid = keyGrid(keyboard.layer, heading.clearLabel, p.keySplit)
   if (button === "back") return { state: { ...state, keyboard: undefined } }
   if (button === "menu") return commit(state, keyboard)
   if (button === "options" || button === "system") return { state }
@@ -265,12 +265,12 @@ function keyboardPress(state: State, keyboard: KeyboardState, button: SurfaceBut
     const next = keyMove(grid, keyboard.key, button as Direction, p.keyW, p.keyH, p.keyGap)
     return next === keyboard.key ? { state } : { state: { ...state, keyboard: { ...keyboard, key: next } } }
   }
-  return pressKey(state, keyboard, keyAt(grid, keyboard.key).id)
+  return pressKey(state, keyboard, keyAt(grid, keyboard.key).id, p)
 }
 
-function pressKey(state: State, keyboard: KeyboardState, id: string): Step {
+function pressKey(state: State, keyboard: KeyboardState, id: string, p: Plan): Step {
   const heading = entryHeading(keyboard.entry)
-  const grid = keyGrid(keyboard.layer, heading.clearLabel)
+  const grid = keyGrid(keyboard.layer, heading.clearLabel, p.keySplit)
   const key = grid.find(candidate => candidate.id === id)
   if (key === undefined) return { state }
   const lit = { ...keyboard, key: key.id }
@@ -287,7 +287,7 @@ function pressKey(state: State, keyboard: KeyboardState, id: string): Step {
       return { state: { ...state, keyboard: { ...lit, draft: next, caret: next.length } } }
     }
     case "layer": {
-      const to = keyGrid(key.key.layer, heading.clearLabel)
+      const to = keyGrid(key.key.layer, heading.clearLabel, p.keySplit)
       return { state: { ...state, keyboard: { ...keyboard, layer: key.key.layer, key: keyInPlace(key, to) } } }
     }
     case "clear": {
@@ -449,7 +449,7 @@ function activated(state: State, target: string, at: number | undefined, release
     if (button === undefined || button.dim === true) return state
     return perform({ ...state, curtain: { ...state.curtain, ...heldFocus(curtain, { at: index }) } }, button.act, model, out)
   }
-  if (state.keyboard !== undefined) return target.startsWith("k:") ? done(pressKey(state, state.keyboard, target)) : state
+  if (state.keyboard !== undefined) return target.startsWith("k:") ? done(pressKey(state, state.keyboard, target, p)) : state
   if (state.sheet !== undefined) return done(panelTap(state, sheetPanel(state.sheet.kind, state, model), target, at, released))
   const what = shown(state, model)
   const panel = screenPanel(state, model)
