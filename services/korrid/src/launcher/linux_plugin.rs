@@ -336,7 +336,6 @@ fn inspect_route(
         display,
         env: resolved.env.clone(),
         args: resolved.args.clone(),
-        cwd: resolved.cwd.clone(),
         without_bubblewrap: !super::bubblewrap::wraps(Some(&route.runner_id), resolved.bubblewrap),
         shared_settings: runner_check.untranslated,
         ..Default::default()
@@ -448,11 +447,30 @@ fn inspect_route(
         composition.pending_warnings = runner_check.untranslated_warnings;
     }
     let account_root = crate::saves::account_root(root, person).map_err(error)?;
-    let save_root = account_root
-        .join("saves")
-        .join(crate::host::play_log::encode_uri_component(
-            &route.playable_id,
-        ));
+    let game_folder = crate::host::play_log::encode_uri_component(&route.playable_id);
+    let save_root = account_root.join("saves").join(&game_folder);
+    // ADR 0100: a release program's own cache, beside its saves: writable by
+    // the game user, never a save location, and per game. The storage
+    // root's `cache` is reconstructible downloads, read-only to games.
+    let (save_locations, paths) = release.map_or((Vec::new(), None), |release| {
+        let cache = account_root.join("caches").join(&game_folder);
+        let program = Path::new(&native.program);
+        let (locations, paths) = release
+            .paths
+            .clone()
+            .unwrap_or_default()
+            .resolve(&save_root, &cache, program);
+        (locations, Some(paths))
+    });
+    // A save location is a whole folder. Settings often are one file (ICO's
+    // config.toml); `config` names a folder until the save store syncs files.
+    if let Some(file) = save_locations.iter().find(|l| Path::new(&l.path).is_file()) {
+        return Err(error(format!(
+            "paths {} names a file; {} must name a folder",
+            file.key,
+            file.key.split(':').next().unwrap_or(&file.key)
+        )));
+    }
     let settings = folded.settings.clone();
     let input = PluginLaunchInput {
         display: composition.display.clone(),
@@ -478,16 +496,8 @@ fn inspect_route(
             config: folded.config.clone(),
         }),
         android_package: None,
-        save_locations: release
-            .and_then(|release| release.saves.as_ref())
-            .into_iter()
-            .flatten()
-            .map(|(key, save)| crate::saves::types::SaveLocation {
-                key: key.clone(),
-                kind: save.kind.clone(),
-                path: save_root.join(&save.path).display().to_string(),
-            })
-            .collect(),
+        save_locations,
+        paths,
     };
     if crate::steam_engine::is_engine_runner(&route.runner_id) {
         composition.steam_engine = Some(

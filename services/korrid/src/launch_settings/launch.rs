@@ -25,7 +25,6 @@ pub struct ResolvedLaunch {
     pub notices: Vec<LaunchNotice>,
     pub env: BTreeMap<String, Option<String>>,
     pub args: LaunchArgs,
-    pub cwd: Option<String>,
     /// ADR 0015: the most specific place's `bubblewrap.enabled`, if any.
     pub bubblewrap: Option<bool>,
     pub hooks: ResolvedHooks,
@@ -442,7 +441,6 @@ pub fn resolve_launch(
     let mut notices = Vec::new();
     let mut env = BTreeMap::new();
     let mut args = LaunchArgs::default();
-    let mut cwd = None;
     let mut bubblewrap = None;
     let mut hooks = ResolvedHooks::default();
     let mut values = HashMap::new();
@@ -571,10 +569,6 @@ pub fn resolve_launch(
             p,
             None,
         );
-        if let Some(v) = &v.cwd {
-            cwd = Some(v.clone());
-            put(&mut values, "cwd", LaunchValuePath::Cwd, v, p);
-        }
         if let Some(enabled) = v.bubblewrap.as_ref().and_then(|v| v.enabled) {
             bubblewrap = Some(enabled);
             put(
@@ -745,7 +739,6 @@ pub fn resolve_launch(
         notices,
         env,
         args,
-        cwd,
         bubblewrap,
         hooks,
         limits,

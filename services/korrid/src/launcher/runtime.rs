@@ -121,6 +121,7 @@ mod tests {
             overrides: None,
             android_package: None,
             save_locations: Vec::new(),
+            paths: None,
         }
     }
 

@@ -169,25 +169,16 @@ pub struct LibraryReleasePayload {
         deserialize_with = "optional_non_null"
     )]
     pub program: Option<NonEmptyString>,
-    /// The save locations of a release `program`, by key. Without them the
-    /// program gets one location, `save`.
+    /// ADR 0100 (owner, 2026-12-08): the folders of a release `program`
+    /// (`config/release_paths.rs`).
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
         deserialize_with = "optional_non_null"
     )]
-    pub saves: Option<BTreeMap<String, ReleaseSave>>,
+    pub paths: Option<super::release_paths::ReleasePaths>,
     #[serde(flatten)]
     pub inheritable: InheritableLayer,
-}
-
-/// One save location of a release `program`.
-#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct ReleaseSave {
-    pub kind: crate::saves::types::SaveKind,
-    /// A folder relative to the game's save root.
-    pub path: String,
 }
 
 /// The runner a release `program` implies.
@@ -206,7 +197,7 @@ impl crate::plugin::RunnerRecord {
     }
 }
 
-/// Checks a release's `program` and `saves`; korrid checks at launch that the
+/// Checks a release's `program` and `paths`; korrid checks at launch that the
 /// program exists and is executable.
 pub(crate) fn validate_release_program(release: &LibraryReleasePayload) -> Result<(), String> {
     if let Some(program) = &release.program {
@@ -220,23 +211,11 @@ pub(crate) fn validate_release_program(release: &LibraryReleasePayload) -> Resul
             return Err("program must be an absolute path without `..`".into());
         }
     }
-    if let Some(saves) = &release.saves {
+    if let Some(paths) = &release.paths {
         if release.program.is_none() {
-            return Err("saves need a program".into());
+            return Err("paths need a program".into());
         }
-        for (key, save) in saves {
-            let path = std::path::Path::new(&save.path);
-            if key.is_empty()
-                || key.contains('\0')
-                || save.path.contains('\0')
-                || path.components().next().is_none()
-                || !path
-                    .components()
-                    .all(|part| matches!(part, std::path::Component::Normal(_)))
-            {
-                return Err("a save has a key and a folder relative to the save root".into());
-            }
-        }
+        paths.validate()?;
     }
     Ok(())
 }

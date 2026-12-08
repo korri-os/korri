@@ -25,8 +25,11 @@ I like to play this game".
   GBA games) is broader than a runner, and a runner-scoped device value beats a
   system value for any runner.
 - Every cell takes the same body: `runner` (not in a runner-scoped cell),
-  `cpu`, `gpu`, `modifiers`, `env`, `cwd`, `args`, `hooks`, and in family and
+  `cpu`, `gpu`, `modifiers`, `env`, `args`, `hooks`, and in family and
   runner cells `settings` and `config`. The CPU governor stays device-only.
+  (Amendment, owner decision 2026-12-08: `cwd` left the cell body. The
+  working folder is the plugin's `launch.prepare` `cwd`, and a release that
+  names its own program sets it with `paths.cwd`, ADR 0100.)
 - `args` has `prepend` and `append` lists, merged in layer order. There is no
   replace, because replacing a runner's arguments breaks its launch.
 - The one-off launch override stays as the last, most specific layer.

@@ -14,7 +14,8 @@
 //!   bubblewrap writes its user namespace's maps there), and `/tmp` is the
 //!   unit's private one (`PrivateTmp=yes`), writable.
 //! - Writable: the launch's saveRoot, which holds every save location; its
-//!   cacheRoot, when it exists; the game folder (`game_folder`); and the
+//!   cacheRoot, when it exists; a release program's own cache folder
+//!   (ADR 0100), inside accountRoot and apart from the saves; the game folder (`game_folder`); and the
 //!   unit's runtime folder, when `XDG_RUNTIME_DIR` names it.
 //! - `XDG_DATA_HOME` and `XDG_CONFIG_HOME` are saveRoot and `XDG_CACHE_HOME`
 //!   is cacheRoot, unless the plan sets or unsets them.
@@ -71,6 +72,8 @@ pub(crate) struct Launch<'a> {
     pub account_root: &'a str,
     pub save_root: &'a str,
     pub cache_root: &'a str,
+    /// ADR 0100: a release program's own cache folder.
+    pub program_cache: Option<&'a str>,
     pub cwd: Option<&'a str>,
     pub save_locations: &'a [SaveLocation],
 }
@@ -84,6 +87,7 @@ impl<'a> Launch<'a> {
             account_root: &input.account_root,
             save_root: &input.save_root,
             cache_root: &input.cache_root,
+            program_cache: input.paths.as_ref().map(|paths| paths.cache.as_str()),
             cwd: plan.cwd.as_deref(),
             save_locations: &plan.save_locations,
         }
@@ -198,6 +202,17 @@ pub(crate) fn view(launch: &Launch, sandbox: &LaunchSandbox) -> Result<Vec<Strin
     // Outer folders first, so a folder inside another stays bound over it.
     let mut writable = vec![("--bind", saves.clone()), ("--bind-try", cache)];
     writable.extend(game.clone().map(|game| ("--bind", game)));
+    if let Some(cache) = launch.program_cache {
+        let cache = resolve(cache, "the program's cache")?;
+        let account = resolve(launch.account_root, "accountRoot")?;
+        let all_saves = saves.parent().unwrap_or(&saves);
+        if !cache.starts_with(&account) || cache == account || cache.starts_with(all_saves) {
+            return Err(
+                "the program's cache must be inside accountRoot and apart from the saves".into(),
+            );
+        }
+        writable.push(("--bind", cache));
+    }
     writable.sort_by_key(|(_, path)| path.components().count());
     for (option, path) in writable {
         let path = text(&path)?;
@@ -356,8 +371,9 @@ pub(crate) fn check(
     Ok(Some(view))
 }
 
-/// In the unit, before bubblewrap starts: make saveRoot and the bound save
-/// locations, which bubblewrap binds and so needs to exist, then start
+/// In the unit, before bubblewrap starts: make saveRoot, the bound save
+/// locations and a release program's cache, which bubblewrap binds and so
+/// need to exist, then start
 /// bubblewrap once with this view.
 pub(crate) fn probe(
     input: &super::plugin_launch::PluginLaunchInput,
@@ -371,7 +387,11 @@ pub(crate) fn probe(
                 .iter()
                 .any(|bind| bind.key == location.key)
         });
-        for folder in std::iter::once(&input.save_root).chain(bound.map(|l| &l.path)) {
+        let cache = input.paths.iter().map(|paths| &paths.cache);
+        for folder in std::iter::once(&input.save_root)
+            .chain(bound.map(|l| &l.path))
+            .chain(cache)
+        {
             std::fs::create_dir_all(folder)
                 .map_err(|error| format!("cannot make the save folder for the sandbox: {error}"))?;
         }

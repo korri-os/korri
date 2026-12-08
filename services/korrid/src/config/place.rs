@@ -38,12 +38,6 @@ pub struct PlaceValues {
     pub services: super::modifiers::ServiceConfigs,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, Option<String>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "super::optional_non_null"
-    )]
-    pub cwd: Option<String>,
     #[serde(default)]
     pub args: Args,
     #[serde(
@@ -102,7 +96,6 @@ pub(crate) fn validate_document_shape(yaml: &str) -> Result<(), String> {
             "bubblewrap",
             "services",
             "env",
-            "cwd",
             "args",
             "hooks",
         ];
@@ -177,7 +170,7 @@ pub(crate) fn validate_document_shape(yaml: &str) -> Result<(), String> {
                 for release in releases {
                     known(
                         release,
-                        &["id", "system", "identity", "display", "program", "saves"],
+                        &["id", "system", "identity", "display", "program", "paths"],
                         false,
                     )?;
                 }

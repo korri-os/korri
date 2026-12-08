@@ -4,6 +4,7 @@ pub mod place;
 pub use catalog::ReleaseKey;
 pub mod library;
 pub mod modifiers;
+pub mod release_paths;
 pub use library::{
     LibraryIdentity, LibraryItemPayload, LibraryReleasePayload, ProviderLinkPayload, SourcePayload,
 };

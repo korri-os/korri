@@ -32,7 +32,7 @@ services/korrid/src/host/saves.rs 2452
 services/korrid/src/host/session_state.rs 11589
 services/korrid/src/host/systemd_unit.rs 4766
 services/korrid/src/identity.rs 1966
-services/korrid/src/launcher/plugin_launch.rs 1774
+services/korrid/src/launcher/plugin_launch.rs 1773
 services/korrid/src/lib.rs 11859
 services/korrid/src/main.rs 1514
 services/korrid/src/peer_rpc.rs 2658

@@ -323,12 +323,30 @@ remain launcher-owned generated artifacts. No game data is read during the
 counterfactual preparation.
 
 ADRs 0028 and 0029 define one place cascade for runner settings, modifiers,
-limits, environment, arguments, working directory and hooks. The plugin's
+limits, environment, arguments and hooks. The plugin's
 `launch.prepare` environment is the base: place values override it per key and
 null unsets a key. Final arguments are place prepend, plugin arguments, then
-place append. Place cwd overrides plugin cwd. These changes happen once before
+place append. The working folder is the plugin's `cwd`; no place sets it.
+These changes happen once before
 modifier composition, in korrid's private handoff, never in plugin input.
-The shell cannot author environment, arguments, cwd, hooks or raw config.
+The shell cannot author environment, arguments, hooks or raw config.
+
+A library release may name its own program (ADR 0100). korrid then offers the
+route `@korri:native/program`, checks that the program exists and is
+executable, and gives the runner the program as `program`. The release's
+optional `paths` names its folders by fixed keys: `save`, `states`,
+`screenshots` and `config` under the game's save root become
+`saveLocations` (a single path keeps the bare key, every entry of a list is
+`<key>:<path>`); `logs`, also under the save root, are writable and never
+synced; `cache` is under the game's cache folder `<accountRoot>/caches/<game>`;
+`cwd` is under the program's folder. korrid resolves them to absolute paths
+and passes them as `PluginLaunchInput.saveLocations` and
+`PluginLaunchInput.paths` (`{ cache, logs, cwd }`; `cache` and `cwd` default
+to the cache folder and the program's folder). Korri's sandbox keeps
+`paths.cache` writable. korrid refuses unknown keys, empty lists, paths that
+are absolute or have `..`, and two folders under the save root that are the
+same or nest. A save location is a whole folder: korrid refuses the launch
+when one, `config` for example, is a file.
 One-launch requests carry only the restricted `launch: LaunchOverride` shape;
 plugin `PluginLaunchInput.overrides` remains the authored runner settings and
 file-only native config consumed by the callback.
@@ -360,8 +378,10 @@ korrid replaces the host view after composition (`launcher/sandbox.rs`):
 - The whole device is read-only. `/dev` keeps its device nodes, `/proc` stays
   writable for a nested bubblewrap, and `/tmp` is the unit's private one.
 - Writable: `saveRoot`, which holds every save location; `cacheRoot`, when it
-  exists (writes there still need the game user's permission); the game
-  folder; and the unit's runtime folder when `XDG_RUNTIME_DIR` names it.
+  exists (writes there still need the game user's permission); a release
+  program's `paths.cache`, which korrid makes and refuses outside
+  `accountRoot` or among the saves; the game folder; and the unit's
+  runtime folder when `XDG_RUNTIME_DIR` names it.
 - The game folder is the plan's `cwd` when it is inside `accountRoot`, is
   not `accountRoot` itself, is not above `saveRoot`, and is not inside the
   folder that holds every game's `saveRoot` (`accountRoot/saves`). Any

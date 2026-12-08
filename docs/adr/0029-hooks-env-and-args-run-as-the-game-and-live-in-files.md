@@ -2,9 +2,10 @@
 
 **Owner decision, 2026-10-22.** The phase that applies it is in design.
 
-The one launch-settings cascade (ADR 0028) carries hooks, environment variables,
-extra arguments and the working directory. Each of these runs code or changes
-what runs. Legacy ran hook steps unsandboxed as the session user, and its CPU
+The one launch-settings cascade (ADR 0028) carries hooks, environment variables
+and extra arguments. Each of these runs code or changes what runs. (It also
+carried the working directory until the owner moved it to a release
+program's `paths.cwd` on 2026-12-08, ADR 0100.) Legacy ran hook steps unsandboxed as the session user, and its CPU
 hook used `sudo -n`.
 
 ## Decision
@@ -13,7 +14,7 @@ hook used `sudo -n`.
   unit with the game unit's sandbox. It is never root. A hook can do what the
   game could do. Clock and power changes belong to limitsd (ADR 0020), not to
   hooks.
-- Hooks, environment, arguments, working directory and raw runner `config`
+- Hooks, environment, arguments and raw runner `config`
   are authored only in the device's config files. The portal shows them read-only, with the layer each
   value comes from. Editing them needs shell access to the device, which
   already means full trust.

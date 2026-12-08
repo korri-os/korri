@@ -1855,6 +1855,20 @@ export interface PluginLaunchOverrides {
 	config?: LaunchConfigOverrides;
 }
 
+/**
+ * The folders korrid resolved for one launch of a release program, given
+ * to `@korri:native` as `PluginLaunchInput.paths`. Its save locations go in
+ * `PluginLaunchInput.saveLocations`.
+ */
+export interface ProgramPaths {
+	/** The folder `XDG_CACHE_HOME` names: writable, never synced. */
+	cache: string;
+	/** Writable folders under the save root that are never synced. */
+	logs: string[];
+	/** The program's working folder. */
+	cwd: string;
+}
+
 /** Selected runner facts and named files for launch preparation. */
 export interface PluginLaunchInput {
 	display?: PluginDisplay;
@@ -1885,8 +1899,10 @@ export interface PluginLaunchInput {
 	 * `androidPackages`.
 	 */
 	androidPackage?: string;
-	/** ADR 0100: a library release's own save locations, under saveRoot. */
+	/** ADR 0100: a release program's save locations, under saveRoot. */
 	saveLocations?: SaveLocation[];
+	/** ADR 0100: a release program's cache, log and working folders. */
+	paths?: ProgramPaths;
 }
 
 /** Legacy `PluginListResponse`. */

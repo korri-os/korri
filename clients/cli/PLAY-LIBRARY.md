@@ -93,7 +93,7 @@ Device/Any CPU governor when advertised, shared and native setting names,
 modifier and service keys. Plugin schemas supply their native types and choices.
 Shared values can use Any scope without an installed runner. Unsupported shared
 values remain authored but are skipped with a path-specific launch warning.
-Hooks, environment, arguments, working directory and raw config remain read-only.
+Hooks, environment, arguments and raw config remain read-only.
 
 One-launch values use `LaunchOverride` and do not persist by default. A
 one-launch value has no runner scope (ADR 0066): a shared key such as
