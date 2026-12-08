@@ -120,7 +120,19 @@ export component VelvetSet inherits Rectangle {
     // room than a short name it gives way whole (the focused tile shows the game).
     property <length> readout-x: head.x + head.width + root.fact * 1.4;
     property <length> readout-w: (cluster.used > 0 ? cluster.x - root.cluster-gap : root.width - root.pad-x) - root.readout-x;
-    if !root.narrow && root.readout-w >= root.fact * 4: HorizontalLayout {
+    // Whole or not at all, like the cluster's readouts: the fact gives way first, then the name.
+    now-title-measure := VelvetWords {
+        visible: false;
+        text: root.set.now-title;
+        strong: true;
+    }
+    now-fact-measure := VelvetWords {
+        visible: false;
+        text: root.set.now-fact;
+    }
+    property <bool> now-title-shown: root.readout-w >= now-title-measure.preferred-width;
+    property <bool> now-fact-shown: root.now-title-shown && root.readout-w >= now-title-measure.preferred-width + root.fact * 0.6 + now-fact-measure.preferred-width;
+    if !root.narrow && root.now-title-shown && root.set.now-title != "": HorizontalLayout {
         x: root.readout-x;
         y: root.head-y + root.head-h - self.height - title.drop + root.fact * 0.3;
         width: root.readout-w;
@@ -134,7 +146,7 @@ export component VelvetSet inherits Rectangle {
         }
         VelvetWords {
             horizontal-stretch: 0;
-            text: root.set.now-fact;
+            text: root.now-fact-shown ? root.set.now-fact : "";
         }
     }
     if root.set.state == "ready": VelvetGrid {

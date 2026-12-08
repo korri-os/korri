@@ -730,9 +730,14 @@ export function detailView(asked: Pictures, state: State, model: Model, plan: Pl
   // the end. No system badge leads them (owner, 2026-12-07).
   // A narrow window's hints take the strip's width, and its height has the room: there the
   // facts stand above the strip, at the page's foot, on as many lines as the Stage gives them.
-  const lifted = strip && plan.narrow
+  // So do they on a wide window whose strip has no room for the first fact whole beside the
+  // hints (the Thor's bottom screen, 1078x939): a fact never runs under a hint.
+  const besideW = plan.width - 2 * plan.padX - (strip ? hintsReserve(plan, model.buttonLabels) : 0)
+  const first = facts[0]
+  const firstW = first === undefined ? 0 : plan.detailFact * (1.5 + textWidth(first.text, first.strong))
+  const lifted = strip && (plan.narrow || firstW > besideW)
   const inStrip = strip && !lifted
-  const footW = plan.width - 2 * plan.padX - (inStrip ? hintsReserve(plan, model.buttonLabels) : 0)
+  const footW = inStrip ? besideW : plan.width - 2 * plan.padX
   const footFits = !inStrip || footW >= plan.detailFact * 4
   // Cinema (owner, 2026-11-13): no card. The picture lights the stage when there is one; the
   // logo, or the title set large, stands at the left either way.

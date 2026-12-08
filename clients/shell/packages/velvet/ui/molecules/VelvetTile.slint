@@ -146,19 +146,29 @@ export component VelvetTile inherits Rectangle {
             // count is a readout and gives way first; the name is the tile's (owner, 2026-12-08:
             // one floor everywhere, so a narrow tile has fewer letters a line).
             property <length> words-size: Math.max(Tokens.type-floor, Math.clamp(root.height * 0.09, Tokens.type-least, Tokens.tile-type-most * Tokens.screen.kt));
+            // The name wraps only between words: where its longest word does not fit the tile's
+            // width at the floor, the name gives way whole (the sign and the tile's label stay),
+            // never "All gam / es".
+            property <bool> named: root.height >= Tokens.nav-words-from && nav-word.preferred-width <= parent.width * 0.88;
             // Where the name's lines do not fit under the sign, the sign (decoration) gives way
             // and the name stands in the middle of the tile.
-            property <bool> signed: nav-name.preferred-height <= parent.height * 0.43;
+            property <bool> signed: !self.named || nav-name.preferred-height <= parent.height * 0.43;
             property <length> words-top: self.signed ? parent.height * 0.52 : Math.max(parent.height * 0.04, (parent.height - nav-name.preferred-height) / 2);
             property <length> words-room: parent.height * 0.95 - self.words-top;
-            property <bool> count-shown: root.tile.count != "" && nav-name.preferred-height + self.words-size * 1.25 <= self.words-room;
+            property <bool> count-shown: self.named && root.tile.count != "" && nav-name.preferred-height + self.words-size * 1.25 <= self.words-room;
             if nav.signed: VelvetIcon {
                 x: (parent.width - self.width) / 2;
-                y: parent.height * 0.3 - self.height / 2;
+                y: parent.height * (nav.named ? 0.3 : 0.5) - self.height / 2;
                 name: "grid";
                 size: parent.width * 0.26;
                 ink: Tokens.house-light;
                 opacity: 0.8;
+            }
+            nav-word := VelvetWords {
+                visible: false;
+                text: root.tile.word;
+                size: nav.words-size;
+                strong: true;
             }
             VerticalLayout {
                 x: parent.width * 0.06;
@@ -166,7 +176,7 @@ export component VelvetTile inherits Rectangle {
                 width: parent.width * 0.88;
                 height: nav.words-room;
                 alignment: start;
-                visible: root.height >= Tokens.nav-words-from;
+                visible: nav.named;
                 nav-name := VelvetWords {
                     text: root.tile.label;
                     size: nav.words-size;

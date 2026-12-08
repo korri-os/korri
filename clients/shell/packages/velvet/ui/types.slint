@@ -113,6 +113,8 @@ export struct Tile {
     // the game (src/art.ts, `drawsName`).
     name: string,
     label: string,
+    // A way in's longest word (its name wraps only between words).
+    word: string,
     count: string,
     // Its place: a column in a row, or its place in the whole set.
     at: int,

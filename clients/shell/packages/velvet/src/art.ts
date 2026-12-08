@@ -252,6 +252,8 @@ export interface TileView {
   /** The name line under the focused tile in home's row; "" when the tile's drawing names the game. */
   readonly name?: string
   readonly label?: string
+  /** A way in's longest word: its name wraps only between words, so the tile measures this one. */
+  readonly word?: string
   readonly count?: string
   readonly at?: number
   /** The shelf it stands on, in the lobby. */
@@ -486,7 +488,7 @@ const navs = new Map<string, TileView>()
 export function navTile(label: string, count: string, region: string, focusId: string, focused: boolean, at: number, standing?: Standing): TileView {
   let base = navs.get(label)
   if (base === undefined) {
-    base = { ...NAV, label }
+    base = { ...NAV, label, word: label.split(/\s+/).reduce((a, b) => (textWidth(b, true) > textWidth(a, true) ? b : a), "") }
     if (navs.size > 50) navs.clear()
     navs.set(label, base)
   }

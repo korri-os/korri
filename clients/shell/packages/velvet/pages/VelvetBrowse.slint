@@ -49,7 +49,11 @@ export component VelvetBrowse inherits Rectangle {
     property <length> pad-y: Tokens.screen.pad-y * u;
     // The lobby's readout of what focus is on: from the middle of the line to the cluster.
     property <length> lobby-readout-w: (cluster.used > 0 ? cluster.x - Tokens.screen.fact * u * 1.4 : root.width - pad-x) - root.width * 0.5;
-    property <bool> lobby-readout-shown: Tokens.screen.narrow || root.lobby-readout-w >= Tokens.screen.fact * u * 4;
+    // Whole or not at all, like the cluster's readouts: the fact gives way first, then the name
+    // (the focused tile shows the game); "Em… 2…" says nothing.
+    property <length> lobby-readout-room: Tokens.screen.narrow ? root.width - 2 * pad-x : root.lobby-readout-w;
+    property <bool> now-title-shown: root.lobby-readout-room >= now-title-measure.preferred-width;
+    property <bool> now-fact-shown: root.now-title-shown && root.lobby-readout-room >= now-title-measure.preferred-width + Tokens.screen.fact * u * 0.6 + now-fact-measure.preferred-width;
     // How deep home is (a number of its own: main.slint says why).
     in property <int> depth;
     // The row's tile. Each item animates its own place (ui/molecules/VelvetTile.slint says why).
@@ -213,13 +217,13 @@ export component VelvetBrowse inherits Rectangle {
                     opacity: root.depth == 2 || Tokens.screen.home-head ? 1 : 0;
                     animate opacity { duration: Tokens.t-level; easing: cubic-bezier(0.4, 0, 0.2, 1); }
                     VelvetWords {
-                        text: root.lobby-readout-shown ? root.home.now-title : "";
+                        text: root.now-title-shown ? root.home.now-title : "";
                         ink: Tokens.house-light;
                         strong: true;
                     }
                     VelvetWords {
                         horizontal-stretch: 0;
-                        text: root.lobby-readout-shown ? root.home.now-fact : "";
+                        text: root.now-fact-shown ? root.home.now-fact : "";
                     }
                 }
                 VelvetLobby {
@@ -249,6 +253,15 @@ export component VelvetBrowse inherits Rectangle {
     lib-count-measure := VelvetWords {
         visible: false;
         text: root.home.lib-count;
+    }
+    now-title-measure := VelvetWords {
+        visible: false;
+        text: root.home.now-title;
+        strong: true;
+    }
+    now-fact-measure := VelvetWords {
+        visible: false;
+        text: root.home.now-fact;
     }
     menu-pill := VelvetPill {
         x: parent.width - root.pad-x - self.width;
