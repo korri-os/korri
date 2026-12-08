@@ -184,7 +184,7 @@ report() {
     while IFS=$'\t' read -r l p c values; do
       read -r -a xs <<<"$(tr ' ' '\n' <<<"$values" | sed '/^$/d' | sort -g | tr '\n' ' ')"
       n=${#xs[@]}
-      p50=${xs[$(((n - 1) / 2))]}
+      p50=$(awk -v a="${xs[$(((n - 1) / 2))]}" -v b="${xs[$((n / 2))]}" 'BEGIN { printf "%.1f", (a + b) / 2 }')
       p95=${xs[$(((n * 95 + 99) / 100 - 1))]}
       echo "| $l | $p | $c | $n | $p50 | $p95 | ${xs[0]} | ${xs[$((n - 1))]} |"
     done
