@@ -1,0 +1,163 @@
+# shellcheck shell=bash
+# dev-loop-bench: per layer, the trivial edit, the loop command, the probe
+# that proves the edit is live on the device, and the revert.
+# Sourced by bench.sh; uses $tree, $host, $port, $t0_mono, $t0_wall.
+
+prepare_tree() {
+  if [[ ! -e "$tree/.git" ]]; then
+    git -C "$KORRI_ROOT" worktree add --detach "$tree" HEAD >/dev/null
+  fi
+  git -C "$tree" checkout -q -- .
+  git -C "$tree" checkout -q --detach "$(git -C "$KORRI_ROOT" rev-parse HEAD)"
+}
+
+task() { nix run "$tree#$1" -- --host "$host" --port "$port" "${@:2}"; }
+
+# Replace the one line holding $1 in file $2 by the result of sed script $3.
+edit_line() {
+  local file="$tree/$2"
+  grep -qF "$1" "$file" || { echo "edit site gone: $1 in $2" >&2; exit 1; }
+  sed -i "$3" "$file"
+}
+
+# Wait on the device until the bash condition $1 holds (deadline $2 s).
+wait_on_device() {
+  on_device bash -s -- "$1" "${2:-600}" "$t0_mono" "$t0_wall" "${marker:-}" <<'DEVICE'
+set -uo pipefail
+condition=$1 deadline=$(( $(date +%s) + $2 )) t0_mono=$3 t0_wall=$4 marker=$5
+started_after() { (( $(systemctl show -P ActiveEnterTimestampMonotonic "$1") > t0_mono )) && [[ $(systemctl is-active "$1") == active ]]; }
+exe_has() { grep -qaF "$marker" "/proc/$(systemctl show -P MainPID "$1")/exe" 2>/dev/null; }
+until eval "$condition"; do
+  (( $(date +%s) < deadline )) || { echo "probe timed out: $condition" >&2; exit 1; }
+  sleep 0.25
+done
+DEVICE
+}
+
+# --- 1. Velvet: a logic.ts edit (bun rebuilds logic.js) --------------------
+edit_velvet() {
+  marker=$1
+  echo "// dev-loop marker $1" >>"$tree/clients/shell/packages/velvet/logic.ts"
+}
+loop_baseline_velvet() { task shell-dev-device; }
+probe_velvet() {
+  wait_on_device 'p=/var/lib/korri-shell/dev/packages/velvet
+    grep -qF "$marker" $p/logic.ts && (( $(stat -c %Y $p/logic.js) >= t0_wall )) && started_after korri-shell &&
+    tr "\0" " " </proc/$(systemctl show -P MainPID korri-shell)/cmdline | grep -qF -- "--packages $(dirname $p) "'
+}
+revert_velvet() { (cd "$tree" && KORRI_ROOT="$tree" task shell-dev-device --revert); }
+
+# --- 2. korri-shell binary --------------------------------------------------
+edit_shell() {
+  marker=$1
+  edit_line 'effective user is root"' clients/shell/src/main.rs "s/effective user is root\"/effective user is root $1\"/"
+}
+loop_baseline_shell() { task shell-dev-device --binary; }
+probe_shell() { wait_on_device 'started_after korri-shell && exe_has korri-shell'; }
+revert_shell() { revert_velvet; }
+
+# --- 3. korrid ---------------------------------------------------------------
+edit_korrid() {
+  marker=$1
+  edit_line '"korrid catalog: {error}"' services/korrid/src/main.rs "s/\"korrid catalog: {error}\"/\"korrid catalog $1: {error}\"/"
+}
+loop_baseline_korrid() { task korrid-dev-device; }
+probe_korrid() { wait_on_device 'started_after korrid && exe_has korrid && korri status 2>/dev/null | grep -q "^Daemon: running"'; }
+revert_korrid() { (cd "$tree" && KORRI_ROOT="$tree" task korrid-dev-device --revert); }
+
+# --- 4. a plugin's plugin.ts ----------------------------------------------------
+# korrid has no read-back of a dev plugin's declaration; the probe proves the
+# device holds the edited source and korrid rescanned it after the run began
+# without a dev-plugin error.
+edit_plugin() {
+  marker=$1
+  edit_line 'export const title = "PPSSPP"' plugins/ppsspp/plugin.ts "s/export const title = \"PPSSPP\"/export const title = \"PPSSPP $1\"/"
+}
+loop_baseline_plugin() { nix run "$tree#korri-plugin-dev" -- "$tree/plugins/ppsspp" --host "$host" --port "$port"; }
+probe_plugin() {
+  wait_on_device 'grep -qF "$marker" /run/korrid-dev/plugins/ppsspp/plugin/plugin.ts &&
+    ! journalctl -u korrid --since "@$t0_wall" -o cat | grep -q "korrid dev plugins"' 30
+}
+revert_plugin() { revert_korrid; }
+
+# --- 5. a service daemon (korri-limitsd) -------------------------------------
+edit_daemon() {
+  marker=$1
+  edit_line 'device defaults applied; accepting' services/limitsd/src/main.rs "s/device defaults applied; accepting/device defaults applied $1; accepting/"
+}
+loop_baseline_daemon() { task thor-dev-switch; }
+probe_daemon() { wait_on_device 'started_after korri-limits && exe_has korri-limits'; }
+revert_daemon() { switch_back switch; }
+
+# --- 6. a systemd unit (korri-limits environment) ------------------------------
+edit_unit() {
+  marker=$1
+  edit_line 'LIMITSD_PEER_UID = toString' services/limitsd/nixos-module.nix "s/\(LIMITSD_PEER_UID = toString.*\)$/\1\n        KORRI_DEV_LOOP = \"$1\";/"
+}
+loop_baseline_unit() { task thor-dev-switch; }
+probe_unit() { wait_on_device 'started_after korri-limits && systemctl show -P Environment korri-limits | grep -qF "KORRI_DEV_LOOP=$marker"'; }
+revert_unit() { switch_back switch; }
+
+# --- 7. kernel command line (the boot path: ESP entry, reboot) -------------------
+edit_kernel() {
+  marker=$1
+  edit_line 'boot.kernelParams = [ "video=${bottom}:d" ];' nix/devices/thor/hardware.nix \
+    "s/boot.kernelParams = \[ \"video=\${bottom}:d\" \];/boot.kernelParams = [ \"video=\${bottom}:d\" \"korri.devloop=$1\" ];/"
+}
+loop_baseline_kernel() {
+  task thor-dev-switch --boot
+  on_device "systemctl reboot" || true
+}
+probe_kernel() {
+  local deadline=$(($(date +%s) + 900))
+  ssh -O exit -o "ControlPath=$control_dir/%C" -p "$port" "$device_ssh" 2>/dev/null || true
+  sleep 5
+  until on_device_fresh "grep -qF 'korri.devloop=$marker' /proc/cmdline" 2>/dev/null; do
+    (($(date +%s) < deadline)) || { echo "kernel probe timed out" >&2; return 1; }
+    sleep 1
+  done
+  on_device "systemd-analyze 2>/dev/null | head -n 1" >&2 || true
+}
+revert_kernel() {
+  switch_back boot
+  on_device "systemctl reboot" || true
+  ssh -O exit -o "ControlPath=$control_dir/%C" -p "$port" "$device_ssh" 2>/dev/null || true
+  sleep 10
+  local deadline=$(($(date +%s) + 900))
+  until on_device_fresh "! grep -q korri.devloop= /proc/cmdline" 2>/dev/null; do
+    (($(date +%s) < deadline)) || { echo "device did not come back" >&2; return 1; }
+    sleep 2
+  done
+  device_lock
+}
+
+# Set the system profile back to the snapshot's system and activate it, and
+# select the snapshot's bundle again.
+switch_back() {
+  on_device bash -s -- "$snapshot_dir" "$1" <<'DEVICE'
+set -euo pipefail
+dir=$1 action=$2
+system=$(cat "$dir/current-system") bundle=$(cat "$dir/bundle")
+nix-env -p /nix/var/nix/profiles/system --set "$system"
+env -u NIXOS_INSTALL_BOOTLOADER -u NIXOS_INSTALL_GRUB "$system/bin/switch-to-configuration" "$action"
+if [[ $action == switch && $(readlink -f /nix/var/nix/gcroots/korri-bundle/active) != "$bundle" ]]; then
+  /run/current-system/sw/bin/korri-bundle-select switch "$bundle" /run/current-system/sw/bin/systemctl
+fi
+DEVICE
+}
+
+report() {
+  [[ -s "$results" ]] || { echo "no results yet in $results"; return 0; }
+  echo
+  echo "| Layer | Path | Commit | Runs | p50 (s) | p95 (s) | min (s) | max (s) |"
+  echo "|---|---|---|---|---|---|---|---|"
+  awk -F'\t' '{ key = $2 "\t" $3 "\t" $4; v[key] = v[key] " " $6 }
+    END { for (k in v) print k "\t" v[k] }' "$results" | sort |
+    while IFS=$'\t' read -r l p c values; do
+      read -r -a xs <<<"$(tr ' ' '\n' <<<"$values" | sed '/^$/d' | sort -g | tr '\n' ' ')"
+      n=${#xs[@]}
+      p50=${xs[$(((n - 1) / 2))]}
+      p95=${xs[$(((n * 95 + 99) / 100 - 1))]}
+      echo "| $l | $p | $c | $n | $p50 | $p95 | ${xs[0]} | ${xs[$((n - 1))]} |"
+    done
+}

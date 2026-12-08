@@ -814,7 +814,7 @@ let
     };
 
   }
-  // import ../services/korrid/dev-tasks.nix { inherit pkgs korri; } // import ./product/tasks.nix { inherit pkgs; };
+  // import ../services/korrid/dev-tasks.nix { inherit pkgs korri; } // import ./dev-loop/tasks.nix { inherit pkgs; } // import ./product/tasks.nix { inherit pkgs; };
 
   exports = pkgs.lib.mapAttrs (
     _: task:
