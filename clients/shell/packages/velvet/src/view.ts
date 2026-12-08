@@ -18,7 +18,7 @@ import type { SurfaceModel as Model } from "../../../../../contracts/generated/s
 import { gameCard, marqueeOf, NO_IMAGE, NO_MARQUEE, pictures, stageOf, take, type Pictures, type StageView } from "./art"
 import { detailGame, detailView, focusedGame, homeExits, homeStage, homeView, litGame, NO_PILL, pill, pillsStack, setExits, setView, stageCinema, type PillView } from "./browse"
 import { clusterIn, clusterOf, NO_CLUSTER, PAUSE_CLUSTER_SHARE, CLUSTER_GAP } from "./cluster"
-import { curtainLayout, curtainOf, FULL_LAUNCH, headingLines, launchFit } from "./curtain"
+import { curtainLayout, curtainOf, FULL_LAUNCH, headingLines, launchFit, launchLogoBox, launchTitleRoom } from "./curtain"
 import { breakLines, fitCaps, textWidth } from "./fit"
 import { keyGrid } from "./keys"
 import { gameById, homeOf } from "./lists"
@@ -185,14 +185,11 @@ function curtainView(asked: Pictures, state: State, model: Model, p: Plan, windo
   // any other curtain its column, with Korri's kicker as the heading under the mark.
   const launch = spec.kind === "busy" && spec.game !== undefined
   const heading = headingLines(spec, p).join("\n")
-  const logoBoxH = Math.round(Math.max(56, Math.min(220 * p.kt, p.height * 0.2)))
+  const logoBoxH = launchLogoBox(p)
   const mark = spec.game !== undefined
     ? marqueeOf(asked, spec.game, { width: launch ? Math.min(p.width * 0.6, p.width - 2 * p.padX) : p.curtainW, logoH: logoBoxH, title: p.title, fact: p.fact, mark: true, badge: false }, model.publishedAt, [])
     : undefined
-  // A launch's title: the most its logo or its caps may take (the logo's box and the gap under
-  // it, or the caps' room), whichever it shows now, so the fit holds when the logo arrives.
-  const titleH = Math.max(logoBoxH, p.title) + p.body * 0.5
-  const fit = launch ? launchFit(p, titleH, spec.steps !== undefined, windowH) : FULL_LAUNCH
+  const fit = launch ? launchFit(p, launchTitleRoom(p), spec.steps !== undefined, windowH) : FULL_LAUNCH
   const layout = curtainLayout(spec, p, launch ? fit : undefined)
   const line = Math.max(0, Math.min(state.curtain.line, Math.max(0, layout.lines.length - layout.room)))
   const steps = spec.steps

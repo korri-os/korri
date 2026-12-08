@@ -344,7 +344,7 @@ export function curtainLayout(spec: CurtainSpec, plan: Plan, fitted?: LaunchFit)
   const launch = spec.kind === "busy" && spec.game !== undefined
   const count = spec.buttons.length
   const drawn = count === 0 ? 0 : stack ? count * plan.button * (spec.buttons.some(button => button.note !== undefined) ? 3.3 : 2.7) : plan.button * 2.7
-  const fit = launch ? fitted ?? launchFit(plan, plan.kicker * 2, spec.steps !== undefined) : FULL_LAUNCH
+  const fit = launch ? fitted ?? launchFit(plan, launchTitleRoom(plan), spec.steps !== undefined) : FULL_LAUNCH
   const buttons = launch ? Math.max(drawn * fit.girth / 2.3, launchActions(plan, fit.girth)) : drawn
   // The column as VelvetCurtain stands it: each part, and the gap between parts. The kicker
   // may take two lines, a problem its mark, and words that do not all fit the two lines
@@ -393,6 +393,15 @@ export interface LaunchFit {
 }
 
 export const FULL_LAUNCH: LaunchFit = { gap: CURTAIN_GAP_SOLID, lined: true, girth: 2.3 }
+
+/** The box a launch's logo stands in (src/view.ts asks the mark for it). */
+export const launchLogoBox = (plan: Plan): number => Math.round(Math.max(56, Math.min(220 * plan.kt, plan.height * 0.2)))
+
+/**
+ * The most a launch's title takes: its logo's box and the gap under it, or its caps' room,
+ * whichever it shows now, so the fit holds when the logo arrives.
+ */
+export const launchTitleRoom = (plan: Plan): number => Math.max(launchLogoBox(plan), plan.title) + plan.body * 0.5
 
 /** The room a launch keeps for its actions at `girth` (VelvetCurtain holds the same). */
 export const launchActions = (plan: Plan, girth: number): number =>
