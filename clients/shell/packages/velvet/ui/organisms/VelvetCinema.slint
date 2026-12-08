@@ -49,14 +49,14 @@ export component VelvetCinema inherits Rectangle {
     property <int> rows: root.stack ? Math.max(1, root.buttons.length) : 1;
     property <length> room: (narrow ? self.height - root.top * u - Tokens.screen.pad-y * u * 0.3 : self.height - root.top-line - Tokens.screen.pad-y * u * 0.3);
     property <float> girth: root.rows * button * 2.8 - button * 0.5 <= root.room ? 2.3 : Math.max(1.4, ((root.room + button * 0.3) / root.rows - button * 0.3) / button);
-    // Wide, the mark stands between the cluster's line and the buttons, never over either: a
-    // Stage too short for its title at the type floor gives the title up first (the row's tile
-    // and the facts still name the game); the buttons stay.
+    // Wide, the mark stands between the top pad and the buttons (beside the cluster, at the
+    // left), never over the window's edge: a Stage too short for its title at the type floor
+    // gives the title up first (the row's tile and the facts still name the game); the buttons stay.
     mark-box := VelvetMarquee {
         x: root.box-x;
-        y: root.narrow ? root.top * root.u : root.top-line;
+        y: root.narrow ? root.top * root.u : Tokens.screen.pad-y * root.u * 0.5;
         width: root.box-w;
-        height: root.narrow ? Math.max(0px, root.height - root.top * root.u) : Math.max(0px, root.buttons-y - root.gap - root.top-line);
+        height: root.narrow ? Math.max(0px, root.height - root.top * root.u) : Math.max(0px, root.buttons-y - root.gap - Tokens.screen.pad-y * root.u * 0.5);
         visible: root.narrow || self.block <= self.height;
         mq: root.mark;
         foot: !root.narrow;

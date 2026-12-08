@@ -444,8 +444,7 @@ export function cinemaOf(p: Plan, height: number): Cinema {
   const factLines = p.narrow ? 3 : Math.max(1, Math.min(3, Math.floor((S - p.padY - foot - gap * 0.5) / line)))
   // The logo stands over the buttons, under the cluster's line: on a short Stage it yields first.
   const base = p.narrow ? Math.round(Math.max(48, S * 0.12) * 1.25) : Math.round(Math.max(70, S * 0.24) * 1.25)
-  // Wide, it stands under the cluster's line (ui/organisms/VelvetCinema.slint, `top-line`).
-  const logoH = p.narrow ? base : Math.max(24, Math.min(base, Math.round(foot - p.button * 2.3 - gap - (p.padY * 0.7 + p.small * 2.6))))
+  const logoH = p.narrow ? base : Math.max(24, Math.min(base, Math.round(foot - p.button * 2.3 - gap - p.padY * 0.5)))
   return {
     height: S,
     logoH,
