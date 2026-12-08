@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # dev-loop-bench: per layer, the trivial edit, the loop command, the probe
 # that proves the edit is live on the device, and the revert.
-# Sourced by bench.sh; uses $tree, $host, $port, $t0_mono, $t0_wall.
+# Sourced by bench.sh; uses $tree, $host, $port, $t0_wall.
 
 prepare_tree() {
   if [[ ! -e "$tree/.git" ]]; then
@@ -22,10 +22,11 @@ edit_line() {
 
 # Wait on the device until the bash condition $1 holds (deadline $2 s).
 wait_on_device() {
-  on_device bash -s -- "$1" "${2:-600}" "$t0_mono" "$t0_wall" "${marker:-}" <<'DEVICE'
+  on_device bash -s -- "$1" "${2:-600}" "$t0_wall" "${marker:-}" <<'DEVICE'
 set -uo pipefail
-condition=$1 deadline=$(( $(date +%s) + $2 )) t0_mono=$3 t0_wall=$4 marker=$5
-started_after() { (( $(systemctl show -P ActiveEnterTimestampMonotonic "$1") > t0_mono )) && [[ $(systemctl is-active "$1") == active ]]; }
+condition=$1 deadline=$(( $(date +%s) + $2 )) t0_wall=$3 marker=$4
+# Wall clock: the monotonic clock stops while the device sleeps, /proc/uptime does not.
+started_after() { local at; at=$(systemctl show -P ActiveEnterTimestamp --timestamp=unix "$1"); (( ${at#@} >= t0_wall )) && [[ $(systemctl is-active "$1") == active ]]; }
 exe_has() { grep -qaF "$marker" "/proc/$(systemctl show -P MainPID "$1")/exe" 2>/dev/null; }
 until eval "$condition"; do
   (( $(date +%s) < deadline )) || { echo "probe timed out: $condition" >&2; exit 1; }

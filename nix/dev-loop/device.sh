@@ -49,9 +49,10 @@ device_close() {
   rm -rf "$control_dir"
 }
 
-# Device monotonic clock (microseconds) and wall clock at the start of a run.
+# Device wall clock at the start of a run, one second early so a service
+# that starts in the same second still counts.
 device_mark_start() {
-  read -r t0_mono t0_wall < <(on_device "awk '{ printf \"%d \", \$1 * 1000000 }' /proc/uptime; date +%s")
+  t0_wall=$(($(on_device "date +%s") - 1))
 }
 
 # The other development state on the device, kept on THOR_ROOT so a reboot
