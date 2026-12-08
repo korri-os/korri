@@ -454,7 +454,7 @@ mod tests {
     #[test]
     fn the_seat_count_read_creates_device_yaml_with_the_initial_modifiers() {
         const CHILD: &str = "KORRI_INITIAL_MODIFIERS_TEST_ROOT";
-        const GAMESCOPE: &str = r#"{"@korri:gamescope/gamescope":{"enabled":true}}"#;
+        const GAMESCOPE: &str = r#"{"@korri:gamescope":{"enabled":true}}"#;
         if let Some(root) = std::env::var_os(CHILD) {
             read_player_count(Path::new(&root)).unwrap();
             return;
@@ -479,7 +479,7 @@ mod tests {
         let state = super::super::snapshot::ConfigSnapshotCoordinator::new(root.path()).reload();
         let host = state.snapshot.host.as_ref();
         assert_eq!(
-            host.and_then(|host| host.place.modifiers.get("@korri:gamescope/gamescope"))
+            host.and_then(|host| host.place.modifiers.get("@korri:gamescope/default"))
                 .and_then(|record| record.enabled),
             Some(true),
             "{}",

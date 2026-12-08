@@ -40,6 +40,19 @@ value into `device.yaml` and migrates nothing. korrid's check that a
 composed argv ends with the wrapped game catches a modifier that drops the
 wrap by accident, not a modifier that bypasses it on purpose.
 
+**Owner decision, 2026-12-08: the switch is a modifier.** The
+`bubblewrap: {enabled}` field is gone, with no fallback read. The switch is
+the `enabled` of the `@korri:sandbox` modifier record (contribution
+`@korri:sandbox/default`, ADR 0045), at the same places and scopes, with the
+same most-specific-wins rule and the same default: with no record, korrid
+wraps every runner but Steam's (`launcher/bubblewrap.rs` `wraps`). Like any
+enabled modifier, `enabled: true` refuses the launch when the
+`@korri:sandbox` plugin is not installed; `enabled: false` and no record need
+no plugin. A one-off launch override can set it, as it can any modifier.
+`services/korrid/deploy/migrate-modifier-ids.py` moves persisted records. The
+plugin declares the modifier and returns the plan unchanged; korrid still
+performs the wrap, before any modifier composes, so Gamescope stays outside.
+
 ## Considered Options
 
 - **Only launches that declare a bind or overlay.** Smaller risk at first, but
@@ -111,8 +124,10 @@ change behaviour (a static read of their `plugin.ts`, not a full audit):
 save and game folders, and `actraiser`, `nocturne`, `melee-pc`, `skate-3`,
 `vegas-dream` and `wiicompiled` set neither XDG folders nor `cwd`, so the
 sandbox's XDG defaults would move the place where they look for their saves.
-`kameo-repowered` has the same shape but is not installed there. `bubblewrap: {enabled: false}` still turns the
-sandbox off with bubblewrap, and Steam stays exempt.
+`kameo-repowered` has the same shape but is not installed there. The
+`@korri:sandbox` modifier's `enabled: false` (until 2026-12-08
+`bubblewrap: {enabled: false}`, see "the switch is a modifier" above) still
+turns the sandbox off with bubblewrap, and Steam stays exempt.
 
 The binds are bubblewrap's own. bubblewrap 0.12.0 opened every folder above a
 bind's target for reading, and the game user may only pass through

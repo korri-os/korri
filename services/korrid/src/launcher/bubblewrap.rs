@@ -84,6 +84,10 @@ const REASON_BYTES: usize = 4096;
 const REFUSAL_CHARS: usize = 1024;
 const STOP_STATUS: i32 = 128 + libc::SIGTERM;
 
+/// The modifier whose `enabled` is the person's switch for bubblewrap
+/// (owner decision 2026-12-08; before, a `bubblewrap` key at each place).
+pub const SANDBOX: &str = "@korri:sandbox/default";
+
 /// Whether this launch runs under bubblewrap. This is the one place that
 /// decides it. `runner_id` is the launch's runner; a host.toml game has none.
 /// `setting` is the person's resolved launch setting, when a place sets one.

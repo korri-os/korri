@@ -357,7 +357,7 @@ pub(crate) fn initial_document(
     }
     serde_yaml::to_string(&BTreeMap::from([(
         "host",
-        BTreeMap::from([("modifiers", &modifiers)]),
+        BTreeMap::from([("modifiers", modifiers.authored())]),
     )]))
     .map_err(|error| error.to_string())
 }
@@ -510,19 +510,27 @@ fn root_string(root: &Path) -> String {
 mod initial_document_tests {
     use super::*;
 
-    const GAMESCOPE: &str = r#"{"@korri:gamescope/gamescope":{"enabled":true}}"#;
+    const GAMESCOPE: &str = r#"{"@korri:gamescope":{"enabled":true}}"#;
 
     #[test]
     fn device_yaml_carries_the_product_modifier_records() {
+        // Either spelling of the default contribution is written bare.
+        for records in [
+            GAMESCOPE,
+            r#"{"@korri:gamescope/default":{"enabled":true}}"#,
+        ] {
+            let yaml = initial_document(DEVICE_FILE_NAME, Some(records)).unwrap();
+            let value: serde_yaml::Value = serde_yaml::from_str(&yaml).unwrap();
+            assert_eq!(
+                value["host"]["modifiers"]["@korri:gamescope"]["enabled"],
+                serde_yaml::Value::Bool(true)
+            );
+        }
         let yaml = initial_document(DEVICE_FILE_NAME, Some(GAMESCOPE)).unwrap();
         let value: serde_yaml::Value = serde_yaml::from_str(&yaml).unwrap();
-        assert_eq!(
-            value["host"]["modifiers"]["@korri:gamescope/gamescope"]["enabled"],
-            serde_yaml::Value::Bool(true)
-        );
         let decoded: super::super::modifiers::ModifierConfigs =
             serde_yaml::from_value(value["host"]["modifiers"].clone()).unwrap();
-        assert_eq!(decoded.len(), 1);
+        assert!(decoded["@korri:gamescope/default"].enabled == Some(true));
         super::super::decode_config_documents(&yaml, "{}").unwrap();
     }
 

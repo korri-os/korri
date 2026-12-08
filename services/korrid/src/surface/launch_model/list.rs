@@ -583,9 +583,13 @@ fn runs_with_group(builder: &mut Builder, context: &Context) -> SurfaceSettingGr
     for modifier in array(context.snapshot, "modifiers") {
         let id = str_of(modifier, "id").unwrap_or("");
         let path = json!({ "_tag": "ModifierEnabled", "payload": { "id": id } });
+        // With no record, a modifier is off, but korrid wraps every launch
+        // but Steam's in bubblewrap (ADR 0015).
+        let unset = id == crate::launcher::bubblewrap::SANDBOX
+            && crate::launcher::bubblewrap::wraps(context.selected_id(), None);
         let stored = match resolved_value(context.resolved(&path)) {
             Value::Bool(on) => json!(on),
-            _ => json!(false),
+            _ => json!(unset),
         };
         items.push(builder.fixed_choice(
             launch_id::row(&format!("modifier:{id}:enabled")),
@@ -866,4 +870,47 @@ pub(crate) fn launch_list(input: &ListInput) -> LaunchList {
     keep_row(&mut builder, context.as_ref());
     builder.list.groups = groups;
     builder.list
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// With no record, the sandbox row shows what korrid does: on, but off
+    /// for a Steam runner (ADR 0015). A record wins.
+    #[test]
+    fn the_sandbox_row_shows_korrids_default_when_no_place_sets_it() {
+        let sandbox = |runner: &str, resolved: Value| {
+            let snapshot = json!({
+                "runners": [{"id": runner, "title": "Runner", "selected": true, "choosable": true}],
+                "modifiers": [{"id": crate::launcher::bubblewrap::SANDBOX, "title": "Sandbox"}],
+                "resolved": resolved,
+            });
+            let input = ListInput {
+                snapshot: Some(&snapshot),
+                game_id: "game",
+                holder: None,
+                reachable: true,
+                viewer: None,
+                changes: &[],
+                keep: None,
+                can_choose_runner: false,
+            };
+            let list = launch_list(&input);
+            let row = list.groups.iter().flat_map(|group| &group.items);
+            row.into_iter()
+                .find(|item| item.label == "Sandbox")
+                .and_then(|item| item.value.clone())
+        };
+        assert_eq!(sandbox("@korri:mgba/mgba", json!({})), Some("On".into()));
+        assert_eq!(
+            sandbox("@korri:steam/engine", json!({})),
+            Some("Off".into())
+        );
+        let off = json!({"values": {"modifiers.@korri:sandbox/default.enabled": {
+            "value": false,
+            "path": {"_tag": "Editable", "payload": {"_tag": "ModifierEnabled", "payload": {"id": crate::launcher::bubblewrap::SANDBOX}}},
+        }}});
+        assert_eq!(sandbox("@korri:mgba/mgba", off), Some("Off".into()));
+    }
 }

@@ -64,3 +64,17 @@ refuses that plugin. Steam's entry is first-party in any namespace (ADR 0083).
 Because every derived id equals the string that plugins authored before, no
 persisted record changes: device.yaml `modifiers` and `families`, the
 acquisition queue and the artifact cache keep their keys.
+
+## Amendment, 2026-12-08: the `default` key
+
+**Owner decision, 2026-12-08:** a plugin's main contribution is keyed
+`default`, and config may name it by the bare plugin id:
+`'@korri:gamescope'` is `'@korri:gamescope/default'`. Gamescope's modifier
+becomes `@korri:gamescope/default` and Unreal's `@korri:unreal/default`. This
+one change of derived id moves persisted keys, so
+`services/korrid/deploy/migrate-modifier-ids.py` rewrites them once. The
+bare form applies to every config key and value that names a contribution by
+full id: modifier keys, runner scope keys (`runners.<id>`), service keys and
+the `runner:` choice. korrid reads both spellings into the full id, refuses a
+map that holds both, and writes the bare one (`config/contribution.rs`). The
+wire and plugin input keep the full id.

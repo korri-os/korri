@@ -30,11 +30,9 @@ pub struct PlaceValues {
     pub modifiers: ModifierConfigs,
     #[serde(
         default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "super::optional_non_null"
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "super::contribution::full_keys"
     )]
-    pub bubblewrap: Option<super::modifiers::BubblewrapConfig>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub services: super::modifiers::ServiceConfigs,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, Option<String>>,
@@ -56,12 +54,16 @@ pub struct PlaceBody {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "super::optional_non_null"
+        deserialize_with = "super::contribution::full_runner"
     )]
     pub runner: Option<NonEmptyString>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub families: RunnerConfigs,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "super::contribution::full_keys"
+    )]
     pub runners: RunnerConfigs,
 }
 impl Deref for PlaceBody {
@@ -93,7 +95,6 @@ pub(crate) fn validate_document_shape(yaml: &str) -> Result<(), String> {
             "cpu",
             "gpu",
             "modifiers",
-            "bubblewrap",
             "services",
             "env",
             "args",
