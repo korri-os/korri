@@ -4,6 +4,7 @@
 #
 # Usage: dev-loop unit <name>[.service] [--system thor] [--host HOST]
 #          [--port PORT] [--revert] [--dry-run]
+#        dev-loop unit --revert-all [--host HOST] [--port PORT]
 #
 # Evaluates nixosConfigurations.<system>.config.systemd.units."<name>.service".text
 # here (evaluation only; nothing is built), compares it with the unit the
@@ -27,6 +28,7 @@ while (($#)); do
     --host) host="${2:?}"; shift 2 ;;
     --port) port="${2:?}"; shift 2 ;;
     --revert) mode=revert; shift ;;
+    --revert-all) mode=revert-all; unit=all; shift ;;
     --dry-run) mode=dry-run; shift ;;
     -h | --help) sed -n '5,6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "dev-loop unit: unknown argument: $1" >&2; exit 2 ;;
@@ -40,13 +42,31 @@ here=$(dirname "${BASH_SOURCE[0]}")
 source "$here/remote.sh"
 remote_open "$host" "$port" simon@aka
 dropin_dir=/run/systemd/system/$unit.service.d
-dropin=$dropin_dir/dev.conf
+# Its own file: dev.conf belongs to the service route (service.sh).
+dropin=$dropin_dir/dev-unit.conf
 
 restart_and_check() {
   on_device "set -euo pipefail; systemctl daemon-reload; systemctl restart $unit.service
     for _ in \$(seq 1 40); do [[ \$(systemctl is-active $unit.service) == active ]] && break; sleep 0.1; done
     systemctl is-active $unit.service"
 }
+
+if [[ "$mode" == revert-all ]]; then
+  step "revert every dev-loop unit"
+  # shellcheck disable=SC2016 # expands on the device
+  on_device 'set -euo pipefail
+    units=()
+    for f in /run/systemd/system/*.service.d/dev-unit.conf; do
+      [[ -e $f ]] || continue
+      rm -f "$f"; d=${f%/*}; rmdir "$d" 2>/dev/null || true
+      u=${d##*/}; units+=("${u%.d}")
+    done
+    ((${#units[@]})) || { echo "no dev-loop unit override"; exit 0; }
+    systemctl daemon-reload
+    for u in "${units[@]}"; do systemctl restart "$u"; echo "$u $(systemctl is-active "$u")"; done'
+  report_times
+  exit 0
+fi
 
 if [[ "$mode" == revert ]]; then
   step "revert $unit"
@@ -81,7 +101,7 @@ dropin_text=$(OLD_UNIT="$old" NEW_UNIT="$new" awk '
   BEGIN {
     parse(ENVIRON["OLD_UNIT"], o); parse(ENVIRON["NEW_UNIT"], w)
     print "# dev-loop unit (ADR 0111): this tree'"'"'s unit, not the installed system."
-    print "# /run is cleared on reboot; `dev-loop unit --revert` removes it now."
+    print "# /run is cleared on reboot; `dev-loop unit NAME --revert` or `dev-loop revert` removes it now."
     for (k in o) {
       split(k, p, SUBSEP)
       if (p[1] == "[Unit]" && w[k] != o[k] && p[2] ~ /^(After|Before|Requires|Wants|BindsTo|PartOf|Requisite|Conflicts|Upholds)$/) {

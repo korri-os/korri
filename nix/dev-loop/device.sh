@@ -122,7 +122,7 @@ bundle=$(readlink -f /nix/var/nix/gcroots/korri-bundle/active)
 [[ $bundle == "$(cat "$dir/bundle")" ]] || bad "bundle $bundle != $(cat "$dir/bundle")"
 closure=$(nix-store -qR "$system" "$bundle")
 for unit in korrid korri-shell korri-limits korri-inputd; do
-  [[ -e /run/systemd/system/$unit.service.d/dev.conf ]] && bad "$unit has a dev drop-in"
+  compgen -G "/run/systemd/system/$unit.service.d/dev*.conf" >/dev/null && bad "$unit has a dev drop-in"
   pid=$(systemctl show -P MainPID "$unit")
   [[ $pid != 0 ]] || { bad "$unit is not running"; continue; }
   exe=$(readlink "/proc/$pid/exe")
@@ -134,7 +134,8 @@ packages=$(tr '\0' '\n' <"/proc/$(systemctl show -P MainPID korri-shell)/cmdline
 top=$(sed -n 's|^\(/nix/store/[^/]*\).*|\1|p' <<<"$packages")
 if [[ -z $top ]] || ! grep -qxF "$top" <<<"$closure"; then bad "korri-shell packages $packages, not from the image"; fi
 echo "korri-shell packages $packages"
-[[ -d /run/korrid-dev || -d /run/korri-shell-dev ]] && bad "a /run dev directory remains"
+[[ -d /run/korrid-dev || -d /run/korri-shell-dev || -d /run/korri-dev ]] && bad "a /run dev directory remains"
+compgen -G "/run/systemd/system/*.service.d/dev*.conf" >/dev/null && bad "a dev drop-in remains: $(ls /run/systemd/system/*.service.d/dev*.conf)"
 ((fail == 0)) && echo "image check: pass" || { echo "image check: FAIL"; exit 1; }
 DEVICE
 }

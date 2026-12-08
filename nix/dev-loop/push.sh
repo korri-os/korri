@@ -36,7 +36,8 @@ case "$command" in
     bash "$KORRI_ROOT/clients/shell/dev-device.sh" --revert "$@"
     bash "$KORRI_ROOT/services/korrid/dev-device.sh" --revert "$@"
     for s in limitsd inputd; do bash "$here/service.sh" "$s" --revert "$@"; done
-    echo "units: remove /run/systemd/system/*.service.d/dev.conf of dev-loop unit with: dev-loop unit <name> --revert"
+    # Every unit the unit route changed carries dev-unit.conf.
+    bash "$here/unit.sh" --revert-all "$@"
     ;;
   '' | -h | --help) sed -n '5,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' ;;
   *) echo "dev-loop: unknown command: $command" >&2; exit 2 ;;
