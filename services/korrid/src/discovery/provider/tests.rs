@@ -50,12 +50,27 @@ fn real_steam_callback_ports_legacy_manifest_rules_without_io() {
 #[test]
 fn declaration_admits_only_the_closed_first_party_provider_and_requires_handler() {
     crate::plugin::load_plugin_source("@korri", PLUGIN).unwrap();
-    assert!(crate::plugin::load_plugin_source("@thirdparty", PLUGIN).is_err());
+    // ADR 0083 and ADR 0045: Steam's discovery is first-party in any
+    // namespace, under the id derived from its own plugin id.
+    let other = crate::plugin::load_plugin_source("@thirdparty", PLUGIN).unwrap();
+    let registry =
+        crate::plugin::PluginRegistry::new(vec![other], vec!["@thirdparty:steam".into()]).unwrap();
+    let ids: Vec<_> = registry
+        .discovery_providers()
+        .map(|p| p.id.as_str())
+        .collect();
+    assert_eq!(ids, ["@thirdparty:steam/installed-apps"]);
     assert!(crate::plugin::load_plugin_source(
         "@korri",
-        &PLUGIN.replace("@korri:steam/installed-apps", "@korri:steam/other")
+        &PLUGIN.replace("key: \"installed-apps\"", "key: \"other\"")
     )
     .is_err());
+    let authored = PLUGIN.replace(
+        "key: \"installed-apps\"",
+        "key: \"installed-apps\", id: \"@korri:steam/installed-apps\"",
+    );
+    let error = crate::plugin::load_plugin_source("@korri", &authored).unwrap_err();
+    assert!(error.to_string().contains("id is derived"), "{error}");
     assert!(crate::plugin::load_plugin_source(
         "@korri",
         &PLUGIN.replace("\"discovery.discover\": discoverInstalledApps,", "")
@@ -69,7 +84,27 @@ fn declaration_admits_only_the_closed_first_party_provider_and_requires_handler(
         )
     )
     .is_err());
-    assert!(crate::plugin::load_plugin_source("@korri", &PLUGIN.replace("{ id: \"@korri:steam/installed-apps\", title: \"Steam installed apps\" },", "{ id: \"@korri:steam/installed-apps\", title: \"Steam installed apps\" }, { id: \"@korri:steam/installed-apps\", title: \"duplicate\" },")).is_err());
+    assert!(crate::plugin::load_plugin_source("@korri", &PLUGIN.replace("{ key: \"installed-apps\", title: \"Steam installed apps\" },", "{ key: \"installed-apps\", title: \"Steam installed apps\" }, { key: \"installed-apps\", title: \"duplicate\" },")).is_err());
+}
+
+/// ADR 0045 and ADR 0054: android-app's discovery is first-party only under
+/// its derived id `@korri:android-app/installed-apps`. A copy under another
+/// namespace derives another id and is refused, so it does not load.
+#[test]
+fn android_discovery_is_first_party_only_as_korri_android_app() {
+    use crate::plugin_discovery::{validate, ReleaseDiscoveryProvider};
+    let entry = || {
+        vec![ReleaseDiscoveryProvider {
+            key: "installed-apps".into(),
+            title: "Installed Android games".into(),
+            id: String::new(),
+        }]
+    };
+    let mut korri = entry();
+    validate("@korri:android-app", &mut korri).unwrap();
+    assert_eq!(korri[0].id, crate::plugin_discovery::ANDROID_INSTALLED_APPS);
+    let error = validate("@dev:android-app", &mut entry()).unwrap_err();
+    assert!(error.contains("@dev:android-app/installed-apps"), "{error}");
 }
 
 #[test]

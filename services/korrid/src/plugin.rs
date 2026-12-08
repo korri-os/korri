@@ -155,7 +155,7 @@ pub struct DeclaredRelease {
     #[serde(default, deserialize_with = "deserialize_optional_non_null")]
     pub system: Option<String>,
     pub hashes: Vec<String>,
-    /// Full artifact ids, as `RunnerRecord.artifacts`. Omission means none.
+    /// Artifact ids, as `RunnerRecord.artifacts`: own bare keys resolve to full ids.
     #[serde(default)]
     pub artifacts: Vec<String>,
     #[serde(default, deserialize_with = "deserialize_optional_non_null")]
@@ -212,6 +212,8 @@ pub enum PairingTarget<'a> {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct FamilyRecord {
+    /// ADR 0045: derived; a family's id is its plugin's id.
+    #[serde(skip)]
     pub id: String,
     #[serde(default, deserialize_with = "deserialize_optional_non_null")]
     pub title: Option<String>,
@@ -220,6 +222,8 @@ pub struct FamilyRecord {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct ModifierRecord {
+    /// ADR 0045: derived as `<pluginId>/<key>`.
+    #[serde(skip)]
     pub id: String,
     /// Packaged hook file key, resolved from this modifier's manifest.files.
     #[serde(
@@ -249,7 +253,6 @@ pub struct ArtifactRecord {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct ArtifactDeclaration {
-    id: String,
     #[serde(default, deserialize_with = "deserialize_optional_non_null")]
     version: Option<String>,
     #[serde(default, deserialize_with = "deserialize_optional_non_null")]
@@ -373,6 +376,8 @@ pub struct RunnerLayout {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct TransportRecord {
+    /// ADR 0045: derived as `<pluginId>/<key>`.
+    #[serde(skip)]
     pub id: String,
 }
 
@@ -387,6 +392,8 @@ pub enum SessionControlOwnerKind {
 #[serde(deny_unknown_fields)]
 pub struct SessionControlOwner {
     pub kind: SessionControlOwnerKind,
+    /// The plugin authors its own runner's or transport's key; normalization
+    /// replaces it with the full id (ADR 0045).
     pub id: String,
 }
 
@@ -457,6 +464,8 @@ pub struct SessionControlRecord {
     pub plugin_id: String,
     #[serde(skip)]
     pub local_id: String,
+    /// ADR 0045: derived as `<pluginId>/<key>`.
+    #[serde(skip)]
     pub id: String,
     pub owner: SessionControlOwner,
     pub label: String,
@@ -1472,35 +1481,23 @@ fn normalize_plugin(
         }
     }
 
-    // A family record enters the registry under its global id, so naming a
-    // family is a claim on an id every other plugin also resolves. Only the
-    // publisher who owns the namespace may make that claim. Joining a family
-    // stays open: a runner still references any family id it likes.
-    let namespace_prefix = format!("{}:", declaration.namespace);
-    for (local_id, family) in &declaration.families {
-        if local_id.is_empty() {
-            return Err(PluginError::EmptyContributionId { kind: "family" });
+    // ADR 0045: a family's id is its plugin's id, so a plugin names at most
+    // one family, keyed by its own name. This keeps `@korri:retroarch` and
+    // makes the claim on a global family id the plugin's own id, which only
+    // its publisher can hold. Joining a family stays open: a runner still
+    // references any family id it likes.
+    for (local_id, family) in &mut declaration.families {
+        if *local_id != declaration.name {
+            return Err(invalid_contribution(
+                "family",
+                local_id,
+                "a family is keyed by its plugin's name",
+            ));
         }
-        if !is_provider_id(&family.id) {
-            return Err(PluginError::InvalidContribution {
-                kind: "family",
-                record_id: local_id.clone(),
-                reason: format!("family id {} must be scoped", family.id),
-            });
-        }
-        if !family.id.starts_with(&namespace_prefix) {
-            return Err(PluginError::InvalidContribution {
-                kind: "family",
-                record_id: local_id.clone(),
-                reason: format!(
-                    "family id {} is outside the publisher namespace {}",
-                    family.id, declaration.namespace
-                ),
-            });
-        }
+        family.id = id.clone();
     }
 
-    for (local_id, modifier) in &declaration.modifiers {
+    for (local_id, modifier) in &mut declaration.modifiers {
         if modifier
             .display_change
             .as_ref()
@@ -1512,17 +1509,10 @@ fn normalize_plugin(
                 "displayChange must name a package file key",
             ));
         }
-        let expected = plugin_record_id(&id, local_id);
-        if !is_provider_segment(local_id) || modifier.id != expected {
-            return Err(PluginError::InvalidContribution {
-                kind: "modifier",
-                record_id: local_id.clone(),
-                reason: format!(
-                    "modifier id {} must be {expected} with a valid local key",
-                    modifier.id
-                ),
-            });
+        if !is_provider_segment(local_id) {
+            return Err(invalid_contribution("modifier", local_id, "bad local key"));
         }
+        modifier.id = plugin_record_id(&id, local_id);
     }
 
     let mut artifacts = BTreeMap::new();
@@ -1530,8 +1520,8 @@ fn normalize_plugin(
     for (key, artifact) in std::mem::take(&mut declaration.artifacts) {
         let invalid = |reason| invalid_contribution("artifact", &key, reason);
         let derived = plugin_record_id(&id, &key);
-        if !is_provider_segment(&key) || artifact.id != derived {
-            return Err(invalid("artifact id must match its owner and local key"));
+        if !is_provider_segment(&key) {
+            return Err(invalid("invalid local key"));
         }
         if artifact
             .unpack
@@ -1621,6 +1611,10 @@ fn normalize_plugin(
             return Err(PluginError::EmptyContributionId { kind: "runner" });
         }
         runner.id = plugin_record_id(&id, local_id);
+        for artifact in &mut runner.artifacts {
+            *artifact = artifact_reference(&id, artifact)
+                .map_err(|reason| invalid_contribution("runner", local_id, reason))?;
+        }
         if let Some(steps) = &runner.steps {
             let mut keys = BTreeSet::new();
             if steps.len() > 8
@@ -1706,18 +1700,11 @@ fn normalize_plugin(
         }
     }
 
-    for (local_id, transport) in &declaration.transports {
+    for (local_id, transport) in &mut declaration.transports {
         if local_id.is_empty() {
             return Err(PluginError::EmptyContributionId { kind: "transport" });
         }
-        let expected_id = plugin_record_id(&id, local_id);
-        if transport.id != expected_id {
-            return Err(PluginError::InvalidContribution {
-                kind: "transport",
-                record_id: local_id.clone(),
-                reason: format!("record id {} must be {expected_id}", transport.id),
-            });
-        }
+        transport.id = plugin_record_id(&id, local_id);
     }
 
     let owned_runners: BTreeSet<String> = declaration
@@ -1738,13 +1725,18 @@ fn normalize_plugin(
                 kind: "session control",
             });
         }
-        if !is_plugin_record_id(&control.id, &id) {
-            return Err(PluginError::InvalidContribution {
-                kind: "session control",
-                record_id: local_id.clone(),
-                reason: format!("record id {} must belong to {id}", control.id),
-            });
+        // Own records by bare key, as `PluginLaunchInput.artifacts` keys a
+        // plugin's own artifacts: a control belongs only to its plugin's own
+        // runner or transport, so its owner is never a foreign full id.
+        if !is_provider_segment(local_id) || !is_provider_segment(&control.owner.id) {
+            return Err(invalid_contribution(
+                "session control",
+                local_id,
+                "key and owner id must be bare local keys",
+            ));
         }
+        control.id = plugin_record_id(&id, local_id);
+        control.owner.id = plugin_record_id(&id, &control.owner.id);
         let owns_context = match control.owner.kind {
             SessionControlOwnerKind::Runner => owned_runners.contains(&control.owner.id),
             SessionControlOwnerKind::Transport => owned_transports.contains(&control.owner.id),
@@ -1821,6 +1813,15 @@ fn normalize_plugin(
                     &key,
                     "release key must be a local playable-id segment",
                 ));
+            }
+            let resolve = |artifact: &mut String| {
+                *artifact = artifact_reference(&id, artifact)
+                    .map_err(|reason| invalid_contribution("game", &key, reason))?;
+                Ok::<_, PluginError>(())
+            };
+            release.artifacts.iter_mut().try_for_each(resolve)?;
+            if let Some(DeclaredReleaseFile::Artifact(file)) = &mut release.file {
+                resolve(&mut file.artifact)?;
             }
             if release.hashes.is_empty()
                 || release.hashes.iter().any(|hash| !is_declared_hash(hash))
@@ -1905,7 +1906,7 @@ fn normalize_plugin(
         );
     }
 
-    crate::plugin_discovery::validate(&id, &declaration.discovery)
+    crate::plugin_discovery::validate(&id, &mut declaration.discovery)
         .map_err(|reason| invalid_contribution("discovery", &id, &reason))?;
     // ADR 0054: every runner is validated, then a device keeps only the
     // runners for its own platform. Controls of a dropped runner go with it.
@@ -2255,18 +2256,17 @@ fn plugin_record_id(plugin_id: &str, local_id: &str) -> String {
     format!("{plugin_id}/{local_id}")
 }
 
-fn is_plugin_record_id(value: &str, plugin_id: &str) -> bool {
-    value
-        .strip_prefix(plugin_id)
-        .and_then(|suffix| suffix.strip_prefix('/'))
-        .is_some_and(|local_id| {
-            !local_id.is_empty()
-                && local_id.chars().all(|character| {
-                    character.is_ascii_lowercase()
-                        || character.is_ascii_digit()
-                        || matches!(character, '-' | '_' | '.')
-                })
-        })
+/// ADR 0045: a plugin names its own artifact by bare key, another plugin's by
+/// full id, as `PluginLaunchInput.artifacts` keys them. A full id that names
+/// the plugin itself is refused.
+fn artifact_reference(plugin_id: &str, reference: &str) -> Result<String, &'static str> {
+    if is_provider_segment(reference) {
+        return Ok(plugin_record_id(plugin_id, reference));
+    }
+    if reference.split_once('/').map(|(owner, _)| owner) == Some(plugin_id) {
+        return Err("names its own artifact by full id; use its bare key");
+    }
+    Ok(reference.to_owned())
 }
 
 fn is_provider_id(value: &str) -> bool {
@@ -2779,7 +2779,7 @@ mod acquisition_provider_tests {
     #[test]
     fn an_artifact_key_cannot_equal_a_provider_name() {
         let artifact = |key: &str| {
-            format!("export const artifacts = {{{key}: {{id: '@korri:pico8/{key}', version: 'v1', files: [{{url: 'https://example.com/a', sha256: 'sha256:{}'}}]}}}};", "a".repeat(64))
+            format!("export const artifacts = {{{key}: {{version: 'v1', files: [{{url: 'https://example.com/a', sha256: 'sha256:{}'}}]}}}};", "a".repeat(64))
         };
         let provider =
             "export const providers = {'@korri:pico8': {id: '@korri:pico8', title: 'PICO-8 BBS'}};";
@@ -2812,7 +2812,7 @@ mod artifact_tests {
 
     fn declaration() -> serde_json::Value {
         json!({"name":"runtime", "artifacts":{"rootfs":{
-            "id":"@test:runtime/rootfs", "version":"2026-10", "files":[{
+            "version":"2026-10", "files":[{
                 "url":"https://example.com/rootfs.tar", "sha256":format!("sha256:{}", "A".repeat(64)), "bytes":123
             }], "unpack":"unpack"
         }}})
@@ -2871,7 +2871,7 @@ mod artifact_tests {
     fn per_platform() -> serde_json::Value {
         let file = |name: &str, digit: &str| json!({"url":format!("https://example.com/{name}.tar"), "sha256":format!("sha256:{}", digit.repeat(64))});
         json!({"name":"runtime", "artifacts":{"rootfs":{
-            "id":"@test:runtime/rootfs", "unpack":"unpack", "platforms":{
+            "unpack":"unpack", "platforms":{
                 "aarch64-linux":{"version":"1-arm64", "files":[file("arm", "a")]},
                 "x86_64-linux":{"version":"1-x86_64", "files":[file("x86", "b")]}
             }
@@ -2975,7 +2975,7 @@ mod artifact_tests {
 
     #[test]
     fn a_runner_that_names_its_own_missing_artifact_is_a_broken_declaration() {
-        let runner = load_plugin_source("@test", "export const name='player'; export const runners={play:{command:'play', artifacts:['@test:player/rootfs']}};").unwrap();
+        let runner = load_plugin_source("@test", "export const name='player'; export const runners={play:{command:'play', artifacts:['rootfs']}};").unwrap();
         assert!(PluginRegistry::new(vec![runner], ["@test:player".into()]).is_err());
     }
 
@@ -3006,7 +3006,7 @@ mod artifact_tests {
         let hash = "a".repeat(64);
         let runtime = package(
             "runtime",
-            &format!("export const name='runtime'; export const artifacts={{rootfs:{{id:'@test:runtime/rootfs', version:'1', files:[{{url:'https://example.com/a', sha256:'sha256:{hash}'}}]}}}};"),
+            &format!("export const name='runtime'; export const artifacts={{rootfs:{{version:'1', files:[{{url:'https://example.com/a', sha256:'sha256:{hash}'}}]}}}};"),
             &[("config", "/nix/store/runtime/config")],
         );
         let other = package(
@@ -3037,7 +3037,7 @@ mod release_artifact_tests {
 
     fn content(release: serde_json::Value) -> serde_json::Value {
         json!({"name":"game", "artifacts":{"content":{
-            "id":"@test:game/content", "version":"1.0", "files":[{
+            "version":"1.0", "files":[{
                 "url":"https://example.com/game.zip", "sha256":format!("sha256:{}", "c".repeat(64))
             }]
         }}, "games":{"rocknroll":{"title":"Rock N Roll", "releases":{"v1": release}}}})
@@ -3060,8 +3060,8 @@ mod release_artifact_tests {
         assert!(release.artifacts.is_empty());
 
         let downloaded = decode(content(json!({
-            "hashes":[HASH], "artifacts":["@test:game/content"],
-            "file":{"artifact":"@test:game/content", "path":"Mega Man/data.pck"}
+            "hashes":[HASH], "artifacts":["content"],
+            "file":{"artifact":"content", "path":"Mega Man/data.pck"}
         })))
         .unwrap();
         let release = &downloaded.declared_games["@test:game/rocknroll"].releases["v1"];
@@ -3098,7 +3098,7 @@ mod release_artifact_tests {
         for release in [
             json!({"hashes":[HASH], "file":{"packageFile":"cartridges", "path":"cart.p8", "extra":1}}),
             json!({"hashes":[HASH], "file":{"packageFile":"cartridges"}}),
-            json!({"hashes":[HASH], "artifacts":["@test:game/content"], "file":file("cart.p8")}),
+            json!({"hashes":[HASH], "artifacts":["content"], "file":file("cart.p8")}),
         ] {
             assert!(decode(content(release)).is_err());
         }
@@ -3121,8 +3121,8 @@ mod release_artifact_tests {
 
     #[test]
     fn release_artifacts_and_artifact_files_reject_every_inconsistent_form() {
-        let listed = json!(["@test:game/content"]);
-        let file = |path: &str| json!({"artifact":"@test:game/content", "path":path});
+        let listed = json!(["content"]);
+        let file = |path: &str| json!({"artifact":"content", "path":path});
         let mut rejected = vec![
             // A string file never comes from an artifact.
             json!({"hashes":[HASH], "artifacts":listed, "file":"data.pck"}),
@@ -3131,10 +3131,10 @@ mod release_artifact_tests {
             // The file's artifact must be one the release lists.
             json!({"hashes":[HASH], "file":file("data.pck")}),
             json!({"hashes":[HASH], "artifacts":[], "file":file("data.pck")}),
-            json!({"hashes":[HASH], "artifacts":listed, "file":{"artifact":"@test:game/other", "path":"data.pck"}}),
+            json!({"hashes":[HASH], "artifacts":listed, "file":{"artifact":"other", "path":"data.pck"}}),
             // Strict records: unknown fields and explicit nulls fail.
-            json!({"hashes":[HASH], "artifacts":listed, "file":{"artifact":"@test:game/content", "path":"data.pck", "extra":1}}),
-            json!({"hashes":[HASH], "artifacts":listed, "file":{"artifact":"@test:game/content"}}),
+            json!({"hashes":[HASH], "artifacts":listed, "file":{"artifact":"content", "path":"data.pck", "extra":1}}),
+            json!({"hashes":[HASH], "artifacts":listed, "file":{"artifact":"content"}}),
             json!({"hashes":[HASH], "artifacts":null, "file":"data.pck"}),
             json!({"hashes":[HASH], "artifacts":listed, "file":null}),
             // Hashes stay required.
@@ -3167,7 +3167,7 @@ mod release_artifact_tests {
             decode(json!({"name":"game", "games":{"g":{"title":"G", "releases":{"v1":release}}}}))
                 .unwrap();
         let runtime = decode(json!({"name":"runtime", "artifacts":{"content":{
-            "id":"@test:runtime/content", "version":"1", "files":[{"url":"https://example.com/a", "sha256":format!("sha256:{}", "d".repeat(64))}]
+            "version":"1", "files":[{"url":"https://example.com/a", "sha256":format!("sha256:{}", "d".repeat(64))}]
         }}}))
         .unwrap();
         assert!(PluginRegistry::new(vec![game.clone()], ["@test:game".into()]).is_err());

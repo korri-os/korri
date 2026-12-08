@@ -34,7 +34,7 @@ let
   # cannot make its own (ADR 0015).
   modifierSource = pkgs.writeText "game-stop-modifier.ts" ''
     export const name = "game-stop-modifier"
-    export const modifiers = { main: { id: "@test:game-stop-modifier/main" } }
+    export const modifiers = { main: {} }
     export const handlers = {
       "launch.compose": input => ({
         ...input.plan, command: "${pkgs.bash}/bin/sh",

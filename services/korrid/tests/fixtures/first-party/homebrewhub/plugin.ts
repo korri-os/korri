@@ -15,7 +15,6 @@ export const description = "Curated Game Boy homebrew from Homebrew Hub, downloa
 // Measured 2026-10-20T05:55:56Z (README, live-probe.ts).
 export const artifacts = {
   "2048gb": {
-    id: "@korri:homebrewhub/2048gb",
     version: "3ea2376b15b3",
     title: "2048gb",
     files: [
@@ -39,8 +38,8 @@ export const games = {
       "3ea2376b15b3": {
         system: "gb",
         hashes: ["sha256:3ea2376b15b34bd26b10e6b31d2753bf8b086098dbdb5ee84d9c0f03d66d3d7f"],
-        artifacts: ["@korri:homebrewhub/2048gb"],
-        file: { artifact: "@korri:homebrewhub/2048gb", path: "2048.gb" },
+        artifacts: ["2048gb"],
+        file: { artifact: "2048gb", path: "2048.gb" },
       },
     },
   },

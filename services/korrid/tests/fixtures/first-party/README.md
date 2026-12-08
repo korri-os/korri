@@ -2,7 +2,9 @@
 
 Generated test data from <https://github.com/korri-os/plugins>. `REVISION` is
 the base Git commit. This snapshot anticipates the next `@korri` republish batch:
-runner and system records omit derived `id` fields (ADR 0045).
+runner, system, artifact, modifier and family records omit derived `id`
+fields, and discovery entries name themselves by `key` (ADR 0045 and its
+2026-12-08 amendment).
 `SHA256SUMS` records the anticipated producer bytes at
 `plugins/{fex,proton,steam,pico8,homebrewhub,retrobrews}/plugin.ts`. These are not production plugins.
 The publisher alone owns their source, native recipes, scripts and unit tests.
@@ -13,7 +15,7 @@ Refresh from an immutable producer commit on a build host:
 python3 services/korrid/tests/update-first-party-fixtures.py PUBLISHER_CHECKOUT FULL_COMMIT_SHA
 ```
 
-Commit the generated files together. The ADR 0045 cut is an explicit exception
+Commit the generated files together. The ADR 0045 cuts are an explicit exception
 to the generated-only rule until the next publisher batch replaces this
 snapshot. The updater reads `git show`, not working-tree files. `korrid-check` and the strict
 first-party typecheck verify their checksums. Typechecking copies the exact
