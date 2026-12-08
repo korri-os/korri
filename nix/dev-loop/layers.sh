@@ -13,7 +13,10 @@ prepare_tree() {
   # The fast path is `dev-loop watch`: one flake evaluation when it starts,
   # none per save. Build its command once, before the clock runs.
   if [[ "$path" == fast ]]; then
-    dl="$(nix build --no-link --print-out-paths "$tree#dev-loop" 2>/dev/null)/bin/dev-loop"
+    # dev-loop is an app, not a package: realise it with one run, then call it.
+    nix run "$tree#dev-loop" -- --help >/dev/null 2>&1
+    dl=$(nix eval --raw "$tree#apps.$(nix eval --raw --impure --expr builtins.currentSystem).dev-loop.program" 2>/dev/null)
+    [[ -x "$dl" ]] || { echo "dev-loop-bench: could not build dev-loop" >&2; exit 1; }
   fi
 }
 
