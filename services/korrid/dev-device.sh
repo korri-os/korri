@@ -101,7 +101,7 @@ case "$device_arch:$builder_arch" in
   aarch64:x86_64) cross=1 ;;
   aarch64:aarch64 | x86_64:x86_64) cross=0 ;;
   *)
-    echo "korrid-dev-device: a $device_arch device needs an x86_64 builder (aka) or, for aarch64, fuji or yari; got $builder_arch ($builder_ssh)" >&2
+    echo "korrid-dev-device: cannot build for the device ($device_arch) on $builder_ssh ($builder_arch); an x86_64 device needs --builder aka" >&2
     exit 2 ;;
 esac
 
