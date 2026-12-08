@@ -37,7 +37,9 @@ const SOURCE_FOLDER: &str = "plugin";
 pub const ENTRY: &str = "plugin.ts";
 const PROGRAMS_FILE: &str = "programs.json";
 const PROGRAMS_BYTES: u64 = 64 * 1024;
-const MAX_PLUGINS: usize = 32;
+/// The plugin host's limit (`plugin-host/src/dependencies.rs` MAX_PLUGINS).
+/// korrid does not link the plugin host, so the value is repeated here.
+const MAX_PLUGINS: usize = 128;
 // The same inventory rules as plugin-host/source-package.py.
 const SOURCE_SUFFIXES: [&str; 5] = [".ts", ".js", ".mjs", ".cjs", ".json"];
 const SOURCE_ENTRIES: usize = 512;
@@ -148,47 +150,48 @@ pub fn packages() -> Vec<EnabledPackage> {
 }
 
 fn packages_in(root: &Path, owner: u32) -> Vec<EnabledPackage> {
-    let Ok(entries) = fs::read_dir(root) else {
-        return Vec::new();
-    };
-    if let Err(error) = protected_directory(root, owner) {
-        eprintln!("korrid dev plugins: {}: {error}", root.display());
-        return Vec::new();
+    let (packages, left_out) = scan(root, owner);
+    for (name, error) in left_out {
+        eprintln!("korrid dev plugins: {name} left out: {error}");
     }
-    let mut names: Vec<String> = entries
-        .filter_map(Result::ok)
-        .filter_map(|entry| entry.file_name().into_string().ok())
-        .collect();
-    names.sort();
-    names
-        .into_iter()
-        .take(MAX_PLUGINS)
-        .filter_map(|name| match package(root, &name, owner) {
-            Ok(package) => Some(package),
-            Err(error) => {
-                eprintln!("korrid dev plugins: {name} left out: {error}");
-                None
-            }
-        })
-        .collect()
+    packages
 }
 
-fn package(root: &Path, name: &str, owner: u32) -> Result<EnabledPackage, String> {
-    let folder = root.join(name);
-    protected_directory(&folder, owner)?;
-    let source = folder.join(SOURCE_FOLDER);
-    protected_directory(&source, owner)?;
-    Ok(EnabledPackage {
-        id: format!("{NAMESPACE}:{name}"),
-        sources: sources(&source, owner)?,
-        package: source,
-        files: programs(&folder.join(PROGRAMS_FILE), owner)?,
-        entry: ENTRY.into(),
-        requires: Vec::new(),
-        hosts: Vec::new(),
-        credential_host: None,
-        credential_token_url: None,
-    })
+/// The loadable dev plugins, and each folder left out with its reason.
+fn scan(root: &Path, owner: u32) -> (Vec<EnabledPackage>, Vec<(String, String)>) {
+    let Ok(entries) = fs::read_dir(root) else {
+        return (Vec::new(), Vec::new());
+    };
+    if let Err(error) = protected_directory(root, owner) {
+        return (Vec::new(), vec![(root.display().to_string(), error)]);
+    }
+    let mut left_out = Vec::new();
+    let mut names = Vec::new();
+    for entry in entries {
+        match entry {
+            Ok(entry) => match entry.file_name().into_string() {
+                Ok(name) => names.push(name),
+                Err(name) => left_out.push((
+                    name.to_string_lossy().into_owned(),
+                    "folder names must be UTF-8".to_owned(),
+                )),
+            },
+            Err(error) => left_out.push((root.display().to_string(), error.to_string())),
+        }
+    }
+    names.sort();
+    let mut packages = Vec::new();
+    for (index, name) in names.into_iter().enumerate() {
+        if index >= MAX_PLUGINS {
+            left_out.push((name, format!("more than {MAX_PLUGINS} dev plugins")));
+            continue;
+        }
+        match package(root, &name, owner) {
+            Ok(package) => packages.push(package),
+            Err(error) => left_out.push((name, error)),
+        }
+    }
+    (packages, left_out)
 }
 
 /// The launch path's view of a dev plugin: `None` when `package` is not a
@@ -440,6 +443,43 @@ mod tests {
             .collect();
         assert_eq!(ids, ["@dev:good"]);
         assert!(packages_in(&root.path().join("missing"), owner).is_empty());
+    }
+
+    #[test]
+    fn folders_over_the_limit_are_left_out_by_name_with_a_reason() {
+        let (root, owner) = tree();
+        let names: Vec<String> = (0..MAX_PLUGINS + 2).map(|i| format!("p{i:03}")).collect();
+        for name in &names {
+            let source = SOURCE.replace("'game'", &format!("'{name}'"));
+            write_plugin(
+                root.path(),
+                name,
+                &source,
+                r#"{"play":{"nix":"/nix/store/abc-play"}}"#,
+            );
+        }
+        write_plugin(root.path(), "p000-broken", SOURCE, "not json");
+        // 131 folders in name order: p000, p000-broken, p001 … p129. The
+        // broken one takes one of the 128 places.
+        let (packages, left_out) = scan(root.path(), owner);
+        assert_eq!(MAX_PLUGINS, 128);
+        assert_eq!(packages.len(), 127);
+        assert_eq!(packages.last().unwrap().id, "@dev:p126");
+        let left_out: Vec<(&str, &str)> = left_out
+            .iter()
+            .map(|(name, reason)| (name.as_str(), reason.as_str()))
+            .collect();
+        assert_eq!(left_out.len(), 4, "{left_out:?}");
+        assert_eq!(left_out[0].0, "p000-broken");
+        assert!(left_out[0].1.contains("programs.json"), "{left_out:?}");
+        assert_eq!(
+            left_out[1..],
+            [
+                ("p127", "more than 128 dev plugins"),
+                ("p128", "more than 128 dev plugins"),
+                ("p129", "more than 128 dev plugins"),
+            ]
+        );
     }
 
     #[test]

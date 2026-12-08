@@ -191,7 +191,9 @@ Rules in korrid:
 - korrid reads the folder each time it builds its plugin registry, so an
   edit is live at the next launch. The launch path reads the same folder
   in place of an installed plugin's `manifest.json`, with the same checks. A broken dev plugin is left out with a
-  `korrid dev plugins:` log line. If dev plugins and installed plugins cannot
+  `korrid dev plugins:` log line. korrid loads at most 128 dev plugins, the
+  plugin host's limit, in folder-name order; it logs each further folder
+  with `left out: more than 128 dev plugins`. If dev plugins and installed plugins cannot
   load together, the installed plugins load alone.
 
 `/run/korrid-dev` is where `korrid-dev-device` puts its korrid, so a reboot or
