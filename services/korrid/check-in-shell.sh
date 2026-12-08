@@ -30,6 +30,7 @@ KORRI_SCRIPT_FIXTURES_IN_SHELL=1 bash "$CRATE/script-fixtures-setup.sh"
 "$CRATE/deploy/test-migrate-plugin-settings.py"
 "$CRATE/deploy/test-migrate-plugin-artwork.py"
 "$CRATE/deploy/test-migrate-measured-media.py"
+"$CRATE/deploy/test-migrate-modifier-ids.py"
 cargo test --manifest-path "$ROOT/contracts/settings/Cargo.toml"
 cargo test --manifest-path "$ROOT/contracts/viewer/Cargo.toml"
 # These tests hold a real sub-second budget: the save check's 700 ms peer

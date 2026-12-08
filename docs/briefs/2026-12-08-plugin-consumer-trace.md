@@ -37,6 +37,15 @@ Ranked by harm. Section 12 has the full list.
    `k/config/snapshot.rs:326-345`). An enabled modifier that no loaded plugin
    declares refuses the launch with `LaunchOptionNeedsSetup`
    (`k/launcher/linux_plugin.rs:336-347`, `k/plugin.rs:1009-1016`).
+   **Update, 2026-12-08:** this id did change. Gamescope's modifier is keyed
+   `default` (ADR 0045, "the `default` key"), so its id is
+   `@korri:gamescope/default`, and the image seed is now
+   `modifiers."@korri:gamescope".enabled: true`, the bare plugin id that
+   config reads as the `default` contribution. A device keeps working only
+   when korrid, the Gamescope plugin and its device.yaml move together:
+   `services/korrid/deploy/migrate-modifier-ids.py` rewrites the persisted
+   `@korri:gamescope/gamescope` keys. The new `@korri:sandbox` modifier is not
+   seeded as enabled, so a device without its plugin still launches.
 2. **Config load fails, or the library forks.** Provider release keys and
    provider links store the plugin id inside `catalog/library.yaml` and
    `device.yaml` (`@korri:steam/<appid>`). A key that is not `@ns:name/ref`
@@ -285,7 +294,8 @@ Two path rules carry extra risk:
 | `@korri:starter-pack` | starter pack | `k/surface/starter_pack.rs:18` |
 | `@korri:android-app`, `…/installed-apps`, `…/android-app` | Android discovery | `k/plugin_discovery.rs:30`, `:55-57`; `k/discovery/provider.rs:148-159` |
 | `@korri:retroarch` | session-control effect family | `k/plugin.rs:430-443` |
-| `@korri:gamescope/gamescope` | seeded modifier (Nix) | `nix/product/image-plugins.nix:36-40` |
+| `@korri:gamescope` (= `@korri:gamescope/default`; was `@korri:gamescope/gamescope` until 2026-12-08) | seeded modifier (Nix) | `nix/product/image-plugins.nix:36-40` |
+| `@korri:sandbox/default` | the bubblewrap switch (since 2026-12-08) | `k/launcher/bubblewrap.rs` `SANDBOX` |
 | short name `steam` in any namespace | Steam powers, runners, saves, bubblewrap default | `k/plugin_discovery.rs:13-17`, `k/steam_engine/mod.rs:44-150`, `k/launcher/bubblewrap.rs:91-99` |
 | short name `proton`, key `cachyos` | engine compat tool | `k/steam_engine/mod.rs:163-176` |
 
