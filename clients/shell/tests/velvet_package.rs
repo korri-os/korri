@@ -688,7 +688,8 @@ fn focus_stays_in_sight_through_every_scenario_at_every_size() {
 /// The clock stands beside the Menu pill and never under it: its box ends
 /// before the pill's focus ring (a quarter of the pill's size out from its
 /// edge), with the pill focused, at every size, on home and on the empty
-/// library.
+/// library. Where the line has no room for it the clock yields (a readout,
+/// src/cluster.ts); the pill, an action, is always drawn.
 #[test]
 fn the_clock_stands_clear_of_the_menu_pill() {
     let _cpu = sharing();
@@ -736,11 +737,22 @@ fn the_clock_stands_clear_of_the_menu_pill() {
             };
             let clocks = found(&clock);
             let pills = found("Menu");
-            let (Some(clock), Some(pill)) = (clocks.first(), pills.first()) else {
-                failures.push(format!("{at}: no clock ({clock:?}) or no Menu pill drawn"));
+            let Some(pill) = pills.first() else {
+                failures.push(format!("{at}: no Menu pill drawn"));
                 continue;
             };
-            let (c, p) = (clock.absolute_position(), pill.absolute_position());
+            if name == "home-menu-pill" && pill.accessible_item_selected() != Some(true) {
+                failures.push(format!("{at}: the Menu pill is not the focused one"));
+            }
+            let p = pill.absolute_position();
+            if p.x + pill.size().width > width as f32 {
+                failures.push(format!("{at}: the Menu pill leaves the window"));
+            }
+            let Some(clock) = clocks.first() else {
+                instance.hide().unwrap();
+                continue;
+            };
+            let c = clock.absolute_position();
             let ring = small * 0.24;
             if c.x + clock.size().width > p.x - ring {
                 failures.push(format!(
@@ -748,12 +760,6 @@ fn the_clock_stands_clear_of_the_menu_pill() {
                     c.x + clock.size().width,
                     p.x - ring
                 ));
-            }
-            if p.x + pill.size().width > width as f32 {
-                failures.push(format!("{at}: the Menu pill leaves the window"));
-            }
-            if name == "home-menu-pill" && pill.accessible_item_selected() != Some(true) {
-                failures.push(format!("{at}: the Menu pill is not the focused one"));
             }
             instance.hide().unwrap();
         }

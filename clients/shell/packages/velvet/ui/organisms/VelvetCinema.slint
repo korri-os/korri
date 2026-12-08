@@ -44,11 +44,15 @@ export component VelvetCinema inherits Rectangle {
     // line at its top: the name yields its room first, then the facts under them.
     property <length> top-line: Tokens.screen.pad-y * u * 0.7 + Tokens.screen.small * u * 2.6;
     property <length> buttons-y: narrow ? root.top * u + mark-box.block + gap : Math.max(root.top-line, Math.min(self.height * 0.78, root.foot * u) - buttons-row.block);
+    // Wide, the mark stands between the cluster's line and the buttons, never over either: a
+    // Stage too short for its title at the type floor gives the title up first (the row's tile
+    // and the facts still name the game); the buttons stay.
     mark-box := VelvetMarquee {
         x: root.box-x;
-        y: root.narrow ? root.top * root.u : 0;
+        y: root.narrow ? root.top * root.u : root.top-line;
         width: root.box-w;
-        height: root.narrow ? Math.max(0px, root.height - root.top * root.u) : Math.max(0px, root.buttons-y - root.gap);
+        height: root.narrow ? Math.max(0px, root.height - root.top * root.u) : Math.max(0px, root.buttons-y - root.gap - root.top-line);
+        visible: root.narrow || self.block <= self.height;
         mq: root.mark;
         foot: !root.narrow;
         prompt: true;
