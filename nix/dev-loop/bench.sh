@@ -102,6 +102,16 @@ for ((run = 0; counted < runs; run++)); do
   ok=pass
   ((rc == 0)) || ok=fail
   printf 'run %d (%s): %s s, %s, log %s\n' "$run" "$([[ $run == 0 ]] && echo warm-up || echo counted)" "$seconds" "$ok" "$log"
+  if ((rc != 0 && ${retried:-0} == 0)); then
+    # Another session can replace the same service between the deploy and
+    # the probe. Retry the run once and say so.
+    echo "run $run failed; retrying once (log kept as $log.failed)"
+    mv -f "$log" "$log.failed"
+    retried=1
+    run=$((run - 1))
+    continue
+  fi
+  retried=0
   if ((rc != 0)); then
     tail -n 30 "$log" >&2
     echo "dev-loop-bench: $layer run $run failed; stopping" >&2

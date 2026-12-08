@@ -20,10 +20,11 @@ edit_line() {
   sed -i "$3" "$file"
 }
 
-# Wait on the device until the bash condition $1 holds (deadline $2 s).
+# Wait on the device until the bash condition $1 holds (deadline $2 s,
+# default 90: every loop command already waits for its service).
 wait_on_device() {
   # ssh joins its arguments into one command line: quote them for the device.
-  on_device "bash -s -- $(printf '%q ' "$1" "${2:-600}" "$t0_wall" "${marker:-}")" <<'DEVICE'
+  on_device "bash -s -- $(printf '%q ' "$1" "${2:-90}" "$t0_wall" "${marker:-}")" <<'DEVICE'
 set -uo pipefail
 condition=$1 deadline=$(( $(date +%s) + $2 )) t0_wall=$3 marker=$4
 # Wall clock: the monotonic clock stops while the device sleeps, /proc/uptime does not.
