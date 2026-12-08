@@ -200,8 +200,17 @@ pub fn call_plugin_operation_bounded(
 
 /// Both source evaluation (including plugin-host) and direct JSON admission
 /// reject authored IDs before typed decoding can discard or accept them.
+/// ADR 0045: a plugin names its own records by key; korrid derives the id.
 pub(crate) fn reject_derived_ids(declaration: &serde_json::Value) -> Result<(), String> {
-    for (records, kind) in [("runners", "runner"), ("systems", "system")] {
+    for (records, kind) in [
+        ("runners", "runner"),
+        ("systems", "system"),
+        ("artifacts", "artifact"),
+        ("modifiers", "modifier"),
+        ("families", "family"),
+        ("transports", "transport"),
+        ("controls", "control"),
+    ] {
         if let Some(records) = declaration
             .get(records)
             .and_then(serde_json::Value::as_object)
@@ -214,6 +223,23 @@ pub(crate) fn reject_derived_ids(declaration: &serde_json::Value) -> Result<(), 
                     return Err(format!("{kind} {key}: id is derived; remove it"));
                 }
             }
+        }
+    }
+    // Discovery is a list; each entry names itself by its `key`.
+    for (index, entry) in declaration
+        .get("discovery")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        if entry
+            .as_object()
+            .is_some_and(|entry| entry.contains_key("id"))
+        {
+            return Err(format!(
+                "discovery {index}: id is derived; remove it and name the entry by key"
+            ));
         }
     }
     Ok(())

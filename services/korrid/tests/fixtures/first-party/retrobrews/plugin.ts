@@ -18,7 +18,6 @@ export const description =
 // Measured 2026-10-20T05:55:56Z, 05:58:00Z and 07:39:12Z (README, live-probe.ts).
 export const artifacts = {
   ambushed: {
-    id: "@korri:retrobrews/ambushed",
     version: "c4efb1e252e3",
     title: "Ambushed",
     files: [
@@ -30,7 +29,6 @@ export const artifacts = {
     ],
   },
   anguna: {
-    id: "@korri:retrobrews/anguna",
     version: "cd3b969d5ed6",
     title: "Anguna",
     files: [
@@ -57,8 +55,8 @@ export const games = {
       b9c6afa60056: {
         system: "nes",
         hashes: ["sha256:b9c6afa600568aa0144aed787acf778d6237187f89776b7d3548889700cd589a"],
-        artifacts: ["@korri:retrobrews/ambushed"],
-        file: { artifact: "@korri:retrobrews/ambushed", path: "ambushed.nes" },
+        artifacts: ["ambushed"],
+        file: { artifact: "ambushed", path: "ambushed.nes" },
       },
     },
   },
@@ -68,8 +66,8 @@ export const games = {
       cd3b969d5ed6: {
         system: "gba",
         hashes: ["sha256:cd3b969d5ed6b38b2039c11b894d6db2fc3fad209a7fd046bee241cc66069851"],
-        artifacts: ["@korri:retrobrews/anguna"],
-        file: { artifact: "@korri:retrobrews/anguna", path: "anguna.gba" },
+        artifacts: ["anguna"],
+        file: { artifact: "anguna", path: "anguna.gba" },
       },
     },
   },

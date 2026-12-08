@@ -61,19 +61,32 @@ fn disabled_plugins_reserve_runner_identities_without_enabling_them() {
     assert!(registry.owns_registered_system_id("gba"));
 }
 
-/// A stranger may join any family, but naming one is a claim on an id every
-/// other plugin resolves through. Only the owning publisher may make it.
+/// ADR 0045: a family's id is its plugin's id. A stranger may join any family,
+/// but can only name its own: the claim is the plugin's own id.
 #[test]
-fn only_the_owning_namespace_may_name_a_family() {
-    let declare = |family_id: &str| {
-        format!(
-            "export const name = 'ra'; \
-             export const families = {{ ra: {{ id: '{family_id}', title: 'Mine' }} }};"
-        )
+fn a_family_is_named_by_its_plugin() {
+    let declare = |name: &str, key: &str, record: &str| {
+        format!("export const name = '{name}'; export const families = {{ {key}: {record} }};")
     };
-    assert!(load_plugin_source("@korri", &declare("@korri:retroarch")).is_ok());
-    assert!(load_plugin_source("@alice", &declare("@korri:retroarch")).is_err());
-    assert!(load_plugin_source("@alice", &declare("@alice:retroarch")).is_ok());
+    let family_ids = |namespace: &str, source: &str| {
+        let plugin = load_plugin_source(namespace, source).unwrap();
+        let id = plugin.id().to_owned();
+        let registry = PluginRegistry::new(vec![plugin], vec![id]).unwrap();
+        registry.families().keys().cloned().collect::<Vec<_>>()
+    };
+    let retroarch = declare("retroarch", "retroarch", "{ title: 'RetroArch' }");
+    assert_eq!(family_ids("@korri", &retroarch), ["@korri:retroarch"]);
+    assert_eq!(family_ids("@dev", &retroarch), ["@dev:retroarch"]);
+    let other_key = declare("ra", "retroarch", "{ title: 'Mine' }");
+    assert!(load_plugin_source("@korri", &other_key).is_err());
+    let authored = declare("retroarch", "retroarch", "{ id: '@korri:retroarch' }");
+    let error = load_plugin_source("@korri", &authored)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("family retroarch: id is derived; remove it"),
+        "{error}"
+    );
 
     // Joining stays open: a stranger's runner still references @korri:retroarch.
     let joiner = "export const name = 'ppsspp'; \
@@ -208,6 +221,62 @@ fn two_cores_of_one_family_coexist() {
     }
 }
 
+/// ADR 0045: a control is named by its key and owned by its plugin's own
+/// runner, named by key; an authored id or a full owner id is refused.
+#[test]
+fn controls_are_named_by_key_and_owned_by_a_local_runner() {
+    let root = tempfile::tempdir().unwrap();
+    let load = |source: &str| {
+        let files = ["retroarch", "autoconfig", "mgba"];
+        PluginRegistry::from_installed(vec![install(root.path(), "@alice:mgba", source, &files)])
+    };
+    let registry = load(MGBA_PLUGIN).unwrap();
+    let control = &registry.session_controls()["@alice:mgba/open-menu"];
+    assert_eq!(control.owner.id, "@alice:mgba/mgba");
+    assert!(registry.session_controls().contains_key("@alice:mgba/quit"));
+    for (what, source) in [
+        (
+            "authored id",
+            MGBA_PLUGIN.replace("  quit: {\n", "  quit: {\n    id: \"@alice:mgba/quit\",\n"),
+        ),
+        (
+            "full owner id",
+            MGBA_PLUGIN.replacen("id: \"mgba\" }", "id: \"@alice:mgba/mgba\" }", 1),
+        ),
+        (
+            "transport id",
+            format!(
+                "{MGBA_PLUGIN}\nexport const transports = {{ t: {{ id: \"@alice:mgba/t\" }} }}"
+            ),
+        ),
+    ] {
+        assert_ne!(source, MGBA_PLUGIN, "{what}");
+        assert!(load(&source).is_err(), "{what}");
+    }
+}
+
+/// ADR 0045: a release names its own plugin's artifact by bare key; the
+/// plugin's own full id is refused.
+#[test]
+fn own_artifacts_are_referenced_by_bare_key() {
+    let source = |artifact: &str| {
+        format!(
+            "export const name = 'game'; \
+             export const artifacts = {{ content: {{ version: '1', files: [{{ url: 'https://example.com/a', sha256: 'sha256:{}' }}] }} }}; \
+             export const games = {{ g: {{ title: 'G', releases: {{ v1: {{ hashes: ['sha256:{}'], \
+             artifacts: ['{artifact}'], file: {{ artifact: '{artifact}', path: 'a' }} }} }} }} }};",
+            "d".repeat(64),
+            "e".repeat(64)
+        )
+    };
+    let plugin = load_plugin_source("@alice", &source("content")).unwrap();
+    let registry = PluginRegistry::new(vec![plugin], vec!["@alice:game".into()]).unwrap();
+    let release = &registry.declared_games()["@alice:game/g"].releases["v1"];
+    assert_eq!(release.artifacts, ["@alice:game/content"]);
+    let error = load_plugin_source("@alice", &source("@alice:game/content")).unwrap_err();
+    assert!(error.to_string().contains("use its bare key"), "{error}");
+}
+
 #[test]
 fn malformed_runner_shapes_fail_without_legacy_fields() {
     for source in [
@@ -215,5 +284,18 @@ fn malformed_runner_shapes_fail_without_legacy_fields() {
         MGBA_PLUGIN.replace("owner: { kind: \"runner\"", "owner: { kind: \"runtime\""),
     ] {
         assert!(load_plugin_source("@korri", &source).is_err());
+    }
+}
+
+#[test]
+fn modifier_declarations_cannot_author_their_id_or_add_runner_fields() {
+    for record in [
+        "{id:'@other:wrapper/main'}",
+        "{id:'@test:wrapper/main'}",
+        "{program:'program'}",
+    ] {
+        let source =
+            format!("export const name='wrapper'; export const modifiers={{main:{record}}};");
+        assert!(load_plugin_source("@test", &source).is_err());
     }
 }

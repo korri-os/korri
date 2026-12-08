@@ -44,7 +44,7 @@ fn android_runner_rules_are_strict() {
 #[test]
 fn controls_of_a_dropped_runner_are_dropped_with_it() {
     let json = r#"{"name":"m","runners":{"linux":{"command":"x","family":"@korri:retroarch"}},
-        "controls":{"menu":{"order":0,"id":"@test:m/menu","owner":{"kind":"runner","id":"@test:m/linux"},
+        "controls":{"menu":{"order":0,"owner":{"kind":"runner","id":"linux"},
         "label":"Menu","interaction":{"kind":"command"},"effect":"@korri:retroarch/open-menu"}}}"#;
     let android = decode_plugin_declaration_on("@test", json, "aarch64-android");
     let plugin = android.expect("a Linux-only plugin still loads on Android");

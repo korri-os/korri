@@ -1,10 +1,10 @@
 use super::*;
 use crate::plugin_test_fixtures::steam_source;
 
-/// ADR 0083 and ADR 0045: the Steam plugin, with full ids only, loads in
-/// any namespace.
+/// ADR 0083 and ADR 0045: the Steam plugin names its own records by key,
+/// references them by full id, and loads in any namespace.
 #[test]
-fn the_steam_plugin_loads_with_full_ids_in_any_namespace() {
+fn the_steam_plugin_loads_with_derived_ids_in_any_namespace() {
     for namespace in ["@korri", "@other"] {
         let plugin = load_plugin_source(namespace, &steam_source(namespace)).unwrap();
         let p = format!("{namespace}:steam");
@@ -12,6 +12,7 @@ fn the_steam_plugin_loads_with_full_ids_in_any_namespace() {
             plugin.artifacts["engine-package"].id,
             format!("{p}/engine-package")
         );
+        // The bare key `engine-package` resolves to the full id.
         assert_eq!(
             plugin.runners["engine"].artifacts,
             [format!("{p}/engine-package")]
@@ -24,40 +25,51 @@ fn the_steam_plugin_loads_with_full_ids_in_any_namespace() {
     }
 }
 
-/// One shape: a local discovery id, an artifact with no id, or another
-/// plugin's id is refused.
+/// An authored own id is refused, even when it equals the derived one.
 #[test]
-fn a_local_or_foreign_id_is_refused() {
+fn an_authored_own_id_is_refused() {
     let full = steam_source("@other");
     for (what, source) in [
         (
-            "local discovery id",
-            full.replace("\"@other:steam/installed-apps\"", "\"installed-apps\""),
-        ),
-        (
-            "artifact without id",
-            full.replace("    id: \"@other:steam/engine-package\",\n", ""),
-        ),
-        (
-            "foreign artifact id",
+            "authored discovery id",
             full.replace(
-                "id: \"@other:steam/engine-package\"",
-                "id: \"@korri:steam/engine-package\"",
+                "key: \"installed-apps\",",
+                "key: \"installed-apps\", id: \"@other:steam/installed-apps\",",
+            ),
+        ),
+        (
+            "authored artifact id",
+            full.replace(
+                "  \"engine-package\": {\n",
+                "  \"engine-package\": {\n    id: \"@other:steam/engine-package\",\n",
             ),
         ),
     ] {
         assert_ne!(source, full, "{what}");
-        assert!(load_plugin_source("@other", &source).is_err(), "{what}");
+        let error = load_plugin_source("@other", &source).unwrap_err();
+        assert!(
+            error.to_string().contains("id is derived"),
+            "{what}: {error}"
+        );
     }
-    // A runner's bare key is not resolved: the registry refuses it.
-    let bare = full.replace(
-        "artifacts: [\"@other:steam/engine-package\"]",
+    // The plugin names its own artifact by bare key; its own full id is
+    // refused, and another plugin's full id stays a reference.
+    let own_full = full.replace(
         "artifacts: [\"engine-package\"]",
+        "artifacts: [\"@other:steam/engine-package\"]",
     );
-    assert_ne!(bare, full);
-    let plugin = load_plugin_source("@other", &bare).unwrap();
-    assert_eq!(plugin.runners["engine"].artifacts, ["engine-package"]);
-    assert!(PluginRegistry::new(vec![plugin], vec!["@other:steam".into()]).is_err());
+    assert_ne!(own_full, full);
+    let error = load_plugin_source("@other", &own_full).unwrap_err();
+    assert!(error.to_string().contains("use its bare key"), "{error}");
+    let foreign = full.replace(
+        "artifacts: [\"engine-package\"]",
+        "artifacts: [\"@korri:steam/engine-package\"]",
+    );
+    let plugin = load_plugin_source("@other", &foreign).unwrap();
+    assert_eq!(
+        plugin.runners["engine"].artifacts,
+        ["@korri:steam/engine-package"]
+    );
 }
 
 /// ADR 0083: Steam powers go to the single enabled plugin named steam.
@@ -122,14 +134,14 @@ fn only_the_steam_plugin_with_an_engine_runner_is_a_provider_without_handlers() 
             "export const name = \"steamy\"",
         )
         .replace(
-            "{ id: \"@other:steam/installed-apps\", title: \"Steam installed apps\" }",
+            "{ key: \"installed-apps\", title: \"Steam installed apps\" }",
             "",
         )
         .replace("@other:steam/", "@other:steamy/");
     let plugin = load_plugin_source("@other", &not_steam).unwrap();
     assert!(plugin.acquisition_providers.is_empty());
     let no_engine = full.replace(
-        "  engine: { program: \"steam-engine-session\", systems: [\"steam\"], artifacts: [\"@other:steam/engine-package\"] },\n",
+        "  engine: { program: \"steam-engine-session\", systems: [\"steam\"], artifacts: [\"engine-package\"] },\n",
         "",
     );
     assert_ne!(no_engine, full);

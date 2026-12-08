@@ -398,11 +398,29 @@ inside the fixture's sandbox: this CLI does not create a systemd unit, establish
 permissions, or perform session save sync. The old three-argument `plugin-launch`
 form is not supported.
 
-Runner and system declarations have no `id` field. korrid derives each runner ID
-as `<pluginId>/<key>` and each system ID as its map key. An authored `id`, even
-when it equals the derived ID, fails admission with `runner <key>: id is derived;
-remove it` (or `system <key>: id is derived; remove it`). Providers keep their
-optional `id` field.
+A plugin names its own records by key; korrid derives their IDs (ADR 0045).
+Runner, system, artifact, modifier, family, transport and control declarations
+have no `id` field, and discovery entries name themselves by `key`:
+
+| Record | Derived ID |
+|---|---|
+| `runners.<key>`, `artifacts.<key>`, `modifiers.<key>`, `transports.<key>`, `controls.<key>` | `<pluginId>/<key>` |
+| `systems.<key>` | `<key>` |
+| `families.<key>` | the plugin's own ID; `<key>` must be the plugin's `name`, so a plugin names at most one family |
+| `discovery[].key` | `<pluginId>/<key>` |
+
+An authored `id`, even when it equals the derived ID, fails admission with
+`<kind> <key>: id is derived; remove it` (for example `artifact rootfs: id is
+derived; remove it`), or `discovery <index>: id is derived; …` for a discovery
+entry. A reference names the plugin's own record by bare key and another
+plugin's record by full ID, the split `PluginLaunchInput.artifacts` already
+uses (`plugin-host/README.md`, **Installed Linux game registry**). This covers
+a runner's `artifacts`, a declared release's `artifacts` and `file.artifact`,
+and a control's `owner.id`, which always names the plugin's own runner or
+transport. korrid resolves a bare key to `<pluginId>/<key>` and refuses a full
+ID that names the plugin itself. A runner's `family` and a control's `effect`
+stay full IDs: a family is a plugin ID, and effects are a closed first-party
+list. Providers keep their optional `id` field.
 
 A native runner with `program` and no `handlers["launch.prepare"]` uses the
 default launch: `{ command: program, args: [contentPath] }`. `program` is the
@@ -447,7 +465,6 @@ is a map keyed like `runners`:
 ```ts
 export const artifacts = {
   rootfs: {
-    id: "@korri:fex/rootfs",
     version: "archlinux-2026-01-08-mesa-26.1.2",
     files: [{
       url: "https://rootfs.fex-emu.gg/ArchLinux/2026-01-08/ArchLinux.sqsh",
@@ -459,10 +476,10 @@ export const artifacts = {
 }
 ```
 
-Each strict record has `id`, `version`, ordered non-empty `files`, optional
+Each strict record has `version`, ordered non-empty `files`, optional
 `unpack` and optional `title`. Each file has `url`, `sha256` and optional numeric
-`bytes`. `id` is required and must be the full `<pluginId>/<key>` of the
-declaring plugin and map key; korrid derives no id. Versions must be one
+`bytes`. The key must be one bare segment; korrid derives the id
+`<pluginId>/<key>` (`@korri:fex/rootfs` above) and refuses an authored `id`. Versions must be one
 safe non-hidden path segment. SHA-256 values require `sha256:` and 64 hex digits;
 admission lowercases the digits and rejects duplicates. `unpack` is a bare key
 in that plugin's own installed `files`. Unknown fields and explicit nulls fail.
@@ -475,7 +492,6 @@ An artifact whose download differs by architecture (ADR 0052) replaces
 ```ts
 export const artifacts = {
   cachyos: {
-    id: "@korri:proton/cachyos",
     platforms: {
       "aarch64-linux": { version: "11.0-20260601-slr-arm64", files: [/* … */] },
       "x86_64-linux": { version: "11.0-20260601-slr-x86_64", files: [/* … */] },
@@ -491,9 +507,9 @@ the record to its own platform's build. A record with no entry for that platform
 is skipped: korrid does not acquire it, it is not in acquisition status, and
 runners that list it start without it.
 
-`RunnerRecord.artifacts` lists the full artifact IDs the runner needs, including
-artifacts from other enabled plugins and its own plugin's. A bare key is not
-resolved. Every ID must resolve, or be skipped on this platform. Omission means an empty list. A runner does not acquire all
+`RunnerRecord.artifacts` lists the artifacts the runner needs: its own plugin's
+by bare key, other enabled plugins' by full ID. korrid resolves each bare key to
+`<pluginId>/<key>`. Every ID must resolve, or be skipped on this platform. Omission means an empty list. A runner does not acquire all
 artifacts of its package dependencies.
 
 `PluginLaunchInput.artifacts` maps ready artifact IDs to paths. The runner's own
@@ -1671,10 +1687,10 @@ only the string form under account roots; it never reads an artifact or package
 path as an account-root path. Package release hashes are content-file hashes,
 proved by the pack's build check, not computed by korrid at runtime.
 
-`artifacts` lists full artifact IDs, with the same rule as
-`RunnerRecord.artifacts`: every ID must be a loaded, enabled artifact, which
-may belong to another enabled plugin. Omission means none. `file.artifact` must
-be one of them. A release with non-empty `artifacts` must use the artifact form
+`artifacts` lists artifacts with the same rule as `RunnerRecord.artifacts`: the
+plugin's own by bare key, another enabled plugin's by full ID, and every one
+must be a loaded, enabled artifact. Omission means none. `file.artifact` must
+be one of them, written the same way. A release with non-empty `artifacts` must use the artifact form
 of `file`; an account-root string, package-file object or missing `file` fails.
 `hashes` stay required and are hashes of the content file.
 
@@ -1705,7 +1721,8 @@ both, release artifacts first, without duplicates.
 changed; there is no alias for the old name.
 
 Session controls are declaration-only and attach to one runner or transport
-contribution owned by the same plugin. Their strict record contains a stable ID,
+contribution owned by the same plugin. Their strict record contains `owner`
+(`kind` and the owner's bare key), `order`,
 label and optional description, one of `command`, `toggle`, `choice`, or bounded
 `range`, presentation flags, and one opaque allowlisted effect ID. Choice options
 and range metadata are validated while the plugin is loaded. An effect is a
@@ -1715,17 +1732,21 @@ payload.
 
 ### Provider manifest discovery is a closed first-party vocabulary
 
-ADR 0011 amends ADR 0003 narrowly. `discovery` is a data list of `{id, title}`
-records. It requires a callable `handlers["discovery.discover"]`; declaration
+ADR 0011 amends ADR 0003 narrowly. `discovery` is a data list of `{key, title}`
+records; korrid derives each id as `<pluginId>/<key>` (ADR 0045). It requires a callable `handlers["discovery.discover"]`; declaration
 evaluation never calls it. Both administrator admission and runtime admission
 use `plugin_discovery.rs`'s closed table of account-relative globs. Its one
 provider is `P/installed-apps` of a plugin `P` named `steam` in any publisher
 namespace (ADR 0083 amends ADR 0011): `steam/steamapps/appmanifest_*.acf` and
-`steam-engine/steam/steamapps/appmanifest_*.acf`. A discovery entry names its
-full id; a local key is refused. Unknown providers, foreign owners, duplicates,
+`steam-engine/steam/steamapps/appmanifest_*.acf`. An authored `id` is refused.
+Unknown providers, foreign owners, duplicates,
 empty titles and missing handlers fail admission. korrid runs the discovery
 only while that plugin is the single enabled plugin named `steam`. The table is
-closed: only the Steam plugin discovers, and only from these two roots. No other
+closed: only the Steam plugin discovers from files, and only from these two
+roots. ADR 0054 adds one entry with no files, matched by derived id:
+`@korri:android-app/installed-apps` reads the Android app list. A copy of
+android-app under another namespace derives another id, which is not
+first-party, so that plugin is refused. No other
 plugin may discover from its own data until another real case needs it, and no
 plugin may declare a new root or a broader rule.
 
