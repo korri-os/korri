@@ -544,6 +544,16 @@ requires root ownership. The directory is mode 0755 and each published file is
 private. This reader grants no plugin authority. The settings backend still
 refuses plugin enable changes made as setting writes.
 
+korrid admits the snapshot's plugins one by one
+(`services/korrid/src/plugin_installed_admission.rs`). A plugin that it
+cannot admit is left out, and so is each plugin that requires its package
+or names its artifacts in a declared game, transitively. Two plugins that
+claim the same contributed id, or a group id that is also a system id, are
+both left out. korrid's journal names each plugin left out and why, as
+`korrid plugins: <id> left out: <reason>`; the other plugins load. A
+snapshot that korrid cannot trust or read, or that names one plugin id
+twice, is an authority failure: no plugin loads.
+
 Plugin administration from the shell has one separate route, approved
 2026-10-20: korrid, and only korrid's uid, reaches typed host operations
 through `korri-plugin-admin.socket` (see **korrid's admin socket** above), including publisher trust/revoke and staged archive inspection/install.

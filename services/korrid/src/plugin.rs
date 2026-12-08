@@ -832,23 +832,7 @@ impl PluginRegistry {
         }
         let mut registry = Self::new(plugins, installed.keys().cloned())?;
         registry.installed = installed;
-        for runner in registry.runners.values() {
-            if let Some(program) = &runner.program {
-                registry.installed_file(&runner.id, program)?;
-            }
-            if runner.program.is_some() {
-                if let Some(core) = &runner.core {
-                    registry.installed_file(&runner.id, core)?;
-                }
-            }
-        }
-        for (id, game) in registry.declared_games() {
-            for release in game.releases.values() {
-                if let Some(DeclaredReleaseFile::Package(file)) = &release.file {
-                    registry.installed_file(id, &file.package_file)?;
-                }
-            }
-        }
+        registry.check_own_files().map_err(|(_, error)| error)?;
         Ok(registry)
     }
 
@@ -1299,6 +1283,8 @@ struct DeclaredGameContribution {
 #[path = "plugin_admission.rs"]
 mod admission;
 pub(crate) use admission::{admit_evaluated, evaluate_package};
+#[path = "plugin_installed_admission.rs"]
+pub(crate) mod installed_admission;
 
 /// The caller supplies publisher identity from verified packaging or trusted
 /// compiled composition. Plugin source cannot select its own publisher.

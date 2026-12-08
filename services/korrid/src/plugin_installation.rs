@@ -107,7 +107,11 @@ pub(crate) fn override_read(read: EnabledPackagesRead) {
     let _ = READ_OVERRIDE.set(read);
 }
 
-fn read_owned(path: &Path, owner: u32, anchor: &Path) -> Result<Vec<EnabledPackage>, String> {
+pub(crate) fn read_owned(
+    path: &Path,
+    owner: u32,
+    anchor: &Path,
+) -> Result<Vec<EnabledPackage>, String> {
     path.strip_prefix(anchor)
         .map_err(|_| "registry is outside its trusted directory")?;
     for parent in path.ancestors().skip(1) {
