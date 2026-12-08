@@ -3,7 +3,7 @@
 # line on a device with kexec, without writing the ESP or a system profile
 # (ADR 0111).
 #
-# Usage: dev-loop kernel [--system thor] [--host HOST] [--port PORT]
+# Usage: dev-loop kernel [--system thor] [--host HOST] [--port PORT] [--dry-run]
 #
 # Builds the kernel, initrd and DTBs on the builders (zao's max-jobs = 0),
 # copies their closures to the device, loads them with `kexec -l`, using the
@@ -17,11 +17,13 @@ set -euo pipefail
 system=thor
 host=thor.local
 port=2222
+dry_run=0
 while (($#)); do
   case "$1" in
     --system) system="${2:?}"; shift 2 ;;
     --host) host="${2:?}"; shift 2 ;;
     --port) port="${2:?}"; shift 2 ;;
+    --dry-run) dry_run=1; shift ;;
     -h | --help) sed -n '6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "dev-loop kernel: unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -34,12 +36,19 @@ remote_open "$host" "$port" simon@aka
 config="$KORRI_ROOT#nixosConfigurations.$system.config"
 
 step "evaluate and build kernel, initrd, DTBs for $system"
-mapfile -t built < <(nix build --no-link --print-out-paths \
-  "$config.boot.kernelPackages.kernel" "$config.system.build.initialRamdisk" "$config.hardware.deviceTree.package" \
-  2> >(grep -v 'evaluation warning' >&2))
-((${#built[@]} == 3)) || fail "expected 3 build outputs, got ${#built[@]}"
-kernel=${built[0]} initrd=${built[1]} dtbs=${built[2]}
-params=$(nix eval --raw "$config.boot.kernelParams" --apply 'toString' 2>/dev/null)
+# One evaluation for all four; hardware.deviceTree.package is a path inside
+# its derivation, so a link farm realises it.
+mapfile -t built < <(nix build --no-link --print-out-paths --impure --expr "
+  let c = (builtins.getFlake \"git+file://$KORRI_ROOT\").nixosConfigurations.$system;
+  in c.pkgs.linkFarm \"dev-loop-kernel\" [
+    { name = \"kernel\"; path = c.config.boot.kernelPackages.kernel; }
+    { name = \"initrd\"; path = c.config.system.build.initialRamdisk; }
+    { name = \"dtbs\"; path = c.config.hardware.deviceTree.package; }
+    { name = \"params\"; path = builtins.toFile \"params\" (toString c.config.boot.kernelParams); }
+  ]" 2> >(grep -v 'evaluation warning' >&2))
+((${#built[@]} == 1)) || fail "the kernel build printed ${#built[@]} outputs"
+kernel=$(readlink "${built[0]}/kernel") initrd=$(readlink "${built[0]}/initrd")
+dtbs=$(readlink "${built[0]}/dtbs") params=$(cat "${built[0]}/params")
 dtb_name=$(nix eval --raw "$config.hardware.deviceTree.name" 2>/dev/null || true)
 image=$(nix eval --raw "$config.system.boot.loader.kernelFile" 2>/dev/null)
 printf 'kernel %s\ninitrd %s\ndtbs %s (%s)\nparams %s\n' "$kernel/$image" "$initrd" "$dtbs" "$dtb_name" "$params"
@@ -55,6 +64,7 @@ if [[ -n "$absent" ]]; then
   NIX_SSHOPTS="${device_options[*]}" nix copy --to "ssh-ng://$device_ssh" $absent
 fi
 
+if ((dry_run)); then report_times; exit 0; fi
 step "kexec -l, then systemctl kexec"
 dtb_args=''
 [[ -z "$dtb_name" ]] || dtb_args="--dtb=$dtbs/$dtb_name"
