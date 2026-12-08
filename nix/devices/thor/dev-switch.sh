@@ -66,9 +66,22 @@ key_file="${KORRI_CACHE_SECRET_KEY:-$HOME/.config/korri/cache-key.secret}"
 read -r -a builders <<<"${KORRI_THOR_BUILDERS:-simon@yari simon@fuji}"
 attr="nixosConfigurations.thor.config.system.build.toplevel"
 [[ "$port" =~ ^[0-9]+$ ]] || { echo "--port needs a number" >&2; exit 2; }
-thor_ssh=(ssh -o BatchMode=yes -o ConnectTimeout=10 -p "$port" "root@$host")
+# mDNS lookups of thor.local fail now and then ("Device or resource busy").
+# Resolve an IPv4 address once, with retries, and check the host key under
+# the name given.
+address=$host
+for _ in 1 2 3 4 5; do
+  if resolved=$(getent ahostsv4 "$host" 2>/dev/null | awk 'NR == 1 { print $1 }') && [[ -n "$resolved" ]]; then
+    address=$resolved
+    break
+  fi
+  sleep 1
+done
+if [[ "$port" == 22 ]]; then host_key_alias=$host; else host_key_alias="[$host]:$port"; fi
+thor_ssh=(ssh -o BatchMode=yes -o ConnectTimeout=10 -o "HostKeyAlias=$host_key_alias" -p "$port" "root@$address")
 # Nix reads the SSH port from the store URL's authority (Nix 2.34).
-thor_store="ssh-ng://root@$host:$port"
+thor_store="ssh-ng://root@$address:$port"
+export NIX_SSHOPTS="${NIX_SSHOPTS:+$NIX_SSHOPTS }-o HostKeyAlias=$host_key_alias"
 
 run_start=$(date +%s.%N)
 step_start=$run_start
