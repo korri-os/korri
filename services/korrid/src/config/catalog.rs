@@ -56,7 +56,7 @@ pub(super) fn validate(snapshot: &ConfigSnapshot) -> Result<(), ConfigSchemaErro
                     "release ids must be unique readable local ids",
                 ));
             }
-            super::library::validate_release_program(release)
+            super::library::validate_release_program(id, release)
                 .map_err(|message| invalid(&path, &message))?;
             if let Some(identity) = &release.identity {
                 validate_release_key(identity.value())

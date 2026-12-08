@@ -87,8 +87,9 @@ the game library file?"
   runtime matches the prepared game library; no symlinks in its save and
   state folders).
 - **An entry refers only to what plugins get.** Its arguments, environment
-  and working folder may use `{contentPath}`, `{accountRoot}`, `{saveRoot}`,
-  `{cacheRoot}` and the entry's own save locations by name. Korri checks
+  and working folder may use `{content}`, `{account}`, `{saves}`,
+  `{cache}` and the entry's own save locations by name (token names as
+  renamed on 2026-12-08, see the amendment). Korri checks
   every resulting path as it checks plugin output.
 - **One first-party runner plugin, `@korri:native`, turns an entry into a
   launch.** It is signed and approved like any plugin. korrid gives it the
@@ -120,7 +121,7 @@ the game library file?"
   a special loader. Korri gains no new feature for them.
 - **The Uncharted games move too.** One plugin chose among three programs
   by runner; with one entry per release, each game is a plain entry.
-- **An entry may also refer to `{displayWidth}` and `{displayHeight}`**, the
+- **An entry may also refer to `{display-width}` and `{display-height}`**, the
   display facts Korri already gives plugins, so the games that pass the
   screen size can move.
 - **Breath of the Wild keeps its plugin**, which holds both its Linux and
@@ -150,47 +151,78 @@ conflict, this section wins.
 - **Folders: `paths`** (replaces the first slice's `saves` map, owner
   decision later on 2026-12-08; clean cut, no `saves` and no fallback). An
   optional `paths` on the release maps a fixed set of keys to paths. Each
-  key has one meaning and one base folder. A value is a path relative to
-  that base, without `..`, or a list of such paths where the table says so.
-  `paths` needs `program`; korrid refuses any other key.
+  key has one meaning. `paths` needs `program`; korrid refuses any other
+  key.
 
-  | key | base | list | Korri does |
+  **Every value names its base folder** (owner decision, 2026-12-08). A
+  value is written one of two ways, both valid:
+
+  1. It starts with a base token, the default and recommended form:
+     `{saves}/ico-pc/memcard`, or the token alone (`{cache}`).
+  2. It is an absolute path.
+
+  korrid refuses a bare relative path (no token and not absolute), so no
+  path has an invisible base. Clean cut: the earlier relative form has no
+  fallback. korrid also refuses an unknown token, a token followed by
+  anything but nothing or `/`, `..` in either form, and `{content}` (the
+  game's file is not a folder).
+
+  | token | folder |
+  |---|---|
+  | `{saves}` | the game's save folder, `<account>/saves/<game>` |
+  | `{cache}` | the game's cache folder, `<account>/caches/<game>` |
+  | `{account}` | the account folder |
+  | `{program-dir}` | the folder that holds `program` |
+
+  | key | must resolve | list | Korri does |
   |---|---|---|---|
-  | `save` | the game's save root | yes | save location, kind `save` |
-  | `states` | save root | yes | save location, kind `savestate` |
-  | `screenshots` | save root | yes | save location, kind `screenshot` |
-  | `config` | save root | yes | save location, kind `save`, key `config`; later the settings-map target |
-  | `cache` | the game's cache folder | no | `XDG_CACHE_HOME`; writable, also in Korri's sandbox (korrid makes it there); never synced |
-  | `logs` | save root | yes | writable folders; never synced; not save locations |
-  | `cwd` | the program's folder | no | the working folder (default: the program's folder) |
+  | `save` | inside the game's save folder | yes | save location, kind `save` |
+  | `states` | inside the game's save folder | yes | save location, kind `savestate` |
+  | `screenshots` | inside the game's save folder | yes | save location, kind `screenshot` |
+  | `config` | inside the game's save folder | yes | save location, kind `save`, key `config`; later the settings-map target |
+  | `cache` | inside the account, not inside any game's saves | no | `XDG_CACHE_HOME`; writable, also in Korri's sandbox (korrid makes it there); never synced |
+  | `logs` | not inside a synced folder | yes | writable folders; never synced; not save locations |
+  | `cwd` | anywhere | no | the working folder (default: `{program-dir}`) |
+
+  The rules hold for both forms. At load korrid checks the form, the token,
+  and the rules for paths under `{saves}`, `{cache}` and `{account}`. An
+  absolute path or a `{program-dir}` path is checked at launch, after
+  resolution and through symlinks, as save locations are. korrid refuses
+  with the key, the written value and the reason.
+
+  `korri library paths <game>` shows each key of a game's release program,
+  its written form (or korrid's default) and the folder it names on this
+  device for the device owner's account, and why a launch would refuse it.
+  It is a read.
 
   **Location keys:** a single path keeps the bare key (`save`, `states`,
   `screenshots`, `config`), so existing history lines up (ICO's history has
   `save` and `states`). Every entry of a list takes the key `<key>:<path>`,
-  with the path in its normal form, so reordering a list never moves
-  history. Going from one path to a list changes the key, and the history of
+  with the path relative to the game's save folder in its normal form, so
+  reordering a list never moves history and both forms of one folder give
+  one key. Going from one path to a list changes the key, and the history of
   the old key stops lining up.
 
-  korrid refuses an empty list, a path that is empty, absolute or has `..`,
-  and two folders under the save root (`save`, `states`, `screenshots`,
-  `config` and `logs`) that are the same or one inside the other: Korri
+  korrid refuses an empty list and two folders among `save`, `states`, `screenshots`,
+  `config` and `logs` that are the same or one inside the other: Korri
   replaces each save location as a whole folder, and a log folder inside a
-  save would sync. Without `save`, `states`, `screenshots` and `config` the
-  program gets one location, `save`, at `<saveRoot>/save`, and
+  save would sync. A log folder inside another game's saves is refused too.
+  Without `save`, `states`, `screenshots` and `config` the
+  program gets one location, `save`, at `{saves}/save`, and
   `XDG_DATA_HOME`/`XDG_CONFIG_HOME` point there (korrid refuses the save
-  root itself as a location); `logs` must stay apart from it too. A save
+  folder itself as a location); `logs` must stay apart from it too. A save
   location is a whole folder, so `config` must name a folder: korrid refuses
   the launch, with the key, when a save location's path is a file.
   Settings that are one file beside the saves (ICO's `config.toml`) cannot
   sync yet; that needs the save store to hold a single file and is a later
   slice.
 
-  **The game's cache folder is `<accountRoot>/caches/<game>`** (chosen
-  2026-12-08). It sits beside the game's save root,
-  `<accountRoot>/saves/<game>`, so the game user can write it, it is per
+  **The game's cache folder is `{account}/caches/<game>`** (chosen
+  2026-12-08). It sits beside the game's save folder,
+  `{account}/saves/<game>`, so the game user can write it, it is per
   game, and no save location can hold it. The storage root's `cache` is not used: it holds
   reconstructible downloads and is read-only to games (on aka `r-x`).
-  `<accountRoot>/.cache`, the first slice's folder, is shared by every game
+  `{account}/.cache`, the first slice's folder, is shared by every game
   and by the cemu and eden plugins' own `XDG_CACHE_HOME`, so a per-game
   folder there could meet their files.
 

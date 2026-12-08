@@ -447,21 +447,24 @@ fn inspect_route(
         composition.pending_warnings = runner_check.untranslated_warnings;
     }
     let account_root = crate::saves::account_root(root, person).map_err(error)?;
-    let game_folder = crate::host::play_log::encode_uri_component(&route.playable_id);
-    let save_root = account_root.join("saves").join(&game_folder);
-    // ADR 0100: a release program's own cache, beside its saves: writable by
-    // the game user, never a save location, and per game. The storage
-    // root's `cache` is reconstructible downloads, read-only to games.
-    let (save_locations, paths) = release.map_or((Vec::new(), None), |release| {
-        let cache = account_root.join("caches").join(&game_folder);
-        let program = Path::new(&native.program);
-        let (locations, paths) = release
-            .paths
-            .clone()
-            .unwrap_or_default()
-            .resolve(&save_root, &cache, program);
-        (locations, Some(paths))
-    });
+    let program = Path::new(&native.program);
+    let layout =
+        crate::config::release_paths::Layout::new(&account_root, &route.playable_id, program);
+    let save_root = layout.saves.clone();
+    // ADR 0100: a release program's folders, each named from its base and
+    // checked on this device, symlinks included.
+    let (save_locations, paths) = match release {
+        Some(release) => {
+            let (locations, paths) = release
+                .paths
+                .clone()
+                .unwrap_or_default()
+                .resolve(&layout)
+                .map_err(error)?;
+            (locations, Some(paths))
+        }
+        None => (Vec::new(), None),
+    };
     // A save location is a whole folder. Settings often are one file (ICO's
     // config.toml); `config` names a folder until the save store syncs files.
     if let Some(file) = save_locations.iter().find(|l| Path::new(&l.path).is_file()) {

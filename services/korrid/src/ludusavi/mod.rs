@@ -94,6 +94,27 @@ fn refresh_enabled(value: Result<String, std::env::VarError>) -> Result<bool, St
     }
 }
 
+/// The `app.ludusavi.locations` response on this device.
+pub(crate) async fn respond(
+    state: &crate::AppState,
+    request: LudusaviLocationsRequest,
+) -> crate::RpcResponse {
+    let result = match (&state.mode, state.local_library()) {
+        (crate::ServerMode::Host(host), Some(library)) => {
+            host.ludusavi_locations(library.discovery.ludusavi().clone(), request.game_id)
+                .await
+        }
+        (crate::ServerMode::Host(_), None) => {
+            Err(crate::library_unavailable("the Ludusavi manifest"))
+        }
+        _ => Err(crate::installed_routes_unsupported()),
+    };
+    crate::RpcResponse::LudusaviLocations(match result {
+        Ok(value) => LudusaviLocationsOutcome::Ok(value),
+        Err(error) => LudusaviLocationsOutcome::Err(error),
+    })
+}
+
 /// `app.ludusavi.locations`: the manifest's locations for one library game.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

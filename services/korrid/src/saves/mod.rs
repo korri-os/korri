@@ -127,38 +127,42 @@ pub(crate) fn capture_initial(
     Ok(())
 }
 
-/// Resolve existing ancestors too, because launch declarations precede mkdir.
-/// Canonicalization follows symlinks before checking the save-root boundary.
+/// The path with its existing ancestors resolved, because launch
+/// declarations precede mkdir. Canonicalization follows symlinks, so a
+/// boundary check on the result holds through them.
+pub(crate) fn real_path(path: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    use std::path::{Component, PathBuf};
+    if !path.is_absolute() {
+        return Err("save paths must be absolute".into());
+    }
+    let mut result = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::ParentDir => {
+                result.pop();
+            }
+            Component::CurDir => {}
+            other => {
+                result.push(other.as_os_str());
+                match std::fs::symlink_metadata(&result) {
+                    Ok(_) => {
+                        result = result.canonicalize().map_err(|e| e.to_string())?;
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error.to_string()),
+                }
+            }
+        }
+    }
+    Ok(result)
+}
+
+/// Every save location resolves inside the save root, through symlinks too.
 pub fn validate_save_locations(
     root: &str,
     locations: &[crate::saves::types::SaveLocation],
 ) -> Result<(), String> {
-    use std::path::{Component, PathBuf};
-    fn resolve(path: &std::path::Path) -> Result<PathBuf, String> {
-        if !path.is_absolute() {
-            return Err("save paths must be absolute".into());
-        }
-        let mut result = PathBuf::new();
-        for component in path.components() {
-            match component {
-                Component::ParentDir => {
-                    result.pop();
-                }
-                Component::CurDir => {}
-                other => {
-                    result.push(other.as_os_str());
-                    match std::fs::symlink_metadata(&result) {
-                        Ok(_) => {
-                            result = result.canonicalize().map_err(|e| e.to_string())?;
-                        }
-                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                        Err(error) => return Err(error.to_string()),
-                    }
-                }
-            }
-        }
-        Ok(result)
-    }
+    let resolve = real_path;
     let root = resolve(std::path::Path::new(root))?;
     let mut keys = std::collections::BTreeSet::new();
     for location in locations {

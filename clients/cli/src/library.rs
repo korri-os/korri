@@ -172,6 +172,11 @@ impl Module for Library {
                     ),
             )
             .subcommand(
+                Command::new("paths")
+                    .about("Show each paths key of a game's release program, as written and as it resolves on this device")
+                    .arg(required("game").value_name("GAME")),
+            )
+            .subcommand(
                 Command::new("attention")
                     .subcommand_required(true)
                     .subcommand(Command::new("list"))
@@ -185,6 +190,9 @@ impl Module for Library {
     }
     fn run(&self, args: &ArgMatches, context: &Context) -> Result<Output, CliError> {
         let (area, args) = args.subcommand().expect("required subcommand");
+        if area == "paths" {
+            return paths(args, context);
+        }
         let (action, args) = args.subcommand().expect("required subcommand");
         let request = match (area, action) {
             ("folders", "list") => {
@@ -282,6 +290,61 @@ impl Module for Library {
         }
         Ok(finish(response))
     }
+}
+
+/// `korri library paths GAME`: a read of korrid's `app.library.paths`.
+fn paths(args: &ArgMatches, context: &Context) -> Result<Output, CliError> {
+    use korrid::library_paths::*;
+    if context.device.is_some() {
+        return Err(CliError::usage(
+            "Game paths stay local. Use SSH or local access on the selected device.",
+        ));
+    }
+    let game_id = match game(context, &value(args, "game"), args.get_flag("json"))? {
+        Ok(game_id) => game_id,
+        Err(response) => return Ok(finish(response)),
+    };
+    let response = context.rpc(&RpcRequest::LibraryPaths(LibraryPathsRequest { game_id }))?;
+    let RpcResponse::LibraryPaths(LibraryPathsOutcome::Ok(found)) = &response else {
+        return Ok(finish(response));
+    };
+    let human = paths_text(found);
+    Ok(Output::one(response, human))
+}
+
+pub(crate) fn paths_text(found: &korrid::library_paths::LibraryPaths) -> String {
+    if found.releases.is_empty() {
+        return format!(
+            "No release of {} names a program.",
+            output::text(&found.game_id)
+        );
+    }
+    let several = found.releases.len() > 1;
+    let mut lines = Vec::new();
+    for release in &found.releases {
+        if several {
+            lines.push(format!("release {}:", output::text(&release.release_id)));
+        }
+        lines.push(format!("program: {}", output::text(&release.program)));
+        lines.push("paths:".into());
+        let width = release.paths.iter().map(|p| p.key.len()).max().unwrap_or(0) + 1;
+        for path in &release.paths {
+            let key = format!("{}:", output::text(&path.key));
+            let default = if path.default { " (default)" } else { "" };
+            lines.push(format!(
+                "  {key:width$}  \"{}\"{default}  ->  {}",
+                output::text(&path.written),
+                output::text(&path.resolved),
+            ));
+        }
+        if let Some(problem) = &release.problem {
+            lines.push(format!(
+                "A launch refuses these paths: {}",
+                output::text(problem)
+            ));
+        }
+    }
+    lines.join("\n")
 }
 
 pub(crate) fn choose(

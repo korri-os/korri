@@ -119,7 +119,7 @@ impl Fixture {
 
 fn program_lines(root: &std::path::Path) -> String {
     format!(
-        "        program: '{}'\n        paths:\n          save: app/memcard\n          states: app/states\n",
+        "        program: '{}'\n        paths:\n          save: '{{saves}}/app/memcard'\n          states: '{{saves}}/app/states'\n",
         root.join("game").display()
     )
 }
@@ -156,7 +156,7 @@ fn locations(input: &PluginLaunchInput) -> Vec<(String, SaveKind, PathBuf)> {
 #[test]
 fn a_release_program_runs_through_the_native_runner_with_its_paths() {
     let fixture = with_paths(
-        "          save: app/memcard\n          states: app/states\n          screenshots: shots\n          config: app/config\n          cache: shaders\n          logs: app/logs\n          cwd: bin\n",
+        "          save: '{saves}/app/memcard'\n          states: '{saves}/app/states'\n          screenshots: '{saves}/shots'\n          config: '{saves}/app/config'\n          cache: '{cache}/shaders'\n          logs: '{saves}/app/logs'\n          cwd: '{program-dir}/bin'\n",
     );
     let route = fixture.route();
     assert_eq!(route.runner_id, PROGRAM_RUNNER);
@@ -223,7 +223,7 @@ fn without_paths_the_cwd_is_the_programs_folder_and_the_cache_is_the_games() {
 #[test]
 fn every_path_of_a_list_keys_its_location_with_its_path() {
     let fixture = with_paths(
-        "          save: [b/two, a/one]\n          config: [settings]\n          logs: [log, crash]\n",
+        "          save: ['{saves}/b/two', '{saves}/a/one']\n          config: ['{saves}/settings']\n          logs: ['{saves}/log', '{saves}/crash']\n",
     );
     let input = fixture.launch().unwrap();
     let save_root = PathBuf::from(&input.save_root);
@@ -249,7 +249,7 @@ fn every_path_of_a_list_keys_its_location_with_its_path() {
 /// refused with the reason, before anything is made.
 #[test]
 fn a_config_path_that_is_a_file_is_refused() {
-    let fixture = with_paths("          config: app/config.toml\n");
+    let fixture = with_paths("          config: '{saves}/app/config.toml'\n");
     let save_root = PathBuf::from(fixture.launch().unwrap().save_root);
     fs::create_dir_all(save_root.join("app")).unwrap();
     fs::write(save_root.join("app/config.toml"), b"x = 1").unwrap();
@@ -298,49 +298,167 @@ fn a_missing_or_plain_program_refuses_with_the_reason() {
 }
 
 /// The library refuses a relative program, paths without a program, an
-/// unknown key, a bad path, a list where one path belongs, and two folders
-/// under the save root that are the same or one inside the other.
+/// unknown key, a bare relative path, an unknown token, a bad path, a list
+/// where one path belongs, and each containment rule it can judge without a
+/// device. Each refusal says why.
 #[test]
 fn the_library_refuses_bad_paths() {
-    let refused = |lines: &str| {
+    let reason = |lines: &str| {
         let fixture = Fixture::new(lines, "");
         let state = snapshot::ConfigSnapshotCoordinator::new(fixture.root.path()).reload();
-        assert!(state.diagnostic.is_some(), "{lines}");
+        state.diagnostic.map(|d| d.message)
     };
-    refused("        program: bin/game\n");
-    refused("        paths:\n          save: memcard\n");
+    let refused = |lines: &str, why: &str| {
+        let message = reason(lines).unwrap_or_else(|| panic!("accepted: {lines}"));
+        assert!(message.contains(why), "{lines}: {message}");
+    };
+    refused("        program: bin/game\n", "absolute path");
+    refused(
+        "        paths:\n          save: '{saves}/m'\n",
+        "paths need a program",
+    );
     // The old shape is gone.
     refused(
         "        program: /bin/game\n        saves:\n          save: {kind: save, path: memcard}\n",
+        "saves",
     );
-    for paths in [
-        "unknown: x",
-        "saves: x",
-        "save: /abs",
-        "save: ../up",
-        "save: a/../b",
-        "save: ''",
-        "save: .",
-        "save: []",
-        "states: [a, a]",
-        "cache: [a]",
-        "cwd: [a]",
-        "cwd: ../up",
-        "cache: /abs",
-        "logs: /var/log",
-        "save: a\n          states: a",
-        "save: a\n          states: a/b",
-        "states: [a/b, a]",
-        "config: a\n          logs: a/logs",
-        // Without a synced key the default `save` location is taken.
-        "logs: save",
-        "save: ~",
+    for (paths, why) in [
+        ("unknown: x", "unknown"),
+        ("saves: x", "saves"),
+        // A bare relative path has an invisible base: refused in every key.
+        ("save: memcard", "has no base folder"),
+        ("cache: shaders", "has no base folder"),
+        ("cwd: bin", "has no base folder"),
+        ("logs: [log]", "has no base folder"),
+        ("save: '{save}/m'", "unknown token {save}"),
+        ("save: '{saveRoot}/m'", "unknown token {saveRoot}"),
+        ("cwd: '{content}'", "{content}, the game's file"),
+        ("save: '{saves'", "without closing"),
+        ("save: '{saves}m'", "after {saves}"),
+        ("save: '{saves}/../up'", "after {saves}"),
+        ("save: '/a/../b'", "must not have `..`"),
+        ("save: /", "root folder"),
+        ("save: ''", "has no base folder"),
+        ("save: []", "names no path"),
+        ("cache: ['{cache}']", "expected a string"),
+        ("cwd: ['{program-dir}']", "expected a string"),
+        // save, states, screenshots, config: inside the game's save folder.
+        ("save: '{saves}'", "inside the game's save folder"),
+        ("states: '{cache}/s'", "inside the game's save folder"),
+        (
+            "screenshots: '{account}/shots'",
+            "inside the game's save folder",
+        ),
+        (
+            "config: '{account}/saves/other-game/c'",
+            "inside the game's save folder",
+        ),
+        // cache: inside the account, not inside any saves.
+        (
+            "cache: '{account}'",
+            "inside the account folder and not inside the saves",
+        ),
+        (
+            "cache: '{saves}/c'",
+            "inside the account folder and not inside the saves",
+        ),
+        (
+            "cache: '{account}/saves/other-game'",
+            "inside the account folder",
+        ),
+        // logs: never inside a synced folder.
+        (
+            "logs: '{account}/saves/other-game/logs'",
+            "another game's saves",
+        ),
+        (
+            "save: '{saves}/a'\n          logs: '{saves}/a/logs'",
+            "one inside the other",
+        ),
+        ("logs: '{saves}/save'", "one inside the other"),
+        (
+            "save: '{saves}/a'\n          states: '{saves}/a'",
+            "one inside the other",
+        ),
+        (
+            "states: ['{saves}/a/b', '{saves}/a']",
+            "one inside the other",
+        ),
+        ("save: ~", "explicit null"),
     ] {
-        refused(&format!(
-            "        program: /bin/game\n        paths:\n          {paths}\n"
-        ));
+        refused(
+            &format!("        program: /bin/game\n        paths:\n          {paths}\n"),
+            why,
+        );
     }
-    let fixture = Fixture::new("        program: /bin/game\n        paths:\n          save: a\n          states: ab\n          logs: save\n", "");
-    let state = snapshot::ConfigSnapshotCoordinator::new(fixture.root.path()).reload();
-    assert!(state.diagnostic.is_none(), "{:?}", state.diagnostic);
+    for paths in [
+        "save: '{saves}/a'\n          states: '{saves}/ab'\n          logs: '{saves}/save'",
+        "cache: '{account}/shader-cache'\n          cwd: '{program-dir}/bin'",
+        "logs: '{account}/logs/game'\n          cwd: /opt/game",
+        // Absolute paths and {program-dir} wait for the launch.
+        "save: /anywhere/save\n          logs: '{program-dir}/logs'",
+    ] {
+        let lines = format!("        program: /bin/game\n        paths:\n          {paths}\n");
+        assert_eq!(reason(&lines), None, "{lines}");
+    }
+}
+
+/// An absolute path works as a token path does, and the rules hold for it on
+/// the device, through symlinks too.
+#[test]
+fn absolute_paths_resolve_and_follow_the_same_rules_through_symlinks() {
+    // A fixture whose `paths` lines name folders in its own account.
+    let in_account = |lines: &dyn Fn(&std::path::Path) -> String| {
+        let fixture = with_paths("");
+        let account = PathBuf::from(fixture.launch().unwrap().account_root);
+        let library = fixture.root.path().join("catalog/library.yaml");
+        let text = fs::read_to_string(&library).unwrap();
+        fs::write(
+            &library,
+            format!("{text}        paths:\n{}", lines(&account)),
+        )
+        .unwrap();
+        (fixture, account)
+    };
+    let (fixture, account) = in_account(&|account| {
+        format!(
+            "          save: '{}'\n          cache: '{}'\n          cwd: /opt/game\n",
+            account.join("saves").join(GAME).join("memcard").display(),
+            account.join("shaders").display()
+        )
+    });
+    let saves = account.join("saves").join(GAME);
+    let input = fixture.launch().unwrap();
+    assert_eq!(
+        locations(&input),
+        [("save".into(), SaveKind::Save, saves.join("memcard"))]
+    );
+    let paths = input.paths.unwrap();
+    assert_eq!(PathBuf::from(paths.cache), account.join("shaders"));
+    assert_eq!(paths.cwd, "/opt/game");
+
+    let refusal = |fixture: &Fixture| match fixture.launch() {
+        Err(LaunchError::RouteUnavailable(message, _)) => message,
+        other => panic!("expected a refusal, got {other:?}"),
+    };
+    let outside = with_paths("          save: /var/tmp/memcard\n");
+    assert!(refusal(&outside).contains("inside the game's save folder"));
+    let cache = with_paths("          cache: /var/tmp/cache\n");
+    assert!(refusal(&cache).contains("inside the account folder"));
+    let (logs, _) = in_account(&|account| {
+        format!(
+            "          logs: '{}'\n",
+            account.join("saves/other-game/logs").display()
+        )
+    });
+    assert!(refusal(&logs).contains("another game's saves"));
+
+    // A token path through a symlink that leaves the save folder.
+    let linked = with_paths("          save: '{saves}/link/memcard'\n");
+    let saves = PathBuf::from(linked.launch().unwrap().save_root);
+    fs::create_dir_all(&saves).unwrap();
+    let elsewhere = linked.root.path().join("elsewhere");
+    fs::create_dir_all(&elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, saves.join("link")).unwrap();
+    assert!(refusal(&linked).contains("inside the game's save folder"));
 }

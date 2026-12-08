@@ -1111,3 +1111,94 @@ async fn ludusavi_locations_resolve_a_steam_game_in_the_owners_proton_prefix() {
     let unknown = rpc(&app, "app.ludusavi.locations", json!({"gameId": "nope"})).await;
     assert_eq!(unknown["payload"]["code"], "GameNotFound", "{unknown}");
 }
+
+/// ADR 0100: `app.library.paths` over the real host `/rpc` shows each key of
+/// a release program as written and as it resolves for the device owner,
+/// korrid's defaults, and why a launch would refuse a path on this device.
+#[tokio::test]
+async fn library_paths_resolve_each_key_for_the_owner() {
+    let root = tempfile::tempdir().unwrap();
+    let package = tempfile::tempdir().unwrap();
+    let steam = crate::plugin_test_fixtures::steam(package.path());
+    fs::create_dir_all(root.path().join("catalog")).unwrap();
+    fs::write(root.path().join("device.yaml"), "{}\n").unwrap();
+    let library = |paths: &str| {
+        format!("library:\n  ico:\n    title: ICO\n    releases:\n      - id: sces-50760\n        system: ps2\n        identity: {{kind: hash, value: 'sha256:d16c7bf6e62bb84049fff1b387108fbd1e6e2cd38ca994ab5310dd9cbf9ba414'}}\n        program: /var/lib/korri/programs/ico/ico\n        paths:\n{paths}")
+    };
+    fs::write(
+        root.path().join("catalog/library.yaml"),
+        library("          save: '{saves}/ico-pc/memcard'\n          logs: /var/tmp/ico-logs\n"),
+    )
+    .unwrap();
+    let app = library_router(root.path(), steam);
+    let request = json!({"gameId": "ico"});
+    let found = rpc(&app, "app.library.paths", request.clone()).await;
+    assert_eq!(found["_tag"], "Ok", "{found}");
+    let release = &found["payload"]["releases"][0];
+    assert_eq!(release["program"], "/var/lib/korri/programs/ico/ico");
+    assert!(release.get("problem").is_none(), "{release}");
+    let users = root.path().join("users").display().to_string();
+    let shown: Vec<(String, String, bool, String)> = release["paths"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            let resolved = p["resolved"].as_str().unwrap();
+            (
+                p["key"].as_str().unwrap().to_owned(),
+                p["written"].as_str().unwrap().to_owned(),
+                p["default"].as_bool().unwrap(),
+                resolved
+                    .strip_prefix(&users)
+                    .map_or(resolved.to_owned(), |rest| {
+                        rest.split_once("/saves/")
+                            .or_else(|| rest.split_once("/caches/"))
+                            .map_or(rest.to_owned(), |(_, game)| game.to_owned())
+                    }),
+            )
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (
+                "save".into(),
+                "{saves}/ico-pc/memcard".into(),
+                false,
+                "ico/ico-pc/memcard".into()
+            ),
+            (
+                "logs".into(),
+                "/var/tmp/ico-logs".into(),
+                false,
+                "/var/tmp/ico-logs".into()
+            ),
+            ("cache".into(), "{cache}".into(), true, "ico".into()),
+            (
+                "cwd".into(),
+                "{program-dir}".into(),
+                true,
+                "/var/lib/korri/programs/ico".into()
+            ),
+        ]
+    );
+
+    // An absolute path outside the account passes the library check and is
+    // refused on the device, with the reason.
+    fs::write(
+        root.path().join("catalog/library.yaml"),
+        library("          cache: /var/tmp/ico-cache\n"),
+    )
+    .unwrap();
+    let found = rpc(&app, "app.library.paths", request).await;
+    let problem = found["payload"]["releases"][0]["problem"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        problem.contains("paths.cache `/var/tmp/ico-cache` must be inside the account folder"),
+        "{found}"
+    );
+
+    let unknown = rpc(&app, "app.library.paths", json!({"gameId": "nope"})).await;
+    assert_eq!(unknown["payload"]["code"], "GameNotFound", "{unknown}");
+}

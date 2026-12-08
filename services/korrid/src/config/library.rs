@@ -199,7 +199,10 @@ impl crate::plugin::RunnerRecord {
 
 /// Checks a release's `program` and `paths`; korrid checks at launch that the
 /// program exists and is executable.
-pub(crate) fn validate_release_program(release: &LibraryReleasePayload) -> Result<(), String> {
+pub(crate) fn validate_release_program(
+    game: &str,
+    release: &LibraryReleasePayload,
+) -> Result<(), String> {
     if let Some(program) = &release.program {
         let path = std::path::Path::new(&program.0);
         if !path.is_absolute()
@@ -212,10 +215,10 @@ pub(crate) fn validate_release_program(release: &LibraryReleasePayload) -> Resul
         }
     }
     if let Some(paths) = &release.paths {
-        if release.program.is_none() {
+        let Some(program) = &release.program else {
             return Err("paths need a program".into());
-        }
-        paths.validate()?;
+        };
+        paths.validate(game, std::path::Path::new(&program.0))?;
     }
     Ok(())
 }

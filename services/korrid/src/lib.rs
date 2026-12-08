@@ -24,6 +24,7 @@ use stream_play::{
 mod launch_handoff_tests;
 pub mod launch_settings;
 pub(crate) mod launch_timeline;
+pub mod library_paths;
 pub mod ludusavi;
 
 use axum::{
@@ -1727,6 +1728,9 @@ pub enum RpcRequest {
     #[typeshare(skip)]
     #[serde(rename = "app.ludusavi.locations")]
     LudusaviLocations(ludusavi::LudusaviLocationsRequest),
+    #[typeshare(skip)]
+    #[serde(rename = "app.library.paths")]
+    LibraryPaths(library_paths::LibraryPathsRequest),
     #[serde(rename = "app.saves.choose")]
     SavesChoose(saves::types::SavePickRequest),
     #[serde(rename = "app.saves.restore")]
@@ -1967,6 +1971,9 @@ pub enum RpcResponse {
     #[typeshare(skip)]
     #[serde(rename = "app.ludusavi.locations")]
     LudusaviLocations(ludusavi::LudusaviLocationsOutcome),
+    #[typeshare(skip)]
+    #[serde(rename = "app.library.paths")]
+    LibraryPaths(library_paths::LibraryPathsOutcome),
     #[serde(rename = "app.saves.choose")]
     SavesChoose(saves::types::SaveHistoryOutcome),
     #[serde(rename = "app.saves.restore")]
@@ -3263,20 +3270,8 @@ async fn dispatch(
                 Err(error) => saves::types::SaveHistoryOutcome::Err(error),
             })
         }
-        RpcRequest::LudusaviLocations(request) => {
-            let result = match (&state.mode, state.local_library()) {
-                (ServerMode::Host(host), Some(library)) => {
-                    host.ludusavi_locations(library.discovery.ludusavi().clone(), request.game_id)
-                        .await
-                }
-                (ServerMode::Host(_), None) => Err(library_unavailable("the Ludusavi manifest")),
-                _ => Err(installed_routes_unsupported()),
-            };
-            RpcResponse::LudusaviLocations(match result {
-                Ok(value) => ludusavi::LudusaviLocationsOutcome::Ok(value),
-                Err(error) => ludusavi::LudusaviLocationsOutcome::Err(error),
-            })
-        }
+        RpcRequest::LudusaviLocations(request) => ludusavi::respond(state, request).await,
+        RpcRequest::LibraryPaths(request) => library_paths::respond(state, request).await,
         RpcRequest::SavesChoose(request) => {
             let result = match &state.mode {
                 ServerMode::Host(host) => host.save_pick(request, false).await,

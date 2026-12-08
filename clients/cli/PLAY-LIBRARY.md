@@ -12,6 +12,8 @@ A refused remote operation needs SSH or local access, not another endpoint.
 - `korri library folders add <path> <system>`
 - `korri library folders remove <folder-id> --yes`
 - `korri library games list`
+- `korri library paths <game>`: each `paths` key of the game's release
+  program, as written and as it resolves on this device (a read; local only)
 - `korri library attention list|assign <item> <system>|ignore <item> --yes`
 - `korri get <game> [--provider <provider-id>] [--id <claim-id>]`
 - `korri get search <query> [--provider <provider-id>]`

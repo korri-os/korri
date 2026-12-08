@@ -334,19 +334,26 @@ The shell cannot author environment, arguments, hooks or raw config.
 A library release may name its own program (ADR 0100). korrid then offers the
 route `@korri:native/program`, checks that the program exists and is
 executable, and gives the runner the program as `program`. The release's
-optional `paths` names its folders by fixed keys: `save`, `states`,
-`screenshots` and `config` under the game's save root become
-`saveLocations` (a single path keeps the bare key, every entry of a list is
-`<key>:<path>`); `logs`, also under the save root, are writable and never
-synced; `cache` is under the game's cache folder `<accountRoot>/caches/<game>`;
-`cwd` is under the program's folder. korrid resolves them to absolute paths
-and passes them as `PluginLaunchInput.saveLocations` and
+optional `paths` names its folders by fixed keys. Every value names its base:
+it starts with a token (`{saves}` the game's save folder, `{cache}` the
+game's cache folder `{account}/caches/<game>`, `{account}` the account
+folder, `{program-dir}` the program's folder), or it is an absolute path.
+korrid refuses a bare relative path, an unknown token, `..` and `{content}`.
+`save`, `states`, `screenshots` and `config` must resolve inside the game's
+save folder and become `saveLocations` (a single path keeps the bare key,
+every entry of a list is `<key>:<path>`, the path relative to the save
+folder); `cache` must resolve inside the account and not inside any game's
+saves; `logs` are writable, never synced, and must not be inside a save
+location or another game's saves; `cwd` is the working folder. korrid
+checks token paths at load and every resolved path at launch, symlinks
+included, and passes them as `PluginLaunchInput.saveLocations` and
 `PluginLaunchInput.paths` (`{ cache, logs, cwd }`; `cache` and `cwd` default
-to the cache folder and the program's folder). Korri's sandbox keeps
-`paths.cache` writable. korrid refuses unknown keys, empty lists, paths that
-are absolute or have `..`, and two folders under the save root that are the
-same or nest. A save location is a whole folder: korrid refuses the launch
-when one, `config` for example, is a file.
+to `{cache}` and `{program-dir}`). Korri's sandbox keeps `paths.cache`
+writable. korrid also refuses unknown keys, empty lists, and two folders
+among the save locations and `logs` that are the same or nest. A save
+location is a whole folder: korrid refuses the launch when one, `config` for
+example, is a file. `korri library paths <game>` shows each key as written
+and as it resolves on this device.
 One-launch requests carry only the restricted `launch: LaunchOverride` shape;
 plugin `PluginLaunchInput.overrides` remains the authored runner settings and
 file-only native config consumed by the callback.

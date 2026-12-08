@@ -214,8 +214,7 @@ pub fn policy_for(request: &RpcRequest) -> PeerPolicy {
         | RpcRequest::OnboardingFinish(_)
         | RpcRequest::OnboardingRestart(_) => PeerPolicy::LocalSurfaceHostOnly,
         RpcRequest::CatalogSnapshot(_) => PeerPolicy::CatalogOrStreamScope,
-        RpcRequest::MoonlightCertificateAttest(_) => PeerPolicy::ExplicitScope(Scope::StreamLaunch),
-        RpcRequest::MoonlightCertificateProvision(_) => {
+        RpcRequest::MoonlightCertificateAttest(_) | RpcRequest::MoonlightCertificateProvision(_) => {
             PeerPolicy::ExplicitScope(Scope::StreamLaunch)
         }
         RpcRequest::MoonlightCertificateRevoke(_) => PeerPolicy::OwnerDeviceOnly,
@@ -243,7 +242,8 @@ pub fn policy_for(request: &RpcRequest) -> PeerPolicy {
         | RpcRequest::SavesChoose(_)
         | RpcRequest::SavesRestore(_)
         | RpcRequest::SavesCheck(_)
-        | RpcRequest::LudusaviLocations(_) => PeerPolicy::LocalOnly,
+        | RpcRequest::LudusaviLocations(_)
+        | RpcRequest::LibraryPaths(_) => PeerPolicy::LocalOnly,
         RpcRequest::AcquisitionStatus(_)
         | RpcRequest::AcquisitionStart(_)
         | RpcRequest::AcquisitionDownload(_)
