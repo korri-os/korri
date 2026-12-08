@@ -63,6 +63,11 @@ Measured on 2026-12-06 with fuji and the Thor: the first run took 27 min 44 s
 (every dependency compiles once). A run after a one-line change took 53 s:
 36 s cargo build, 2 s copy, 4 s restart, 4 s until `korri status` answers.
 
+Measured on 2026-12-08 with aka as builder and device (x86_64, load average
+about 20): the first native run took 6 min 38 s (6 min 28 s cargo build). A
+run after a small change took 41 to 48 s: 28 to 40 s cargo build, 1 s copy,
+4 s restart, 3.5 s until `korri status` answers.
+
 A reboot clears `/run`, so the signed korrid runs again. `--revert` does the
 same now. Only `korrid.service` changes: `korrid-identity.service` and the
 local signer's helper still run the signed bundle's korrid.
@@ -126,10 +131,27 @@ Rules in korrid:
 - Every folder and file must belong to root and must not be writable by group
   or others. Symlinks are refused.
 - korrid reads the folder each time it builds its plugin registry, so an
-  edit is live at the next launch. A broken dev plugin is left out with a
+  edit is live at the next launch. The launch path reads the same folder
+  in place of an installed plugin's `manifest.json`, with the same checks. A broken dev plugin is left out with a
   `korrid dev plugins:` log line. If dev plugins and installed plugins cannot
   load together, the installed plugins load alone.
 
 `/run/korrid-dev` is where `korrid-dev-device` puts its korrid, so a reboot or
 `korrid-dev-device --revert` removes the dev plugins and their GC roots
 together. Dev plugins do not get native units, ports, hosts or credentials.
+
+Two effects of a dev plugin stay after a reboot or `--revert`:
+
+- Library discovery treats a dev plugin's `games` like an installed
+  plugin's. It writes a `provider-links` entry `@dev:<name>/<game>` to
+  `device.yaml`, and the library then names `@dev:<name>` as the game's
+  provider. Remove that entry with korrid stopped.
+- A session through a `@dev` runner records a save snapshot with that
+  runner id, like any session.
+
+Measured on 2026-12-08 on aka, which was builder and device (Metroid Dread,
+three runs each): a `plugin.ts` edit was live 4.4 to 6.6 s after the edit,
+and a change to the launcher program 6.0 to 7.1 s after the edit (3.8 to
+4.9 s of it the Nix build). Nothing was copied, because aka built the paths
+itself. A device that is not the builder adds the `nix copy` of the changed
+paths.
