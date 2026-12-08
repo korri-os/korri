@@ -51,7 +51,12 @@ export component VelvetProgramme inherits Rectangle {
     property <length> page-w: (panelled || beside) && !alone ? Tokens.screen.page-w * u : Math.min(self.width - 2 * pad-x, Tokens.page-most * Tokens.screen.kt);
     property <bool> broken: page.title-next != "";
     property <length> head-foot: Tokens.screen.head-y * u + (broken ? page.title-size * (1.2 + Tokens.display-line) * u : Tokens.screen.head-h * u);
-    property <length> sub-h: page.sub == "" ? 0px : sub.preferred-height + fact * 0.4;
+    // The words under the title give way where the rows would keep less than two lines under
+    // them (with the buttons at their full height): the rows and the buttons stay.
+    property <length> sub-whole: page.sub == "" ? 0px : sub.preferred-height + fact * 0.4;
+    property <length> buttons-whole: buttons.length == 0 ? 0px : (page.stack ? Math.max(1, buttons.length) * Tokens.screen.button * u * 2.8 - Tokens.screen.button * u * 0.5 : Tokens.screen.button * u * 2.3) + body * 0.9;
+    property <bool> sub-kept: alone || self.height - head-foot - sub-whole - fact * 1.1 - pad-y - buttons-whole >= Tokens.screen.row-height * u * 2;
+    property <length> sub-h: sub-kept ? sub-whole : 0px;
     property <length> body-top: head-foot + sub-h + fact * 1.1;
     // The panel over the rows takes at most two fifths of what is left.
     // A narrow window stacks the code over its words, the code as wide as the page allows.
@@ -66,6 +71,12 @@ export component VelvetProgramme inherits Rectangle {
     // A row's plate stands out into the pad by its words' inset, never past the window's edge.
     property <length> inset: Math.min(body * 0.9, pad-x);
     property <length> buttons-h: buttons.length == 0 ? 0px : pills.block + body * 0.9;
+    // A window too short for the buttons at their full padding under one row gives them less
+    // (space yields first); the type and every button stay.
+    property <length> button: Tokens.screen.button * u;
+    property <int> button-rows: page.stack ? Math.max(1, buttons.length) : 1;
+    property <length> button-room: self.height - (alone ? pad-y : body-top) - pad-y - body * 0.9 - Tokens.screen.row-height * u;
+    property <float> girth: button-rows * button * 2.8 - button * 0.5 <= button-room ? 2.3 : Math.max(1.4, ((button-room + button * 0.3) / button-rows - button * 0.3) / button);
     property <length> rows-h: Math.max(0px, self.height - rows-y - pad-y - buttons-h);
     // One list: the code's row is as large as the list's width and height allow.
     property <length> code-side: Math.max(0px, Math.min(page-w, rows-h));
@@ -130,7 +141,7 @@ export component VelvetProgramme inherits Rectangle {
         }
     }
     sub := VelvetWords {
-        visible: !root.alone;
+        visible: !root.alone && root.sub-kept;
         x: root.pad-x;
         y: root.head-foot + root.fact * 0.3;
         width: Math.min(parent.width - 2 * root.pad-x, root.body * 34);
@@ -143,6 +154,7 @@ export component VelvetProgramme inherits Rectangle {
         y: root.rows-y;
         width: root.page-w + root.inset;
         most-inset: root.inset;
+        room: root.rows-h;
         height: Math.min(root.rows-h, self.content);
         rows: root.rows;
         inert: root.inert;
@@ -158,6 +170,7 @@ export component VelvetProgramme inherits Rectangle {
         width: root.page.stack ? Math.min(root.page-w, parent.width - 2 * root.pad-x) : parent.width - 2 * root.pad-x;
         pills: root.buttons;
         stack: root.page.stack;
+        girth: root.girth;
         inert: root.inert;
         activated(target, at, released) => { root.activated(target, at, released); }
     }

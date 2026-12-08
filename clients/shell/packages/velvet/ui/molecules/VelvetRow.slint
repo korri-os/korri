@@ -42,7 +42,10 @@ export component VelvetRow inherits Rectangle {
     out property <bool> coded: it.kind == "code";
     property <bool> target: (it.kind == "row" || it.kind == "range" || it.kind == "code") && it.focus-id != "";
     property <bool> lit: target && it.focused && !inert;
-    property <bool> noted: it.note != "" && (lit || it.kind == "range");
+    // The height the list shows: a focused row's note (words) gives way where the row with it
+    // would not stand whole in the list's window (VelvetRows hands it down).
+    in property <length> room: size * 1000;
+    property <bool> noted: it.note != "" && (lit || it.kind == "range") && line + note.preferred-height + size * 0.35 <= room;
     property <length> line: it.tier == "lead" ? size * 2.6 : it.tier == "minor" ? Math.max(Tokens.screen.row-height * Tokens.unit * 0.9, size * 2.3) : Math.max(Tokens.screen.row-height * Tokens.unit, size * 2.1);
     property <color> ink: lit ? Tokens.ink : it.danger ? Tokens.exit : Tokens.house-light;
     property <color> quiet: lit ? Tokens.ink-quiet : Tokens.usher;

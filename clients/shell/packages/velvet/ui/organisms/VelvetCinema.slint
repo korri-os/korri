@@ -44,6 +44,11 @@ export component VelvetCinema inherits Rectangle {
     // line at its top: the name yields its room first, then the facts under them.
     property <length> top-line: Tokens.screen.pad-y * u * 0.7 + Tokens.screen.small * u * 2.6;
     property <length> buttons-y: narrow ? root.top * u + mark-box.block + gap : Math.max(root.top-line, Math.min(self.height * 0.78, root.foot * u) - buttons-row.block);
+    // A Stage too short for its buttons at their full padding under the cluster's line gives
+    // them less (space yields first); the type and every button stay.
+    property <int> rows: root.stack ? Math.max(1, root.buttons.length) : 1;
+    property <length> room: (narrow ? self.height - root.top * u - Tokens.screen.pad-y * u * 0.3 : self.height - root.top-line - Tokens.screen.pad-y * u * 0.3);
+    property <float> girth: root.rows * button * 2.8 - button * 0.5 <= root.room ? 2.3 : Math.max(1.4, ((root.room + button * 0.3) / root.rows - button * 0.3) / button);
     // Wide, the mark stands between the cluster's line and the buttons, never over either: a
     // Stage too short for its title at the type floor gives the title up first (the row's tile
     // and the facts still name the game); the buttons stay.
@@ -63,6 +68,7 @@ export component VelvetCinema inherits Rectangle {
         width: root.stack ? Math.min(root.box-w, parent.width - 2 * Tokens.screen.pad-x * root.u) : parent.width - root.box-x - Tokens.screen.pad-x * root.u;
         pills: root.buttons;
         stack: root.stack;
+        girth: root.girth;
         inert: root.inert;
         prompt: false;
         size: root.button;

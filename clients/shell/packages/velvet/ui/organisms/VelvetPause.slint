@@ -114,11 +114,13 @@ export component VelvetPause inherits Rectangle {
                 overflow: elide;
             }
         }
+        // The plates stand out into the pad, never past the panel's edge (space yields first).
         VelvetRows {
-            x: root.pad-x - root.fact * 0.6;
+            x: root.pad-x - Math.min(root.fact * 0.6, root.pad-x);
             y: root.pad-y + head.block + root.before-rows - root.fact * 0.5 + root.strip-h;
-            width: parent.width - 2 * root.pad-x + root.fact * 1.2;
+            width: parent.width - 2 * root.pad-x + 2 * Math.min(root.fact * 0.6, root.pad-x);
             height: parent.height - self.y - root.pad-y;
+            room: self.height;
             rows: root.rows;
             inert: root.inert;
             ground: Tokens.velvet-94;

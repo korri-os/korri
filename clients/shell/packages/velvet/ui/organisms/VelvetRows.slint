@@ -20,6 +20,8 @@ export component VelvetRows inherits Rectangle {
     // The most a row's words stand in from its plate's edge: the page's pad, where the plate
     // stands out into it (VelvetProgramme). Space yields before the plate leaves the window.
     in property <length> most-inset: root.size * 9;
+    // The height the list stands in, where its own height follows its rows (VelvetProgramme).
+    in property <length> room: root.size * 1000;
     // The fade at a cut edge is drawn in this colour (what stands behind the list).
     in property <color> ground: Tokens.house-down;
     in property <string> qr;
@@ -61,6 +63,7 @@ export component VelvetRows inherits Rectangle {
                 // The overlay's tiers: its session's controls larger, a plugin's smaller.
                 size: r.tier == "lead" ? root.size * 1.12 : r.tier == "minor" ? Math.max(Tokens.type-floor, root.size * 0.9) : root.size;
                 pad: Math.min(self.size * 0.9, root.most-inset);
+                room: root.room;
                 inert: root.inert;
                 qr: root.qr;
                 qr-size: root.qr-size;

@@ -146,10 +146,13 @@ export component VelvetTile inherits Rectangle {
             // count is a readout and gives way first; the name is the tile's (owner, 2026-12-08:
             // one floor everywhere, so a narrow tile has fewer letters a line).
             property <length> words-size: Math.max(Tokens.type-floor, Math.clamp(root.height * 0.09, Tokens.type-least, Tokens.tile-type-most * Tokens.screen.kt));
-            property <length> words-top: parent.height * 0.52;
+            // Where the name's lines do not fit under the sign, the sign (decoration) gives way
+            // and the name stands in the middle of the tile.
+            property <bool> signed: nav-name.preferred-height <= parent.height * 0.43;
+            property <length> words-top: self.signed ? parent.height * 0.52 : Math.max(parent.height * 0.04, (parent.height - nav-name.preferred-height) / 2);
             property <length> words-room: parent.height * 0.95 - self.words-top;
             property <bool> count-shown: root.tile.count != "" && nav-name.preferred-height + self.words-size * 1.25 <= self.words-room;
-            VelvetIcon {
+            if nav.signed: VelvetIcon {
                 x: (parent.width - self.width) / 2;
                 y: parent.height * 0.3 - self.height / 2;
                 name: "grid";
