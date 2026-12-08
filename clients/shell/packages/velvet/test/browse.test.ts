@@ -19,7 +19,7 @@
  *  - Velvet tells Korri which game has the focus (`FocusGame`).
  */
 import { describe, expect, test } from "bun:test"
-import { plan, ROW_SLOTS, SHELF_SLOTS } from "../src/plan"
+import { plan, ROW_SLOTS, SHELF_SLOTS, TYPE_FLOOR } from "../src/plan"
 import { Play, play, scenario, SIZES, targets } from "./korri"
 import { hintStrip } from "../src/hints"
 
@@ -693,7 +693,8 @@ describe("the Stage's parts keep to their room", () => {
         const detail = run.view.detail
         if (p.narrow || detail.stack) continue
         const buttonsTop = Math.min(detail.height * 0.78, detail.foot) - p.button * 2.3
-        expect(nameOf(detail.mark), at).toBeLessThanOrEqual(Math.max(24, buttonsTop - p.fact * 1.2) + 1)
+        // At least one line of caps at the type floor (owner, 2026-12-08), however short the Stage.
+        expect(nameOf(detail.mark), at).toBeLessThanOrEqual(Math.max(TYPE_FLOOR * 0.8, buttonsTop - p.fact * 1.2) + 1)
         // A detail alone shares its facts' line with the button hints: in a small window the
         // facts give way to the hints' actions (src/browse.ts); at the type floor's one size
         // (owner, 2026-12-08), a 640 px line is all the hints'.

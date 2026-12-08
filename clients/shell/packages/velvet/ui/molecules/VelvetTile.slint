@@ -136,37 +136,48 @@ export component VelvetTile inherits Rectangle {
             height: parent.height * 0.38;
             background: @linear-gradient(180deg, Tokens.sheen 0%, Tokens.clear 100%);
         }
-        if root.tile.kind == "nav": Rectangle {
+        if root.tile.kind == "nav": nav := Rectangle {
             width: parent.width;
             height: parent.height;
             border-width: Tokens.hair;
             border-color: Tokens.light-20;
+            // The way in's words at the type floor: its name wraps under the sign, and its count
+            // stands on the line under the name only while the tile has the room for it. The
+            // count is a readout and gives way first; the name is the tile's (owner, 2026-12-08:
+            // one floor everywhere, so a narrow tile has fewer letters a line).
+            property <length> words-size: Math.max(Tokens.type-floor, Math.clamp(root.height * 0.09, Tokens.type-least, Tokens.tile-type-most * Tokens.screen.kt));
+            property <length> words-top: parent.height * 0.52;
+            property <length> words-room: parent.height * 0.95 - self.words-top;
+            property <bool> count-shown: root.tile.count != "" && nav-name.preferred-height + self.words-size * 1.25 <= self.words-room;
             VelvetIcon {
                 x: (parent.width - self.width) / 2;
-                y: parent.height * 0.4 - self.height / 2;
+                y: parent.height * 0.3 - self.height / 2;
                 name: "grid";
                 size: parent.width * 0.26;
                 ink: Tokens.house-light;
                 opacity: 0.8;
             }
-            HorizontalLayout {
-                x: 0;
-                y: parent.height * 0.8 - self.height / 2;
-                width: parent.width;
-                height: self.preferred-height;
-                alignment: center;
-                spacing: parent.height * 0.02;
+            VerticalLayout {
+                x: parent.width * 0.06;
+                y: nav.words-top;
+                width: parent.width * 0.88;
+                height: nav.words-room;
+                alignment: start;
                 visible: root.height >= Tokens.nav-words-from;
-                VelvetWords {
+                nav-name := VelvetWords {
                     text: root.tile.label;
-                    size: Math.max(Tokens.type-floor, Math.clamp(root.height * 0.09, Tokens.type-least, Tokens.tile-type-most * Tokens.screen.kt));
+                    size: nav.words-size;
                     ink: Tokens.house-light;
                     strong: true;
+                    wraps: true;
+                    horizontal-alignment: center;
+                    vertical-alignment: top;
                 }
-                VelvetWords {
+                if nav.count-shown: VelvetWords {
                     text: root.tile.count;
-                    size: Math.max(Tokens.type-floor, Math.clamp(root.height * 0.09, Tokens.type-least, Tokens.tile-type-most * Tokens.screen.kt));
+                    size: nav.words-size;
                     ink: Tokens.usher;
+                    horizontal-alignment: center;
                 }
             }
         }
