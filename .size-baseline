@@ -37,7 +37,7 @@ services/korrid/src/launcher/plugin_launch.rs 1819
 services/korrid/src/lib.rs 11859
 services/korrid/src/main.rs 1514
 services/korrid/src/peer_rpc.rs 2658
-services/korrid/src/plugin.rs 3303
+services/korrid/src/plugin.rs 3282
 services/korrid/src/relay.rs 4047
 services/korrid/src/saves/peer/tests.rs 1749
 services/korrid/src/saves/store.rs 1647

@@ -823,33 +823,8 @@ impl PluginRegistry {
         let mut plugins = Vec::new();
         let mut installed = BTreeMap::new();
         for package in packages {
-            let (namespace, _) = package
-                .id
-                .split_once(':')
-                .ok_or_else(|| PluginError::InvalidPluginId(package.id.clone()))?;
-            let source = script::source::SourceSnapshot::package_plugin(
-                &package.package,
-                &package.entry,
-                &package.sources,
-            )
-            .map_err(PluginError::Evaluation)?;
-            let json = script::eval_plugin_snapshot(&source).map_err(PluginError::Evaluation)?;
-            let declaration: serde_json::Value = serde_json::from_str(&json)?;
-            crate::plugin_references::validate_files(declaration.clone(), &package.files)
-                .map_err(PluginError::Evaluation)?;
-            let plugin = decode_plugin_declaration(namespace, &json)?;
-            if plugin.id != package.id {
-                return Err(PluginError::InvalidPluginId(package.id));
-            }
-            // DEV-ONLY: the dev command resolves exactly the declared programs.
-            if namespace == crate::dev_plugins::NAMESPACE
-                && !plugin.programs.iter().eq(package.files.keys())
-            {
-                return Err(PluginError::Evaluation(format!(
-                    "{} resolved programs do not match its programs export",
-                    package.id
-                )));
-            }
+            let json = evaluate_package(&package)?;
+            let plugin = admit_evaluated(&package, &json)?;
             if installed.insert(package.id.clone(), package).is_some() {
                 return Err(PluginError::DuplicatePluginId(plugin.id));
             }
@@ -1320,6 +1295,10 @@ struct DeclaredGameContribution {
     title: String,
     releases: IndexMap<String, DeclaredRelease>,
 }
+
+#[path = "plugin_admission.rs"]
+mod admission;
+pub(crate) use admission::{admit_evaluated, evaluate_package};
 
 /// The caller supplies publisher identity from verified packaging or trusted
 /// compiled composition. Plugin source cannot select its own publisher.

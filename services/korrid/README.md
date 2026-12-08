@@ -90,7 +90,13 @@ The device must run a korrid that has `src/dev_plugins.rs`. The command
 prints the time of each step:
 
 1. It evaluates `plugin.ts` with korrid's evaluator (`korri-publish
-   dev-programs`) and reads `name` and `programs`.
+   dev-programs`) and reads `name` and `programs`. Then
+   `korrid-dev-declaration` admits the declaration with the code korrid
+   uses for a dev plugin on the device, each declared program standing in
+   for its resolved file. When that fails, the command stops before any
+   build and prints korrid's `korrid dev plugins: left out: …` line. The
+   device still checks the folder, `programs.json`, and the registry that
+   the plugin joins.
 2. It resolves each program to the first kind, in declared order, that the
    device can run, for `--system` (default: the device's `uname -m` plus
    `-linux`). Zao's `nix.conf` sends every build to aka, fuji or yari.

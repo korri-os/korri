@@ -31,6 +31,8 @@
       pkgs.gnused
       pkgs.findutils
       korri.packages.${pkgs.stdenv.hostPlatform.system}.korri-plugin-host
+      # korrid's own admission of the declaration, before any build.
+      korri.packages.${pkgs.stdenv.hostPlatform.system}.korrid.devDeclaration
     ];
     # The nixpkgs whose appimage-run runs an AppImage program (dev-appimage.nix).
     env.KORRI_DEV_NIXPKGS = "${pkgs.path}";

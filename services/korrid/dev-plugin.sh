@@ -11,6 +11,8 @@
 # 1. Evaluate plugin.ts with korrid's evaluator: its `name` and its
 #    placeholder `programs` export (`programs.<p>.nix = { flake, run? }`,
 #    `programs.<p>.appimage = { release: "github:<owner>/<repo>", asset? }`).
+#    `korrid-dev-declaration` admits the declaration as korrid does on the
+#    device, and stops here with korrid's error when it fails.
 # 2. Resolve each program to the first kind, in declared order, that the
 #    device can run, for the device's system (`<uname -m>-linux` on the device
 #    unless --system names one). nix: build the flake output. appimage: read
@@ -131,6 +133,10 @@ mapfile -t sources < <(cd "$folder" && find . -type f \
   \( -name '*.ts' -o -name '*.js' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.json' \) \
   ! -path ./manifest.json -printf '%P\n' | LC_ALL=C sort)
 declaration=$(korri-publish dev-programs "$folder" "${sources[@]}")
+# The admission korrid gives a dev plugin on the device, here, before any
+# build. On failure korrid prints the line it would log on the device.
+korrid-dev-declaration "$folder" "${sources[@]}" >/dev/null ||
+  fail "korrid refuses this plugin's declaration (above)"
 name=$(jq -r '.name | strings' <<<"$declaration")
 [[ "$name" =~ ^[a-z0-9][a-z0-9._-]{0,63}$ ]] || fail "plugin name must be a lowercase id, got '$name'"
 # PLACEHOLDER shape (not approved): programs.<p> = { nix?: { flake, run? },

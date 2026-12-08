@@ -194,6 +194,56 @@ fn scan(root: &Path, owner: u32) -> (Vec<EnabledPackage>, Vec<(String, String)>)
     (packages, left_out)
 }
 
+/// Build side, for `korri-plugin-dev` before it builds programs: admits a
+/// plugin folder's declaration with the code korrid uses for a dev plugin
+/// on the device, each declared program standing in for its resolved file.
+/// The device still checks the folder, `programs.json`, and the registry
+/// that the plugin joins. `sources` is the inventory `korri-publish
+/// dev-programs` takes. The error is korrid's text.
+pub fn check_declaration(source_root: &Path, sources: &[String]) -> Result<String, String> {
+    let mut package = EnabledPackage {
+        id: String::new(),
+        sources: sources.to_vec(),
+        package: source_root.to_path_buf(),
+        files: BTreeMap::new(),
+        entry: ENTRY.into(),
+        requires: Vec::new(),
+        hosts: Vec::new(),
+        credential_host: None,
+        credential_token_url: None,
+    };
+    let json = crate::plugin::evaluate_package(&package).map_err(|e| e.to_string())?;
+    let declaration: serde_json::Value = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+    let name = declaration["name"].as_str().unwrap_or_default();
+    package.id = format!("{NAMESPACE}:{name}");
+    if let Some(programs) = declaration["programs"].as_object() {
+        package.files = programs
+            .keys()
+            .map(|program| (program.clone(), PathBuf::from("/nix/store/unresolved")))
+            .collect();
+    }
+    crate::plugin::admit_evaluated(&package, &json).map_err(|e| e.to_string())?;
+    Ok(package.id)
+}
+
+fn package(root: &Path, name: &str, owner: u32) -> Result<EnabledPackage, String> {
+    let folder = root.join(name);
+    protected_directory(&folder, owner)?;
+    let source = folder.join(SOURCE_FOLDER);
+    protected_directory(&source, owner)?;
+    Ok(EnabledPackage {
+        id: format!("{NAMESPACE}:{name}"),
+        sources: sources(&source, owner)?,
+        package: source,
+        files: programs(&folder.join(PROGRAMS_FILE), owner)?,
+        entry: ENTRY.into(),
+        requires: Vec::new(),
+        hosts: Vec::new(),
+        credential_host: None,
+        credential_token_url: None,
+    })
+}
+
 /// The launch path's view of a dev plugin: `None` when `package` is not a
 /// dev plugin's source folder (`<DIRECTORY>/<name>/plugin`), else its source
 /// inventory and resolved programs, checked as when the registry loaded it.
@@ -480,6 +530,41 @@ mod tests {
                 ("p129", "more than 128 dev plugins"),
             ]
         );
+    }
+
+    #[test]
+    fn the_build_side_check_admits_a_declaration_as_the_device_would() {
+        let folder = tempfile::Builder::new()
+            .prefix("dev-declaration-")
+            .tempdir_in(std::env::current_dir().unwrap())
+            .unwrap();
+        let write = |source: &str| {
+            fs::create_dir_all(folder.path().join("lib")).unwrap();
+            fs::write(folder.path().join("plugin.ts"), source).unwrap();
+            fs::write(
+                folder.path().join("lib/steps.ts"),
+                "export const label = 'Starting'",
+            )
+            .unwrap();
+        };
+        let sources = ["lib/steps.ts".to_owned(), "plugin.ts".to_owned()];
+        write(SOURCE);
+        assert_eq!(
+            check_declaration(folder.path(), &sources).unwrap(),
+            "@dev:game"
+        );
+        // A runner whose program is not declared fails here, before a build,
+        // with the device's error text.
+        write(&SOURCE.replace("program: 'play'", "program: 'other'"));
+        let error = check_declaration(folder.path(), &sources).unwrap_err();
+        assert_eq!(
+            error,
+            "plugin evaluation failed: runner play requires file other in its own package"
+        );
+        // A shape the device refuses.
+        write(&SOURCE.replace("run: 'bin/play'", "run: 'bin/play', pin: 'x'"));
+        let error = check_declaration(folder.path(), &sources).unwrap_err();
+        assert!(error.contains("pin"), "{error}");
     }
 
     #[test]

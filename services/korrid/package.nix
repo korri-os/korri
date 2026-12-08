@@ -165,6 +165,20 @@ let
       };
     }
   );
+  # DEV-ONLY: korri-plugin-dev's build-side check of a dev plugin's
+  # declaration (src/bin/korrid-dev-declaration.rs). It never ships to a device.
+  devDeclaration = craneLib.buildPackage (
+    commonArgs
+    // {
+      inherit cargoArtifacts;
+      pname = "korrid-dev-declaration";
+      cargoBuildExtraArgs = "--bin korrid-dev-declaration";
+      doCheck = false;
+      meta = commonArgs.meta // {
+        mainProgram = "korrid-dev-declaration";
+      };
+    }
+  );
   # The Android app's holder (examples/federation_fixture.rs): a real host
   # with the fixture's person signer, for the emulator proofs of
   # clients/android-app. It never ships to a device.
@@ -188,7 +202,7 @@ craneLib.buildPackage (
   commonArgs
   // {
     inherit cargoArtifacts;
-    passthru = { inherit viewerProbe federationFixture ownerSign; };
+    passthru = { inherit viewerProbe federationFixture ownerSign devDeclaration; };
     # ADR 0015: every Linux launch runs under this bubblewrap. korrid names it
     # at build time, so it is part of korrid's closure, never the host PATH.
     KORRID_BWRAP = "${runtimePkgs.bubblewrap}/bin/bwrap";
