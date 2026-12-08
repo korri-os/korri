@@ -77,7 +77,9 @@ pub fn account(
     };
     let account: AccountDeclaration =
         serde_json::from_value(value.clone()).map_err(|e| format!("invalid account: {e}"))?;
-    let local = |file: &str| !file.contains(['/', '@']) && files.contains_key(file);
+    // A plugin folder's own key is `<program>/<path>` (ADR 0107); another
+    // plugin's file is never local.
+    let local = |file: &str| !file.contains('@') && files.contains_key(file);
     if !copy_is_valid(&account.title, MAX_TITLE_BYTES) {
         return Err(format!(
             "account title must be 1 to {MAX_TITLE_BYTES} bytes without control characters"
@@ -139,7 +141,7 @@ pub fn validate_files(
     let references: References = serde_json::from_value(declaration).map_err(|e| e.to_string())?;
     for (artifact, reference) in &references.artifacts {
         if let Some(key) = &reference.unpack {
-            if key.contains(['/', '@']) || !files.contains_key(key) {
+            if key.contains('@') || !files.contains_key(key) {
                 return Err(format!(
                     "artifact {artifact} requires unpack file in its own package"
                 ));

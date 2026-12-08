@@ -34,14 +34,5 @@ pub(crate) fn admit_evaluated(
     if plugin.id != package.id {
         return Err(PluginError::InvalidPluginId(package.id.clone()));
     }
-    // DEV-ONLY: the dev command resolves exactly the declared programs.
-    if namespace == crate::dev_plugins::NAMESPACE
-        && !plugin.programs.iter().eq(package.files.keys())
-    {
-        return Err(PluginError::Evaluation(format!(
-            "{} resolved programs do not match its programs export",
-            package.id
-        )));
-    }
     Ok(plugin)
 }

@@ -803,7 +803,7 @@ fn package_snapshot(
     let package = manifest
         .parent()
         .ok_or("plugin manifest has no package directory")?;
-    // DEV-ONLY: a dev plugin has no manifest; its folder is the inventory.
+    // A plugin folder (ADR 0107) has no manifest; its folder is the inventory.
     if let Some(dev) = crate::dev_plugins::launch_package(package) {
         let (sources, programs) = dev?;
         let manifest = LaunchManifest {
@@ -815,7 +815,7 @@ fn package_snapshot(
                 .collect(),
         };
         if entry != manifest.entry {
-            return Err("launch source is not the dev plugin's entry".into());
+            return Err("launch source is not the plugin folder's entry".into());
         }
         let snapshot = crate::script::source::SourceSnapshot::package_plugin(
             package,

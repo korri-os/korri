@@ -302,8 +302,8 @@ fn evaluate_module(
                 "name" | "title" | "description" | "providers" | "systems" | "families"
                 | "runners" | "modifiers" | "transports" | "controls" | "groups" | "games"
                 | "services" | "config" | "discovery" | "artifacts" | "account"
-                // DEV-ONLY placeholder: korrid admits it only for `@dev`
-                // plugins (dev_plugins.rs); plugin-host admission refuses it.
+                // ADR 0107: a plugin folder's programs (dev_plugins.rs);
+                // plugin-host admission refuses it.
                 | "programs" => {
                     data.set(name, value).map_err(|error| error.to_string())?;
                 }

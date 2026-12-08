@@ -84,23 +84,67 @@ lanes). Writing or running a plugin required Nix.
    another namespace only after a rewrite. Finishing ADR 0045 (local keys,
    korrid builds the id) would fix that, if the built ids equal today's
    strings.
-2. **The shape of `programs`**, and how `program`, `core`, `unpack` and other
-   file keys name a path inside a program. Evidence: all 50 private game
-   plugins (`docs/briefs/2026-12-08-private-plugins-on-programs.md`: one
-   program each, always `bin/<key>`) and all 29 public folders
-   (`docs/briefs/2026-12-08-public-plugins-on-programs.md`: up to 6 paths
-   per program, 14 of them data files, so `run` stays explicit). Both briefs
-   also show a program must be allowed to exist on some systems only (25
-   private plugins have no aarch64 build), and that unit files name store
-   paths, so they belong inside a program.
-   The dev route already runs two kinds on aka: Nix (Metroid Dread) and
-   AppImage (mGBA), with a plugin edit live in 4–8 s.
+2. ~~**The shape of `programs`**~~ **Decided by the owner, 2026-12-08**;
+   see "Decided: the shape of `programs`" below.
 3. **The default kind for the owner's own builds** (AppImage or Flatpak).
 4. **Steam runner ids in old save records:** keep the `@<ns>:steam/engine`
    shape, or accept that Steam Cloud sides recorded before the cut lose
    their label.
 5. **Dev leftovers** (#676) and the artifact cache keyed by short name
    (#677).
+
+## Decided: the shape of `programs` (owner, 2026-12-08)
+
+The public brief's proposals 8.1 to 8.5, 8.7 and 8.10
+(`docs/briefs/2026-12-08-public-plugins-on-programs.md` section 8), with
+the private brief's evidence that a program may exist on some systems only.
+
+- **A program is one build.** It names several **paths** by key, and a
+  reference is `<program>/<path key>` (`program`, `core`, `unpack`,
+  `displayChange`, `account.program`, a declared game's `packageFile`).
+  Every path is explicit; there is no `run` default.
+- **Kinds are `nix` and `appimage`**, as on the dev route. A device uses
+  the first kind, in declared order, that it can run. A kind may be missing
+  on a system; then only the contributions that use that program are
+  unavailable, with a reason. An AppImage is one executable, so only a
+  program with one path can take it. There is no Android program kind.
+- **Unit files, udev rules and configs live inside the program's build**,
+  and `services` names `<program>/<path>`.
+- **`hosts`, `ports`, `credentialHost`, `credentialTokenUrl`** become
+  `plugin.ts` exports with the names and shapes they have in `plugin.nix`.
+  **`requires`** names plugin ids, never a build.
+
+Example:
+
+```ts
+export const programs = {
+  tailscale: {
+    nix: { flake: "github:korri-os/plugins#tailscale" },
+    paths: {
+      daemon: "bin/tailscaled",
+      cli: "bin/tailscale",
+      account: "bin/korri-tailscale-account",
+      unit: "lib/systemd/tailscaled.service",
+    },
+  },
+}
+export const services = ["tailscale/unit"]
+export const account = { title: "Tailscale", program: "tailscale/account" }
+export const ports = { allowedUDPPorts: [41641] }
+```
+
+What is built (main, 2026-12-08): plugin folders load from
+`/run/korrid-dev/plugins` (`@dev`) and, persistent, from
+`/var/lib/korri-plugins/<name>` under the namespace recorded beside the
+folder (`services/korrid/src/dev_plugins.rs`), with `programs`, `paths` and
+`<program>/<path>` references. `korri-plugin-dev --install NAMESPACE`
+resolves, signs, copies and pins each program and keeps its previous build;
+`--rollback` puts it back. A folder plugin with the id of a plugin host
+package wins; the host's copy is left out with a reason. Not built yet:
+`services`, `ports`, `account`, `hosts`, credentials and `requires` for
+folder plugins (they stay plugin host packages), and per-contribution
+unavailability (the install command stops when a program has no kind for
+the device).
 
 ## Considered options
 

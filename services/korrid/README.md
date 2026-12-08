@@ -75,16 +75,41 @@ local signer's helper still run the signed bundle's korrid.
 A development korrid is not a release build. Use the signed bundle for an
 acceptance record or a publication.
 
-## Dev plugins (DEV-ONLY)
+## Plugin folders (ADR 0107)
 
-A dev plugin is a plugin folder that korrid loads from
-`/run/korrid-dev/plugins` with no plugin host, plugin signature or approval.
-It is the first proof of `docs/briefs/2026-12-04-plugin-model-sketch.md`.
-Nothing in it is an approved schema.
+A plugin folder is loaded by korrid with no plugin host, plugin signature or
+approval (ADR 0107 point 6: security is parked). There are two roots with
+one format (`src/dev_plugins.rs`):
+
+| Root | Id | Lasts |
+|---|---|---|
+| `/run/korrid-dev/plugins/<name>/` (dev) | `@dev:<name>` | until a reboot or `korrid-dev-device --revert` |
+| `/var/lib/korri-plugins/<name>/` (product) | `<namespace>:<name>`, the namespace from the folder's `namespace` record | across reboots |
 
 ```sh
-nix run .#korri-plugin-dev -- path/to/plugin-folder --host thor.local --port 2222
+nix run .#korri-plugin-dev -- path/to/plugin-folder --host thor.local --port 2222                 # dev
+nix run .#korri-plugin-dev -- path/to/plugin-folder --install @korri --host thor.local --port 2222 # product: install or update
+nix run .#korri-plugin-dev -- --rollback <name> [<program>...] --host thor.local --port 2222      # product: previous build back
 ```
+
+`--install NAMESPACE` writes the folder, `programs.json` and the `namespace`
+record (`@korri\n`, for example). The record is the minimal source of the
+namespace until the security pass decides plugin sources; one folder per
+name, so two namespaces cannot hold the same name on a device. A product
+folder whose id is also a plugin host package wins: korrid leaves the host's
+copy out with `korrid plugins: <id> left out: /var/lib/korri-plugins supplies
+it`, and admits the folder like any installed plugin (#680). Running
+`--install` again follows the latest build of each program. Each program
+whose build changed keeps the build it replaced in `programs.previous.json`
+and `roots.previous/<program>`; `--rollback` swaps current and previous for
+the named programs (all with a previous build when none is named), so a
+second rollback undoes the first. The roots are Nix GC roots in the folder,
+so the pinned and previous builds survive a reboot and garbage collection.
+To remove a product plugin, delete its folder as root and rescan.
+
+A plugin folder cannot declare `services` or an `account` yet, and `ports`,
+`hosts`, `credentialHost`, `credentialTokenUrl` and `requires` are not
+accepted exports yet: such a plugin stays a plugin host package.
 
 The device must run a korrid that has `src/dev_plugins.rs`. The command
 prints the time of each step:
@@ -120,13 +145,19 @@ prints the time of each step:
 6. It runs `korri library folders rescan` on the device and prints any
    `korrid dev plugins:` line that korrid logged.
 
-The `programs` export is a placeholder that the owner has not approved:
+The `programs` export has the shape the owner approved on 2026-12-08 (ADR
+0107, "Decided: the shape of `programs`"): a program is one build that names
+every path it gives by key, and a reference is `<program>/<path key>`.
 
 ```ts
 export const programs = {
-  lasrecomp: { nix: { flake: "../..#lasrecomp-launcher", run: "bin/lasrecomp" } },
-  mgba: { appimage: { release: "github:mgba-emu/mgba" } },
+  lasrecomp: {
+    nix: { flake: "../..#lasrecomp-launcher" },
+    paths: { run: "bin/lasrecomp" },
+  },
+  mgba: { appimage: { release: "github:mgba-emu/mgba" }, paths: { run: "mgba" } },
 }
+export const runners = { la: { program: "lasrecomp/run" } }
 ```
 
 A program lists one or more kinds. A device uses the first kind, in declared
@@ -134,11 +165,12 @@ order, that it can run:
 
 | Kind | Shape | The device can run it when |
 |---|---|---|
-| `nix` | `{ flake, run? }` | it has Nix |
-| `appimage` | `{ release: "github:<owner>/<repo>", asset? }` | it has Nix (for `appimage-run`), and the latest release has a file for its architecture |
+| `nix` | `{ flake }` | it has Nix |
+| `appimage` | `{ release: "github:<owner>/<repo>", asset? }` | it has Nix (for `appimage-run`), the program names one path, and the latest release has a file for its architecture |
 
-`run` is a path inside the build output. Without `run`, the program is the
-output itself. `release` names a repository, never a version: each
+Each `paths` value is a relative path inside the build; there is no default.
+The command checks that each one exists in a `nix` build. An AppImage is one
+executable, so all of an `appimage` program is its one path. `release` names a repository, never a version: each
 `korri-plugin-dev` run follows its latest release. `asset` is a shell glob
 over the release's file names; without it, every file named `*.AppImage` in
 any letter case. Of the files that match, a file whose name names another
@@ -147,34 +179,29 @@ those that name the device's architecture (`x86_64`, `x64`, `amd64`;
 `aarch64`, `arm64`) stay. Several files left is an error: set `asset`.
 
 `programs.json` records, for each program, the kind that was resolved and
-the store path korrid gives the runner:
+its build:
 
 ```json
 {
-  "lasrecomp": { "nix": "/nix/store/…-lasrecomp/bin/lasrecomp" },
+  "lasrecomp": { "nix": "/nix/store/…-lasrecomp" },
   "mgba": { "appimage": { "url": "https://github.com/…/mGBA-0.10.5-appimage-x64.appimage",
                           "sha256": "sha256:fdf0…", "path": "/nix/store/…-mgba-appimage" } }
 }
 ```
 
 `url` and `sha256` pin the release file the device holds; it is in the Nix
-store as a fixed-output path. korrid puts each `path` in the `files` map that
-`plugin.nix` file keys fill for an installed plugin, so `program`, `core` and
+store as a fixed-output path. korrid puts each declared path, as
+`<program>/<key>`, in the `files` map that `plugin.nix` file keys fill for an
+installed plugin (`lasrecomp/run` is `/nix/store/…-lasrecomp/bin/lasrecomp`;
+`mgba/run` is the AppImage's `path`), so `program`, `core` and
 the launch input do not change, and a plugin's `launch.prepare` does not know
 the kind. `appimage-run` runs inside Korri's bubblewrap launch, in its own
 nested bubblewrap with an FHS root. It extracts the file once per release to
 `$XDG_CACHE_HOME/appimage-run/<sha256>`, or `~/.cache` without it. Nothing
 compiles on the device.
 
-To put the previous resolution back by hand, as root on the device:
-
-```sh
-cd /run/korrid-dev/plugins/<name>
-cp programs.previous.json programs.json   # roots.previous/ still holds its paths
-```
-
-then `korri library folders rescan`. The next `korri-plugin-dev` run follows
-the latest release again.
+The dev root keeps the same `programs.previous.json` and `roots.previous/`;
+`--rollback` works only on the product root.
 
 `KORRI_PLUGIN_DEV_RELEASE_TAG=<tag>` resolves that release in place of the
 latest one. It is a test hook, to measure an update; a plugin never names a
@@ -183,11 +210,11 @@ allows 60 unauthenticated lookups per hour).
 
 Rules in korrid:
 
-- The plugin's id is `@dev:<name>`. Its declared `name` must be the folder
-  name.
-- Only `@dev` plugins may export `programs`. The plugin host refuses the
-  export (`Declaration` denies unknown fields), so an installed plugin cannot
-  have it.
+- The plugin's id is `@dev:<name>` or `<namespace>:<name>`. Its declared
+  `name` must be the folder name. A `namespace` record is one line,
+  `@<lowercase name>`, never `@dev`.
+- The plugin host refuses the `programs` export (`Declaration` denies
+  unknown fields), so a plugin host package cannot have it.
 - `programs.json` must name exactly the declared programs, each with one
   resolved kind whose `path` is a plain path under `/nix/store`. An
   `appimage` entry must have an `https` `url` and a
@@ -197,9 +224,11 @@ Rules in korrid:
 - korrid reads the folder each time it builds its plugin registry, so an
   edit is live at the next launch. The launch path reads the same folder
   in place of an installed plugin's `manifest.json`, with the same checks. A broken dev plugin is left out with a
-  `korrid dev plugins:` log line. korrid loads at most 128 dev plugins, the
+  `korrid dev plugins:` log line, a broken product folder with a
+  `korrid plugins: /var/lib/korri-plugins/<name> left out:` line. korrid
+  loads at most 128 folders per root, the
   plugin host's limit, in folder-name order; it logs each further folder
-  with `left out: more than 128 dev plugins`. If dev plugins and installed plugins cannot
+  with `left out: more than 128 plugin folders`. If dev plugins and installed plugins cannot
   load together, the installed plugins load alone.
 
 `/run/korrid-dev` is where `korrid-dev-device` puts its korrid, so a reboot or

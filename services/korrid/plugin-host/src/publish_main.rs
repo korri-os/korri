@@ -71,8 +71,8 @@ fn run(args: Vec<String>) -> Result<(), String> {
             Ok(())
         }
         ["dev-programs", source_root, sources @ ..] => {
-            // DEV-ONLY (korrid dev_plugins, `nix run .#korri-plugin-dev`): the
-            // raw `name` and placeholder `programs` exports, which installed
+            // Plugin folders (korrid dev_plugins, `nix run .#korri-plugin-dev`): the
+            // raw `name` and `programs` exports (ADR 0107), which installed
             // plugin admission refuses. korrid checks their shape on the device.
             // `kinds` lists each program's kinds in declared order: a device
             // uses the first one it can run, and this crate's serde_json sorts

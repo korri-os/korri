@@ -498,8 +498,6 @@ pub struct Plugin {
     services: Vec<String>,
     /// ADR 0089: the plugin's account sign-in.
     account: Option<crate::plugin_references::AccountDeclaration>,
-    /// DEV-ONLY: the names of the `programs` export (`dev_plugins`).
-    programs: BTreeSet<String>,
 }
 
 impl Plugin {
@@ -1268,7 +1266,7 @@ struct PluginDeclaration {
     /// installed package's files.
     #[serde(default)]
     account: Option<crate::plugin_references::AccountDeclaration>,
-    /// DEV-ONLY placeholder (`dev_plugins`): admitted only in its namespace.
+    /// ADR 0107: a plugin folder's programs (`dev_plugins`).
     #[serde(default)]
     programs: BTreeMap<String, crate::dev_plugins::ProgramDeclaration>,
 }
@@ -1322,23 +1320,13 @@ fn normalize_plugin(
         return Err(PluginError::InvalidPluginId(id));
     }
     for (name, program) in &declaration.programs {
-        if declaration.namespace != crate::dev_plugins::NAMESPACE {
-            return Err(invalid_contribution(
-                "program",
-                name,
-                "programs are accepted only for dev plugins",
-            ));
-        }
-        if name.len() > 64 || !is_provider_segment(name) {
-            return Err(invalid_contribution(
-                "program",
-                name,
-                "invalid program name",
-            ));
-        }
-        program
-            .validate()
-            .map_err(|reason| invalid_contribution("program", name, reason))?;
+        let valid = name.len() <= 64 && is_provider_segment(name);
+        (if valid {
+            program.validate()
+        } else {
+            Err("invalid program name")
+        })
+        .map_err(|reason| invalid_contribution("program", name, reason))?;
     }
 
     // Native services belong to the Linux host, not the data registry. Accept
@@ -1490,7 +1478,7 @@ fn normalize_plugin(
         if modifier
             .display_change
             .as_ref()
-            .is_some_and(|key| !is_provider_segment(key))
+            .is_some_and(|key| !crate::dev_plugins::is_file_key(key))
         {
             return Err(invalid_contribution(
                 "modifier",
@@ -1522,7 +1510,7 @@ fn normalize_plugin(
         if artifact
             .unpack
             .as_ref()
-            .is_some_and(|key| !is_provider_segment(key))
+            .is_some_and(|key| !crate::dev_plugins::is_file_key(key))
         {
             return Err(invalid("unpack must be a bare file key"));
         }
@@ -1928,7 +1916,6 @@ fn normalize_plugin(
         declared_games,
         services: declaration.services,
         account: declaration.account,
-        programs: declaration.programs.into_keys().collect(),
     })
 }
 

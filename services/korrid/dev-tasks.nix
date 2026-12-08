@@ -19,8 +19,8 @@
   };
 
   korri-plugin-dev = {
-    description = "DEV-ONLY: put a plugin folder on a device as @dev:<name>, its programs (Nix or AppImage) resolved off-device, signed and copied; no plugin host, signature or approval.";
-    usageSuffix = " -- <plugin-folder> [--host thor.local] [--port 2222] [--system SYSTEM]";
+    description = "Put a plugin folder (ADR 0107) on a device: as @dev:<name> in /run, or with --install NAMESPACE persistent in /var/lib/korri-plugins; programs (Nix or AppImage) resolved off-device, signed, copied, pinned with the previous build kept (--rollback NAME). No plugin host, signature or approval.";
+    usageSuffix = " -- <plugin-folder> [--install NAMESPACE] [--host thor.local] [--port 2222] [--system SYSTEM] | --rollback NAME [PROGRAM...]";
     runtimeInputs = [
       pkgs.nix
       pkgs.openssh

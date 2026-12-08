@@ -1,22 +1,37 @@
 #!/usr/bin/env bash
-# korri-plugin-dev: DEV-ONLY. Put a plugin folder on a development device as
-# `@dev:<name>`, without the plugin host, a plugin signature or an approval
+# korri-plugin-dev: put a plugin folder (ADR 0107) on a device, without the
+# plugin host, a plugin signature or an approval
 # (services/korrid/src/dev_plugins.rs). The device's korrid must carry
-# dev_plugins (korrid-dev-device or a later bundle).
+# plugin folders (korrid-dev-device or a later bundle).
 #
-# Usage: nix run .#korri-plugin-dev -- <plugin-folder> [--host HOST] [--port PORT]
-#          [--system SYSTEM]
+# Usage: nix run .#korri-plugin-dev -- <plugin-folder> [--install NAMESPACE]
+#          [--host HOST] [--port PORT] [--system SYSTEM]
+#        nix run .#korri-plugin-dev -- --rollback NAME [PROGRAM...] [--host HOST] [--port PORT]
+#
+# Without --install, the folder goes to /run/korrid-dev/plugins/<name> as
+# `@dev:<name>` (DEV: a reboot or korrid-dev-device --revert drops it).
+# With --install NAMESPACE (for example @korri or @simonwjackson), it goes to
+# /var/lib/korri-plugins/<name> as `<NAMESPACE>:<name>`, with the namespace
+# recorded beside it: it survives a reboot, and a plugin host package with
+# the same id is left out while the folder is there. Running the command
+# again updates it to the latest build of each program.
+# --rollback NAME puts back the previous build of each named program (all
+# programs that have one when none is named) of /var/lib/korri-plugins/NAME;
+# the build it replaces becomes the previous one, so a second rollback undoes
+# the first.
 #
 # Steps, each timed:
 # 1. Evaluate plugin.ts with korrid's evaluator: its `name` and its
-#    placeholder `programs` export (`programs.<p>.nix = { flake, run? }`,
-#    `programs.<p>.appimage = { release: "github:<owner>/<repo>", asset? }`).
-#    `korrid-dev-declaration` admits the declaration as korrid does on the
-#    device, and stops here with korrid's error when it fails.
+#    `programs` export (ADR 0107: `programs.<p> = { nix?: { flake },
+#    appimage?: { release: "github:<owner>/<repo>", asset? }, paths: { <key>:
+#    "<path in the build>" } }`). `korrid-dev-declaration` admits the
+#    declaration as korrid does on the device, and stops here with korrid's
+#    error when it fails.
 # 2. Resolve each program to the first kind, in declared order, that the
 #    device can run, for the device's system (`<uname -m>-linux` on the device
-#    unless --system names one). nix: build the flake output. appimage: read
-#    the repository's latest GitHub release, pick its file for the device's
+#    unless --system names one). nix: build the flake output and check every
+#    path exists in it. appimage (programs with one path only): read the
+#    repository's latest GitHub release, pick its file for the device's
 #    architecture, download and hash it here, and build the script that runs
 #    it with nixpkgs' appimage-run. Zao's nix.conf sends builds to aka, fuji
 #    or yari (max-jobs = 0); nothing compiles on the device.
@@ -24,11 +39,11 @@
 #    ~/.config/korri/cache-key.secret), only closure paths that the device
 #    lacks and that have no signature of that key.
 # 4. nix copy only the paths the device lacks.
-# 5. On the device, root each program under /run/korrid-dev/plugins/<name>/roots,
-#    write programs.json and rsync the plugin's source files to .../plugin.
-#    A changed resolution keeps the previous one in programs.previous.json
-#    and roots.previous.
-# 6. `korri library folders rescan` on the device, then print any dev-plugin
+# 5. On the device, root each program's build under <dir>/roots, write
+#    programs.json (the pin) and rsync the plugin's source files to
+#    <dir>/plugin. Each program whose build changed keeps its previous build
+#    in programs.previous.json and roots.previous.
+# 6. `korri library folders rescan` on the device, then print any plugin
 #    error korrid logged.
 set -euo pipefail
 
@@ -36,9 +51,12 @@ host=thor.local
 port=2222
 system=''
 folder=''
+namespace=''
+rollback=''
+rollback_programs=()
 
 usage() {
-  sed -n '7,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '7,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while (($#)); do
@@ -46,17 +64,30 @@ while (($#)); do
     --host) host="${2:?--host needs a value}"; shift 2 ;;
     --port) port="${2:?--port needs a value}"; shift 2 ;;
     --system) system="${2:?--system needs a value}"; shift 2 ;;
+    --install) namespace="${2:?--install needs a namespace}"; shift 2 ;;
+    --rollback) rollback="${2:?--rollback needs a plugin name}"; shift 2 ;;
     -h | --help) usage; exit 0 ;;
     -*) echo "korri-plugin-dev: unknown argument: $1" >&2; usage >&2; exit 2 ;;
     *)
+      if [[ -n "$rollback" ]]; then rollback_programs+=("$1"); shift; continue; fi
       [[ -z "$folder" ]] || { echo "korri-plugin-dev: one plugin folder only" >&2; exit 2; }
       folder="$1"; shift ;;
   esac
 done
-[[ -n "$folder" ]] || { usage >&2; exit 2; }
 [[ "$port" =~ ^[0-9]+$ ]] || { echo "korri-plugin-dev: --port needs a number" >&2; exit 2; }
-folder=$(realpath "$folder")
-[[ -f "$folder/plugin.ts" ]] || { echo "korri-plugin-dev: $folder has no plugin.ts" >&2; exit 2; }
+if [[ -n "$rollback" ]]; then
+  [[ -z "$folder" && -z "$namespace" ]] || { echo "korri-plugin-dev: --rollback takes a plugin name only" >&2; exit 2; }
+  [[ "$rollback" =~ ^[a-z0-9][a-z0-9._-]{0,63}$ ]] || { echo "korri-plugin-dev: bad plugin name: $rollback" >&2; exit 2; }
+else
+  [[ -n "$folder" ]] || { usage >&2; exit 2; }
+  folder=$(realpath "$folder")
+  [[ -f "$folder/plugin.ts" ]] || { echo "korri-plugin-dev: $folder has no plugin.ts" >&2; exit 2; }
+fi
+if [[ -n "$namespace" ]]; then
+  [[ "$namespace" =~ ^@[a-z0-9][a-z0-9._-]{0,63}$ && "$namespace" != @dev ]] ||
+    { echo "korri-plugin-dev: --install needs a namespace such as @korri, not @dev" >&2; exit 2; }
+fi
+product_root=/var/lib/korri-plugins
 key_file="${KORRI_CACHE_SECRET_KEY:-$HOME/.config/korri/cache-key.secret}"
 [[ -r "$key_file" ]] || { echo "korri-plugin-dev: signing key not readable: $key_file" >&2; exit 1; }
 key_name=$(cut -d: -f1 "$key_file")
@@ -124,6 +155,70 @@ esac
 system="${system:-$arch-linux}"
 echo "    $device_ssh, port $port, $arch, building for $system"
 
+# korrid reads plugin folders at each registry read; a rescan makes it read
+# them now and shows what it left out.
+rescan() {
+  on_device bash -s -- "$1" <<'DEVICE'
+set -euo pipefail
+since=$(date '+%Y-%m-%d %H:%M:%S')
+environment=$(systemctl show -P Environment korrid)
+value() { tr ' ' '\n' <<<"$environment" | sed -n "s/^$1=//p" | head -n 1; }
+peer_user=$(id -nu "$(value KORRID_CLI_PEER_UID)")
+socket=$(value KORRID_CLI_SOCKET)
+runuser -u "$peer_user" -- env KORRI_CLI_SOCKET="$socket" korri library folders rescan >/dev/null
+sleep 1
+journalctl -u korrid --since "$since" -o cat | grep -E 'korrid (dev )?plugins' | sort -u > /tmp/korri-plugin-lines || true
+# The plugin host's copy of a moved plugin is left out on purpose.
+grep -F 'supplies it' /tmp/korri-plugin-lines | sed 's/^/    /' || true
+if grep -vF 'supplies it' /tmp/korri-plugin-lines | grep .; then
+  echo "korrid left a plugin out (above)" >&2
+  exit 1
+fi
+echo "    korrid logged no plugin error after loading $1"
+DEVICE
+}
+
+if [[ -n "$rollback" ]]; then
+  step "roll back $rollback"
+  dir="$product_root/$rollback"
+  current=$(on_device cat "$dir/programs.json") || fail "$dir/programs.json: not installed"
+  previous=$(on_device "cat $dir/programs.previous.json 2>/dev/null || echo '{}'")
+  plugin_id="$(on_device cat "$dir/namespace"):$rollback"
+  if ((${#rollback_programs[@]} == 0)); then
+    mapfile -t rollback_programs < <(jq -r 'keys[]' <<<"$previous")
+  fi
+  ((${#rollback_programs[@]})) || fail "$rollback has no previous build"
+  swap=$(printf '%s\n' "${rollback_programs[@]}" | jq -R . | jq -s .)
+  # Each named program's previous build becomes current and its current
+  # build previous: a second rollback undoes the first.
+  read -r new_current new_previous < <(jq -cn --argjson c "$current" --argjson p "$previous" --argjson s "$swap" '
+    if ($s | all(. as $k | $p | has($k)) | not) then error("a named program has no previous build") else . end
+    | reduce $s[] as $k ([$c, $p]; [.[0] + {($k): $p[$k]}, .[1] + {($k): $c[$k]}])
+    | map(tojson) | join(" ")') || fail "a named program has no previous build: ${rollback_programs[*]}"
+  on_device "bash -s -- $(printf '%q ' "$dir" "$new_current" "$new_previous" "${rollback_programs[@]}")" <<'DEVICE'
+set -euo pipefail
+dir="$1" current="$2" previous="$3"
+shift 3
+install -d -m 0755 "$dir/roots" "$dir/roots.previous"
+for program in "$@"; do
+  old=$(readlink "$dir/roots/$program" || true)
+  new=$(readlink "$dir/roots.previous/$program")
+  nix-store --realise --add-root "$dir/roots/$program" "$new" >/dev/null
+  if [[ -n "$old" ]]; then nix-store --realise --add-root "$dir/roots.previous/$program" "$old" >/dev/null; fi
+done
+printf '%s\n' "$current" > "$dir/programs.json.new"
+printf '%s\n' "$previous" > "$dir/programs.previous.json.new"
+chmod 0644 "$dir/programs.json.new" "$dir/programs.previous.json.new"
+mv -f "$dir/programs.previous.json.new" "$dir/programs.previous.json"
+mv -f "$dir/programs.json.new" "$dir/programs.json"
+DEVICE
+  echo "    ${rollback_programs[*]}: previous build restored"
+  step "rescan on the device"
+  rescan "$plugin_id"
+  report_times
+  exit 0
+fi
+
 step "evaluate plugin.ts"
 if symlink=$(cd "$folder" && find . -type l -print -quit) && [[ -n "$symlink" ]]; then
   fail "plugin folder must not contain symlinks: $symlink"
@@ -135,21 +230,25 @@ mapfile -t sources < <(cd "$folder" && find . -type f \
 declaration=$(korri-publish dev-programs "$folder" "${sources[@]}")
 # The admission korrid gives a dev plugin on the device, here, before any
 # build. On failure korrid prints the line it would log on the device.
-korrid-dev-declaration "$folder" "${sources[@]}" >/dev/null ||
+korrid-dev-declaration --namespace "${namespace:-@dev}" "$folder" "${sources[@]}" >/dev/null ||
   fail "korrid refuses this plugin's declaration (above)"
 name=$(jq -r '.name | strings' <<<"$declaration")
 [[ "$name" =~ ^[a-z0-9][a-z0-9._-]{0,63}$ ]] || fail "plugin name must be a lowercase id, got '$name'"
-# PLACEHOLDER shape (not approved): programs.<p> = { nix?: { flake, run? },
-# appimage?: { release: "github:<owner>/<repo>", asset? } }, at least one kind.
+# ADR 0107 shape: programs.<p> = { nix?: { flake }, appimage?: { release:
+# "github:<owner>/<repo>", asset? }, paths: { <key>: "<relative path>" } },
+# at least one kind. korrid-dev-declaration has already checked it; this
+# keeps the script's own reads safe.
+plugin_id="${namespace:-@dev}:$name"
 bad=$(jq -r '.programs | to_entries[]
-  | select((.value | type) != "object" or (.value | length) == 0
-      or ((.value | keys) - ["nix", "appimage"] | length) > 0
+  | select((.value | type) != "object"
+      or ((.value | keys) - ["nix", "appimage", "paths"] | length) > 0
+      or ((.value | has("nix") or has("appimage")) | not)
+      or ((.value.paths | type) != "object") or (.value.paths | length) == 0
+      or (.value.paths | to_entries | any((.value | type) != "string"
+        or (.value | startswith("/")) or (.value | split("/") | any(. == "" or . == "." or . == ".."))))
       or ((.value | has("nix")) and ((.value.nix | type) != "object"
-        or ((.value.nix | keys) - ["flake", "run"] | length) > 0
-        or (.value.nix.flake | type) != "string"
-        or (.value.nix.run != null and ((.value.nix.run | type) != "string"
-          or (.value.nix.run | startswith("/"))
-          or (.value.nix.run | split("/") | any(. == "" or . == "." or . == ".."))))))
+        or ((.value.nix | keys) - ["flake"] | length) > 0
+        or (.value.nix.flake | type) != "string"))
       or ((.value | has("appimage")) and ((.value.appimage | type) != "object"
         or ((.value.appimage | keys) - ["release", "asset"] | length) > 0
         or (.value.appimage.release | type) != "string"
@@ -157,9 +256,9 @@ bad=$(jq -r '.programs | to_entries[]
         or (.value.appimage.asset != null and ((.value.appimage.asset | type) != "string"
           or .value.appimage.asset == "")))))
   | .key' <<<"$declaration")
-[[ -z "$bad" ]] || fail "programs must be { nix?: { flake, run? }, appimage?: { release: \"github:<owner>/<repo>\", asset? } }: $bad"
+[[ -z "$bad" ]] || fail "programs must be { nix?: { flake }, appimage?: { release: \"github:<owner>/<repo>\", asset? }, paths: { <key>: <path> } }: $bad"
 mapfile -t program_names < <(jq -r '.programs | keys[]' <<<"$declaration")
-echo "    @dev:$name, ${#sources[@]} source files, programs: ${program_names[*]:-none}"
+echo "    $plugin_id, ${#sources[@]} source files, programs: ${program_names[*]:-none}"
 
 # A device runs a program's first kind, in declared order, that it can run.
 # nix: the device has Nix. appimage: the device has Nix (appimage-run is its
@@ -177,16 +276,18 @@ resolved='{}'
 
 # Sets out, path and entry for a nix kind.
 resolve_nix() {
-  local program="$1" flake run
+  local program="$1" flake relative
   flake=$(jq -r --arg p "$program" '.programs[$p].nix.flake' <<<"$declaration")
-  run=$(jq -r --arg p "$program" '.programs[$p].nix.run // ""' <<<"$declaration")
   # A relative flake reference is relative to the plugin folder.
   # The `out` output when there are several (a package with `man` as well).
   out=$(cd "$folder" && nix build --no-link --json --system "$system" "$flake" |
     jq -r '.[0].outputs | .out // first(.[])')
   [[ "$out" == /nix/store/* ]] || fail "program $program: unexpected build result: $out"
-  path="$out${run:+/$run}"
-  [[ -e "$path" ]] || fail "program $program: $path does not exist"
+  # Every declared path must be in the build: korrid maps each one.
+  while IFS= read -r relative; do
+    [[ -e "$out/$relative" ]] || fail "program $program: $out/$relative does not exist"
+  done < <(jq -r --arg p "$program" '.programs[$p].paths[]' <<<"$declaration")
+  path="$out"
   entry=$(jq -cn --arg v "$path" '{nix: $v}')
   echo "    $program: nix $path"
 }
@@ -195,6 +296,11 @@ resolve_nix() {
 # release has no file for this architecture.
 resolve_appimage() {
   local program="$1" release repository pattern api release_json tag file url
+  # An AppImage is one executable: only a program with one path can take it.
+  if [[ $(jq -r --arg p "$program" '.programs[$p].paths | length' <<<"$declaration") != 1 ]]; then
+    echo "    $program: appimage: the program names several paths; an AppImage gives one"
+    return 1
+  fi
   release=$(jq -r --arg p "$program" '.programs[$p].appimage.release' <<<"$declaration")
   repository="${release#github:}"
   pattern=$(jq -r --arg p "$program" '.programs[$p].appimage.asset // "*.[Aa][Pp][Pp][Ii][Mm][Aa][Gg][Ee]"' <<<"$declaration")
@@ -257,7 +363,8 @@ step "resolve programs for $system"
 for program in "${program_names[@]}"; do
   out='' path='' entry=''
   # Declared order: `kinds`, since `programs` comes with sorted keys.
-  mapfile -t kinds < <(jq -r --arg p "$program" '.kinds[] | select(.[0] == $p) | .[1][]' <<<"$declaration")
+  mapfile -t kinds < <(jq -r --arg p "$program" '.kinds[] | select(.[0] == $p) | .[1][]
+    | select(. == "nix" or . == "appimage")' <<<"$declaration")
   for kind in "${kinds[@]}"; do
     case "$kind" in
       nix)
@@ -302,32 +409,54 @@ if ((${#outputs[@]})); then
 fi
 
 step "install source and programs"
-dir="/run/korrid-dev/plugins/$name"
-# Roots in /run keep the programs until a reboot or korrid-dev-device --revert.
-on_device "bash -s -- $(printf '%q ' "$dir" "$resolved" "${roots[@]}")" <<'DEVICE'
-set -euo pipefail
-dir="$1"
-resolved="$2"
-shift 2
-install -d -m 0755 /run/korrid-dev /run/korrid-dev/plugins "$dir" "$dir/plugin"
-# Keep the previous resolution and its roots when this one differs, so a
-# release that follows "latest" can be put back by hand (README).
-if [[ -f "$dir/programs.json" ]] && [[ "$(cat "$dir/programs.json")" != "$resolved" ]]; then
-  rm -rf "$dir/roots.previous"
-  install -d -m 0755 "$dir/roots.previous"
-  for link in "$dir"/roots/*; do
-    [[ -L "$link" ]] || continue
-    nix-store --realise --add-root "$dir/roots.previous/${link##*/}" "$(readlink "$link")" >/dev/null
-  done
-  cp -f "$dir/programs.json" "$dir/programs.previous.json"
+if [[ -n "$namespace" ]]; then
+  dir="$product_root/$name"
+else
+  dir="/run/korrid-dev/plugins/$name"
 fi
-rm -rf "$dir/roots"
-install -d -m 0755 "$dir/roots"
+# The pin is programs.json. Each program whose build changed keeps the build
+# it replaces as its previous one (programs.previous.json, roots.previous), so
+# --rollback can put it back; a program no longer declared drops its previous.
+current=$(on_device "cat $dir/programs.json 2>/dev/null || echo '{}'")
+previous=$(on_device "cat $dir/programs.previous.json 2>/dev/null || echo '{}'")
+changed_json=$(jq -cn --argjson c "$current" --argjson r "$resolved" \
+  '[$r | keys[] | select(. as $k | $c | has($k) and $c[$k] != $r[$k])]')
+previous=$(jq -cn --argjson c "$current" --argjson p "$previous" --argjson r "$resolved" --argjson ch "$changed_json" \
+  '($p | with_entries(select(.key as $k | $r | has($k)))) + ($c | with_entries(select(.key as $k | $ch | index($k))))')
+mapfile -t changed < <(jq -r '.[]' <<<"$changed_json")
+echo "    changed: ${changed[*]:-none}; previous builds kept: $(jq -r 'keys | join(" ")' <<<"$previous")"
+# Roots in /var/lib/korri-plugins hold the builds across reboots; roots in
+# /run/korrid-dev until a reboot or korrid-dev-device --revert.
+on_device "bash -s -- $(printf '%q ' "$dir" "$resolved" "$previous" "${namespace:--}" "${#changed[@]}" "${changed[@]}" "${roots[@]}")" <<'DEVICE'
+set -euo pipefail
+dir="$1" resolved="$2" previous="$3" namespace="$4" count="$5"
+shift 5
+changed=("${@:1:$count}")
+shift "$count"
+install -d -m 0755 "${dir%/*}" "$dir" "$dir/plugin" "$dir/roots" "$dir/roots.previous"
+for program in "${changed[@]}"; do
+  if [[ -L "$dir/roots/$program" ]]; then
+    nix-store --realise --add-root "$dir/roots.previous/$program" "$(readlink "$dir/roots/$program")" >/dev/null
+  fi
+done
+keep=()
+for root in "$@"; do keep+=("${root%%=*}"); done
+for link in "$dir"/roots/* "$dir"/roots.previous/*; do
+  [[ -L "$link" ]] || continue
+  [[ " ${keep[*]} " == *" ${link##*/} "* ]] || rm -f "$link"
+done
 for root in "$@"; do
   nix-store --realise --add-root "$dir/roots/${root%%=*}" "${root#*=}" >/dev/null
 done
+if [[ "$namespace" != - ]]; then
+  printf '%s\n' "$namespace" > "$dir/namespace.new"
+  chmod 0644 "$dir/namespace.new"
+  mv -f "$dir/namespace.new" "$dir/namespace"
+fi
+printf '%s\n' "$previous" > "$dir/programs.previous.json.new"
 printf '%s\n' "$resolved" > "$dir/programs.json.new"
-chmod 0644 "$dir/programs.json.new"
+chmod 0644 "$dir/programs.json.new" "$dir/programs.previous.json.new"
+mv -f "$dir/programs.previous.json.new" "$dir/programs.previous.json"
 mv -f "$dir/programs.json.new" "$dir/programs.json"
 DEVICE
 rsync -rt --delete --delete-excluded --prune-empty-dirs --no-owner --no-group --chmod=D755,F644 \
@@ -338,20 +467,6 @@ rsync -rt --delete --delete-excluded --prune-empty-dirs --no-owner --no-group --
 echo "    $dir"
 
 step "rescan on the device"
-on_device bash -s -- "$name" <<'DEVICE'
-set -euo pipefail
-since=$(date '+%Y-%m-%d %H:%M:%S')
-environment=$(systemctl show -P Environment korrid)
-value() { tr ' ' '\n' <<<"$environment" | sed -n "s/^$1=//p" | head -n 1; }
-peer_user=$(id -nu "$(value KORRID_CLI_PEER_UID)")
-socket=$(value KORRID_CLI_SOCKET)
-runuser -u "$peer_user" -- env KORRI_CLI_SOCKET="$socket" korri library folders rescan >/dev/null
-sleep 1
-if journalctl -u korrid --since "$since" -o cat | grep 'korrid dev plugins' | sort -u | grep .; then
-  echo "korrid left a dev plugin out (above)" >&2
-  exit 1
-fi
-echo "    korrid logged no dev-plugin error for @dev:$1"
-DEVICE
+rescan "$plugin_id"
 
 report_times
