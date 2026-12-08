@@ -459,7 +459,7 @@ chmod 0644 "$dir/programs.json.new" "$dir/programs.previous.json.new"
 mv -f "$dir/programs.previous.json.new" "$dir/programs.previous.json"
 mv -f "$dir/programs.json.new" "$dir/programs.json"
 DEVICE
-rsync -rt --delete --delete-excluded --prune-empty-dirs --no-owner --no-group --chmod=D755,F644 \
+rsync -rtp --delete --delete-excluded --prune-empty-dirs --no-owner --no-group --chmod=D755,F644 \
   -e "ssh ${ssh_options[*]} -p $port" \
   --exclude=/manifest.json --include='*/' --include='*.ts' --include='*.js' --include='*.mjs' \
   --include='*.cjs' --include='*.json' --exclude='*' \
