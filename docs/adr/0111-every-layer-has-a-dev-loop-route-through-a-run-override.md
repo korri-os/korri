@@ -27,7 +27,7 @@ it and the installed system runs again.
   in `/run/systemd/system/<unit>.service.d/dev.conf` replaces only
   `ExecStart`. The user, sandbox, credentials and arguments of the unit stay.
 - **unit**: this machine evaluates one unit's text from
-  `nixosConfigurations.<system>`; nothing is built. A drop-in resets each
+  `nixosConfigurations.<system>`; nothing is built. A drop-in (`dev-unit.conf`, apart from the service route's `dev.conf`) resets each
   changed `[Service]` key and sets its new value; new `[Unit]` keys are added.
   systemd cannot remove a dependency in a drop-in, and a unit can name a
   store path the device does not have: in both cases the route stops and
