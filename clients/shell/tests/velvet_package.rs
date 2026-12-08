@@ -45,7 +45,9 @@ use std::{
     rc::Rc,
 };
 
+mod velvet_cases;
 mod velvet_korri;
+use velvet_cases::in_parallel;
 use velvet_korri::{
     deliver, frame_scenarios, limits, longest_update, scenario, scenarios, start, step, Korri,
 };
@@ -105,6 +107,11 @@ impl Platform for Headless {
 
 fn install() {
     std::env::set_var("SLINT_EMIT_DEBUG_INFO", "1");
+    platform();
+}
+
+/// The headless platform, on this thread (Slint keeps one a thread).
+fn platform() {
     let _ = slint::platform::set_platform(Box::new(Headless {
         started: std::time::Instant::now(),
     }));
@@ -112,6 +119,11 @@ fn install() {
 
 fn package() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("packages/velvet")
+}
+
+/// The package's views, compiled on this thread.
+fn compile(root: &Path) -> korri_shell::package::Views {
+    korri_shell::package::compile(&korri_shell::package::Package::at(root).unwrap()).unwrap()
 }
 
 /// Render the window last created, at its size, as RGB.
@@ -124,6 +136,31 @@ fn render(width: u32, height: u32) -> Vec<Rgb8Pixel> {
         renderer.render(&mut buffer, width as usize);
     });
     buffer
+}
+
+/// Run the window last created through a frame without filling a pixel:
+/// the renderer walks every item, lays it out and prepares its draw calls as
+/// `render` does (a changed list makes its rows, a motion starts when its
+/// place is read), and rasterises no line. For a check that reads only where
+/// the items are, never what they look like.
+fn walk_frame() {
+    struct NoLines;
+    impl i_slint_renderer_software::LineBufferProvider for NoLines {
+        type TargetPixel = Rgb8Pixel;
+        fn process_line(
+            &mut self,
+            _line: usize,
+            _range: std::ops::Range<usize>,
+            _render: impl FnOnce(&mut [Rgb8Pixel]),
+        ) {
+        }
+    }
+    slint::platform::update_timers_and_animations();
+    let window = WINDOW.with(|w| w.borrow().clone()).expect("a window");
+    window.request_redraw();
+    window.draw_if_needed(|renderer| {
+        renderer.render_by_line(NoLines);
+    });
 }
 
 fn save(pixels: &[Rgb8Pixel], width: u32, height: u32, dir: &Path, name: &str) {
@@ -216,9 +253,9 @@ fn every_preview_state_draws_at_every_size() {
         })
         .collect();
     let out = std::env::var_os("VELVET_PREVIEW_OUT").map(PathBuf::from);
-    let mut failures = Vec::new();
-    let mut drawn = 0;
-    for file in &files {
+    let found = in_parallel(&files, platform, |(), file| {
+        let mut failures = Vec::new();
+        let mut drawn = 0;
         let result =
             pollster::block_on(slint_interpreter::Compiler::default().build_from_path(file));
         if result.has_errors() {
@@ -227,7 +264,7 @@ fn every_preview_state_draws_at_every_size() {
                 file.display(),
                 result.diagnostics().collect::<Vec<_>>()
             ));
-            continue;
+            return (failures, drawn);
         }
         let stem = file
             .file_name()
@@ -264,6 +301,13 @@ fn every_preview_state_draws_at_every_size() {
                 drawn += 1;
             }
         }
+        (failures, drawn)
+    });
+    let mut failures = Vec::new();
+    let mut drawn = 0;
+    for (found, frames) in found {
+        failures.extend(found);
+        drawn += frames;
     }
     assert!(failures.is_empty(), "{failures:#?}");
     assert!(drawn >= 5 * 150, "only {drawn} frames");
@@ -341,8 +385,6 @@ fn the_backdrop_has_no_seam() {
     install();
     let root = package();
     let home = scenario(&root, "row-no-art");
-    let mut failures = Vec::new();
-    let mut checked = 0;
     let parts = [
         (
             "ui/atoms/VelvetLight.atom.preview.slint",
@@ -357,20 +399,36 @@ fn the_backdrop_has_no_seam() {
             vec!["LightOnly", "Library", "House"],
         ),
     ];
-    for (file, states) in &parts {
-        let result = pollster::block_on(
-            slint_interpreter::Compiler::default().build_from_path(root.join(file)),
-        );
-        assert!(
-            !result.has_errors(),
-            "{file}: {:?}",
-            result.diagnostics().collect::<Vec<_>>()
-        );
-        for state in states {
-            let definition = result
-                .component(state)
-                .unwrap_or_else(|| panic!("{file} has no state {state}"));
-            for (width, height) in SIZES.into_iter().chain(ODD_SIZES) {
+    let compiled = || {
+        platform();
+        parts.each_ref().map(|(file, _)| {
+            let result = pollster::block_on(
+                slint_interpreter::Compiler::default().build_from_path(root.join(file)),
+            );
+            assert!(
+                !result.has_errors(),
+                "{file}: {:?}",
+                result.diagnostics().collect::<Vec<_>>()
+            );
+            result
+        })
+    };
+    let cases: Vec<(usize, &str, u32, u32)> = parts
+        .iter()
+        .enumerate()
+        .flat_map(|(at, (_, states))| states.iter().map(move |state| (at, *state)))
+        .flat_map(|(at, state)| {
+            SIZES
+                .into_iter()
+                .chain(ODD_SIZES)
+                .map(move |(w, h)| (at, state, w, h))
+        })
+        .collect();
+    let found = in_parallel(&cases, compiled, |results, &(at, state, width, height)| {
+                let (file, result) = (parts[at].0, &results[at]);
+                let definition = result
+                    .component(state)
+                    .unwrap_or_else(|| panic!("{file} has no state {state}"));
                 let screen = start(&root, &home["models"][0], width, height)
                     .0
                     .view()
@@ -390,22 +448,29 @@ fn the_backdrop_has_no_seam() {
                 let pixels = render(width, height);
                 let rows: Vec<u32> = (0..height).collect();
                 let (step, x, y) = worst_step(&pixels, width, height, &rows, true);
-                checked += 1;
-                if step > SEAM_LEVELS {
-                    failures.push(format!(
-                        "{file} {state} at {width}x{height}: a step of {step} levels at ({x},{y})"
-                    ));
-                }
                 instance.hide().unwrap();
-            }
-        }
-    }
+                (step > SEAM_LEVELS).then(|| format!(
+                        "{file} {state} at {width}x{height}: a step of {step} levels at ({x},{y})"
+                ))
+    });
+    let mut checked = found.len();
+    let mut failures: Vec<String> = found.into_iter().flatten().collect();
     // The whole page: the rows over the Menu pill and under the row of games hold the backdrop alone.
-    let views =
-        korri_shell::package::compile(&korri_shell::package::Package::at(&root).unwrap()).unwrap();
-    for (name, rows_of) in [("row-no-art", true), ("empty", false)] {
-        let scenario = scenario(&root, name);
-        for (width, height) in SIZES.into_iter().chain(ODD_SIZES) {
+    let cases: Vec<(&str, bool, Value, u32, u32)> = [("row-no-art", true), ("empty", false)]
+        .into_iter()
+        .flat_map(|(name, rows_of)| {
+            let scenario = scenario(&root, name);
+            SIZES
+                .into_iter()
+                .chain(ODD_SIZES)
+                .map(move |(w, h)| (name, rows_of, scenario.clone(), w, h))
+        })
+        .collect();
+    let found = in_parallel(&cases, || {
+        platform();
+        compile(&root)
+    }, |views, (name, rows_of, scenario, width, height)| {
+            let (rows_of, width, height) = (*rows_of, *width, *height);
             let (mut engine, _korri) = start(&root, &scenario["models"][0], width, height);
             let instance = views.surface.create().unwrap();
             instance
@@ -427,15 +492,13 @@ fn the_backdrop_has_no_seam() {
                 rows.extend([height - 4, height - 3, height - 2]);
             }
             let (step, x, y) = worst_step(&pixels, width, height, &rows, false);
-            checked += 1;
-            if step > SEAM_LEVELS {
-                failures.push(format!(
-                    "{name} at {width}x{height}: a step of {step} levels at ({x},{y})"
-                ));
-            }
             instance.hide().unwrap();
-        }
-    }
+            (step > SEAM_LEVELS).then(|| format!(
+                    "{name} at {width}x{height}: a step of {step} levels at ({x},{y})"
+            ))
+    });
+    checked += found.len();
+    failures.extend(found.into_iter().flatten());
     assert!(failures.is_empty(), "{failures:#?}");
     assert!(checked >= 12 * 10, "only {checked} backdrops");
 }
@@ -450,17 +513,12 @@ fn focus_stays_in_sight_through_every_scenario_at_every_size() {
     let _cpu = sharing();
     install();
     let root = package();
-    let views =
-        korri_shell::package::compile(&korri_shell::package::Package::at(&root).unwrap()).unwrap();
     let all = scenarios(&root);
     assert!(
         std::env::var_os("VELVET_ONLY").is_some() || all.len() >= 85,
         "only {} scenarios",
         all.len()
     );
-    let mut failures = Vec::new();
-    let mut checked = 0;
-    let mut focused_views = 0;
     // Three: the home's load reveal turns on a timer after its first frame, and the motion it
     // starts begins on the draw that runs the timer.
     let rounds: usize = std::env::var("VELVET_ROUNDS")
@@ -477,8 +535,17 @@ fn focus_stays_in_sight_through_every_scenario_at_every_size() {
             .collect(),
         Err(_) => SIZES.to_vec(),
     };
-    for (name, scenario) in &all {
-        for &(width, height) in &sizes {
+    let cases: Vec<(&String, &Value, u32, u32)> = all
+        .iter()
+        .flat_map(|(name, scenario)| sizes.iter().map(move |&(w, h)| (name, scenario, w, h)))
+        .collect();
+    let walked = in_parallel(&cases, || {
+        platform();
+        compile(&root)
+    }, |views, &(name, scenario, width, height)| {
+            let mut failures = Vec::new();
+            let mut checked = 0;
+            let mut focused_views = 0;
             let (mut engine, mut korri) = start(&root, &scenario["models"][0], width, height);
             let overlay = korri.model["presentation"]["kind"] == "gameplay-overlay";
             let definition = if overlay {
@@ -502,8 +569,9 @@ fn focus_stays_in_sight_through_every_scenario_at_every_size() {
                 binder.apply(&instance, &view, &mut images).unwrap();
                 // A changed list's rows are made when the window draws, and a motion starts
                 // when its place is first read; then the clock steps past every motion.
+                // Only where the targets are is read, so no frame fills its pixels.
                 for _ in 0..rounds {
-                    render(width, height);
+                    walk_frame();
                     settle();
                 }
                 checked += 1;
@@ -561,7 +629,14 @@ fn focus_stays_in_sight_through_every_scenario_at_every_size() {
                 check(&mut engine, &format!("tour {n} ({press})"));
             }
             instance.hide().unwrap();
-        }
+            (failures, checked, focused_views)
+    });
+    let mut failures = Vec::new();
+    let (mut checked, mut focused_views) = (0, 0);
+    for (found, views, focused) in walked {
+        failures.extend(found);
+        checked += views;
+        focused_views += focused;
     }
     eprintln!("{checked} views checked, {focused_views} with a focused target");
     // Each scenario and size once, with its first failure and how many there were.
@@ -680,18 +755,25 @@ fn a_sheets_hints_stand_at_its_foot_under_its_rows() {
     use i_slint_backend_testing::ElementRoot;
     install();
     let root = package();
-    let views =
-        korri_shell::package::compile(&korri_shell::package::Package::at(&root).unwrap()).unwrap();
-    let mut failures = Vec::new();
-    for name in [
+    let cases: Vec<(&str, Value, u32, u32)> = [
         "set-sort",
         "menu",
         "detail-actions",
         "installs-sheet",
         "installs-sheet-failed",
-    ] {
+    ]
+    .into_iter()
+    .flat_map(|name| {
         let scenario = scenario(&root, name);
-        for (width, height) in SIZES {
+        SIZES.map(|(w, h)| (name, scenario.clone(), w, h))
+    })
+    .collect();
+    let found = in_parallel(&cases, || {
+        platform();
+        compile(&root)
+    }, |views, (name, scenario, width, height)| {
+            let (width, height) = (*width, *height);
+            let mut failures = Vec::new();
             let (mut engine, mut korri) = start(&root, &scenario["models"][0], width, height);
             for press in scenario["steps"].as_array().unwrap() {
                 step(&mut engine, &mut korri, &scenario, press.as_str().unwrap());
@@ -780,8 +862,9 @@ fn a_sheets_hints_stand_at_its_foot_under_its_rows() {
                 }
             }
             instance.hide().unwrap();
-        }
-    }
+            failures
+    });
+    let failures: Vec<String> = found.into_iter().flatten().collect();
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
@@ -793,11 +876,10 @@ fn every_focus_entry_selects_one_drawn_target() {
     let _cpu = sharing();
     install();
     let root = package();
-    let views =
-        korri_shell::package::compile(&korri_shell::package::Package::at(&root).unwrap()).unwrap();
-    let mut failures = Vec::new();
-    let mut entries = 0;
-    for (name, scenario) in &scenarios(&root) {
+    let found = in_parallel(&scenarios(&root), || {
+        platform();
+        compile(&root)
+    }, |views, (name, scenario)| {
         let (width, height) = (640, 480);
         let (mut engine, mut korri) = start(&root, &scenario["models"][0], width, height);
         for press in scenario["steps"].as_array().unwrap() {
@@ -830,11 +912,19 @@ fn every_focus_entry_selects_one_drawn_target() {
             settle();
         }
         render(width, height);
-        match targets::drawn(&instance, &mut binder, &view, &mut images) {
-            Ok(found) => entries += found.len(),
-            Err(problem) => failures.push(format!("{name}: {problem}")),
-        }
+        let found = targets::drawn(&instance, &mut binder, &view, &mut images)
+            .map(|found| found.len())
+            .map_err(|problem| format!("{name}: {problem}"));
         instance.hide().unwrap();
+        found
+    });
+    let mut failures = Vec::new();
+    let mut entries = 0;
+    for found in found {
+        match found {
+            Ok(found) => entries += found,
+            Err(problem) => failures.push(problem),
+        }
     }
     assert!(failures.is_empty(), "{failures:#?}");
     assert!(
