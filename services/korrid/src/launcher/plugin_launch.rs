@@ -803,6 +803,27 @@ fn package_snapshot(
     let package = manifest
         .parent()
         .ok_or("plugin manifest has no package directory")?;
+    // DEV-ONLY: a dev plugin has no manifest; its folder is the inventory.
+    if let Some(dev) = crate::dev_plugins::launch_package(package) {
+        let (sources, programs) = dev?;
+        let manifest = LaunchManifest {
+            entry: crate::dev_plugins::ENTRY.into(),
+            sources,
+            files: programs
+                .into_iter()
+                .map(|(key, path)| (key, path.display().to_string()))
+                .collect(),
+        };
+        if entry != manifest.entry {
+            return Err("launch source is not the dev plugin's entry".into());
+        }
+        let snapshot = crate::script::source::SourceSnapshot::package_plugin(
+            package,
+            &manifest.entry,
+            &manifest.sources,
+        )?;
+        return Ok((snapshot, manifest));
+    }
     use std::io::Read;
     let mut bytes = Vec::new();
     fs::File::open(manifest)

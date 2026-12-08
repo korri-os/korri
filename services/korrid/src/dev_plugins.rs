@@ -28,6 +28,7 @@ use std::{
 pub const NAMESPACE: &str = "@dev";
 pub const DIRECTORY: &str = "/run/korrid-dev/plugins";
 const SOURCE_FOLDER: &str = "plugin";
+pub const ENTRY: &str = "plugin.ts";
 const PROGRAMS_FILE: &str = "programs.json";
 const PROGRAMS_BYTES: u64 = 64 * 1024;
 const MAX_PLUGINS: usize = 32;
@@ -93,12 +94,42 @@ fn package(root: &Path, name: &str, owner: u32) -> Result<EnabledPackage, String
         sources: sources(&source, owner)?,
         package: source,
         files: programs(&folder.join(PROGRAMS_FILE), owner)?,
-        entry: "plugin.ts".into(),
+        entry: ENTRY.into(),
         requires: Vec::new(),
         hosts: Vec::new(),
         credential_host: None,
         credential_token_url: None,
     })
+}
+
+/// The launch path's view of a dev plugin: `None` when `package` is not a
+/// dev plugin's source folder (`<DIRECTORY>/<name>/plugin`), else its source
+/// inventory and resolved programs, checked as when the registry loaded it.
+/// A dev plugin has no `manifest.json`; this takes its place.
+pub fn launch_package(
+    package: &Path,
+) -> Option<Result<(Vec<String>, BTreeMap<String, PathBuf>), String>> {
+    launch_package_in(Path::new(DIRECTORY), package, 0)
+}
+
+fn launch_package_in(
+    root: &Path,
+    package: &Path,
+    owner: u32,
+) -> Option<Result<(Vec<String>, BTreeMap<String, PathBuf>), String>> {
+    let folder = package.parent()?;
+    if package.file_name()? != SOURCE_FOLDER || folder.parent()? != root {
+        return None;
+    }
+    Some((|| {
+        protected_directory(root, owner)?;
+        protected_directory(folder, owner)?;
+        protected_directory(package, owner)?;
+        Ok((
+            sources(package, owner)?,
+            programs(&folder.join(PROGRAMS_FILE), owner)?,
+        ))
+    })())
 }
 
 fn protected_directory(path: &Path, owner: u32) -> Result<(), String> {
@@ -250,6 +281,39 @@ mod tests {
             registry.installed_file("@dev:game/play", "play").unwrap(),
             PathBuf::from("/nix/store/abc-play/bin/play")
         );
+    }
+
+    #[test]
+    fn the_launch_path_reads_a_dev_folder_without_a_manifest() {
+        let (root, owner) = tree();
+        write_plugin(
+            root.path(),
+            "game",
+            SOURCE,
+            r#"{"play":"/nix/store/abc-play/bin/play"}"#,
+        );
+        let package = root.path().join("game").join(SOURCE_FOLDER);
+        let (sources, programs) = launch_package_in(root.path(), &package, owner)
+            .expect("a dev plugin folder")
+            .expect("it loads");
+        assert_eq!(sources, ["lib/steps.ts", "plugin.ts"]);
+        assert_eq!(
+            programs["play"],
+            PathBuf::from("/nix/store/abc-play/bin/play")
+        );
+        // Any other folder is not a dev plugin.
+        for other in [
+            root.path().join("game"),
+            root.path().join("game/plugin/lib"),
+            PathBuf::from("/nix/store/abc-plugin/plugin"),
+        ] {
+            assert!(launch_package_in(root.path(), &other, owner).is_none());
+        }
+        // A folder that turned writable after the rescan is refused at launch.
+        fs::set_permissions(&package, fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(launch_package_in(root.path(), &package, owner)
+            .unwrap()
+            .is_err());
     }
 
     #[test]
