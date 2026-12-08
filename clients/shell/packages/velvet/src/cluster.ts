@@ -29,8 +29,12 @@ export const NETWORK_W = 1.05
 export const CELL_W = 1.5
 /** The bolt that stands for the cell while the battery charges. */
 export const BOLT_W = 0.8
-/** A share of the pause panel's line the cluster may take; the game's name has the rest. */
-export const PAUSE_CLUSTER_SHARE = 0.45
+/**
+ * A share of the pause panel's line the cluster may take; the game's name has the rest. Over
+ * half, so the whole cluster (its percent too) stands at the type floor (34 px, owner
+ * 2026-12-08) on the Thor's top window.
+ */
+export const PAUSE_CLUSTER_SHARE = 0.55
 /**
  * A share of the line the cluster may take where no Menu pill stands beside it: the detail,
  * and home's row and lobby (one and two levels down). The row's facts and the lobby's readout

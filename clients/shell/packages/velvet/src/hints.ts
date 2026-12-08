@@ -148,11 +148,14 @@ export const HINTS_MIN_H = 320
  * The strip a window keeps for the hints at its foot, in px: one line of the detail's facts
  * and the pad under it, so the facts and the hints share that line (the facts at the left
  * pad, the hints at the right). The pages are planned for the rest (`Resized`,
- * src/update.ts); main.slint stands the row on the line. None below `HINTS_MIN_H`.
+ * src/update.ts); main.slint stands the row on the line. None below `HINTS_MIN_H`, and none
+ * where the caps alone do not fit the width at the type floor: the row's caps would
+ * otherwise be set under it (owner, 2026-12-08: one floor everywhere).
  */
 export function hintStrip(width: number, height: number): number {
   if (height < HINTS_MIN_H) return 0
   const p = plan(width, height)
+  if (width - 2 * p.padX < hintsOf(hintsFor(undefined)).leastW * p.small) return 0
   return Math.min(Math.ceil(p.padY + FACT_PITCH * p.small), Math.floor(height / 4))
 }
 

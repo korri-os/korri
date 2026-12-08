@@ -5,7 +5,7 @@
  * held here; tests/velvet_package.rs draws it at every size.
  */
 import { describe, expect, test } from "bun:test"
-import { CELL_W, CLUSTER_GAP, BOLT_W, clusterFits, clusterIn, clusterOf, LOW_PERCENT, NETWORK_W, NO_CLUSTER, openClusterReserve, PERCENT_GAP } from "../src/cluster"
+import { CELL_W, CLUSTER_GAP, BOLT_W, clusterFits, clusterIn, clusterOf, LOW_PERCENT, NETWORK_W, NO_CLUSTER, openClusterReserve, PAUSE_CLUSTER_SHARE, PERCENT_GAP } from "../src/cluster"
 import { textWidth } from "../src/fit"
 import { barsOf } from "../src/settings"
 import { Play, play, scenario, scenarios } from "./korri"
@@ -108,7 +108,7 @@ describe("the pause panel", () => {
       const run = play(scenario("status-low-pause"), width, height)
       const p = run.view.screen
       const line = p.pauseW - 2 * Math.min(p.padX, p.pauseW * 0.1)
-      expect(run.view.cluster.fullW * p.small, `${width}x${height}`).toBeLessThanOrEqual(line * 0.45)
+      expect(run.view.cluster.fullW * p.small, `${width}x${height}`).toBeLessThanOrEqual(line * PAUSE_CLUSTER_SHARE)
     }
   })
 })

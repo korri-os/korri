@@ -195,7 +195,8 @@ describe("stream meanwhile", () => {
     expect(own(run.press("back"))).toEqual([{ _tag: "AnswerStreamMeanwhile", installId: "dev:glass", stream: false }])
   })
   test("streaming answers without a place when one device holds it", () => {
-    const run = play(scenario("install-meanwhile"))
+    // A window wide enough for the two buttons side by side (a narrower one stacks them).
+    const run = play(scenario("install-meanwhile"), 1920, 1080)
     expect(own(run.press("right", "confirm"))).toEqual([{ _tag: "AnswerStreamMeanwhile", installId: "dev:glass", stream: true }])
   })
   test("several devices hold it: one answer a device, none chosen", () => {

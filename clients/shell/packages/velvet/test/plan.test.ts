@@ -6,21 +6,23 @@
  *
  *  - the same window gives the same plan; nothing reads anything else;
  *  - every number is finite and no size is negative;
- *  - text never goes under its floor (a fact at 15 px, a button at 17 px);
+ *  - the type floor is one size in every window (TYPE_FLOOR, owner 2026-12-08):
+ *    a fact, a label and the small type stand at it, and no larger type goes
+ *    under it;
  *  - what the plan places stays inside the window: the home's strip and
  *    shelf, a set's columns, the keyboard's five rows of ten, the sheet, the
  *    curtain, the overlay's panel;
  *  - a set shows at least two columns, and its rows fill the width from pad
  *    to pad: no empty band at either side;
- *  - nothing has a ceiling in pixels: type, tiles, pads and gaps grow with
- *    the window on each axis, and a window twice the size is the same
- *    composition twice the size;
+ *  - nothing but the type floor has a ceiling in pixels: larger type, tiles,
+ *    pads and gaps grow with the window on each axis, and a window twice the
+ *    size is the same composition twice the size, but for its smallest text;
  *  - the named thresholds decide the structure: narrow under 0.9, the panel
  *    beside from 1.25.
  */
 import { describe, expect, test } from "bun:test"
 import { decodedBytes, logoBox, LOGO_USUAL } from "../src/art"
-import { cinemaOf, FOCUS_SCALE, KEY_COLUMNS, KEY_ROWS, NARROW_RATIO, PANEL_BESIDE_RATIO, plan, SET_FIT_GROW, SET_LEAST, TILE_RATIO } from "../src/plan"
+import { cinemaOf, FOCUS_SCALE, KEY_COLUMNS, KEY_ROWS, NARROW_RATIO, PANEL_BESIDE_RATIO, plan, SET_FIT_GROW, SET_LEAST, TILE_RATIO, TYPE_FLOOR } from "../src/plan"
 import { SIZES } from "./korri"
 
 /**
@@ -87,18 +89,17 @@ describe("the plan", () => {
     }
   })
 
-  test("text keeps its floor", () => {
-    for (const [width, height] of all) {
-      const p = plan(width, height)
-      const at = `${width}x${height}`
-      expect(p.fact, at).toBeGreaterThanOrEqual(15)
-      expect(p.detailFact, at).toBeGreaterThanOrEqual(15)
-      expect(p.small, at).toBeGreaterThanOrEqual(14)
-      expect(p.label, at).toBeGreaterThanOrEqual(15)
-      expect(p.body, at).toBeGreaterThanOrEqual(16)
-      expect(p.button, at).toBeGreaterThanOrEqual(17)
-      expect(p.head, at).toBeGreaterThanOrEqual(22)
+  test("the type floor: one size in every window, and no type under it", () => {
+    for (const [width, height] of all) for (const floor of [false, true]) {
+      const p = plan(width, height, floor)
+      const at = `${width}x${height}${floor ? " floor" : ""}`
+      // The smallest text is one logical size whatever the window (owner, 2026-12-08).
+      for (const key of ["fact", "detailFact", "small", "label"] as const) expect(p[key], `${key} at ${at}`).toBe(TYPE_FLOOR)
+      // Larger type scales with the window and stops at the floor.
+      for (const key of ["body", "button", "head", "title", "kicker"] as const) expect(p[key], `${key} at ${at}`).toBeGreaterThanOrEqual(TYPE_FLOOR)
     }
+    // The Thor's two windows (1920 x 1080, and 1078 x 939 at Sway scale 1.15) set it alike.
+    expect(plan(1920, 1080).fact).toBe(plan(1078, 939, true).fact)
   })
 
   test("the home stays inside the window", () => {
@@ -191,6 +192,10 @@ describe("the plan", () => {
       for (const key of ["padX", "padY", "title", "head", "body", "fact", "button", "shelfH", "tileW", "tileH", "rowH", "stageH", "rowHeight", "pageW", "keyW", "keyH", "sheetW", "curtainW", "pauseW", "detailW"] as const) {
         // Where the smaller window sits on a floor, the larger one is at least the floor's twice.
         if (one[key] * 2 < 60) continue
+        // Type on the type floor does not scale (owner, 2026-12-08).
+        if ((key === "title" || key === "head" || key === "body" || key === "fact" || key === "button") && one[key] <= TYPE_FLOOR) continue
+        // So a list row, measured in bodies, does not either while its body stands there.
+        if (key === "rowHeight" && one.body <= TYPE_FLOOR) continue
         expect(Math.abs(two[key] - one[key] * 2), `${key} at ${at}: ${one[key]} then ${two[key]}`).toBeLessThanOrEqual(Math.max(3, one[key] * 0.04))
       }
     }
@@ -208,10 +213,12 @@ describe("the plan", () => {
     }
     // The ladder, largest to smallest at one shape: every size of type larger at the larger window.
     const tv = plan(3840, 2160), hd = plan(1920, 1080), small = plan(1280, 720)
-    for (const key of ["title", "head", "body", "fact", "button", "tileW"] as const) {
+    for (const key of ["title", "head", "body", "button", "tileW"] as const) {
       expect(tv[key], key).toBeGreaterThan(hd[key])
       expect(hd[key], key).toBeGreaterThan(small[key])
     }
+    // The type floor does not: a fact is one size from the television to the pane.
+    expect(tv.fact).toBe(small.fact)
   })
 
   test("the keyboard: five rows of ten inside the window", () => {

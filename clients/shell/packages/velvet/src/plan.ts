@@ -11,20 +11,28 @@
  * Velvet's own.
  *
  * Yield order (intrinsic-design rule 6): pads and gaps scale with the window
- * down to their floors, then type falls to its floor, then a readout (the
- * clock, the "now" line) leaves; a control never does. Space and type yield at
- * different rates (owner, 2026-11-13, #423): spacing follows `k`, the smaller
- * axis; type follows `kt`, which shrinks more slowly (the mockup's round-5
- * plan), so type does not reach its floor while the stage still has room.
+ * down to their floors, then type falls to the type floor, then a readout (the
+ * clock, the "now" line, a fact) leaves; a control never does. Space and type
+ * yield at different rates (owner, 2026-11-13, #423): spacing follows `k`, the
+ * smaller axis; type follows `kt`, which shrinks more slowly (the mockup's
+ * round-5 plan), so type does not reach its floor while the stage still has room.
  *
- * Nothing has a ceiling in pixels. Type, tiles, pads and gaps grow with the
- * window without end, so a 3840 x 2160 television is the 1920 x 1080
- * composition twice the size, and a pane of it is whatever its own width and
- * height make it: `k` and `kt` have floors and no cap, and a size that must
- * stop growing stops at a share of the other axis (a pad) or at a measure in
- * type (a list page's width, a list row's height), which grows with the type. Height decides how many rows stand; width decides how
- * many tiles stand in a row. The floors stay: under them a thing stops being
- * readable or a finger misses it.
+ * The type floor is one size in logical pixels, `TYPE_FLOOR`, in every window
+ * on every screen (owner, 2026-12-08): the smallest text (a fact, a label, a
+ * hint's words, a badge, the clock) does not scale with the window. Each
+ * display's scale makes a logical pixel one physical size (the Thor's two
+ * panels: 0.069 mm), so the floor reads the same on both. Every larger type
+ * size scales with the window and stops at the floor.
+ *
+ * Nothing else has a ceiling in pixels. Larger type, tiles, pads and gaps grow
+ * with the window without end, so a 3840 x 2160 television is the 1920 x 1080
+ * composition twice the size but for its smallest text, and a pane of it is
+ * whatever its own width and height make it: `k` and `kt` have floors and no
+ * cap, and a size that must stop growing stops at a share of the other axis (a
+ * pad) or at a measure in type (a list page's width, a list row's height),
+ * which grows with the type. Height decides how many rows stand; width decides
+ * how many tiles stand in a row. The floors stay: under them a thing stops
+ * being readable or a finger misses it.
  */
 import { clamp } from "./colour"
 import { onForget } from "./memo"
@@ -79,6 +87,17 @@ export const ROW_BODIES = 2.4
 export const PAD_SHARE = 2
 /** Type never grows past this many times the smaller axis's scale: a thin strip cannot set type its width cannot hold. */
 export const TYPE_REACH = 2.5
+/**
+ * The type floor, logical px (owner, 2026-12-08): the size of the smallest text
+ * Velvet draws, the same in every window. No type token stands under it, and
+ * no text a component derives from a token (Tokens.type-floor). 34 px is the
+ * floor the Thor's top window had when the floor scaled (ft(28) at 1920 x 1080):
+ * 2.35 mm on the top panel (367 ppi) and 2.37 mm on the bottom (420 ppi at
+ * Sway scale 1.15), read at arm's length.
+ */
+export const TYPE_FLOOR = 34
+/** The overlay's panel is at least this many type floors wide: its name, the cluster and a button's words at the floor. */
+export const PAUSE_LEAST_FLOORS = 10
 /** The keyboard's grid. */
 export const KEY_COLUMNS = 10
 export const KEY_ROWS = 5
@@ -215,25 +234,23 @@ export function plan(width: number, height: number, floor = false): Plan {
   const k = Math.max(0.4, Math.min(W / 1600, H / 900))
   // Below the 1600 x 900 reference, type follows the fourth root of the area's
   // ratio: it shrinks slowly, and a tall or a wide window pays for it with its
-  // plentiful axis. 933 x 704: k 0.58, kt 0.82 (facts 21 px, not 15).
+  // plentiful axis. 933 x 704: k 0.58, kt 0.82 (a body 25 px, not 18).
   const kRaw = Math.min(W / 1600, H / 900)
   const kt = k >= 1 ? k : clamp(Math.min(Math.pow((W / 1600) * (H / 900), 0.25), TYPE_REACH * kRaw), Math.max(k, 0.4), 1)
-  // Space: pads, gaps and room. `ft`: type.
+  // Space: pads, gaps and room. `ft`: type, never under the type floor.
   const fs = (px: number, min: number) => Math.max(min, Math.round(px * k))
-  const ft = (px: number, min: number) => Math.max(min, Math.round(px * kt))
+  const ft = (px: number) => Math.max(TYPE_FLOOR, Math.round(px * kt))
   const padX = Math.round(Math.max(18, Math.min(W * 0.05, H * 0.05 * PAD_SHARE)))
   const padY = Math.round(Math.max(14, Math.min(H * 0.055, W * 0.055 * PAD_SHARE)))
   const narrow = W / H < NARROW_RATIO
   const R = TILE_RATIO
-  // The type floor (owner, 2026-12-06): the detail's facts are the smallest text Velvet
-  // draws in a window, and no type token stands under them (Tokens.type-floor). Raised
-  // (owner, 2026-12-07: the Thor's Floor, 1240 x 1080, read 23 px small): 27 px there, 30 on
-  // its Stage. A fact and a label stand at the floor.
-  const typeFloor = ft(28, 15)
+  // The type floor (owner, 2026-12-08): one size in every window, `TYPE_FLOOR`. A fact, a
+  // label, the detail's facts and the small type (a hint, a badge, the clock) stand at it.
+  const typeFloor = TYPE_FLOOR
   const fact = typeFloor
   const label = typeFloor
   // The library's head, and where its shelves start under it.
-  const head = ft(48, 22)
+  const head = ft(48)
   const headH = Math.round(head * 1.2)
   const libTop = padY + headH + fs(26, 10) + (narrow ? Math.round(fact * 1.7) : 0)
 
@@ -292,7 +309,7 @@ export function plan(width: number, height: number, floor = false): Plan {
   const detailW = narrow ? W - 2 * padX : Math.round(W * 0.5)
 
   // List pages.
-  const body = ft(30, 16)
+  const body = ft(30)
   const rowHeight = Math.round(Math.max(30, Math.min(H * 0.078, body * ROW_BODIES)))
   const panelBeside = W / H >= PANEL_BESIDE_RATIO && W >= 560
   const measure = (px: number) => Math.round(px * kt)
@@ -307,7 +324,7 @@ export function plan(width: number, height: number, floor = false): Plan {
 
   const made: Plan = {
     width: W, height: H, k, kt, padX, padY, narrow,
-    title: ft(104, narrow ? 30 : 28), head, body, fact, label, button: ft(32, 17), small: typeFloor,
+    title: ft(104), head, body, fact, label, button: ft(32), small: typeFloor,
     stageH,
     rowY, rowH, rowGap, rowNameGap, rowNameH,
     peekY: peek < H - 24 ? peek : 0,
@@ -320,9 +337,9 @@ export function plan(width: number, height: number, floor = false): Plan {
     pageW, rowHeight, panelBeside, panelW,
     keyW, keyH, keyGap, keysY,
     curtainW: Math.round(Math.min(W - 2 * padX, Math.max(280, Math.min(W * 0.6, measure(CURTAIN_MEASURE))))),
-    kicker: ft(72, 26),
+    kicker: ft(72),
     emptyWide: W / H >= EMPTY_WIDE_RATIO,
-    pauseW: Math.round(Math.min(W, Math.max(280, Math.min(W * 0.42, measure(PAUSE_MEASURE))))),
+    pauseW: Math.round(Math.min(W, Math.max(PAUSE_LEAST_FLOORS * TYPE_FLOOR, Math.min(W * 0.42, measure(PAUSE_MEASURE))))),
   }
   last = { plan: made, floor }
   return made
@@ -386,7 +403,7 @@ export function cinemaOf(p: Plan, height: number): Cinema {
     height: S,
     logoH,
     logoW: p.narrow ? Math.round(p.width * 0.9) - p.padX : Math.round(p.width * 0.5),
-    title: Math.round(Math.max(Math.min(28, logoH), (logoH / 1.25) * 0.46) * 1.2),
+    title: Math.max(TYPE_FLOOR, Math.round(Math.max(Math.min(28, logoH), (logoH / 1.25) * 0.46) * 1.2)),
     foot,
     top: Math.round(S * DETAIL_TOP),
     factLines,

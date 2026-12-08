@@ -287,7 +287,8 @@ describe("the save check", () => {
     expect(runs(play(scenario("save-check")).press("left", "confirm"))).toEqual(["saves:h1:launch-anyway"])
   })
   test("in use on two devices, with warnings: where, since when, each warning once", () => {
-    const view = play(scenario("save-check-in-use")).view
+    // A window that holds every line: a smaller one shows the first and scrolls to the rest.
+    const view = play(scenario("save-check-in-use"), 1920, 1080).view
     expect(view.curtain.heading.replace(/\n/g, " ")).toBe("In use on zao and Living room")
     expect(view.curtainLines.join(" ")).toBe(
       "It's been open there since yesterday. If you play here too, Korri asks which save to keep. It was made by a different app. Another device has saves that haven't arrived yet. You can play anyway.",

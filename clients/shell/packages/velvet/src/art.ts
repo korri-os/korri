@@ -25,7 +25,7 @@ import { sameGame } from "./lists"
 import { onForget } from "./memo"
 import { NO_POSTER, posterFor, posterView, type PosterView } from "./poster"
 import { plateOf } from "./plate"
-import { TILE_RATIO } from "./plan"
+import { TILE_RATIO, TYPE_FLOOR } from "./plan"
 import type { Game } from "./types"
 import { ago, caps, playtime } from "./phrases"
 
@@ -715,7 +715,8 @@ export function marqueeOf(asked: Pictures, game: Game, box: MarqueeBox, publishe
   const logo = box.mark ? artOf(game).logo : undefined
   const badge = box.badge ? game.system ?? "" : ""
   const lead = badge === "" ? 0 : box.fact * (1.6 + textWidth(badge, true))
-  const least = Math.min(box.title, 18)
+  // The name fits down to the type floor, never under it (owner, 2026-12-08).
+  const least = Math.min(box.title, TYPE_FLOOR)
   let shown = factLines(facts, box.fact, box.width, lead)
   // The name's room: what the facts leave of the mark's room. A line of facts gives way only
   // when the name would be under one line at its least size.

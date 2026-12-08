@@ -24,7 +24,7 @@ import { keyGrid } from "./keys"
 import { gameById, homeOf } from "./lists"
 import { entryHeading, pageTitle, screenPanel, sheetPanel, shown, stepWords } from "./pages"
 import { badgeModules, QUIET, qrPath } from "./account"
-import { cinemaOf, plan, type Plan } from "./plan"
+import { cinemaOf, plan, TYPE_FLOOR, type Plan } from "./plan"
 import type { PageSize, PanelSpec, RowSpec, State } from "./types"
 import { emptyAt, emptyButtons, houseMenu, panelFocus, panelStacks, split, takesFocus, topLayer } from "./update"
 import { caps } from "./phrases"
@@ -167,7 +167,7 @@ function curtainView(asked: Pictures, state: State, model: Model, p: Plan) {
   const at = Math.max(0, Math.min(state.curtain.at, spec.buttons.length - 1))
   const kicker = mark !== undefined
     ? { size: mark.size, lines: mark.logoShown ? [] : [mark.line1, mark.line2, mark.line3].slice(0, mark.lines) }
-    : fitCaps(spec.kicker, p.curtainW, p.kicker * 3, p.kicker, Math.min(p.kicker, 18))
+    : fitCaps(spec.kicker, p.curtainW, p.kicker * 3, p.kicker, TYPE_FLOOR)
   return {
     curtain: {
       shown: true,
@@ -217,7 +217,7 @@ function emptyView(state: State, model: Model, p: Plan, live: boolean) {
     : catalog._tag === "Empty" ? "Bring your first games in through a plugin. Once you play, the game you come back to waits for you right here."
       : ""
   const width = p.emptyWide ? p.width * 0.44 : Math.min(p.width - 2 * p.padX, 900 * p.kt)
-  const fit = fitCaps(title, width, p.title * 2.2, Math.min(p.title, p.height * 0.11), 20)
+  const fit = fitCaps(title, width, p.title * 2.2, Math.max(TYPE_FLOOR, Math.min(p.title, p.height * 0.11)), TYPE_FLOOR)
   const stack = pillsStack(buttons, p)
   // The words give way before a button leaves the window: as many lines as the column has
   // room for under the title (ui/organisms/VelvetEmpty.slint), the last one cut short.
@@ -511,8 +511,8 @@ export function overlayView(state: State, model: Model) {
     still: state.still,
     touching: state.touched,
     layer: top,
-    titleLines: fitCaps(overlay?.title ?? "Paused", titleWidth, p.head * 2.2, p.head, 16).lines,
-    titleSize: fitCaps(overlay?.title ?? "Paused", titleWidth, p.head * 2.2, p.head, 16).size,
+    titleLines: fitCaps(overlay?.title ?? "Paused", titleWidth, p.head * 2.2, p.head, TYPE_FLOOR).lines,
+    titleSize: fitCaps(overlay?.title ?? "Paused", titleWidth, p.head * 2.2, p.head, TYPE_FLOOR).size,
     cluster,
     readouts,
     rows: panel === undefined ? [] : panel.rows.map(row => rowView(row, "rows", focus, top === "screen")),

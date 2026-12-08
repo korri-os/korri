@@ -695,8 +695,9 @@ describe("the Stage's parts keep to their room", () => {
         const buttonsTop = Math.min(detail.height * 0.78, detail.foot) - p.button * 2.3
         expect(nameOf(detail.mark), at).toBeLessThanOrEqual(Math.max(24, buttonsTop - p.fact * 1.2) + 1)
         // A detail alone shares its facts' line with the button hints: in a small window the
-        // facts give way to the hints' actions (src/browse.ts).
-        if (run.view.page !== "detail" || width >= 640) expect(detail.facts.count, at).toBeGreaterThanOrEqual(1)
+        // facts give way to the hints' actions (src/browse.ts); at the type floor's one size
+        // (owner, 2026-12-08), a 640 px line is all the hints'.
+        if (run.view.page !== "detail" || width > 640) expect(detail.facts.count, at).toBeGreaterThanOrEqual(1)
         expect(detail.height - p.padY - detail.facts.count * p.detailFact * 1.7, at).toBeGreaterThanOrEqual(detail.foot - 1)
       }
     }
