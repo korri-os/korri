@@ -264,7 +264,7 @@ in
       );
       default = { };
       example = {
-        "@korri:gamescope/gamescope".enabled = true;
+        "@korri:gamescope".enabled = true;
       };
       description = ''
         Launch modifier records, keyed by contribution ID, that korrid writes

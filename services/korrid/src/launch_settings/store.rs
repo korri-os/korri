@@ -296,12 +296,11 @@ pub fn set_with_registry(
                     if id.is_empty() {
                         return Err(invalid("runner scope ID must not be empty"));
                     }
-                    let section = if matches!(request.place.scope, LaunchRunnerScope::Family(_)) {
-                        "families"
+                    if matches!(request.place.scope, LaunchRunnerScope::Family(_)) {
+                        settings::mapping_at(settings::mapping_at(record, "families")?, id)?
                     } else {
-                        "runners"
-                    };
-                    settings::mapping_at(settings::mapping_at(record, section)?, id)?
+                        contribution(settings::mapping_at(record, "runners")?, id)?
+                    }
                 }
             };
             let (parent, leaf) = match &request.path {
@@ -314,13 +313,13 @@ pub fn set_with_registry(
                 LaunchPath::GpuMin => (settings::mapping_at(record, "gpu")?, "min".into()),
                 LaunchPath::GpuMax => (settings::mapping_at(record, "gpu")?, "max".into()),
                 LaunchPath::ModifierEnabled { id } => (
-                    settings::mapping_at(settings::mapping_at(record, "modifiers")?, id)?,
+                    contribution(settings::mapping_at(record, "modifiers")?, id)?,
                     "enabled".into(),
                 ),
                 LaunchPath::ModifierSetting { id, key }
                 | LaunchPath::ServiceSetting { id, key } => (
                     settings::mapping_at(
-                        settings::mapping_at(
+                        contribution(
                             settings::mapping_at(
                                 record,
                                 if matches!(request.path, LaunchPath::ServiceSetting { .. }) {
@@ -352,6 +351,10 @@ pub fn set_with_registry(
             };
             let value = if request.clear {
                 Some(Value::Null)
+            } else if let (LaunchPath::Runner, Some(serde_json::Value::String(id))) =
+                (&request.path, &request.value)
+            {
+                Some(Value::String(schema::contribution::authored(id).into()))
             } else {
                 request
                     .value
@@ -380,6 +383,11 @@ pub fn set_with_registry(
         }
     }
     Ok(revisions)
+}
+/// A contribution's record, under the key the file already uses for it.
+fn contribution<'a>(parent: &'a mut Mapping, id: &str) -> Result<&'a mut Mapping> {
+    let key = schema::contribution::key_in(parent, id);
+    settings::mapping_at(parent, &key)
 }
 fn write_leaf(parent: &mut Mapping, path: &[&str], value: Option<Value>) -> Result<()> {
     if path.len() == 1 {

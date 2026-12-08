@@ -944,7 +944,7 @@ impl HostRuntime {
     /// ADR 0015: a host.toml game runs under bubblewrap like every launch,
     /// and is refused when bubblewrap is not available. It has no runner,
     /// system or library entry, so only the device's own
-    /// `bubblewrap.enabled` can turn it off.
+    /// `@korri:sandbox` `enabled` can turn it off.
     fn host_game_command(&self, command: &[String]) -> Result<Vec<String>, RpcFailure> {
         let setting = match self.route_root() {
             Ok(root) => crate::config::settings::runner_choice_snapshot(root)
@@ -952,7 +952,7 @@ impl HostRuntime {
                 .0
                 .host
                 .as_ref()
-                .and_then(|device| device.place.values.bubblewrap.as_ref())
+                .and_then(|d| d.place.modifiers.get(crate::launcher::bubblewrap::SANDBOX))
                 .and_then(|switch| switch.enabled),
             Err(_) => None,
         };
@@ -3694,7 +3694,7 @@ esac
 
     /// ADR 0015: a host.toml game, such as Neverball in host.zao.toml, runs
     /// under bubblewrap like every launch. Only the device's own
-    /// `bubblewrap.enabled` can turn it off; with no installed library there
+    /// `@korri:sandbox` `enabled` can turn it off; with no installed library there
     /// is no setting, and it is wrapped.
     #[test]
     fn a_host_toml_game_runs_under_bubblewrap_unless_the_device_turns_it_off() {
@@ -3749,13 +3749,13 @@ esac
         // no runner.
         fs::write(
             storage.join("device.yaml"),
-            "host: {runners: {'@korri:mgba/mgba': {bubblewrap: {enabled: false}}}}\n",
+            "host: {runners: {'@korri:mgba/mgba': {modifiers: {'@korri:sandbox': {enabled: false}}}}}\n",
         )
         .unwrap();
         assert_eq!(command(&runtime(Some(storage.clone()))), wrapped);
         fs::write(
             storage.join("device.yaml"),
-            "host: {bubblewrap: {enabled: false}}\n",
+            "host: {modifiers: {'@korri:sandbox': {enabled: false}}}\n",
         )
         .unwrap();
         assert_eq!(

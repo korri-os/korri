@@ -90,7 +90,7 @@ assert lib.all (
 assert lib.all (
   name:
   devices.${name}.configuration.config.systemd.services.korrid.environment.KORRID_INITIAL_MODIFIERS
-  == builtins.toJSON { "@korri:gamescope/gamescope".enabled = true; }
+  == builtins.toJSON { "@korri:gamescope".enabled = true; }
 ) names;
 assert lib.all
   (

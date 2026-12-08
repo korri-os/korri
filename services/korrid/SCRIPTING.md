@@ -485,6 +485,13 @@ ID that names the plugin itself. A runner's `family` and a control's `effect`
 stay full IDs: a family is a plugin ID, and effects are a closed first-party
 list. Providers keep their optional `id` field.
 
+A plugin's main contribution is keyed `default` (owner decision 2026-12-08).
+Device and library config may name it by the bare plugin ID: the modifier key
+`'@korri:gamescope'` is `'@korri:gamescope/default'`, and so are a runner
+scope key and a `runner:` choice. korrid reads both spellings into the full ID,
+refuses a map that holds both, and writes the bare one. The wire and plugin
+input always carry the full ID (`modifierId: "@korri:gamescope/default"`).
+
 A native runner with `program` and no `handlers["launch.prepare"]` uses the
 default launch: `{ command: program, args: [contentPath] }`. `program` is the
 resolved program path. The plan adds no environment, cwd, directories, files or

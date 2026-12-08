@@ -37,7 +37,7 @@ in
     lib.mkIf
       (lib.elem (toString catalog.plugins.korri-plugin-gamescope) (map toString selection.${device}))
       {
-        "@korri:gamescope/gamescope".enabled = true;
+        "@korri:gamescope".enabled = true;
       };
   sdImage.storePaths = seeded.storePaths;
   sdImage.populateRootCommands = lib.mkAfter seeded.populateRootCommands;
