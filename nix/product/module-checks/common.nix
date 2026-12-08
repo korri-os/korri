@@ -121,7 +121,7 @@ let
     else
       [ "${label}: got ${builtins.toJSON actual}, expected ${builtins.toJSON expected}" ];
 
-  # ADR 0108: korrid captures the paused frame with grim on the compositor's
+  # ADR 0109: korrid captures the paused frame with grim on the compositor's
   # one published Wayland socket, and gets nothing else of /run/user. The
   # grant script's text is read only when `readScript` is set: reading it
   # builds it for the device's platform.

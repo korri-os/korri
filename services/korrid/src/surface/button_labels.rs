@@ -1,4 +1,4 @@
-//! What this device's built-in pad prints on each semantic button (ADR 0106,
+//! What this device's built-in pad prints on each semantic button (ADR 0107,
 //! slice 1). The device's NixOS module declares the labels in
 //! `services.korriProduct.builtInPad.labels` (`nix/product/server.nix`),
 //! which writes them to korrid's environment as one JSON object. korrid

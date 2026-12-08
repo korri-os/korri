@@ -9125,7 +9125,7 @@ mod tests {
         serde_json::json!({"_tag": "app.game-assets.object", "payload": {"assetId": asset_id}})
     }
 
-    /// ADR 0108: the paused frame is read like a game image, from memory,
+    /// ADR 0109: the paused frame is read like a game image, from memory,
     /// with the same authority, and only while korrid keeps it.
     #[tokio::test]
     async fn game_asset_object_answers_the_paused_frame_from_memory() {

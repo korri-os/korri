@@ -4,7 +4,7 @@
  * "☰ Menu" on the Thor), as on a Switch or a Steam Deck.
  *
  * A button acts by its position; its hint shows the label the pad prints
- * there, which Korri publishes in `SurfaceModel.buttonLabels` (ADR 0106).
+ * there, which Korri publishes in `SurfaceModel.buttonLabels` (ADR 0107).
  * Where Korri knows no label (no declared pad, a keyboard, touch), the cap
  * draws the button's role glyph instead (`GLYPHS`), never a guessed letter.
  * The actions are still fixed (`ACTIONS`): a PLACEHOLDER until each page says
@@ -41,7 +41,7 @@ export const HINT_GAP = 1.2
 
 /**
  * The role glyphs, for a button whose printed label Korri does not know (ADR
- * 0106): a filled dot for confirm, a back arrow, three dots for options (more)
+ * 0107): a filled dot for confirm, a back arrow, three dots for options (more)
  * and the Menu button's three bars.
  */
 export const GLYPHS = { confirm: "●", back: "←", options: "⋯", menu: "☰" } as const

@@ -120,7 +120,7 @@ assert c.systemd.services.korri-shell.serviceConfig.User != "root";
 assert c.services.korriProduct.dedicatedToPlay;
 assert builtins.elem "korri-idle-power" c.users.users.korrid.extraGroups;
 assert c.systemd.services.korrid.environment.KORRID_DEDICATED_TO_PLAY == "1";
-# ADR 0106: the Kishi is an external pad; no built-in labels.
+# ADR 0107: the Kishi is an external pad; no built-in labels.
 assert c.systemd.services.korrid.environment.KORRID_BUILT_IN_PAD_LABELS == "{}";
 assert lib.hasInfix "org.freedesktop.login1.power-off" c.security.polkit.extraConfig;
 assert c.services.korriProduct.sleep.states == [ ];

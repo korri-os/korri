@@ -4,7 +4,7 @@
 use super::*;
 
 impl HostSessionControl {
-    /// The main display's output name, for the paused frame's capture (ADR 0108).
+    /// The main display's output name, for the paused frame's capture (ADR 0109).
     pub(super) fn main_display_name(&self) -> Option<String> {
         let displays = self.placement_displays().ok()?;
         displays.into_iter().find(|d| d.main).map(|d| d.name)

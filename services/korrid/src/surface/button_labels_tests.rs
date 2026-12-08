@@ -1,4 +1,4 @@
-//! The model carries the built-in pad's labels (ADR 0106).
+//! The model carries the built-in pad's labels (ADR 0107).
 use std::sync::Arc;
 
 use korri_surface_treaty::SurfaceButtonLabels;

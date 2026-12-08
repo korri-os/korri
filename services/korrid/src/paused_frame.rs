@@ -1,4 +1,4 @@
-//! ADR 0108: a still of the game's last frame, for a gameplay overlay whose
+//! ADR 0109: a still of the game's last frame, for a gameplay overlay whose
 //! window lies over the game. The shell's overlay window has no alpha on
 //! Linux, so it cannot show the game through it; it shows this still instead.
 //!

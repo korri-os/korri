@@ -73,7 +73,7 @@ in
         default = null;
         description = ''
           What the device's built-in pad prints at the position of the
-          ${button} button (ADR 0106), for the button hints. Confirm is the
+          ${button} button (ADR 0107), for the button hints. Confirm is the
           bottom face button, back the right one, options the left one and
           menu Start. Null shows the role glyph instead.
         '';
@@ -233,7 +233,7 @@ in
       KORRID_BATTERY_VERIFIED = builtins.toJSON config.services.korriProduct.battery.verified;
       # services/korrid/src/idle_power.rs reads it (ADR 0103).
       KORRID_SLEEP_STATES = builtins.toJSON config.services.korriProduct.sleep.states;
-      # services/korrid/src/surface/button_labels.rs reads it (ADR 0106).
+      # services/korrid/src/surface/button_labels.rs reads it (ADR 0107).
       KORRID_BUILT_IN_PAD_LABELS = builtins.toJSON (
         lib.filterAttrs (_: label: label != null) config.services.korriProduct.builtInPad.labels
       );

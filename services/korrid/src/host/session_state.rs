@@ -1694,7 +1694,7 @@ impl HostSessionControl {
             )));
         }
         // Catalog requests return only main-display facts, even when the surface
-        // asks for all. Overlay requests take the companion display (ADR 0107).
+        // asks for all. Overlay requests take the companion display (ADR 0108).
         // A live unit PID keys the effect-free catalog cache.
         let catalog_shell_pids = if !request.overlay {
             let shell_pids = self.shell_pids()?;
@@ -3952,7 +3952,7 @@ impl HostSessionControl {
                 },
             };
             if target == FreezerTarget::Frozen {
-                // ADR 0108: before `place_overlay` lets the shell cover the game, hold its
+                // ADR 0109: before `place_overlay` lets the shell cover the game, hold its
                 // last frame for the overlay. Never fails Leave; no-op without KORRID_GRIM.
                 trace.time("paused_frame", || {
                     crate::paused_frame::capture(&launch_id, || self.main_display_name())
@@ -5702,7 +5702,7 @@ printf '[{{"success":true}}]'
                     launch_id: Some(prepared.launch_id.clone()),
                 })
                 .unwrap();
-            // ADR 0107: on the companion display, the overlay is not over the game.
+            // ADR 0108: on the companion display, the overlay is not over the game.
             assert!(!placed.over_game);
             let rectangles = placed.rectangles;
             assert_eq!(rectangles.len(), 1);
@@ -8339,7 +8339,7 @@ printf '[{{"success":true}}]'
                     })
                     .unwrap();
                 assert_eq!(*compositor.commands.lock().unwrap(), [fullscreen(2)]);
-                // ADR 0107: no companion display, so the overlay lies over
+                // ADR 0108: no companion display, so the overlay lies over
                 // the game; the catalog never does.
                 assert_eq!(placed.over_game, overlay);
             }

@@ -1,4 +1,4 @@
-//! ADR 0108: the facts the gameplay overlay takes from the root, beside its
+//! ADR 0109: the facts the gameplay overlay takes from the root, beside its
 //! controls: the session's game, whether the overlay's window lies over the
 //! game, and the still of the paused frame. A child of `root`, so it reads
 //! the root's state without widening it.
@@ -21,7 +21,7 @@ pub(super) enum Presentation {
 }
 
 impl Root {
-    /// The seam for placement (ADR 0107, ADR 0108): after an overlay
+    /// The seam for placement (ADR 0108, ADR 0109): after an overlay
     /// placement succeeds, `place` reports whether it left the overlay's
     /// window on the display that shows the game. Until one does, the
     /// overlay lies over the game.

@@ -107,7 +107,7 @@ for unused displays.
 
 ## Amended 2026-12-07 — overlay-type panes on the companion display
 
-ADR 0107 settles where the gameplay overlay goes during play: on the
+ADR 0108 settles where the gameplay overlay goes during play: on the
 device's declared companion display (the Thor's bottom panel), filling it,
 over the Floor or a game's lower pane. The AYN key's swap carries the
 companion role with the main role. A companion surface during play stays
