@@ -45,6 +45,25 @@ Dread: upstream keeps everything beside the program).
    express yet, recorded with the plugin (today: BotW's Android route, ADR
    0100).
 
+## Amendment, 2026-12-08: when upstream can't be fixed
+
+Owner: "We won't always be able to fix upstream. Those are exceptions to the
+rule. Ideally, though, we're not forced to make a plugin for it."
+
+An upstream fix is preferred, not required. When upstream can't or won't
+change, the game still gets an entry, not a plugin. The exception is written
+in the entry, in this order of preference:
+
+1. Korri's defaults and sandbox, with no entry lines (`XDG_*`, the working
+   folder, and the overlay that captures every write: no folder is named).
+2. `args` and `env` with base tokens (`{saves}`, `{content}`, ...).
+3. As a last resort, a small launcher script as the entry's `program`
+   (ADR 0100 already allows a program to be a launcher). It lives with the
+   entry's program, not in a plugin.
+
+The owner chose the overlay over save binds the same day: entries never name
+where a game writes; the sandbox's per-game layer captures it.
+
 ## Consequences
 
 - New native games are added with `korri library program` (or by hand), not
