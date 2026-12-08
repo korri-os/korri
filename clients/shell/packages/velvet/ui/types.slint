@@ -286,6 +286,8 @@ export struct Curtain {
     progress-share: float,
     progress-line: string,
     stack: bool,
+    // The buttons' height in their sizes: 2.3, less where the column does not stand whole (src/curtain.ts).
+    girth: float,
     // Opaque house-down (a game on its way), else the screen dims under it.
     solid: bool,
     // A launch's mark: the game's logo, when it has one, in place of its name.

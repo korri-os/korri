@@ -206,6 +206,7 @@ function curtainView(asked: Pictures, state: State, model: Model, p: Plan) {
       // Korri's own words about the progress stand; Velvet adds its count only when Korri says nothing.
       progressLine: spec.words.length > 0 ? "" : spec.progressLine ?? "",
       stack: layout.stack,
+      girth: layout.girth,
       // A game on its way: black, as the prototype's launch curtain; anything else dims the screen.
       solid: launch,
       logoShown: mark?.logoShown ?? false,

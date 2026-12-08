@@ -29,7 +29,8 @@ export component VelvetCurtain inherits Rectangle {
     // The room of a launch's actions: its most (Skip and Cancel, src/curtain.ts LAUNCH_ROWS) one
     // under the other, however many it has now and however they stand, so its title and its
     // steps hold their rows from its first frame to its last.
-    property <length> launch-actions: Tokens.screen.button * u * (2 * 2.8 - 0.5);
+    property <float> girth: root.curtain.girth > 0 ? root.curtain.girth : 2.3;
+    property <length> launch-actions: Tokens.screen.button * u * (2 * root.girth + (root.girth < 2.3 ? 0.3 : 0.5));
     property <bool> in;
     init => { in = true; }
     background: root.curtain.solid ? Tokens.house-down : Tokens.velvet-86;
@@ -178,6 +179,7 @@ export component VelvetCurtain inherits Rectangle {
                 width: root.curtain.stack ? Math.min(parent.width, Tokens.screen.button * root.u * 22) : parent.width;
                 pills: root.buttons;
                 stack: root.curtain.stack;
+                girth: root.girth;
                 centred: true;
                 anchored: root.curtain.solid;
                 activated(target, at, released) => { root.activated(target, at, released); }
