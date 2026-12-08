@@ -61,6 +61,22 @@ The player's rules (owner, 2026-12-08, the same round):
   shell restart would stop it) and not in a game's unit (it would stop with
   the game).
 
+- Spike on aka, 2026-12-08 (simon's PipeWire 1.6.8 and WirePlumber 0.5.17,
+  not the runtime user's): a third process found one program's stream and
+  set its volume while a second program, connected like a game through the
+  pulse socket, kept its own. Verified:
+  - A native PipeWire client's node carries `pipewire.sec.pid`, set by the
+    kernel; its cgroup names the unit. A pulse client's node shows the
+    daemon's PID instead, and a property set through the environment can be
+    claimed by any program of the user. So a player connects to PipeWire
+    natively, and korrid finds its stream through the player unit's cgroup.
+  - WirePlumber restores stream volumes by its own key (`application.id`,
+    for example every mpv stream shares one). The player unit sets
+    `state.restore-props=false`, and korrid applies the music level when
+    the player's node appears, before playback starts.
+  - Node ids are reused after a restart; korrid never treats one as
+    identity.
+
 ## Costs
 
 - Korri must design and keep a player protocol before the first track plays.
@@ -74,4 +90,5 @@ The player's rules (owner, 2026-12-08, the same round):
 The protocol's messages and how a player declares what it can play: both
 come from the first real player (`@korri`'s) and ADR 0093's release needs,
 under the schema guard in `AGENTS.md`. How korrid finds the player's stream
-in PipeWire (untested). How Android plays under another app.
+in PipeWire is now grounded (above); WirePlumber's role ducking is
+untested. How Android plays under another app.
