@@ -29,6 +29,17 @@ once on each device, with korrid stopped, against korrid's private state
 root. Its docstring gives the steps and the check afterwards.
 `test-migrate-measured-media.py` is its test.
 
+`migrate-modifier-ids.py` rewrites `device.yaml` and `catalog/library.yaml`
+when the korrid and plugins of the 2026-12-08 modifier change are deployed
+(ADR 0045 "the `default` key", ADR 0015 "the switch is a modifier"):
+`@korri:gamescope/gamescope` and `@korri:unreal/unreal` modifier keys become
+`@korri:gamescope` and `@korri:unreal`, and `bubblewrap: {enabled: X}`
+becomes `modifiers: {'@korri:sandbox': {enabled: X}}`, at every place and
+scope. Run it once on each device, with korrid stopped, against the storage
+root (`--root /var/lib/korri`); it reports by default and writes only with
+`--apply`, after a `.before-modifier-ids` backup of each file it changes.
+`test-migrate-modifier-ids.py` is its test.
+
 `person-key-move.md` moves a device whose local signer kept a person key in
 `/var/lib/korri-local-signer` to the person key of its recovery words (ADR
 0082). Do it once on each such device after the change is deployed.
