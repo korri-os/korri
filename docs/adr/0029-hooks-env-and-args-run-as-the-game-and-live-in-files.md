@@ -2,8 +2,8 @@
 
 **Owner decision, 2026-10-22.** The phase that applies it is in design.
 
-The one launch-settings cascade (ADR 0028) carries hooks, environment variables,
-extra arguments and the working directory. Each of these runs code or changes
+The one launch-settings cascade (ADR 0028) carries hooks, environment variables
+and extra arguments. Each of these runs code or changes
 what runs. Legacy ran hook steps unsandboxed as the session user, and its CPU
 hook used `sudo -n`.
 
@@ -13,7 +13,7 @@ hook used `sudo -n`.
   unit with the game unit's sandbox. It is never root. A hook can do what the
   game could do. Clock and power changes belong to limitsd (ADR 0020), not to
   hooks.
-- Hooks, environment, arguments, working directory and raw runner `config`
+- Hooks, environment, arguments and raw runner `config`
   are authored only in the device's config files. The portal shows them read-only, with the layer each
   value comes from. Editing them needs shell access to the device, which
   already means full trust.
@@ -46,3 +46,11 @@ hook used `sudo -n`.
 - Let the kiosk portal edit hooks, environment and arguments. Rejected: anyone
   holding the controller could make the next launch run a command. An
   owner-confirmed editor may come later.
+
+## Amendment: the working folder leaves the cascade, 2026-12-08
+
+The owner moved the working folder out of the cascade. No cell takes `cwd`
+any more; korrid refuses the field as unknown. The working folder is the
+plugin's `launch.prepare` `cwd`, and for a library release with its own
+program it is that release's `paths.cwd` (ADR 0100, amendment of
+2026-12-08). This was a clean cut: no device's files used a place `cwd`.

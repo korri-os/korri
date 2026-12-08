@@ -369,7 +369,7 @@ fn reconcile_artifact_and_package_releases(
                     identity: Some(LibraryIdentity::Hash { value: key.clone() }),
                     display: None,
                     program: None,
-                    saves: None,
+                    paths: None,
                     inheritable: InheritableLayer::default(),
                 },
             );
@@ -454,7 +454,7 @@ fn reconcile_providers(
                             identity: Some(LibraryIdentity::Provider { value: key.clone() }),
                             display: None,
                             program: None,
-                            saves: None,
+                            paths: None,
                             inheritable: InheritableLayer::default(),
                         }],
                     },
@@ -606,7 +606,7 @@ fn add_unit(
             identity: Some(library_identity(&unit.identity)),
             display: (!display.is_empty()).then_some(display),
             program: None,
-            saves: None,
+            paths: None,
             inheritable: InheritableLayer::default(),
         });
         change.added_releases += 1;

@@ -374,18 +374,16 @@ fn one_order_table_covers_every_place_for_every_kind() {
 }
 #[test]
 fn routines_expand_before_inline_steps_and_each_kind_keeps_its_merge_rule() {
-    let device=json!({"routines":{"setup":{"before":[{"run":"routine"}],"after":[{"run":"cleanup"}]}},"host":{"env":{"KEEP":"yes","REMOVE":"old"},"cwd":"/device","hooks":{"use":["setup"],"before":[{"run":"inline"}]},"runners":{RUNNER:{"settings":{"a":1,"b":2},"config":{"prepend":"first","append":"first"},"modifiers":{"@korri:test.foo/wrapper":{"enabled":true,"settings":{"a":1,"b":2},"config":{"append":"first"}}}}}}}).to_string();
+    let device=json!({"routines":{"setup":{"before":[{"run":"routine"}],"after":[{"run":"cleanup"}]}},"host":{"env":{"KEEP":"yes","REMOVE":"old"},"hooks":{"use":["setup"],"before":[{"run":"inline"}]},"runners":{RUNNER:{"settings":{"a":1,"b":2},"config":{"prepend":"first","append":"first"},"modifiers":{"@korri:test.foo/wrapper":{"enabled":true,"settings":{"a":1,"b":2},"config":{"append":"first"}}}}}}}).to_string();
     let mut library: serde_json::Value = serde_yaml::from_str(LIBRARY).unwrap();
     let game = &mut library["library"]["game"];
     game["env"] = json!({"REMOVE":null,"ADD":"final"});
-    game["cwd"] = json!("/game");
     game["runners"] = json!({RUNNER:{"settings":{"b":3},"config":{"append":"last"},"modifiers":{"@korri:test.foo/wrapper":{"enabled":false,"settings":{"b":4},"config":{"append":"last"}}}}});
     let library = library.to_string();
     let snapshot = decode_config_documents(&device, &library).unwrap();
     let r = resolve_launch(&snapshot, &route(), None, None).unwrap();
     assert_eq!(r.env["REMOVE"], None);
     assert_eq!(r.env["KEEP"].as_deref(), Some("yes"));
-    assert_eq!(r.cwd.as_deref(), Some("/game"));
     assert_eq!(
         serde_json::to_value(&r.runner.settings).unwrap(),
         json!({"a":1,"b":3})
@@ -1039,7 +1037,7 @@ fn every_flattened_record_and_routine_step_rejects_and_names_unknown_keys() {
 
 #[test]
 fn every_record_accepts_all_approved_place_fields_including_the_host_hook_fixture() {
-    let body = json!({"cpu":{"min":25,"max":75},"gpu":{"min":10,"max":80},"env":{"LAYER":"plan-value","SHARED":"plan-wins","REMOVED":null,"KORRI_PROFILE_ID":"forged"},"args":{"prepend":["--before"],"append":["--after"]},"cwd":"/tmp","hooks":{"before":[{"run":"true","name":"before","timeout":4,"on-failure":"warn"}],"after":[{"run":"true","name":"after","timeout":5}]},"modifiers":{"@korri:test.foo/wrapper":{"enabled":true,"settings":{"pluginCamelCase":true},"config":{"append":"native"}}}});
+    let body = json!({"cpu":{"min":25,"max":75},"gpu":{"min":10,"max":80},"env":{"LAYER":"plan-value","SHARED":"plan-wins","REMOVED":null,"KORRI_PROFILE_ID":"forged"},"args":{"prepend":["--before"],"append":["--after"]},"hooks":{"before":[{"run":"true","name":"before","timeout":4,"on-failure":"warn"}],"after":[{"run":"true","name":"after","timeout":5}]},"modifiers":{"@korri:test.foo/wrapper":{"enabled":true,"settings":{"pluginCamelCase":true},"config":{"append":"native"}}}});
     for kind in [
         "host", "system", "game", "release", "profile", "family", "runner",
     ] {
@@ -1069,6 +1067,21 @@ fn every_record_accepts_all_approved_place_fields_including_the_host_hook_fixtur
             .unwrap_or_else(|e| panic!("{kind}: {e}"));
     }
     decode_config_documents("routines: {check: {before: [{run: 'true', name: before, timeout: 4, on-failure: warn}], after: [{run: 'true', name: after, timeout: 5}]}}",LIBRARY).unwrap();
+}
+
+/// ADR 0100 amendment (owner, 2026-12-08): the working folder is a release
+/// program's `paths.cwd`; no place takes a `cwd` value any more.
+#[test]
+fn no_place_takes_a_cwd() {
+    let library = LIBRARY.replace("    title: Game", "    title: Game\n    cwd: /game");
+    let error = decode_config_documents(DEVICE, &library).unwrap_err();
+    assert!(error.to_string().contains("unknown field `cwd`"), "{error}");
+    for device in ["host: {cwd: /device}", "systems: {gba: {cwd: /device}}"] {
+        assert!(
+            decode_config_documents(device, LIBRARY).is_err(),
+            "{device}"
+        );
+    }
 }
 
 #[test]

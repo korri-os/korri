@@ -60,7 +60,7 @@ producer the korrid port came from.
 | `launch:runner` | `play GAME --runner ID`; `launch-settings runner ID --game GAME` | One-launch choice vs persisted choice |
 | `launch:cancel` | Exit / do not submit a command | Navigation only |
 | Velvet `velvet.motion` (native package preference) | **No CLI command; schema unresolved** | The package declares it; korrid stores it per surface (`app.surface.preferences`) |
-| File-only values and runner facts (not in the list), unavailable GPU row `launch:row:gpu` | `launch-settings show [layer] [scope]` | Read-only facts; hooks, environment, arguments, working directory and raw config remain file-authored exceptions |
+| File-only values and runner facts (not in the list), unavailable GPU row `launch:row:gpu` | `launch-settings show [layer] [scope]` | Read-only facts; hooks, environment, arguments and raw config remain file-authored exceptions |
 
 Layer flags: Device by default, `--system SYSTEM`, `--game GAME`,
 `--release RELEASE --game GAME`, `--profile PROFILE --game GAME`.

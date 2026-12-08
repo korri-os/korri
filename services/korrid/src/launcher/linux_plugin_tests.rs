@@ -354,7 +354,7 @@ fn snapshot_dry_run_and_schema_defaults_do_not_change_launch_input_and_set_valid
     let device_path = game.root.path().join("device.yaml");
     let mut device: serde_json::Value =
         serde_yaml::from_str(&fs::read_to_string(&device_path).unwrap()).unwrap();
-    device["host"] = serde_json::json!({"env":{"LAYER":"authored","REMOVE":null},"args":{"prepend":["before"],"append":["after"]},"cwd":"/layer"});
+    device["host"] = serde_json::json!({"env":{"LAYER":"authored","REMOVE":null},"args":{"prepend":["before"],"append":["after"]}});
     fs::write(&device_path, serde_yaml::to_string(&device).unwrap()).unwrap();
     let person = "f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9";
     let client = ls::helper::Client {
@@ -407,7 +407,8 @@ fn snapshot_dry_run_and_schema_defaults_do_not_change_launch_input_and_set_valid
         crate::launcher::bubblewrap::runner_args(&plan),
         ["before", "default-not-passed", "after"]
     );
-    assert_eq!(plan.cwd.as_deref(), Some("/layer"));
+    // No place sets the working folder: the plugin's stays (ADR 0100 amendment).
+    assert_eq!(plan.cwd.as_deref(), Some("/plugin"));
     assert_eq!(plan.env["PLUGIN"], "default");
     assert_eq!(plan.env["LAYER"], "authored");
     assert!(!plan.env.contains_key("REMOVE"));

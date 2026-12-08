@@ -25,7 +25,7 @@ I like to play this game".
   GBA games) is broader than a runner, and a runner-scoped device value beats a
   system value for any runner.
 - Every cell takes the same body: `runner` (not in a runner-scoped cell),
-  `cpu`, `gpu`, `modifiers`, `env`, `cwd`, `args`, `hooks`, and in family and
+  `cpu`, `gpu`, `modifiers`, `env`, `args`, `hooks`, and in family and
   runner cells `settings` and `config`. The CPU governor stays device-only.
 - `args` has `prepend` and `append` lists, merged in layer order. There is no
   replace, because replacing a runner's arguments breaks its launch.
@@ -64,7 +64,7 @@ I like to play this game".
   migration.
 - Marks (ADR 0018): runner choice is shared. Runner settings are shared unless
   the plugin marks a key `x-korri-scope: device`. Modifiers, environment,
-  arguments, working directory and hooks are device-only.
+  arguments and hooks are device-only.
 
 ## Considered options
 
@@ -77,3 +77,11 @@ I like to play this game".
 - Runner broader than system. Rejected: legacy and the CPU/GPU cascade already
   put system first. The modifiers order changes, and on 2026-10-22 only a
   device-level Gamescope setting existed on any device.
+
+## Amendment: the working folder leaves the cascade, 2026-12-08
+
+The owner moved the working folder out of the cascade. No cell takes `cwd`
+any more; korrid refuses the field as unknown. The working folder is the
+plugin's `launch.prepare` `cwd`, and for a library release with its own
+program it is that release's `paths.cwd` (ADR 0100, amendment of
+2026-12-08). This was a clean cut: no device's files used a place `cwd`.

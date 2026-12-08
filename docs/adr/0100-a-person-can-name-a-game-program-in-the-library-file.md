@@ -145,24 +145,56 @@ conflict, this section wins.
 - **Defaults when the entry says nothing:** args are the game file, the
   working folder is the program's folder (as Steam and Lutris start a game),
   `XDG_DATA_HOME` and `XDG_CONFIG_HOME` are the save folder,
-  `XDG_CACHE_HOME` is a writable folder outside the saves
-  (`<accountRoot>/.cache`, as the cemu and eden plugins), and
-  `SDL_VIDEODRIVER`/`SDL_VIDEO_DRIVER` are `x11`.
-- **Saves:** an optional `saves` on the release maps a key to `{kind, path}`,
-  the path relative to the save root, so a converted game keeps its folders.
-  Without it the program gets one location, `save`, at `<saveRoot>/save`, and
-  `XDG_DATA_HOME`/`XDG_CONFIG_HOME` point there (korrid refuses the save root
-  itself as a location). Inferring saves from the game's save history is a
-  later slice: save records hold each location's key, kind and files, but not
-  its path under the save root.
-- **No new `args` or `cwd` fields.** The release's existing place values
-  already change any runner's plan: `args: {prepend, append}` around the game
-  file and `cwd` instead of the program's folder. A place `cwd` takes no
-  placeholders yet.
-- **korrid** gives `@korri:native` the release's program as `input.program`
-  and its saves as `input.saveLocations`, after it checks that the program
+  `XDG_CACHE_HOME` is the game's cache folder, `<accountRoot>/cache/<game>`
+  (below), and `SDL_VIDEODRIVER`/`SDL_VIDEO_DRIVER` are `x11`.
+- **Paths:** an optional `paths` on the release names the program's folders
+  by fixed keys. The owner chose the keys, their meanings and their bases
+  later the same day; they replace the first `saves: {<key>: {kind, path}}`
+  shape, with no fallback. Each value is a path relative to its base, without
+  `.` or `..`, or a list of such paths where the table allows one. korrid
+  refuses any other key, with the list of the allowed ones.
+
+  | Key | Base | List | Korri does |
+  | --- | --- | --- | --- |
+  | `save` | save root | yes | save location, kind save, snapshot and sync |
+  | `states` | save root | yes | save location, kind savestate |
+  | `screenshots` | save root | yes | save location, kind screenshot |
+  | `config` | save root | yes | save location `config`, kind save; later the target of settings maps |
+  | `logs` | save root | yes | writable, never synced, not a save location |
+  | `cache` | the game's cache folder | no | `XDG_CACHE_HOME`; writable in the sandbox; never synced |
+  | `cwd` | the program's folder | no | the working folder |
+
+  The key names match the keys that existing save records use (ICO's history
+  has `save` and `states`), so a converted game's history keeps lining up.
+  A list gives one save location per path: the first path keeps the bare key,
+  every later one gets `<key>:<path>` (`states:slots/old`), its path with `/`
+  between the parts. A later key depends only on the key and its own path, not
+  on its place in the list, so adding, removing or moving later paths keeps
+  every other key. Putting a different path first moves the bare key to it.
+  No two save-root paths may be the same folder or hold one another, so no
+  file belongs to two locations and logs never enter a save.
+  Without save keys the program gets one location, `save`, at
+  `<saveRoot>/save`, and `XDG_DATA_HOME`/`XDG_CONFIG_HOME` point there (korrid
+  refuses the save root itself as a location). Inferring saves from the
+  game's save history is a later slice: save records hold each location's
+  key, kind and files, but not its path under the save root.
+- **The game's cache folder** is `<accountRoot>/cache/<game>`, the game id
+  encoded as in its save root `<accountRoot>/saves/<game>`. It is per game,
+  the game user can write it, and it is outside every save. The storage
+  root's `cacheRoot` is read-only to games (on aka), and the per-account
+  `<accountRoot>/.cache` is shared with every program the account runs.
+- **The working folder left the place cascade.** No place takes `cwd` any
+  more (ADRs 0028 and 0029 amended); `paths.cwd` names it for a release
+  program, and a plugin names its own in its plan. No device's files used a
+  place `cwd` (aka's and the Thor's `device.yaml` and `catalog/library.yaml`,
+  read 2026-12-08), so no migration was needed. The release's place `args`
+  still wrap the game file.
+- **korrid** gives `@korri:native` the release's program as `input.program`,
+  its save locations as `input.saveLocations` and its other folders as
+  `input.paths` (`cwd`, `cache`, `logs`), after it checks that the program
   exists and is executable. It checks the returned plan as any plugin output.
-- The schema additions are `program` and `saves` on a release. The owner
-  chose `program` in conversation on 2026-12-08; `saves` is the explicit
-  override of the owner's "--save, only to override" rule, chosen for this
-  slice on 2026-12-08 instead of history inference.
+- The schema additions are `program` and `paths` on a release. The owner
+  chose `program` in conversation on 2026-12-08, and the `paths` keys, bases
+  and "first path keeps the bare key" later that day. The `<key>:<path>`
+  form of the later keys and the game's cache folder were chosen in the
+  implementation, for the reasons above.

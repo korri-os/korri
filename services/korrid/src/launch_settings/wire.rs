@@ -298,7 +298,6 @@ pub enum LaunchValuePath {
     },
     ArgsPrepend,
     ArgsAppend,
-    Cwd,
     HooksBefore,
     HooksAfter,
     Config,

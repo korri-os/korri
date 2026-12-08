@@ -74,6 +74,9 @@ pub struct PluginLaunchInput {
     /// ADR 0100: a library release's own save locations, under saveRoot.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub save_locations: Vec<crate::saves::types::SaveLocation>,
+    /// ADR 0100: a library release program's other folders.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paths: Option<crate::config::release_paths::LaunchPaths>,
 }
 
 /// ADR 0054: how an Android runner starts its app. Separate fields, never an
@@ -670,8 +673,6 @@ pub struct LaunchComposition {
     #[serde(default)]
     pub args: crate::launch_settings::LaunchArgs,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cwd: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display: Option<PluginDisplay>,
     /// ADR 0015: true only when `bubblewrap::wraps` said no for this launch.
     /// Absent means wrapped, so a handoff without it never runs unwrapped.
@@ -1022,9 +1023,6 @@ pub fn merge_place_values(plan: &mut PluginLaunchOutput, composition: &LaunchCom
         .chain(&composition.args.append)
         .cloned()
         .collect();
-    if composition.cwd.is_some() {
-        plan.cwd = composition.cwd.clone();
-    }
 }
 
 pub(crate) fn declared_saves(
@@ -1751,12 +1749,12 @@ mod place_merge_tests {
     use super::*;
     use serde_json::json;
     #[test]
-    fn layer_environment_unsets_arguments_and_cwd_merge_once_around_plugin_values() {
+    fn layer_environment_unsets_and_arguments_merge_once_around_plugin_values() {
         let mut plan:PluginLaunchOutput=serde_json::from_value(json!({"command":"/bin/true","args":["plugin"],"env":{"KEEP":"plugin","CHANGE":"plugin","REMOVE":"plugin"},"envUnset":["SET"],"cwd":"/plugin"})).unwrap();
-        let composition:LaunchComposition=serde_json::from_value(json!({"modifiers":[],"env":{"CHANGE":"layer","REMOVE":null,"SET":"layer"},"args":{"prepend":["before"],"append":["after"]},"cwd":"/layer"})).unwrap();
+        let composition:LaunchComposition=serde_json::from_value(json!({"modifiers":[],"env":{"CHANGE":"layer","REMOVE":null,"SET":"layer"},"args":{"prepend":["before"],"append":["after"]}})).unwrap();
         merge_place_values(&mut plan, &composition);
         assert_eq!(plan.args, ["before", "plugin", "after"]);
-        assert_eq!(plan.cwd.as_deref(), Some("/layer"));
+        assert_eq!(plan.cwd.as_deref(), Some("/plugin"));
         assert_eq!(
             plan.env,
             HashMap::from([

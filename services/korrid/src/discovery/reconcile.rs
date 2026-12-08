@@ -518,7 +518,7 @@ impl DiscoveryCoordinator {
                 identity: Some(change::library_identity(identity)),
                 display: None,
                 program: None,
-                saves: None,
+                paths: None,
                 inheritable: InheritableLayer::default(),
             });
         }

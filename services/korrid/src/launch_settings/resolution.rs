@@ -488,17 +488,6 @@ pub fn snapshot_for_person(
                             );
                         }
                     }
-                    if let Some(cwd) = &prepare.cwd {
-                        if !resolved.values.contains_key("cwd") {
-                            super::launch::sourced(
-                                &mut resolved.values,
-                                "cwd".into(),
-                                LaunchValuePath::Cwd,
-                                cwd.clone().into(),
-                                source.clone(),
-                            );
-                        }
-                    }
                 }
             }
             let (schema, revision, prepare) = match description {

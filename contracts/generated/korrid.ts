@@ -849,6 +849,22 @@ export interface LaunchOverride {
 	gpu?: LaunchLimits;
 }
 
+/**
+ * The folders korrid gives `@korri:native` besides the save locations:
+ * `PluginLaunchInput.paths`, every path absolute.
+ */
+export interface LaunchPaths {
+	/**
+	 * The working folder: `paths.cwd` under the program's folder, or that
+	 * folder.
+	 */
+	cwd: string;
+	/** The game's cache folder, or `paths.cache` under it. */
+	cache: string;
+	/** The `paths.logs` folders under the save root. */
+	logs?: string[];
+}
+
 export type LaunchLayer =
 	| { _tag: "Device", id?: undefined }
 	| { _tag: "System", id: string }
@@ -937,7 +953,6 @@ export type LaunchValuePath =
 }}
 	| { _tag: "ArgsPrepend", payload?: undefined }
 	| { _tag: "ArgsAppend", payload?: undefined }
-	| { _tag: "Cwd", payload?: undefined }
 	| { _tag: "HooksBefore", payload?: undefined }
 	| { _tag: "HooksAfter", payload?: undefined }
 	| { _tag: "Config", payload?: undefined }
@@ -1887,6 +1902,8 @@ export interface PluginLaunchInput {
 	androidPackage?: string;
 	/** ADR 0100: a library release's own save locations, under saveRoot. */
 	saveLocations?: SaveLocation[];
+	/** ADR 0100: a library release program's other folders. */
+	paths?: LaunchPaths;
 }
 
 /** Legacy `PluginListResponse`. */

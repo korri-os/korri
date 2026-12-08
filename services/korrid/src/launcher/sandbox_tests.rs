@@ -55,6 +55,7 @@ fn launch<'a>(roots: &'a Roots, cwd: Option<&'a str>, locations: &'a [SaveLocati
         cache_root: &roots.cache,
         cwd,
         save_locations: locations,
+        game_cache: None,
     }
 }
 
@@ -106,6 +107,28 @@ fn the_view_is_the_device_read_only_with_the_launchs_own_folders_writable() {
     // Without a game folder only saveRoot and cacheRoot are writable.
     let view = super::view(&launch(&r, None, &locations), &LaunchSandbox::default()).unwrap();
     assert!(!view.contains(&r.game));
+}
+
+/// ADR 0100: a release program's cache folder is writable in the sandbox;
+/// korrid refuses one outside accountRoot or among the saves.
+#[test]
+fn a_release_programs_cache_folder_is_writable() {
+    let r = roots();
+    let cache = format!("{}/cache/game/shaders", r.account);
+    let mut given = launch(&r, None, &[]);
+    given.game_cache = Some(&cache);
+    let view = view(&given, &LaunchSandbox::default()).unwrap();
+    assert!(view
+        .windows(3)
+        .any(|w| w == strings(&["--bind", &cache, &cache])));
+    for outside in [format!("{}/elsewhere", r.base), format!("{}/x", r.saves)] {
+        let mut given = launch(&r, None, &[]);
+        given.game_cache = Some(&outside);
+        assert!(
+            super::view(&given, &LaunchSandbox::default()).is_err(),
+            "{outside}"
+        );
+    }
 }
 
 #[test]

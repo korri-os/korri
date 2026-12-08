@@ -465,11 +465,11 @@ pub(crate) fn setting(
     key: &str,
     input: Option<&str>,
 ) -> Result<(LaunchPath, Option<Value>), CliError> {
-    if ["hooks", "env", "args", "cwd", "config"]
+    if ["hooks", "env", "args", "config"]
         .iter()
         .any(|k| key == *k || key.starts_with(&format!("{k}.")))
     {
-        return Err(CliError::usage("Hooks, environment, arguments, working directory and raw config are read-only. Edit the device config files."));
+        return Err(CliError::usage("Hooks, environment, arguments and raw config are read-only. Edit the device config files."));
     }
     let one_launch = matches!(place.layer, LaunchLayer::Launch);
     if !one_launch {

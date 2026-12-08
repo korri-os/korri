@@ -336,7 +336,6 @@ fn inspect_route(
         display,
         env: resolved.env.clone(),
         args: resolved.args.clone(),
-        cwd: resolved.cwd.clone(),
         without_bubblewrap: !super::bubblewrap::wraps(Some(&route.runner_id), resolved.bubblewrap),
         shared_settings: runner_check.untranslated,
         ..Default::default()
@@ -448,11 +447,20 @@ fn inspect_route(
         composition.pending_warnings = runner_check.untranslated_warnings;
     }
     let account_root = crate::saves::account_root(root, person).map_err(error)?;
-    let save_root = account_root
-        .join("saves")
-        .join(crate::host::play_log::encode_uri_component(
-            &route.playable_id,
-        ));
+    let game_folder = crate::host::play_log::encode_uri_component(&route.playable_id);
+    let save_root = account_root.join("saves").join(&game_folder);
+    // ADR 0100: a release program's folders. The game's cache folder sits
+    // beside its save root, outside every save, writable by the game user.
+    let release = release
+        .map(|release| {
+            release.paths.clone().unwrap_or_default().resolve(
+                &save_root,
+                &account_root.join("cache").join(&game_folder),
+                Path::new(&native.program),
+            )
+        })
+        .transpose()
+        .map_err(error)?;
     let settings = folded.settings.clone();
     let input = PluginLaunchInput {
         display: composition.display.clone(),
@@ -479,15 +487,10 @@ fn inspect_route(
         }),
         android_package: None,
         save_locations: release
-            .and_then(|release| release.saves.as_ref())
-            .into_iter()
-            .flatten()
-            .map(|(key, save)| crate::saves::types::SaveLocation {
-                key: key.clone(),
-                kind: save.kind.clone(),
-                path: save_root.join(&save.path).display().to_string(),
-            })
-            .collect(),
+            .as_ref()
+            .map(|release| release.save_locations.clone())
+            .unwrap_or_default(),
+        paths: release.map(|release| release.paths),
     };
     if crate::steam_engine::is_engine_runner(&route.runner_id) {
         composition.steam_engine = Some(

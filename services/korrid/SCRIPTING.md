@@ -323,15 +323,47 @@ remain launcher-owned generated artifacts. No game data is read during the
 counterfactual preparation.
 
 ADRs 0028 and 0029 define one place cascade for runner settings, modifiers,
-limits, environment, arguments, working directory and hooks. The plugin's
+limits, environment, arguments and hooks. The plugin's
 `launch.prepare` environment is the base: place values override it per key and
 null unsets a key. Final arguments are place prepend, plugin arguments, then
-place append. Place cwd overrides plugin cwd. These changes happen once before
+place append. No place sets the working folder; the plan's `cwd` is the
+plugin's (ADR 0100 amendment, 2026-12-08). These changes happen once before
 modifier composition, in korrid's private handoff, never in plugin input.
-The shell cannot author environment, arguments, cwd, hooks or raw config.
+The shell cannot author environment, arguments, hooks or raw config.
 One-launch requests carry only the restricted `launch: LaunchOverride` shape;
 plugin `PluginLaunchInput.overrides` remains the authored runner settings and
 file-only native config consumed by the callback.
+
+A library release may name its own program (ADR 0100). korrid runs it
+through `@korri:native/program`, a runner with no program of its own, and
+gives that runner the release's `paths` in `PluginLaunchInput`. Each key has a
+fixed meaning and a fixed base folder; its value is a path relative to that
+base, without `.` or `..`, or a list of such paths where the table allows
+one. korrid refuses any other key, an empty list, an absolute path or `..`,
+and two save-root paths that are the same folder or hold one another.
+
+| Key | Base | List | korrid gives the runner |
+| --- | --- | --- | --- |
+| `save` | `saveRoot` | yes | a save location of kind `save`, in `saveLocations` |
+| `states` | `saveRoot` | yes | a save location of kind `savestate` |
+| `screenshots` | `saveRoot` | yes | a save location of kind `screenshot` |
+| `config` | `saveRoot` | yes | a save location of kind `save`, key `config` |
+| `logs` | `saveRoot` | yes | `paths.logs`: writable, never a save location, never synced |
+| `cache` | the game's cache folder | no | `paths.cache`: writable in the sandbox, never synced |
+| `cwd` | the program's folder | no | `paths.cwd`: the working folder |
+
+The game's cache folder is `<accountRoot>/cache/<game>`, beside its
+`<accountRoot>/saves/<game>` save root: the game user can write there, and
+it is outside every save. The storage root's `cacheRoot` is not used,
+because it is read-only to games (on aka, for example). Without `cache` the
+runner gets that folder; without `cwd`, the program's folder.
+
+A list gives one save location per path. The first path keeps the bare key
+(`save`); every later path gets `<key>:<path>`, its path with `/` between
+the parts and no `.` (`states:slots/old`). A later path's key depends only on
+the key and that path, so adding, removing or moving later paths keeps every
+other key and its save history. Only the first path decides which folder has
+the bare key: put a different path first and the two folders change keys.
 
 `runtime.resolve` asks the runner whether it can start this target now, and what
 is missing if not. `launcher/runtime.rs` calls it before a launch starts, with
@@ -361,7 +393,8 @@ korrid replaces the host view after composition (`launcher/sandbox.rs`):
   writable for a nested bubblewrap, and `/tmp` is the unit's private one.
 - Writable: `saveRoot`, which holds every save location; `cacheRoot`, when it
   exists (writes there still need the game user's permission); the game
-  folder; and the unit's runtime folder when `XDG_RUNTIME_DIR` names it.
+  folder; a release program's cache folder (`paths.cache`, below); and the
+  unit's runtime folder when `XDG_RUNTIME_DIR` names it.
 - The game folder is the plan's `cwd` when it is inside `accountRoot`, is
   not `accountRoot` itself, is not above `saveRoot`, and is not inside the
   folder that holds every game's `saveRoot` (`accountRoot/saves`). Any

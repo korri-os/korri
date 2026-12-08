@@ -325,6 +325,7 @@ pub fn prepare(
         overrides: None,
         android_package: Some(android_package),
         save_locations: Vec::new(),
+        paths: None,
     };
     let source = crate::script::source::SourceSnapshot::package_plugin(
         &package.package,

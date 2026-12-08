@@ -108,12 +108,12 @@ pub fn validate(
         }
         if v.env.iter().any(|(k, v)| {
             k.is_empty() || k.contains(['=', '\0']) || v.as_ref().is_some_and(|v| v.contains('\0'))
-        }) || v.cwd.as_ref().is_some_and(|v| v.contains('\0'))
-            || v.args
-                .prepend
-                .iter()
-                .chain(&v.args.append)
-                .any(|v| v.contains('\0'))
+        }) || v
+            .args
+            .prepend
+            .iter()
+            .chain(&v.args.append)
+            .any(|v| v.contains('\0'))
         {
             return Err(ConfigSchemaError::Invalid {
                 path: path.into(),
