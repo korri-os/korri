@@ -8,15 +8,17 @@
 # aka (x86_64), cross-compiles with the cross-aarch64 devshell
 # (nix/cross-aarch64/devshell.nix) and keeps its target dir in
 # ~/korri-cross/.cache; fuji or yari build natively in ~/korri-dev and stay as
-# fallbacks. Nothing is compiled on this machine or on the device. The script
-# writes only below /run on the device, plus Nix store paths that korrid needs
-# (nix copy from the builder).
+# fallbacks. An x86_64 device (`uname -m` over SSH, for example aka itself)
+# gets a native build on aka in the korrid devshell, in ~/korri-dev: no cross
+# toolchain and no ELF fix. Nothing is compiled on this machine or on the
+# device. The script writes only below /run on the device, plus Nix store paths
+# that korrid needs (nix copy from the builder).
 #
 # Usage: nix run .#korrid-dev-device -- [--host HOST] [--port PORT]
 #          [--builder aka|fuji|yari|USER@HOST] [--build-dir NAME] [--revert] [--dry-run]
 #
 # --build-dir NAME uses ~/NAME on the builder instead of the shared default
-# (~/korri-cross on aka, ~/korri-dev on fuji or yari), so two sessions never
+# (~/korri-cross on aka for aarch64, ~/korri-dev otherwise), so two sessions never
 # overwrite each other's tree or cargo target dir. Its first build is a full one.
 set -euo pipefail
 
@@ -27,7 +29,7 @@ build_dir=''
 mode=deploy
 
 usage() {
-  sed -n '15,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '17,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while (($#)); do
@@ -48,10 +50,11 @@ case "$builder" in
   *@*) builder_ssh="$builder" ;;
   *) builder_ssh="simon@$builder" ;;
 esac
-# aka is x86_64: it cross-compiles. Every other builder is aarch64.
+# aka is x86_64: it cross-compiles for an aarch64 device and builds natively
+# for an x86_64 device. Every other builder is aarch64.
 case "${builder_ssh#*@}" in
-  aka) cross=1 ;;
-  *) cross=0 ;;
+  aka) builder_arch=x86_64 ;;
+  *) builder_arch=aarch64 ;;
 esac
 # mDNS lookups of thor.local fail now and then ("Device or resource busy").
 # Resolve an IPv4 address once, with retries, and use it for every connection.
@@ -83,6 +86,24 @@ close_connections() {
 }
 build_log=$(mktemp)
 trap 'rm -f "$build_log"; close_connections' EXIT
+
+# The device's architecture decides the build. A dry run of an unreachable
+# device assumes aarch64, the default target.
+if ! device_arch=$(on_device uname -m 2>/dev/null); then
+  if [[ "$mode" == deploy ]]; then
+    echo "korrid-dev-device: cannot reach $device_ssh to read its architecture" >&2
+    exit 1
+  fi
+  device_arch=aarch64
+  echo "korrid-dev-device: $device_ssh is not reachable; assuming aarch64" >&2
+fi
+case "$device_arch:$builder_arch" in
+  aarch64:x86_64) cross=1 ;;
+  aarch64:aarch64 | x86_64:x86_64) cross=0 ;;
+  *)
+    echo "korrid-dev-device: a $device_arch device needs an x86_64 builder (aka) or, for aarch64, fuji or yari; got $builder_arch ($builder_ssh)" >&2
+    exit 2 ;;
+esac
 
 if ((cross)); then remote_root='korri-cross'; else remote_root='korri-dev'; fi
 if [[ -n "$build_dir" ]]; then
@@ -199,11 +220,14 @@ rsync -a --delete --info=stats0 \
   --exclude='.git' --exclude='/.cache/' --exclude='target/' \
   ./ "$builder_ssh:$remote_root/"
 
-step "build korrid (dev-device) on $builder_ssh$( ((cross)) && echo ", cross")"
+step "build korrid (dev-device) for $device_arch on $builder_ssh$( ((cross)) && echo ", cross")"
 on_builder bash -s -- "$remote_root" "$cross" <<'BUILDER' | tee "$build_log"
 set -euo pipefail
 root="$HOME/$1" cross=$2
 cd "$root"
+# aka's /tmp fills up; keep build temporaries in the build folder.
+export TMPDIR="$root/.cache/tmp"
+mkdir -p "$TMPDIR"
 # One lock per build folder: ~/.korri-cross.lock and ~/.korri-dev.lock by default.
 exec 9>"$HOME/.$1.lock"
 flock 9

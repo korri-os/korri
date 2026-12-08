@@ -687,7 +687,7 @@ let
 
     korrid-dev-device = {
       description = "ADR 0085: build korrid incrementally (cross-compiled on aka by default), run it on a device through a /run override; --revert restores the signed korrid.";
-      usageSuffix = " -- [--host thor.local] [--port 2222] [--builder aka|fuji|yari] [--revert] [--dry-run]";
+      usageSuffix = " -- [--host thor.local] [--port 2222] [--builder aka|fuji|yari] [--build-dir NAME] [--revert] [--dry-run]";
       runtimeInputs = [
         pkgs.nix
         pkgs.openssh
@@ -703,7 +703,7 @@ let
 
     korri-plugin-dev = {
       description = "DEV-ONLY: put a plugin folder on a device as @dev:<name>, its programs built off-device, signed and copied; no plugin host, signature or approval.";
-      usageSuffix = " -- <plugin-folder> [--host thor.local] [--port 2222] [--system aarch64-linux]";
+      usageSuffix = " -- <plugin-folder> [--host thor.local] [--port 2222] [--system SYSTEM]";
       runtimeInputs = [
         pkgs.nix
         pkgs.openssh

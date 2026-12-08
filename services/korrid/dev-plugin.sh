@@ -10,7 +10,8 @@
 # Steps, each timed:
 # 1. Evaluate plugin.ts with korrid's evaluator: its `name` and its
 #    placeholder `programs` export (`programs.<p>.nix = { flake, run? }`).
-# 2. Build each flake output for the device's system. Zao's nix.conf sends the
+# 2. Build each flake output for the device's system (`<uname -m>-linux` on
+#    the device unless --system names one). Zao's nix.conf sends the
 #    build to aka, fuji or yari (max-jobs = 0); nothing compiles on the device.
 # 3. Sign, with the key thor-dev-switch uses (KORRI_CACHE_SECRET_KEY, default
 #    ~/.config/korri/cache-key.secret), only closure paths that the device
@@ -24,7 +25,7 @@ set -euo pipefail
 
 host=thor.local
 port=2222
-system=aarch64-linux
+system=''
 folder=''
 
 usage() {
@@ -106,8 +107,13 @@ close_connection() {
   rm -rf "$control_dir"
 }
 trap 'close_connection' EXIT
-on_device true
-echo "    $device_ssh, port $port"
+arch=$(on_device uname -m)
+case "$arch" in
+  aarch64 | x86_64) ;;
+  *) fail "unsupported device architecture: $arch" ;;
+esac
+system="${system:-$arch-linux}"
+echo "    $device_ssh, port $port, $arch, building for $system"
 
 step "evaluate plugin.ts"
 if symlink=$(cd "$folder" && find . -type l -print -quit) && [[ -n "$symlink" ]]; then

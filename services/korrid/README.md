@@ -28,6 +28,12 @@ The defaults are `--host thor.local --port 2222` (the Thor's SSH plugin) and
 yari (4-core aarch64) build natively and stay as fallbacks. The script prints
 the time of each step.
 
+The script reads the device's architecture with `uname -m` over SSH. For an
+x86_64 device, for example aka itself (`--host aka --port 22`), aka builds
+natively in the korrid devshell, in `~/korri-dev` or the `--build-dir`: no
+cross toolchain and no `korri-cross-fix-elf`. The checks of step 3 are the
+same. An x86_64 device with fuji or yari as builder is refused.
+
 What it does:
 
 1. It copies the working tree with rsync to `~/korri-cross` on aka, or to
@@ -80,8 +86,8 @@ prints the time of each step:
 
 1. It evaluates `plugin.ts` with korrid's evaluator (`korri-publish
    dev-programs`) and reads `name` and `programs`.
-2. It builds each `programs.<p>.nix.flake` for `--system` (default
-   `aarch64-linux`). Zao's `nix.conf` sends the build to aka, fuji or yari.
+2. It builds each `programs.<p>.nix.flake` for `--system` (default: the
+   device's `uname -m` plus `-linux`). Zao's `nix.conf` sends the build to aka, fuji or yari.
    A relative flake reference is relative to the plugin folder.
 3. It signs, with `~/.config/korri/cache-key.secret` (the key of
    `thor-dev-switch`), only the closure paths that the device does not have
