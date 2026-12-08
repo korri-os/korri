@@ -98,6 +98,8 @@ export const TYPE_REACH = 2.5
 export const TYPE_FLOOR = 34
 /** The overlay's panel is at least this many type floors wide: its name, the cluster and a button's words at the floor. */
 export const PAUSE_LEAST_FLOORS = 10
+/** A body's size at the reference stage, px: what a gap measured in bodies scales from (src/curtain.ts). */
+export const BODY_PX = 30
 /** The keyboard's grid. */
 export const KEY_COLUMNS = 10
 export const KEY_ROWS = 5
@@ -309,7 +311,7 @@ export function plan(width: number, height: number, floor = false): Plan {
   const detailW = narrow ? W - 2 * padX : Math.round(W * 0.5)
 
   // List pages.
-  const body = ft(30)
+  const body = ft(BODY_PX)
   const rowHeight = Math.round(Math.max(30, Math.min(H * 0.078, body * ROW_BODIES)))
   const panelBeside = W / H >= PANEL_BESIDE_RATIO && W >= 560
   const measure = (px: number) => Math.round(px * kt)

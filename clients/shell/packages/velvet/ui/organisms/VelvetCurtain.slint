@@ -46,7 +46,8 @@ export component VelvetCurtain inherits Rectangle {
         // A launch stands roomier: its few lines read as a title card (owner, 2026-11-13), with
         // air between the title, the bars and Cancel (owner, 2026-11-20: "needs more vertical
         // spacing"). src/curtain.ts (curtainLayout) counts the same gaps.
-        spacing: root.curtain.solid ? root.body * Tokens.curtain-gap-solid : root.body * Tokens.curtain-gap;
+        // src/curtain.ts (gapBody): the gaps scale with the type scale, not a body on the type floor.
+        spacing: Math.min(root.body, 30 * Tokens.screen.kt * root.u) * (root.curtain.solid ? Tokens.curtain-gap-solid : Tokens.curtain-gap);
         alignment: start;
         if root.curtain.name != "": Text {
             text: root.curtain.name;

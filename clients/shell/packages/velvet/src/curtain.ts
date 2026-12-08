@@ -35,7 +35,7 @@ import { meanwhileCurtain } from "./installs"
 import { gameById } from "./lists"
 import { onForget } from "./memo"
 import { shortKey } from "./pages"
-import type { Plan } from "./plan"
+import { BODY_PX, type Plan } from "./plan"
 import { question } from "./settings"
 import { NONE, send, seq, type Act, type Game, type State } from "./types"
 import { bytes, duration, saved } from "./phrases"
@@ -295,9 +295,15 @@ export function curtainOf(state: State, model: Model): CurtainSpec | undefined {
 /** The stacked buttons a launch's curtain keeps room for: Korri's Skip and Cancel (VelvetCurtain holds the same). */
 export const LAUNCH_ROWS = 2
 
-/** The curtain's gap between its parts, in body sizes (ui/tokens.slint holds the same). */
+/**
+ * The curtain's gap between its parts, in body sizes (ui/tokens.slint holds the same). A gap is
+ * space: it scales with the window's type scale, not with a body held at the type floor
+ * (`gapBody`), so on a small window it yields before the words do.
+ */
 export const CURTAIN_GAP_SOLID = 2.2
 export const CURTAIN_GAP = 1.0
+/** The body a curtain's gaps are measured in: the body, or less where the body stands on the type floor. */
+export const gapBody = (plan: Plan): number => Math.min(plan.body, BODY_PX * plan.kt)
 
 export interface CurtainLayout {
   /** Every line of the words, broken to the curtain's width. */
@@ -335,7 +341,7 @@ export function curtainLayout(spec: CurtainSpec, plan: Plan): CurtainLayout {
   // may take two lines, a problem its mark, and words that do not all fit the two lines
   // that say so. An estimate on the safe side: a line too few shows; a button under the
   // window's foot does not.
-  const gap = plan.body * (spec.kind === "busy" && spec.game !== undefined ? CURTAIN_GAP_SOLID : CURTAIN_GAP)
+  const gap = gapBody(plan) * (spec.kind === "busy" && spec.game !== undefined ? CURTAIN_GAP_SOLID : CURTAIN_GAP)
   const fixedParts = [
     spec.name === undefined || spec.game !== undefined ? 0 : plan.body * 1.2,
     plan.kicker * 2 + (spec.kind === "problem" ? plan.body * 1.8 : 0),
