@@ -311,6 +311,12 @@ export interface CurtainLayout {
   /** How many lines the window shows at once. */
   readonly room: number
   readonly stack: boolean
+  /**
+   * The buttons' height in their sizes (VelvetButtons): 2.3, or less where the column does not
+   * stand in the window with them at full padding (space yields before a button leaves it). A
+   * launch's is its fit's (`launchFit`).
+   */
+  readonly girth: number
 }
 
 /** How the curtain's words and buttons stand in the plan's window. */
@@ -354,10 +360,18 @@ export function curtainLayout(spec: CurtainSpec, plan: Plan, fitted?: LaunchFit)
     buttons,
   ].filter(part => part > 0)
   const fixed = fixedParts.reduce((sum, part) => sum + part, 0) + gap * fixedParts.length + plan.padY * 2
+  // Anything but a launch: the buttons' padding gives way first, where the window is short
+  // of the column with its buttons (the kicker over them may leave the top; a button may not).
+  // The buttons keep the room under one line of the kicker.
+  const rows = count === 0 ? 0 : stack ? count : 1
+  const block = stack ? count * plan.button * 2.8 - plan.button * 0.5 : plan.button * 2.3
+  const over = block - (plan.height - plan.padY * 1.2 - plan.body * 0.6 - plan.kicker)
+  const girth = launch ? fit.girth : rows === 0 || fixed <= plan.height || over <= 0 ? 2.3
+    : Math.max(1.4, 2.3 - over / (rows * plan.button))
   const line = plan.body * 1.35
   const whole = Math.floor((plan.height - fixed) / line)
   const room = Math.max(1, lines.length <= whole ? whole : Math.floor((plan.height - fixed - 2 * (plan.body * 1.2 + gap)) / line))
-  return { lines, room, stack }
+  return { lines, room, stack, girth }
 }
 
 /**

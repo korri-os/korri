@@ -597,29 +597,29 @@ export const peerSet = (section: string): SetState => ({ ...SET_START, key: `pee
 export const systemSet = (systemId: string, system: string): SetState => ({ ...SET_START, key: `system:${systemId}`, title: system, order: "title", systemId })
 
 // The shelves, kept with everything they are made of: the kept lists, the peers and their totals, the library's total, the systems.
-let lastShelves: { kept: Lists["kept"]; peers: Lists["peers"]; peerTotals: Lists["peerTotals"]; systems: Model["systems"]; total: number; shelves: readonly ShelfSpec[] } | undefined
+let lastShelves: { kept: Lists["kept"]; peers: Lists["peers"]; peerTotals: Lists["peerTotals"]; systems: Model["systems"]; total: number; slots: number; shelves: readonly ShelfSpec[] } | undefined
 
 /** The lobby's shelves: Lately, Not started, one per other device, By system. A shelf with nothing on it is left out. */
-export function shelvesOf(lists: Lists, model: Model): readonly ShelfSpec[] {
+export function shelvesOf(lists: Lists, model: Model, slots = SHELF_SLOTS): readonly ShelfSpec[] {
   // Korri sends the systems anew with every model: the same ones give the same shelves, the same objects.
   if (
     lastShelves !== undefined && lastShelves.kept === lists.kept && lastShelves.peers === lists.peers && lastShelves.peerTotals === lists.peerTotals && lastShelves.total === lists.total
-    && sameSystems(lastShelves.systems, model.systems)
+    && lastShelves.slots === slots && sameSystems(lastShelves.systems, model.systems)
   ) {
     if (lastShelves.systems !== model.systems) lastShelves = { ...lastShelves, systems: model.systems }
     return lastShelves.shelves
   }
   const shelves: ShelfSpec[] = []
-  const games = (list: readonly Game[]): ShelfItem[] => list.slice(0, SHELF_SLOTS).map(game => ({ kind: "game", game }))
+  const games = (list: readonly Game[]): ShelfItem[] => list.slice(0, slots).map(game => ({ kind: "game", game }))
   const lately = playedOf(lists.kept.recent)
   if (lately.length > 0) shelves.push({ key: "lately", label: "Lately", items: [...games(lately), { kind: "more", label: "See all", set: everySet("recent") }] })
   const fresh = freshGames(lists)
-  if (fresh.length > 0) shelves.push({ key: "fresh", label: "Not started", items: [...games(fresh), ...(fresh.length > SHELF_SLOTS ? [{ kind: "more", label: "See all", set: freshSet(fresh[0]!.id) } as const] : [])] })
+  if (fresh.length > 0) shelves.push({ key: "fresh", label: "Not started", items: [...games(fresh), ...(fresh.length > slots ? [{ kind: "more", label: "See all", set: freshSet(fresh[0]!.id) } as const] : [])] })
   for (const section of lists.peers) {
     const list = lists.kept[`peer:${section}`] ?? []
     if (list.length === 0) continue
     const total = lists.peerTotals[section] ?? list.length
-    shelves.push({ key: `peer:${section}`, label: `Plays on ${section}`, items: [...games(list), ...(total > SHELF_SLOTS ? [{ kind: "more", label: "See all", count: total, set: peerSet(section) } as const] : [])] })
+    shelves.push({ key: `peer:${section}`, label: `Plays on ${section}`, items: [...games(list), ...(total > slots ? [{ kind: "more", label: "See all", count: total, set: peerSet(section) } as const] : [])] })
   }
   const systems = (model.systems ?? []).filter(system => system.total > 0)
   shelves.push({
@@ -630,7 +630,7 @@ export function shelvesOf(lists: Lists, model: Model): readonly ShelfSpec[] {
       { kind: "more", label: "A to Z", count: lists.total, set: everySet("title") },
     ],
   })
-  lastShelves = { kept: lists.kept, peers: lists.peers, peerTotals: lists.peerTotals, systems: model.systems, total: lists.total, shelves }
+  lastShelves = { kept: lists.kept, peers: lists.peers, peerTotals: lists.peerTotals, systems: model.systems, total: lists.total, slots, shelves }
   return shelves
 }
 

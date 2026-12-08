@@ -60,8 +60,20 @@ export const DETAIL_FOOT = 0.64
 export const DETAIL_TOP = 0.3
 /** Games a lobby shelf shows before "See all". */
 export const SHELF_SLOTS = 5
-/** A whole shelf across, in tile widths: its games and "See all", the gaps between (0.16 each) and the focused tile's growth. */
-const SHELF_ACROSS = (SHELF_SLOTS + 1) * 1.16 - 0.16 + 0.1
+
+/**
+ * The games a lobby shelf shows before its "See all" in a window with the plan `p`: as many as
+ * stand across with it, so the way further in is never cut at the right edge (the rest are one
+ * press in, in the set it opens). A narrow window's shelf scrolls, the next tile peeking: it
+ * keeps SHELF_SLOTS.
+ */
+export function shelfSlots(p: Plan): number {
+  if (p.narrow) return SHELF_SLOTS
+  const tile = p.shelfH * TILE_RATIO
+  // The focused tile grows from its foot, a little past each side.
+  const across = Math.floor((p.width - 2 * p.padX - tile * (FOCUS_SCALE - 1) + p.shelfGap) / (tile + p.shelfGap))
+  return Math.max(1, Math.min(SHELF_SLOTS, across - 1))
+}
 /** A list page stands beside its panel only when the window is this wide for its height. */
 export const PANEL_BESIDE_RATIO = 1.25
 /**
@@ -306,9 +318,7 @@ export function plan(width: number, height: number, floor = false): Plan {
 
   // The library.
   const shelfLabel = Math.round(label * 1.75)
-  // A wide window holds a whole shelf (its games and its "See all") across, with its focused
-  // tile's growth: the way further in is never cut at the edge. A narrow one scrolls its shelf.
-  const shelfH = Math.round(Math.max(84, Math.min((H - libTop - padY) / 1.5 - shelfLabel, H * 0.3, (W - 2 * padX) / (narrow ? 2.3 : SHELF_ACROSS) / R)))
+  const shelfH = Math.round(Math.max(84, Math.min((H - libTop - padY) / 1.5 - shelfLabel, H * 0.3, (W - 2 * padX) / (narrow ? 2.3 : 5.2) / R)))
   const shelfGap = gapOf(shelfH)
   const halo = fs(14, 8)
   const shelfRowY = shelfLabel + growOf(shelfH) + fs(10, 5)

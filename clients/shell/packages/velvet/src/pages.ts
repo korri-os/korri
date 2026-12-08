@@ -30,8 +30,10 @@ import { actionRow, connectionLine, connectionWords, question, settingRows, wifi
 import { NONE, send, seq, type Act, type ButtonSpec, type Entry, type GameplayValue, type PageRef, type PanelSpec, type RowSpec, type SheetKind, type State } from "./types"
 import { bytes, caps, duration, saved } from "./phrases"
 import { accountContent, drawable, entryById, offered, QUIET, stateLine, stateWord, waitingEntry, type AccountContent } from "./account"
-import { breakLines, capsWidth, DISPLAY_LINE, fitCaps, textWidth, type Fit } from "./fit"
-import { codeSlot, CODE_MODULE_PX, plan, type Plan } from "./plan"
+import { breakLines, capsWidth, DISPLAY_CAP_HEIGHT, DISPLAY_LINE, fitCaps, textWidth, type Fit } from "./fit"
+import { clusterIn, clusterOf, CLUSTER_GAP, PAUSE_CLUSTER_SHARE } from "./cluster"
+import { hintStrip } from "./hints"
+import { codeSlot, CODE_MODULE_PX, plan, TYPE_FLOOR, type Plan } from "./plan"
 import { installSheet, installsLater, installsPage, laterRow, OPEN_INSTALLS } from "./installs"
 import { INSTALLS } from "./phrases"
 
@@ -636,7 +638,52 @@ function controlRows(control: SurfaceGameplayControl, state: State): RowSpec {
   }
 }
 
-export function overlayPanel(overlay: SurfaceGameplayOverlayPresentation, state: State): PanelSpec {
+/** The overlay's readouts, value first and its name under it (owner, 2026-11-13: the overlay's head, version h2). */
+export function overlayReadouts(overlay: SurfaceGameplayOverlayPresentation): { readonly value: string; readonly label: string }[] {
+  const health = overlay.streamHealth
+  return [
+    ...(health?.rttMs === undefined ? [] : [{ value: `${Math.round(health.rttMs)} ms`, label: "Latency" }]),
+    ...(health?.deliveredBitrateKbps === undefined ? [] : [{ value: health.deliveredBitrateKbps >= 1000 ? `${(health.deliveredBitrateKbps / 1000).toFixed(1)} Mbit/s` : `${Math.round(health.deliveredBitrateKbps)} kbit/s`, label: "Stream" }]),
+    ...(health?.framesDropped === undefined ? [] : [{ value: String(health.framesDropped), label: health.framesDropped === 1 ? "Frame dropped" : "Frames dropped" }]),
+    ...((overlay.streamPlayers ?? []).length === 0 ? [] : [{ value: (overlay.streamPlayers ?? []).join(", "), label: "Playing" }]),
+  ]
+}
+
+/**
+ * Whether the overlay's head keeps its readouts (ui/organisms/VelvetPause.slint, at its tight
+ * rhythm): where they would leave the rows less than one focused lead row with its note, they
+ * leave the head (readouts yield before controls) and stand as the list's last rows instead,
+ * each one a stop the focus reaches, so their information stays one scroll away.
+ */
+export function overlayReadoutsInHead(overlay: SurfaceGameplayOverlayPresentation, state: State, model: Model): boolean {
+  const count = overlayReadouts(overlay).length
+  if (count === 0) return true
+  const p = plan(state.size.width, state.size.height)
+  // The panel stands in the whole window, the hints' strip too.
+  const windowH = state.size.noHints === true ? p.height : p.height + hintStrip(p.width, p.height)
+  const title = overlayTitle(overlay, p, model)
+  const titleH = title.lines.length === 0 ? 0 : (title.lines.length - 1) * title.size * DISPLAY_LINE + title.size * DISPLAY_CAP_HEIGHT
+  const lines = Math.ceil(count / 2)
+  const readoutH = p.fact * 1.45 * 1.1 + Math.max(TYPE_FLOOR, p.fact * 0.83) * 1.5
+  const strip = p.fact * 0.6 + lines * (readoutH + p.fact * 0.35) - p.fact * 0.35
+  const rows = windowH - 2 * p.padY - titleH - p.fact * 0.4 - strip
+  return rows >= p.body * 1.12 * 2.7
+}
+
+/**
+ * The overlay's title: it shares its line with the cluster at the right, which takes what it
+ * needs of its share of the line, giving up its percent and then its clock (src/cluster.ts);
+ * the title has the rest (ui/organisms/VelvetPause.slint holds the same).
+ */
+export function overlayTitle(overlay: SurfaceGameplayOverlayPresentation | undefined, p: Plan, model: Model): Fit {
+  const padX = Math.min(p.padX, p.pauseW * 0.1)
+  const line = p.pauseW - 2 * padX
+  const cluster = clusterIn(clusterOf(model), (line * PAUSE_CLUSTER_SHARE) / p.small)
+  const titleWidth = line - (cluster.shown ? (cluster.fullW + CLUSTER_GAP) * p.small : 0)
+  return fitCaps(overlay?.title ?? "Paused", titleWidth, p.head * 2.2, p.head, TYPE_FLOOR)
+}
+
+export function overlayPanel(overlay: SurfaceGameplayOverlayPresentation, state: State, model: Model): PanelSpec {
   // Two tiers (owner, 2026-11-13, the list's version c): the session's own controls large,
   // the one that cannot be undone apart at their foot; a rule; then each of the plugin's
   // groups, compact, under its label.
@@ -649,6 +696,11 @@ export function overlayPanel(overlay: SurfaceGameplayOverlayPresentation, state:
   rows.push(...ending.map(lead))
   if (overlay.groups.length > 0 && overlay.controls.length > 0) rows.push({ id: "c:rule", kind: "rule", label: "" })
   for (const group of overlay.groups) rows.push({ ...head(`c:head:${group.id}`, group.label), tier: "minor" }, ...group.controls.map(minor))
+  if (!overlayReadoutsInHead(overlay, state, model)) {
+    const readouts = overlayReadouts(overlay)
+    if (rows.length > 0) rows.push({ id: "c:readouts", kind: "rule", label: "" })
+    rows.push(...readouts.map((readout, index): RowSpec => ({ id: `c:readout:${index}`, kind: "row", label: readout.label, value: readout.value, rests: true, tier: "minor" })))
+  }
   const leave = send({ _tag: "DismissGameplayOverlay" })
   return { key: "overlay", title: overlay.title ?? "Paused", rows, buttons: [], back: leave, menu: leave }
 }
@@ -687,7 +739,7 @@ export function screenPanel(state: State, model: Model): PanelSpec | undefined {
   let panel: PanelSpec | undefined
   switch (shown(state, model)) {
     case "overlay":
-      panel = model.presentation.kind === "gameplay-overlay" ? overlayPanel(model.presentation, state) : undefined
+      panel = model.presentation.kind === "gameplay-overlay" ? overlayPanel(model.presentation, state, model) : undefined
       break
     case "setup":
       panel = onboardingPanel(state, model)

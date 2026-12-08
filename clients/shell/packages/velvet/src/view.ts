@@ -22,13 +22,13 @@ import { curtainLayout, curtainOf, FULL_LAUNCH, headingLines, launchFit } from "
 import { breakLines, fitCaps, textWidth } from "./fit"
 import { keyGrid } from "./keys"
 import { gameById, homeOf } from "./lists"
-import { entryHeading, pageTitle, screenPanel, sheetPanel, shown, stepWords } from "./pages"
+import { entryHeading, overlayReadouts, overlayReadoutsInHead, pageTitle, screenPanel, sheetPanel, shown, stepWords } from "./pages"
 import { badgeModules, QUIET, qrPath } from "./account"
 import { cinemaOf, KEY_WORD_PAD, plan, TYPE_FLOOR, type Plan } from "./plan"
 import type { PageSize, PanelSpec, RowSpec, State } from "./types"
 import { emptyAt, emptyButtons, houseMenu, panelFocus, panelStacks, split, takesFocus, topLayer } from "./update"
 import { caps } from "./phrases"
-import { hintsFor, hintsOf, SHEET_ACTIONS } from "./hints"
+import { hintsFor, hintsOf, hintStrip, SHEET_ACTIONS } from "./hints"
 
 interface RowView {
   readonly kind: string
@@ -170,6 +170,13 @@ function keyboardView(state: State, p: Plan, live: boolean) {
   }
 }
 
+/**
+ * The window's height under a page planned above the hints' strip: the page's and the strip's
+ * (src/hints.ts), measured at the page's height, so on the safe side by a pixel or two. A curtain
+ * stands over the whole window.
+ */
+const windowOf = (p: Plan, noHints: boolean): number => noHints ? p.height : p.height + hintStrip(p.width, p.height)
+
 function curtainView(asked: Pictures, state: State, model: Model, p: Plan, windowH: number) {
   const spec = curtainOf(state, model)
   if (spec === undefined) return { curtain: NO_CURTAIN, kicker: [], lines: [], steps: [], buttons: [] }
@@ -209,7 +216,7 @@ function curtainView(asked: Pictures, state: State, model: Model, p: Plan, windo
       // yield before its title leaves the top (src/curtain.ts, launchFit).
       gap: launch ? fit.gap : 0,
       unlined: launch && !fit.lined,
-      girth: launch && fit.girth < 2.3 ? fit.girth : 0,
+      girth: layout.girth < 2.3 ? layout.girth : 0,
       // The union, as plain properties for the view: its kind, and the share when it is measured.
       progress: spec.progress.kind,
       progressShare: spec.progress.kind === "measured" ? spec.progress.fraction : 0,
@@ -412,7 +419,7 @@ function whole(state: State, model: Model, size: Size, part: Part) {
   const top = topLayer(state, model)
   const live = top === "screen" && part.elsewhere !== true && part.unfocused !== true
   // A launch's curtain is black and holds the game's logo: it asks for its picture first.
-  const curtain = curtainView(asked, state, model, p, size.window ?? size.height)
+  const curtain = curtainView(asked, state, model, p, windowOf(p, size.noHints === true))
   const what = shown(state, model)
   const panel = screenPanel(state, model)
   const lists = homeOf(state.lists, model.publishedAt)
@@ -522,18 +529,12 @@ export function overlayView(state: State, model: Model) {
   const overlay = model.presentation.kind === "gameplay-overlay" ? model.presentation : undefined
   const panel = overlay === undefined ? undefined : screenPanel(state, model)
   const focus = panel === undefined ? "" : panelFocus(panel, state.panels[panel.key]).focus
-  const health = overlay?.streamHealth
   const keyboard = keyboardView(state, p, top === "keyboard")
-  const curtain = curtainView(pictures(), state, model, p)
+  const curtain = curtainView(pictures(), state, model, p, windowOf(p, state.size.noHints === true))
   // Value first, its name under it (owner, 2026-11-13: the overlay's head, version h2):
   // the number is what a glance at the stream's health looks for.
   // The battery is the cluster's now (ADR 0094), at the panel's top right.
-  const readouts = [
-    ...(health?.rttMs === undefined ? [] : [{ value: `${Math.round(health.rttMs)} ms`, label: "Latency" }]),
-    ...(health?.deliveredBitrateKbps === undefined ? [] : [{ value: health.deliveredBitrateKbps >= 1000 ? `${(health.deliveredBitrateKbps / 1000).toFixed(1)} Mbit/s` : `${Math.round(health.deliveredBitrateKbps)} kbit/s`, label: "Stream" }]),
-    ...(health?.framesDropped === undefined ? [] : [{ value: String(health.framesDropped), label: health.framesDropped === 1 ? "Frame dropped" : "Frames dropped" }]),
-    ...((overlay?.streamPlayers ?? []).length === 0 ? [] : [{ value: (overlay?.streamPlayers ?? []).join(", "), label: "Playing" }]),
-  ]
+  const readouts = overlay === undefined || !overlayReadoutsInHead(overlay, state, model) ? [] : overlayReadouts(overlay)
   // The title shares its line with the cluster at the right: the cluster takes what it needs
   // of its share of the line, giving up its percent and then its clock (src/cluster.ts), and
   // the title has the rest (ui/organisms/VelvetPause.slint holds the same).

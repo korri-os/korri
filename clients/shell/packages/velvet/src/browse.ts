@@ -37,7 +37,7 @@ import { hereButtons, hereNote, hereShare, installsLater } from "./installs"
 import { homeOf, shelvesOf, type ShelfItem, type ShelfSpec } from "./lists"
 import { sortWords } from "./pages"
 import { onForget } from "./memo"
-import { cinemaOf, TILE_RATIO, type Cinema, type Plan } from "./plan"
+import { cinemaOf, plan, shelfSlots, TILE_RATIO, type Cinema, type Plan } from "./plan"
 import { setCount, setGame, setSorts, setWindow } from "./set-window"
 import { NONE, send, type Act, type Direction, type Game, type SetState, type State } from "./types"
 import { ago, bytes, caps, games as gamesWords } from "./phrases"
@@ -78,6 +78,12 @@ const columnOf = (state: State, shelf: ShelfSpec): number => Math.max(0, Math.mi
  * ADR 0086: whether korrid gave the Stage and the Floor a window each. The
  * Stage is window 0 and the Floor window 1, in the order Velvet declares them.
  */
+/** The games a lobby shelf shows before its "See all", in the window that draws the lobby (src/plan.ts, `shelfSlots`). */
+export function lobbySlots(state: State, model: Model): number {
+  const size = split(model) ? state.floor ?? state.size : state.size
+  return shelfSlots(plan(size.width, size.height, split(model)))
+}
+
 export function split(model: Model): boolean {
   return (model.windows?.length ?? 0) >= 2
 }
@@ -105,7 +111,7 @@ export function focusedGame(state: State, model: Model): Game | undefined {
   if (state.detail !== undefined) return state.detail.game
   if (state.set !== undefined) return state.set.pill ? undefined : setGame(state.set, model.catalog, state.set.at)
   if (state.onMenu || state.depth < 2) return litGame(state, model)
-  const shelves = shelvesOf(state.lists, model)
+  const shelves = shelvesOf(state.lists, model, lobbySlots(state, model))
   const shelf = shelves[shelfAt(state, shelves)]
   const item = shelf?.items[columnOf(state, shelf)]
   return item?.kind === "game" ? item.game : undefined
@@ -133,7 +139,7 @@ export function toStage(state: State, model: Model): Step {
 export function pressHome(state: State, button: Direction | "confirm" | "back", model: Model): Step {
   const home = homeOf(state.lists, model.publishedAt)
   const row = rowItems(state, model)
-  const shelves = shelvesOf(state.lists, model)
+  const shelves = shelvesOf(state.lists, model, lobbySlots(state, model))
   if (state.onMenu) {
     if (button === "down" || button === "back") return stay({ ...state, onMenu: false })
     if (button === "confirm") return { state, act: { t: "sheet", sheet: "menu" } }
@@ -194,7 +200,7 @@ export function tapHome(state: State, target: string, model: Model): Step | unde
     const cut = target.lastIndexOf(":")
     const key = target.slice(6, cut)
     const at = Number(target.slice(cut + 1))
-    const shelf = shelvesOf(state.lists, model).find(candidate => candidate.key === key)
+    const shelf = shelvesOf(state.lists, model, lobbySlots(state, model)).find(candidate => candidate.key === key)
     const item = shelf?.items[at]
     if (shelf === undefined || item === undefined) return undefined
     const had = !state.onMenu && state.depth === 2 && state.shelf === key && columnOf(state, shelf) === at
@@ -273,7 +279,7 @@ function nowOf(state: State, model: Model, shelves: readonly ShelfSpec[], plan: 
  */
 export function homeView(asked: Pictures, state: State, model: Model, plan: Plan, live: boolean, named = true) {
   const pick = homeOf(state.lists, model.publishedAt).pick
-  const shelves = shelvesOf(state.lists, model)
+  const shelves = shelvesOf(state.lists, model, lobbySlots(state, model))
   const row = rowItems(state, model)
   const depth = pick === undefined ? 0 : state.depth
   const rowTiles: TileView[] = row.map(() => NO_TILE)
@@ -377,7 +383,7 @@ export function shelfShown(depth: number, index: number, at: number, peek = true
 }
 
 export function homeExits(state: State, model: Model, peek = true): Record<string, Record<string, { to: string; entry: string }>> {
-  const shelves = shelvesOf(state.lists, model)
+  const shelves = shelvesOf(state.lists, model, lobbySlots(state, model))
   const hasPick = homeOf(state.lists, model.publishedAt).pick !== undefined
   const exits: Record<string, Record<string, { to: string; entry: string }>> = {}
   if (!hasPick) return exits
@@ -436,7 +442,7 @@ export function tapSet(state: State, set: SetState, target: string, model: Model
 
 /** A finger dragged the row or a shelf `by` whole tiles (ADR 0055): it scrolls, focus stays. */
 export function dragHome(state: State, region: string, by: number, model: Model): State {
-  const count = region === "row" ? rowItems(state, model).length : shelvesOf(state.lists, model).find(shelf => shelfRegion(shelf.key) === region)?.items.length
+  const count = region === "row" ? rowItems(state, model).length : shelvesOf(state.lists, model, lobbySlots(state, model)).find(shelf => shelfRegion(shelf.key) === region)?.items.length
   if (count === undefined || count === 0) return state
   const focused = region === "row" ? state.rowAt : state.columns[region.slice(6)] ?? 0
   const from = state.scrolled?.[region] ?? focused
@@ -454,7 +460,7 @@ export function swipeHome(state: State, region: string, by: number, model: Model
   let next = state
   for (let i = 0; i < Math.abs(by); i++) {
     if (region === "shelves") {
-      const shelves = shelvesOf(next.lists, model)
+      const shelves = shelvesOf(next.lists, model, lobbySlots(next, model))
       if (next.depth !== 2 || (button === "up" && shelfAt(next, shelves) === 0) || (button === "down" && shelfAt(next, shelves) >= shelves.length - 1)) break
     }
     if (region === "home" && button === "up" && next.depth === 0) break

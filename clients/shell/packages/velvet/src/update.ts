@@ -24,7 +24,7 @@
  * the focused game changed.
  */
 import type { SurfaceButton, SurfaceMessage as Message, SurfaceModel as Model } from "../../../../../contracts/generated/surface"
-import { detailButtons, detailGame, dragHome, dragSet, swipeHome, focusedGame, homeStage, litGame, pillsStack, pressDetail, pressHome, pressSet, split, stageCinema, tapHome, tapSet, type Step } from "./browse"
+import { detailButtons, detailGame, dragHome, dragSet, swipeHome, focusedGame, homeStage, litGame, lobbySlots, pillsStack, pressDetail, pressHome, pressSet, split, stageCinema, tapHome, tapSet, type Step } from "./browse"
 import { curtainLayout, curtainOf, heldFocus, type CurtainSpec } from "./curtain"
 import { openSet, setSorts, setWindow, settleSet } from "./set-window"
 import { keyAt, keyGrid, keyInPlace, keyMove } from "./keys"
@@ -205,7 +205,7 @@ export function perform(state: State, act: Act | undefined, model: Model, out: R
     case "detail":
       return { ...state, detail: { game: act.game, at: 0 } }
     case "lobby": {
-      const shelves = shelvesOf(state.lists, model)
+      const shelves = shelvesOf(state.lists, model, lobbySlots(state, model))
       return shelves.length === 0 ? state : { ...state, depth: 2, shelf: shelves.some(shelf => shelf.key === state.shelf) ? state.shelf : shelves[0]!.key }
     }
     case "candidate":
@@ -554,7 +554,7 @@ function settle(state: State, model: Model, out: Request[], tick: boolean): Stat
     if (settled.lists !== next.lists) next = { ...next, lists: settled.lists }
   }
   // The home's cursor stays on what is there.
-  const shelves = shelvesOf(next.lists, model)
+  const shelves = shelvesOf(next.lists, model, lobbySlots(next, model))
   if (next.depth === 2 && shelves.length === 0) next = { ...next, depth: 1 }
   if (next.depth === 2 && shelves.length > 0 && !shelves.some(shelf => shelf.key === next.shelf)) next = { ...next, shelf: shelves[0]!.key }
   if (homeOf(next.lists, model.publishedAt).pick === undefined && next.depth !== 0) next = { ...next, depth: 0 }
@@ -602,8 +602,8 @@ export function update(state: State, message: Message, model: Model): { state: S
       // The pages are planned above the strip the button hints keep (src/hints.ts).
       const width = Math.max(1, message.width), height = Math.max(1, message.height)
       const strip = hintStrip(width, height)
-      const size: PageSize = strip > 0 ? { width, height: Math.max(1, height - strip), window: height } : { width, height, noHints: true }
-      const same = (old: PageSize | undefined) => size.width === old?.width && size.height === old.height && size.noHints === old.noHints && size.window === old.window
+      const size: PageSize = strip > 0 ? { width, height: Math.max(1, height - strip) } : { width, height, noHints: true }
+      const same = (old: PageSize | undefined) => size.width === old?.width && size.height === old.height && size.noHints === old.noHints
       // ADR 0086: window 1 is the Floor's own window.
       if (message.window !== undefined && message.window > 0) {
         if (!same(state.floor)) next = { ...next, floor: size }
