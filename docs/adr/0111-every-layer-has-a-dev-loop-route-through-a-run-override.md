@@ -7,7 +7,7 @@ status: accepted
 **Context, 2026-12-08.** ADR 0085 lets a development korrid run on a device,
 and ADR 0104 does the same for Velvet and the shell. The other layers still
 needed a system build and switch: a change to korri-limitsd or to a systemd
-unit took a median of 112 to 134 s on the Thor (`dev-loop-bench`,
+unit took a median of 122 to 134 s on the Thor (`dev-loop-bench`,
 `docs/briefs/2026-12-08-dev-loop-baseline.md`), and most of that time went
 to the build and copy of a whole system closure. The owner wants any change,
 at any layer, live on a device in seconds.
@@ -55,5 +55,5 @@ A unit route that only adds `[Unit]` keys can leave the device with a
 dependency the image does not have, until a revert or reboot.
 
 A soft reboot of the Thor (`systemctl reboot`) hung in shutdown twice on
-2026-12-08 until the owner held the power button. Until that is fixed, the
+2026-12-08 until the owner held the power button (#685). Until that is fixed, the
 kernel layer needs a person at the device.
