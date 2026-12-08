@@ -148,8 +148,23 @@ for _ in $(seq 1 60); do
   sleep 0.5
 done
 [[ $(systemctl is-active korri-shell) == active ]] || { systemctl --no-pager status korri-shell >&2; exit 1; }
-# Give the shell time to read its index and map its first window.
-sleep 4
+# Wait until the compositor shows a window of this shell process (it reads
+# its index first), then a moment more to catch a crash right after the map.
+# Without the compositor's IPC socket, give it 4 s as before.
+pid=$(systemctl show -P MainPID korri-shell)
+compositor=$(systemctl show -P MainPID korri-compositor)
+swaymsg=''
+[[ $compositor != 0 ]] && swaymsg="$(dirname "$(readlink "/proc/$compositor/exe")")/swaymsg"
+swaysock=$(tr '\0' '\n' <"/proc/$compositor/environ" 2>/dev/null | sed -n 's/^SWAYSOCK=//p')
+if [[ -x $swaymsg && -S $swaysock ]]; then
+  for _ in $(seq 1 100); do
+    SWAYSOCK=$swaysock "$swaymsg" -t get_tree -r | grep -q "\"pid\": $pid," && break
+    sleep 0.1
+  done
+  sleep 0.3
+else
+  sleep 4
+fi
 [[ $(systemctl is-active korri-shell) == active ]] || { journalctl "_SYSTEMD_INVOCATION_ID=$invocation" --no-pager >&2; exit 1; }
 pid=$(systemctl show -P MainPID korri-shell)
 exe=$(readlink "/proc/$pid/exe")

@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# shellcheck disable=SC2016 # probe conditions are single-quoted: they expand on the device
 # dev-loop-bench: per layer, the trivial edit, the loop command, the probe
 # that proves the edit is live on the device, and the revert.
 # Sourced by bench.sh; uses $tree, $host, $port, $t0_wall.
@@ -9,6 +10,11 @@ prepare_tree() {
   fi
   git -C "$tree" checkout -q -- .
   git -C "$tree" checkout -q --detach "$(git -C "$KORRI_ROOT" rev-parse HEAD)"
+  # The fast path is `dev-loop watch`: one flake evaluation when it starts,
+  # none per save. Build its command once, before the clock runs.
+  if [[ "$path" == fast ]]; then
+    dl="$(nix build --no-link --print-out-paths "$tree#dev-loop" 2>/dev/null)/bin/dev-loop"
+  fi
 }
 
 task() { nix run "$tree#$1" -- --host "$host" --port "$port" "${@:2}"; }
@@ -30,6 +36,14 @@ condition=$1 deadline=$(( $(date +%s) + $2 )) t0_wall=$3 marker=$4
 # Wall clock: the monotonic clock stops while the device sleeps, /proc/uptime does not.
 started_after() { local at; at=$(systemctl show -P ActiveEnterTimestamp --timestamp=unix "$1"); (( ${at#@} >= t0_wall )) && [[ $(systemctl is-active "$1") == active ]]; }
 exe_has() { grep -qaF "$marker" "/proc/$(systemctl show -P MainPID "$1")/exe" 2>/dev/null; }
+# The compositor shows a window of the unit's main process.
+window_of() {
+  local c sock
+  c=$(systemctl show -P MainPID korri-compositor)
+  sock=$(tr "\0" "\n" <"/proc/$c/environ" | sed -n "s/^SWAYSOCK=//p")
+  SWAYSOCK=$sock "$(dirname "$(readlink "/proc/$c/exe")")/swaymsg" -t get_tree -r 2>/dev/null |
+    grep -qF "\"pid\": $(systemctl show -P MainPID "$1"),"
+}
 until eval "$condition"; do
   (( $(date +%s) < deadline )) || { echo "probe timed out: $condition" >&2; exit 1; }
   sleep 0.25
@@ -45,9 +59,10 @@ edit_velvet() {
 loop_baseline_velvet() { task shell-dev-device; }
 probe_velvet() {
   wait_on_device 'p=/var/lib/korri-shell/dev/packages/velvet
-    grep -qF "$marker" $p/logic.ts && (( $(stat -c %Y $p/logic.js) >= t0_wall )) && started_after korri-shell &&
+    grep -qF "$marker" $p/logic.ts && (( $(stat -c %Y $p/logic.js) >= t0_wall )) && started_after korri-shell && window_of korri-shell &&
     tr "\0" " " </proc/$(systemctl show -P MainPID korri-shell)/cmdline | grep -qF -- "--packages $(dirname $p) "'
 }
+loop_fast_velvet() { "$dl" velvet --host "$host" --port "$port"; }
 revert_velvet() { (cd "$tree" && KORRI_ROOT="$tree" task shell-dev-device --revert); }
 
 # --- 2. korri-shell binary --------------------------------------------------
@@ -56,7 +71,8 @@ edit_shell() {
   edit_line 'effective user is root"' clients/shell/src/main.rs "s/effective user is root\"/effective user is root $1\"/"
 }
 loop_baseline_shell() { task shell-dev-device --binary; }
-probe_shell() { wait_on_device 'started_after korri-shell && exe_has korri-shell'; }
+probe_shell() { wait_on_device 'started_after korri-shell && exe_has korri-shell && window_of korri-shell'; }
+loop_fast_shell() { "$dl" shell --host "$host" --port "$port"; }
 revert_shell() { revert_velvet; }
 
 # --- 3. korrid ---------------------------------------------------------------
@@ -68,6 +84,7 @@ edit_korrid() {
 }
 loop_baseline_korrid() { task korrid-dev-device; }
 probe_korrid() { wait_on_device 'started_after korrid && exe_has korrid && grep -q "^Daemon: running" <<<"$(korri status 2>/dev/null)"'; }
+loop_fast_korrid() { "$dl" korrid --host "$host" --port "$port"; }
 revert_korrid() { (cd "$tree" && KORRI_ROOT="$tree" task korrid-dev-device --revert); }
 
 # --- 4. a plugin's plugin.ts ----------------------------------------------------
@@ -83,6 +100,7 @@ probe_plugin() {
   wait_on_device 'grep -qF "$marker" /run/korrid-dev/plugins/dev-loop/plugin/plugin.ts &&
     ! journalctl -u korrid --since "@$t0_wall" -o cat | grep -q "korrid dev plugins"' 30
 }
+loop_fast_plugin() { "$dl" plugin "$tree/nix/dev-loop/plugin" --host "$host" --port "$port"; }
 revert_plugin() { revert_korrid; }
 
 # --- 5. a service daemon (korri-limitsd) -------------------------------------
@@ -92,7 +110,8 @@ edit_daemon() {
 }
 loop_baseline_daemon() { task thor-dev-switch; }
 probe_daemon() { wait_on_device 'started_after korri-limits && exe_has korri-limits'; }
-revert_daemon() { switch_back switch; }
+loop_fast_daemon() { "$dl" service limitsd --host "$host" --port "$port"; }
+revert_daemon() { dev_loop service limitsd --revert; switch_back switch; }
 
 # --- 6. a systemd unit (korri-limits environment) ------------------------------
 edit_unit() {
@@ -101,7 +120,8 @@ edit_unit() {
 }
 loop_baseline_unit() { task thor-dev-switch; }
 probe_unit() { wait_on_device 'started_after korri-limits && systemctl show -P Environment korri-limits | grep -qF "KORRI_DEV_LOOP=$marker"'; }
-revert_unit() { switch_back switch; }
+loop_fast_unit() { "$dl" unit korri-limits --host "$host" --port "$port"; }
+revert_unit() { dev_loop unit korri-limits --revert; switch_back switch; }
 
 # --- 7. kernel command line (the boot path: ESP entry, reboot) -------------------
 edit_kernel() {
@@ -123,6 +143,7 @@ probe_kernel() {
   done
   on_device "systemd-analyze 2>/dev/null | head -n 1" >&2 || true
 }
+loop_fast_kernel() { "$dl" kernel --host "$host" --port "$port"; }
 revert_kernel() {
   switch_back boot
   on_device "systemctl reboot" || true
@@ -135,6 +156,8 @@ revert_kernel() {
   done
   device_lock
 }
+
+dev_loop() { (cd "$KORRI_ROOT" && nix run "$KORRI_ROOT#dev-loop" -- "$@" --host "$host" --port "$port"); }
 
 # Set the system profile back to the snapshot's system and activate it, and
 # select the snapshot's bundle again.
