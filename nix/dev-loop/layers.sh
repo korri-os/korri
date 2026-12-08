@@ -67,7 +67,7 @@ edit_korrid() {
   edit_line '"relay list contains a duplicate"' services/korrid/src/relay.rs "s/\"relay list contains a duplicate\"/\"relay list contains a duplicate $1\"/"
 }
 loop_baseline_korrid() { task korrid-dev-device; }
-probe_korrid() { wait_on_device 'started_after korrid && exe_has korrid && korri status 2>/dev/null | grep "^Daemon: running" >/dev/null'; }
+probe_korrid() { wait_on_device 'started_after korrid && exe_has korrid && grep -q "^Daemon: running" <<<"$(korri status 2>/dev/null)"'; }
 revert_korrid() { (cd "$tree" && KORRI_ROOT="$tree" task korrid-dev-device --revert); }
 
 # --- 4. a plugin's plugin.ts ----------------------------------------------------
