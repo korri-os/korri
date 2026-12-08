@@ -4,6 +4,7 @@ use super::{
     redaction::{status_text, LaunchRedaction},
     ProvisionedFile,
 };
+use crate::saves::validate_save_locations;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, fs, os::unix::process::CommandExt, path::Path, process::Command};
 use typeshare::typeshare;
@@ -70,6 +71,9 @@ pub struct PluginLaunchInput {
     /// `androidPackages`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub android_package: Option<String>,
+    /// ADR 0100: a library release's own save locations, under saveRoot.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub save_locations: Vec<crate::saves::types::SaveLocation>,
 }
 
 /// ADR 0054: how an Android runner starts its app. Separate fields, never an
@@ -1286,55 +1290,6 @@ pub(crate) fn sunshine_args(command: &[String]) -> Result<Option<Vec<String>>, S
         serde_json::from_str(command.get(4).ok_or("missing launch composition")?)
             .map_err(|e| e.to_string())?;
     Ok(composition.sunshine_args)
-}
-
-/// Resolve existing ancestors too, because launch declarations precede mkdir.
-/// Canonicalization follows symlinks before checking the save-root boundary.
-pub fn validate_save_locations(
-    root: &str,
-    locations: &[crate::saves::types::SaveLocation],
-) -> Result<(), String> {
-    use std::path::{Component, PathBuf};
-    fn resolve(path: &Path) -> Result<PathBuf, String> {
-        if !path.is_absolute() {
-            return Err("save paths must be absolute".into());
-        }
-        let mut result = PathBuf::new();
-        for component in path.components() {
-            match component {
-                Component::ParentDir => {
-                    result.pop();
-                }
-                Component::CurDir => {}
-                other => {
-                    result.push(other.as_os_str());
-                    match fs::symlink_metadata(&result) {
-                        Ok(_) => {
-                            result = result.canonicalize().map_err(|e| e.to_string())?;
-                        }
-                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                        Err(error) => return Err(error.to_string()),
-                    }
-                }
-            }
-        }
-        Ok(result)
-    }
-    let root = resolve(Path::new(root))?;
-    let mut keys = std::collections::BTreeSet::new();
-    for location in locations {
-        if location.key.is_empty() || location.key.contains('\0') || !keys.insert(&location.key) {
-            return Err("save location keys must be non-empty and unique".into());
-        }
-        let path = resolve(Path::new(&location.path))?;
-        if path == root || !path.starts_with(&root) {
-            return Err("save location must resolve inside saveRoot".into());
-        }
-        if path.exists() && !path.is_dir() {
-            return Err("save location must be a whole folder".into());
-        }
-    }
-    Ok(())
 }
 
 fn validate_plan(

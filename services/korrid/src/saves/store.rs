@@ -552,8 +552,7 @@ impl NativeSaveStore {
         locations: &[SaveLocation],
     ) -> Result<(), SaveError> {
         let _guard = lock()?;
-        crate::launcher::plugin_launch::validate_save_locations(save_root, locations)
-            .map_err(SaveError::Invalid)?;
+        super::validate_save_locations(save_root, locations).map_err(SaveError::Invalid)?;
         let record = self
             .read_records(person, game)?
             .into_iter()

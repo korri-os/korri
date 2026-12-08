@@ -770,7 +770,15 @@ pub(crate) fn choose_runner(
         );
     }
     let mut notices = Vec::new();
-    for rank in (0..5).rev() {
+    // ADR 0100: a release's own program outranks a device or system runner;
+    // a game, release, profile or launch runner still overrides it.
+    let program = crate::config::library::PROGRAM_RUNNER;
+    let lowest = if candidates.iter().any(|v| v.runner_id == program) {
+        2
+    } else {
+        0
+    };
+    for rank in (lowest..5).rev() {
         let mut choices = std::collections::BTreeSet::new();
         for route in candidates {
             for c in cells(snapshot, route, None) {
@@ -798,10 +806,12 @@ pub(crate) fn choose_runner(
             return (None, notices);
         }
     }
-    // No place chooses. One route is the choice; between the Steam plugin's
+    // No place chooses. One route is the choice; a release's own program
+    // is the default (ADR 0100, owner 2026-12-08); between the Steam plugin's
     // two runners the engine runner is the default (ADR 0083).
     let default = match candidates {
         [only] => Some(only.runner_id.clone()),
+        _ if candidates.iter().any(|v| v.runner_id == program) => Some(program.to_owned()),
         _ => crate::steam_engine::default_runner(candidates.iter().map(|v| v.runner_id.as_str()))
             .map(str::to_owned),
     };

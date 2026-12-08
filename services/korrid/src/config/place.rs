@@ -175,7 +175,11 @@ pub(crate) fn validate_document_shape(yaml: &str) -> Result<(), String> {
             )?;
             if let Some(releases) = game.get("releases").and_then(Value::as_sequence) {
                 for release in releases {
-                    known(release, &["id", "system", "identity", "display"], false)?;
+                    known(
+                        release,
+                        &["id", "system", "identity", "display", "program", "saves"],
+                        false,
+                    )?;
                 }
             }
             if let Some(profiles) = game.get("profiles").and_then(Value::as_mapping) {

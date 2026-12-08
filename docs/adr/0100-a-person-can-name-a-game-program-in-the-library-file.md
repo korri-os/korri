@@ -130,3 +130,39 @@ the game library file?"
   launcher sets `preset = "custom"` whenever the preset is missing or
   `"original"`, because ICO ignores its video keys under the original
   preset.
+
+## Amendment: owner changes, 2026-12-08
+
+The owner changed these points of the 2026-12-06 decisions. Where they
+conflict, this section wins.
+
+- **The entry names an absolute path**, not a device location name:
+  `program: <absolute path>` on a release. Programs live under
+  `/var/lib/korri/programs/<game>/…`; Korri may manage links there later.
+- **A release with `program` implies `@korri:native/program`.** This
+  reverses "chosen explicitly". A game, release, profile or launch `runner`
+  still chooses another runner; a device or system `runner` does not.
+- **Defaults when the entry says nothing:** args are the game file, the
+  working folder is the program's folder (as Steam and Lutris start a game),
+  `XDG_DATA_HOME` and `XDG_CONFIG_HOME` are the save folder,
+  `XDG_CACHE_HOME` is a writable folder outside the saves
+  (`<accountRoot>/.cache`, as the cemu and eden plugins), and
+  `SDL_VIDEODRIVER`/`SDL_VIDEO_DRIVER` are `x11`.
+- **Saves:** an optional `saves` on the release maps a key to `{kind, path}`,
+  the path relative to the save root, so a converted game keeps its folders.
+  Without it the program gets one location, `save`, at `<saveRoot>/save`, and
+  `XDG_DATA_HOME`/`XDG_CONFIG_HOME` point there (korrid refuses the save root
+  itself as a location). Inferring saves from the game's save history is a
+  later slice: save records hold each location's key, kind and files, but not
+  its path under the save root.
+- **No new `args` or `cwd` fields.** The release's existing place values
+  already change any runner's plan: `args: {prepend, append}` around the game
+  file and `cwd` instead of the program's folder. A place `cwd` takes no
+  placeholders yet.
+- **korrid** gives `@korri:native` the release's program as `input.program`
+  and its saves as `input.saveLocations`, after it checks that the program
+  exists and is executable. It checks the returned plan as any plugin output.
+- The schema additions are `program` and `saves` on a release. The owner
+  chose `program` in conversation on 2026-12-08; `saves` is the explicit
+  override of the owner's "--save, only to override" rule, chosen for this
+  slice on 2026-12-08 instead of history inference.

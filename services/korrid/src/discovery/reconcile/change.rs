@@ -368,6 +368,8 @@ fn reconcile_artifact_and_package_releases(
                     system: release.system.clone().map(NonEmptyString),
                     identity: Some(LibraryIdentity::Hash { value: key.clone() }),
                     display: None,
+                    program: None,
+                    saves: None,
                     inheritable: InheritableLayer::default(),
                 },
             );
@@ -451,6 +453,8 @@ fn reconcile_providers(
                             system: Some(NonEmptyString(observation.release.system.clone())),
                             identity: Some(LibraryIdentity::Provider { value: key.clone() }),
                             display: None,
+                            program: None,
+                            saves: None,
                             inheritable: InheritableLayer::default(),
                         }],
                     },
@@ -601,6 +605,8 @@ fn add_unit(
             system: (!unit.system.is_empty()).then(|| NonEmptyString(unit.system.clone())),
             identity: Some(library_identity(&unit.identity)),
             display: (!display.is_empty()).then_some(display),
+            program: None,
+            saves: None,
             inheritable: InheritableLayer::default(),
         });
         change.added_releases += 1;

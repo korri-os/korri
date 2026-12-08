@@ -12,6 +12,9 @@ use crate::{
 use std::path::Path;
 
 #[cfg(test)]
+#[path = "release_program_tests.rs"]
+mod release_program_tests;
+#[cfg(test)]
 #[path = "linux_plugin_tests.rs"]
 mod tests;
 
@@ -118,7 +121,7 @@ fn inspect_route(
         move |message: String| LaunchError::RouteUnavailable(message, Some(cause.clone()))
     };
     // The route must still name a native runner this registry admits.
-    registry
+    let runner = registry
         .native_runner(&route.runner_id)
         .map_err(|e| because(RunnerNotInstalled)(e.to_string()))?;
     let package = registry
@@ -133,6 +136,11 @@ fn inspect_route(
         .linux_runner
         .as_ref()
         .ok_or_else(|| error("native route has no program".into()))?;
+    let release = runner
+        .takes_release_program()
+        .then(|| release_program(snapshot, route, &native.program))
+        .transpose()
+        .map_err(because(RunnerNotInstalled))?;
     let (content_path, provider_ref) =
         match (
             &route.file_target,
@@ -440,6 +448,11 @@ fn inspect_route(
         composition.pending_warnings = runner_check.untranslated_warnings;
     }
     let account_root = crate::saves::account_root(root, person).map_err(error)?;
+    let save_root = account_root
+        .join("saves")
+        .join(crate::host::play_log::encode_uri_component(
+            &route.playable_id,
+        ));
     let settings = folded.settings.clone();
     let input = PluginLaunchInput {
         display: composition.display.clone(),
@@ -452,13 +465,7 @@ fn inspect_route(
         content_path,
         provider_ref,
         account_root: account_root.display().to_string(),
-        save_root: account_root
-            .join("saves")
-            .join(crate::host::play_log::encode_uri_component(
-                &route.playable_id,
-            ))
-            .display()
-            .to_string(),
+        save_root: save_root.display().to_string(),
         cache_root: root.join("cache").display().to_string(),
         files: files
             .into_iter()
@@ -471,6 +478,16 @@ fn inspect_route(
             config: folded.config.clone(),
         }),
         android_package: None,
+        save_locations: release
+            .and_then(|release| release.saves.as_ref())
+            .into_iter()
+            .flatten()
+            .map(|(key, save)| crate::saves::types::SaveLocation {
+                key: key.clone(),
+                kind: save.kind.clone(),
+                path: save_root.join(&save.path).display().to_string(),
+            })
+            .collect(),
     };
     if crate::steam_engine::is_engine_runner(&route.runner_id) {
         composition.steam_engine = Some(
@@ -508,6 +525,38 @@ fn inspect_route(
             route.release_id.clone(),
         ],
     }))
+}
+
+/// ADR 0100: the library release whose own program this route starts. The
+/// program must exist and be executable; korrid refuses with the reason.
+fn release_program<'a>(
+    snapshot: &'a ConfigSnapshot,
+    route: &ResolvedRoute,
+    program: &str,
+) -> Result<&'a crate::config::library::LibraryReleasePayload, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let release = snapshot.library.get(&route.playable_id).and_then(|game| {
+        game.releases.iter().find(|release| {
+            release
+                .identity
+                .as_ref()
+                .is_some_and(|identity| identity.value() == route.release_id)
+                && release.program.as_ref().is_some_and(|p| p.0 == program)
+        })
+    });
+    let Some(release) = release else {
+        return Err(format!(
+            "release {} names no program for {}",
+            route.release_id, route.runner_id
+        ));
+    };
+    match std::fs::metadata(program) {
+        Ok(metadata) if metadata.is_file() && metadata.permissions().mode() & 0o111 != 0 => {
+            Ok(release)
+        }
+        Ok(_) => Err(format!("program {program} is not an executable file")),
+        Err(cause) => Err(format!("program {program} is unavailable: {cause}")),
+    }
 }
 
 /// Evaluate the same effect-free preparation used by the game handoff.

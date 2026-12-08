@@ -324,6 +324,7 @@ pub fn prepare(
             .map_err(|f| unavailable(f.message))?,
         overrides: None,
         android_package: Some(android_package),
+        save_locations: Vec::new(),
     };
     let source = crate::script::source::SourceSnapshot::package_plugin(
         &package.package,

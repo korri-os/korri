@@ -1885,6 +1885,8 @@ export interface PluginLaunchInput {
 	 * `androidPackages`.
 	 */
 	androidPackage?: string;
+	/** ADR 0100: a library release's own save locations, under saveRoot. */
+	saveLocations?: SaveLocation[];
 }
 
 /** Legacy `PluginListResponse`. */

@@ -952,13 +952,12 @@ impl PluginRegistry {
             .runners
             .get(id)
             .ok_or_else(|| PluginError::Evaluation(format!("runner {id} is unavailable")))?;
-        let program = runner
-            .program
-            .as_deref()
-            .ok_or_else(|| PluginError::Evaluation(format!("runner {id} has no program")))?;
-        self.installed_file(id, program)?;
-        if let Some(core) = &runner.core {
-            self.installed_file(id, core)?;
+        if runner.program.is_none() && !runner.takes_release_program() {
+            let message = format!("runner {id} has no program");
+            return Err(PluginError::Evaluation(message));
+        }
+        for file in runner.program.iter().chain(&runner.core) {
+            self.installed_file(id, file)?;
         }
         Ok(runner)
     }
@@ -1671,7 +1670,7 @@ fn normalize_plugin(
                     "an Android runner starts an Android package, not a program, command or core",
                 ));
             }
-        } else if native == runner.command.is_some() {
+        } else if native == runner.command.is_some() && !runner.takes_release_program() {
             return Err(PluginError::InvalidContribution {
                 kind: "runner",
                 record_id: local_id.clone(),

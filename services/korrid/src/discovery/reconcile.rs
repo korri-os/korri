@@ -517,6 +517,8 @@ impl DiscoveryCoordinator {
                 system: Some(NonEmptyString(system.to_owned())),
                 identity: Some(change::library_identity(identity)),
                 display: None,
+                program: None,
+                saves: None,
                 inheritable: InheritableLayer::default(),
             });
         }

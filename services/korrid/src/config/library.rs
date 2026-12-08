@@ -161,8 +161,84 @@ pub struct LibraryReleasePayload {
         deserialize_with = "optional_non_null"
     )]
     pub display: Option<BTreeMap<String, serde_json::Value>>,
+    /// ADR 0100 (owner, 2026-12-08): the absolute path of this release's own
+    /// program on this device. It implies the runner `@korri:native/program`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional_non_null"
+    )]
+    pub program: Option<NonEmptyString>,
+    /// The save locations of a release `program`, by key. Without them the
+    /// program gets one location, `save`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional_non_null"
+    )]
+    pub saves: Option<BTreeMap<String, ReleaseSave>>,
     #[serde(flatten)]
     pub inheritable: InheritableLayer,
+}
+
+/// One save location of a release `program`.
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ReleaseSave {
+    pub kind: crate::saves::types::SaveKind,
+    /// A folder relative to the game's save root.
+    pub path: String,
+}
+
+/// The runner a release `program` implies.
+pub const PROGRAM_RUNNER: &str = "@korri:native/program";
+
+impl crate::plugin::RunnerRecord {
+    /// A runner with no program, command, core, systems or releases starts
+    /// the program a library release names (`@korri:native/program`).
+    pub fn takes_release_program(&self) -> bool {
+        self.program.is_none()
+            && self.command.is_none()
+            && self.core.is_none()
+            && self.systems.is_none()
+            && self.releases.is_none()
+            && !self.is_android()
+    }
+}
+
+/// Checks a release's `program` and `saves`; korrid checks at launch that the
+/// program exists and is executable.
+pub(crate) fn validate_release_program(release: &LibraryReleasePayload) -> Result<(), String> {
+    if let Some(program) = &release.program {
+        let path = std::path::Path::new(&program.0);
+        if !path.is_absolute()
+            || program.0.contains('\0')
+            || path
+                .components()
+                .any(|part| matches!(part, std::path::Component::ParentDir))
+        {
+            return Err("program must be an absolute path without `..`".into());
+        }
+    }
+    if let Some(saves) = &release.saves {
+        if release.program.is_none() {
+            return Err("saves need a program".into());
+        }
+        for (key, save) in saves {
+            let path = std::path::Path::new(&save.path);
+            if key.is_empty()
+                || key.contains('\0')
+                || save.path.contains('\0')
+                || path.components().next().is_none()
+                || !path
+                    .components()
+                    .all(|part| matches!(part, std::path::Component::Normal(_)))
+            {
+                return Err("a save has a key and a folder relative to the save root".into());
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Legacy content identities (ADR 0005), plus existing provider release keys.

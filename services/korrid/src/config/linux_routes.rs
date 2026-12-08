@@ -45,16 +45,23 @@ fn linux_route_candidates_for_runner(
             continue;
         };
         let system_id = release.system.as_ref().map(|s| s.0.as_str()).unwrap_or("");
+        // ADR 0100: a release that names its program runs it through
+        // `@korri:native/program`. korrid checks the program at launch.
+        let release_program = release.program.as_ref().map(|program| program.0.as_str());
         for runner in registry.runners().values().filter(|runner| {
+            let entry = release_program.is_some()
+                && runner.id == crate::config::library::PROGRAM_RUNNER
+                && runner.takes_release_program();
             // ADR 0054: an Android runner starts a package, not a program.
-            (runner.program.is_some() || runner.is_android())
+            (entry
+                || (runner.program.is_some() || runner.is_android())
+                    && match (&runner.releases, &runner.systems) {
+                        (Some(releases), _) => releases.iter().any(|candidate| candidate.0 == key),
+                        (None, Some(systems)) => systems.iter().any(|s| s == system_id),
+                        (None, None) => false,
+                    })
                 && chosen_runner.is_none_or(|id| runner.id == id)
                 && crate::steam_engine::held_back(root, registry, &runner.id).is_none()
-                && match (&runner.releases, &runner.systems) {
-                    (Some(releases), _) => releases.iter().any(|candidate| candidate.0 == key),
-                    (None, Some(systems)) => systems.iter().any(|s| s == system_id),
-                    (None, None) => false,
-                }
         }) {
             if emitted.contains(&runner.id) {
                 continue;
@@ -64,7 +71,12 @@ fn linux_route_candidates_for_runner(
                 .as_deref()
                 .map(|program| registry.installed_file(&runner.id, program))
                 .transpose()
-                .map_err(|error| failure(error.to_string(), Some(RunnerNotInstalled)))?;
+                .map_err(|error| failure(error.to_string(), Some(RunnerNotInstalled)))?
+                .or_else(|| {
+                    release_program
+                        .filter(|_| runner.takes_release_program())
+                        .map(std::path::PathBuf::from)
+                });
             let core_path = runner
                 .core
                 .as_ref()

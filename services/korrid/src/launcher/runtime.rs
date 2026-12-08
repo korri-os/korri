@@ -120,6 +120,7 @@ mod tests {
             artifacts: Default::default(),
             overrides: None,
             android_package: None,
+            save_locations: Vec::new(),
         }
     }
 

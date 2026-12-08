@@ -126,3 +126,52 @@ pub(crate) fn capture_initial(
     }
     Ok(())
 }
+
+/// Resolve existing ancestors too, because launch declarations precede mkdir.
+/// Canonicalization follows symlinks before checking the save-root boundary.
+pub fn validate_save_locations(
+    root: &str,
+    locations: &[crate::saves::types::SaveLocation],
+) -> Result<(), String> {
+    use std::path::{Component, PathBuf};
+    fn resolve(path: &std::path::Path) -> Result<PathBuf, String> {
+        if !path.is_absolute() {
+            return Err("save paths must be absolute".into());
+        }
+        let mut result = PathBuf::new();
+        for component in path.components() {
+            match component {
+                Component::ParentDir => {
+                    result.pop();
+                }
+                Component::CurDir => {}
+                other => {
+                    result.push(other.as_os_str());
+                    match std::fs::symlink_metadata(&result) {
+                        Ok(_) => {
+                            result = result.canonicalize().map_err(|e| e.to_string())?;
+                        }
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                        Err(error) => return Err(error.to_string()),
+                    }
+                }
+            }
+        }
+        Ok(result)
+    }
+    let root = resolve(std::path::Path::new(root))?;
+    let mut keys = std::collections::BTreeSet::new();
+    for location in locations {
+        if location.key.is_empty() || location.key.contains('\0') || !keys.insert(&location.key) {
+            return Err("save location keys must be non-empty and unique".into());
+        }
+        let path = resolve(std::path::Path::new(&location.path))?;
+        if path == root || !path.starts_with(&root) {
+            return Err("save location must resolve inside saveRoot".into());
+        }
+        if path.exists() && !path.is_dir() {
+            return Err("save location must be a whole folder".into());
+        }
+    }
+    Ok(())
+}
