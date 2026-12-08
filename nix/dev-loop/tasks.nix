@@ -20,8 +20,8 @@
   };
 
   dev-loop = {
-    description = "ADR 0111: put a change on a device by the fastest route for its layer (velvet shell korrid plugin service unit kernel), or `watch` and push on every save.";
-    usageSuffix = " -- <velvet|shell|korrid|plugin DIR|service NAME|unit NAME|kernel|watch|revert> [--host thor.local] [--port 2222]";
+    description = "ADR 0111: put a change on a device by the fastest route for its layer (velvet shell korrid plugin service unit), or `watch` and push on every save.";
+    usageSuffix = " -- <velvet|shell|korrid|plugin DIR|service NAME|unit NAME|watch|revert> [--host thor.local] [--port 2222]";
     runtimeInputs = [
       pkgs.nix
       pkgs.openssh

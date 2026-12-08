@@ -9,10 +9,12 @@
 #   plugin <folder>        a plugin folder as @dev:<name> (korri-plugin-dev)
 #   service <name>         limitsd or inputd (nix/dev-loop/service.sh)
 #   unit <name>            one systemd service unit, live (nix/dev-loop/unit.sh)
-#   kernel                 kernel, initrd, DTB, command line by kexec (nix/dev-loop/kernel.sh)
 #   watch [--unit NAME]... push the layer of every saved file; --unit names the
 #                          units to apply when a .nix file changes
 #   revert                 remove every dev-loop override from the device
+#
+# The kernel layer has no route: a kexec'd kernel crashes on the Thor (ADR 0111);
+# use thor-dev-switch --boot and a cold start.
 #
 # Every route is a /run override that a reboot removes. One `nix run`
 # evaluates this flake once; `watch` then calls the routes directly, so a save
@@ -30,7 +32,6 @@ case "$command" in
   plugin) exec bash "$KORRI_ROOT/services/korrid/dev-plugin.sh" "$@" ;;
   service) exec bash "$here/service.sh" "$@" ;;
   unit) exec bash "$here/unit.sh" "$@" ;;
-  kernel) exec bash "$here/kernel.sh" "$@" ;;
   watch) exec bash "$here/watch.sh" "$@" ;;
   revert)
     bash "$KORRI_ROOT/clients/shell/dev-device.sh" --revert "$@"

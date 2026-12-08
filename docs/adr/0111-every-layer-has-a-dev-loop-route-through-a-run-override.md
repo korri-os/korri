@@ -32,12 +32,10 @@ it and the installed system runs again.
   systemd cannot remove a dependency in a drop-in, and a unit can name a
   store path the device does not have: in both cases the route stops and
   names `thor-dev-switch`.
-- **kernel**: the builders build the kernel, initrd and DTBs; the device
-  loads them with `kexec -l` with the running system's `init` and this
-  tree's kernel parameters, then `systemctl kexec`. Firmware, the bootloader,
-  the ESP and the system profiles are not written. The next normal reboot
-  starts the installed generation. A changed kernel version stops the route,
-  because the running system's modules would not match.
+- **kernel**: no route. A kexec'd kernel was tried on 2026-12-08 and
+  crashed with a synchronous external abort while it booted the ADSP
+  remoteproc firmware; the Thor then rebooted itself. The kernel, initrd, DTB
+  and command line keep `thor-dev-switch --boot` and a cold start.
 - `dev-loop watch` maps each saved file to its route and pushes it. It
   evaluates the flake once when it starts, never per save.
 
@@ -56,5 +54,6 @@ removes all of them.
 A unit route that only adds `[Unit]` keys can leave the device with a
 dependency the image does not have, until a revert or reboot.
 
-A kexec boot skips the firmware and bootloader. A fault that appears only
-after a cold boot does not show under this route.
+A soft reboot of the Thor (`systemctl reboot`) hung in shutdown twice on
+2026-12-08 until the owner held the power button. Until that is fixed, the
+kernel layer needs a person at the device.

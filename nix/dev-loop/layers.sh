@@ -148,7 +148,6 @@ probe_kernel() {
   done
   on_device "systemd-analyze 2>/dev/null | head -n 1" >&2 || true
 }
-loop_fast_kernel() { "$dl" kernel --host "$host" --port "$port"; }
 revert_kernel() {
   switch_back boot
   on_device "systemctl reboot" || true
