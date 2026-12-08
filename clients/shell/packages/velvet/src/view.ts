@@ -18,7 +18,7 @@ import type { SurfaceModel as Model } from "../../../../../contracts/generated/s
 import { gameCard, marqueeOf, NO_IMAGE, NO_MARQUEE, pictures, stageOf, take, type Pictures, type StageView } from "./art"
 import { detailGame, detailView, focusedGame, homeExits, homeStage, homeView, litGame, NO_PILL, pill, pillsStack, setExits, setView, stageCinema, type PillView } from "./browse"
 import { clusterIn, clusterOf, NO_CLUSTER, PAUSE_CLUSTER_SHARE, CLUSTER_GAP } from "./cluster"
-import { curtainLayout, curtainOf, headingLines } from "./curtain"
+import { curtainLayout, curtainOf, FULL_LAUNCH, headingLines, launchFit } from "./curtain"
 import { breakLines, fitCaps, textWidth } from "./fit"
 import { keyGrid } from "./keys"
 import { gameById, homeOf } from "./lists"
@@ -170,7 +170,7 @@ function keyboardView(state: State, p: Plan, live: boolean) {
   }
 }
 
-function curtainView(asked: Pictures, state: State, model: Model, p: Plan) {
+function curtainView(asked: Pictures, state: State, model: Model, p: Plan, windowH: number) {
   const spec = curtainOf(state, model)
   if (spec === undefined) return { curtain: NO_CURTAIN, kicker: [], lines: [], steps: [], buttons: [] }
   // A curtain about a game wears its mark as the prototype's launch sets it: the logo when the
@@ -178,10 +178,15 @@ function curtainView(asked: Pictures, state: State, model: Model, p: Plan) {
   // any other curtain its column, with Korri's kicker as the heading under the mark.
   const launch = spec.kind === "busy" && spec.game !== undefined
   const heading = headingLines(spec, p).join("\n")
+  const logoBoxH = Math.round(Math.max(56, Math.min(220 * p.kt, p.height * 0.2)))
   const mark = spec.game !== undefined
-    ? marqueeOf(asked, spec.game, { width: launch ? Math.min(p.width * 0.6, p.width - 2 * p.padX) : p.curtainW, logoH: Math.round(Math.max(56, Math.min(220 * p.kt, p.height * 0.2))), title: p.title, fact: p.fact, mark: true, badge: false }, model.publishedAt, [])
+    ? marqueeOf(asked, spec.game, { width: launch ? Math.min(p.width * 0.6, p.width - 2 * p.padX) : p.curtainW, logoH: logoBoxH, title: p.title, fact: p.fact, mark: true, badge: false }, model.publishedAt, [])
     : undefined
-  const layout = curtainLayout(spec, p)
+  // A launch's title: the most its logo or its caps may take (the logo's box and the gap under
+  // it, or the caps' room), whichever it shows now, so the fit holds when the logo arrives.
+  const titleH = Math.max(logoBoxH, p.title) + p.body * 0.5
+  const fit = launch ? launchFit(p, titleH, spec.steps !== undefined, windowH) : FULL_LAUNCH
+  const layout = curtainLayout(spec, p, launch ? fit : undefined)
   const line = Math.max(0, Math.min(state.curtain.line, Math.max(0, layout.lines.length - layout.room)))
   const steps = spec.steps
   const at = Math.max(0, Math.min(state.curtain.at, spec.buttons.length - 1))
@@ -200,6 +205,11 @@ function curtainView(asked: Pictures, state: State, model: Model, p: Plan) {
       moreDown: line + layout.room < layout.lines.length,
       // The segments show which step of how many; one line says what is happening (src/curtain.ts).
       stepLine: spec.stepLine ?? "",
+      // A short window's launch: its gaps, the line under its steps and its buttons' padding
+      // yield before its title leaves the top (src/curtain.ts, launchFit).
+      gap: launch ? fit.gap : 0,
+      unlined: launch && !fit.lined,
+      girth: launch && fit.girth < 2.3 ? fit.girth : 0,
       // The union, as plain properties for the view: its kind, and the share when it is measured.
       progress: spec.progress.kind,
       progressShare: spec.progress.kind === "measured" ? spec.progress.fraction : 0,
@@ -402,7 +412,7 @@ function whole(state: State, model: Model, size: Size, part: Part) {
   const top = topLayer(state, model)
   const live = top === "screen" && part.elsewhere !== true && part.unfocused !== true
   // A launch's curtain is black and holds the game's logo: it asks for its picture first.
-  const curtain = curtainView(asked, state, model, p)
+  const curtain = curtainView(asked, state, model, p, size.window ?? size.height)
   const what = shown(state, model)
   const panel = screenPanel(state, model)
   const lists = homeOf(state.lists, model.publishedAt)

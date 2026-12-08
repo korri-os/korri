@@ -327,7 +327,7 @@ export function headingLines(spec: CurtainSpec, plan: Plan): string[] {
   return breakLines(spec.kicker, plan.body * HEADING_SIZE, plan.curtainW, true)
 }
 
-export function curtainLayout(spec: CurtainSpec, plan: Plan): CurtainLayout {
+export function curtainLayout(spec: CurtainSpec, plan: Plan, fitted?: LaunchFit): CurtainLayout {
   const lines = spec.words.flatMap(paragraph => breakLines(paragraph, plan.body, plan.curtainW))
   const pill = (label: string) => plan.button * (textWidth(label, true) + 2.9)
   const row = spec.buttons.reduce((sum, button) => sum + pill(button.label), 0) + Math.max(0, spec.buttons.length - 1) * plan.button * 0.8
@@ -338,17 +338,18 @@ export function curtainLayout(spec: CurtainSpec, plan: Plan): CurtainLayout {
   const launch = spec.kind === "busy" && spec.game !== undefined
   const count = spec.buttons.length
   const drawn = count === 0 ? 0 : stack ? count * plan.button * (spec.buttons.some(button => button.note !== undefined) ? 3.3 : 2.7) : plan.button * 2.7
-  const buttons = launch ? Math.max(drawn, LAUNCH_ROWS * plan.button * 2.7) : drawn
+  const fit = launch ? fitted ?? launchFit(plan, plan.kicker * 2, spec.steps !== undefined) : FULL_LAUNCH
+  const buttons = launch ? Math.max(drawn * fit.girth / 2.3, launchActions(plan, fit.girth)) : drawn
   // The column as VelvetCurtain stands it: each part, and the gap between parts. The kicker
   // may take two lines, a problem its mark, and words that do not all fit the two lines
   // that say so. An estimate on the safe side: a line too few shows; a button under the
   // window's foot does not.
-  const gap = gapBody(plan) * (spec.kind === "busy" && spec.game !== undefined ? CURTAIN_GAP_SOLID : CURTAIN_GAP)
+  const gap = gapBody(plan) * (launch ? fit.gap : CURTAIN_GAP)
   const fixedParts = [
     spec.name === undefined || spec.game !== undefined ? 0 : plan.body * 1.2,
     plan.kicker * 2 + (spec.kind === "problem" ? plan.body * 1.8 : 0),
     headingLines(spec, plan).length * plan.body * HEADING_SIZE * HEADING_LINE,
-    spec.steps === undefined ? 0 : plan.body * 2.8,
+    spec.steps === undefined ? 0 : plan.body * (fit.lined ? 2.8 : 0.5),
     spec.progress.kind === "none" ? 0 : plan.body * 2,
     buttons,
   ].filter(part => part > 0)
@@ -357,6 +358,46 @@ export function curtainLayout(spec: CurtainSpec, plan: Plan): CurtainLayout {
   const whole = Math.floor((plan.height - fixed) / line)
   const room = Math.max(1, lines.length <= whole ? whole : Math.floor((plan.height - fixed - 2 * (plan.body * 1.2 + gap)) / line))
   return { lines, room, stack }
+}
+
+/**
+ * How a launch's column stands in a short window. The launch keeps the room of its most actions
+ * (LAUNCH_ROWS one under the other) in every state, so its title never moves; where the window
+ * cannot hold the title, the steps and that room, space and readouts yield in this order before
+ * the title leaves the top: the gaps between the parts (to the dim curtain's), the line under
+ * the steps (a readout: the segments still say how far), the buttons' padding (down to 1.4 of
+ * their size), then the gaps to half. Each depends on the window and the title alone, never on
+ * the state, so the title holds its row across the launch.
+ */
+export interface LaunchFit {
+  /** The gap between the parts, in gap bodies (`gapBody`). */
+  readonly gap: number
+  /** Whether the line under the steps stands. */
+  readonly lined: boolean
+  /** The buttons' height in their sizes (VelvetButtons). */
+  readonly girth: number
+}
+
+export const FULL_LAUNCH: LaunchFit = { gap: CURTAIN_GAP_SOLID, lined: true, girth: 2.3 }
+
+/** The room a launch keeps for its actions at `girth` (VelvetCurtain holds the same). */
+export const launchActions = (plan: Plan, girth: number): number =>
+  plan.button * (LAUNCH_ROWS * girth + (LAUNCH_ROWS - 1) * (girth < 2.3 ? 0.3 : 0.5)) + plan.body * 0.6
+
+export function launchFit(plan: Plan, titleH: number, stepped: boolean, windowH = plan.height): LaunchFit {
+  // VelvetCurtain stands a column that does not fit in the middle on the window's foot, 0.6 of
+  // the pad over it; the title keeps 0.3 of the pad from the top.
+  const room = windowH - plan.padY * 0.9
+  const steps = (lined: boolean) => stepped ? plan.body * (lined ? 2.8 : 0.5) : plan.body * 2.2
+  const height = (fit: LaunchFit) => titleH + steps(fit.lined) + launchActions(plan, fit.girth) + 2 * gapBody(plan) * fit.gap
+  const ladder: LaunchFit[] = [FULL_LAUNCH, { gap: CURTAIN_GAP, lined: true, girth: 2.3 }, { gap: CURTAIN_GAP, lined: !stepped, girth: 2.3 }]
+  for (const fit of ladder) if (height(fit) <= room) return fit
+  const lined = !stepped
+  const over = height({ gap: CURTAIN_GAP, lined, girth: 2.3 }) - room
+  // The padding: what is over, shared by the rows; the step from 0.5 to 0.3 between them counts too.
+  const girth = Math.max(1.4, Math.min(2.3, 2.3 - (over - plan.button * 0.2 * (LAUNCH_ROWS - 1)) / (LAUNCH_ROWS * plan.button)))
+  const fit = { gap: CURTAIN_GAP, lined, girth }
+  return height(fit) <= room ? fit : { gap: CURTAIN_GAP / 2, lined, girth }
 }
 
 export { question }

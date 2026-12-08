@@ -14,7 +14,9 @@ export component VelvetSteps inherits Rectangle {
     property <length> gap: Math.max(Tokens.thin, Math.min(size * 0.3, self.width * 0.012));
     property <length> seg: steps.length == 0 ? 0px : (self.width - (steps.length - 1) * gap) / steps.length;
     property <float> breath: Tokens.still ? 1 : 0.7 + 0.3 * Math.abs(Math.mod(animation-tick() / 900ms, 2) - 1);
-    height: size * 2.8;
+    // false: the line under the segments gives way (a short window's launch, src/curtain.ts).
+    in property <bool> lined: true;
+    height: size * (lined ? 2.8 : 0.5);
     for step[n] in root.steps: Rectangle {
         x: n * (root.seg + root.gap);
         y: 0;
@@ -26,7 +28,7 @@ export component VelvetSteps inherits Rectangle {
         // A step that is done lights in place; reduced motion lands it at once.
         animate background { duration: Tokens.t-focus; }
     }
-    Text {
+    if root.lined: Text {
         x: 0;
         y: root.size * 1.1;
         width: root.width;

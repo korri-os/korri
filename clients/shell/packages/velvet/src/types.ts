@@ -323,7 +323,7 @@ export interface OverlayState {
 }
 
 /** A window's pages: its size less the hints' strip; `noHints` when it is too low for one (src/hints.ts). */
-export type PageSize = { readonly width: number; readonly height: number; readonly noHints?: true }
+export type PageSize = { readonly width: number; readonly height: number; readonly noHints?: true; /** The window's own height, with the strip: what a curtain over it all stands in. */ readonly window?: number }
 
 export interface State {
   /** The size of window 0: the Stage's, and the Floor's too while they share it. */

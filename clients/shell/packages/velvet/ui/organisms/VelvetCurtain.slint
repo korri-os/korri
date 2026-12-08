@@ -29,7 +29,9 @@ export component VelvetCurtain inherits Rectangle {
     // The room of a launch's actions: its most (Skip and Cancel, src/curtain.ts LAUNCH_ROWS) one
     // under the other, however many it has now and however they stand, so its title and its
     // steps hold their rows from its first frame to its last.
-    property <length> launch-actions: Tokens.screen.button * u * (2 * 2.8 - 0.5);
+    // A short window gives the buttons less padding first (src/curtain.ts, launchFit).
+    property <float> girth: root.curtain.girth > 0 ? root.curtain.girth : 2.3;
+    property <length> launch-actions: Tokens.screen.button * u * (2 * root.girth + (root.girth < 2.3 ? 0.3 : 0.5));
     property <bool> in;
     init => { in = true; }
     background: root.curtain.solid ? Tokens.house-down : Tokens.velvet-86;
@@ -49,7 +51,7 @@ export component VelvetCurtain inherits Rectangle {
         // air between the title, the bars and Cancel (owner, 2026-11-20: "needs more vertical
         // spacing"). src/curtain.ts (curtainLayout) counts the same gaps.
         // src/curtain.ts (gapBody): the gaps scale with the type scale, not a body on the type floor.
-        spacing: Math.min(root.body, 30 * Tokens.screen.kt * root.u) * (root.curtain.solid ? Tokens.curtain-gap-solid : Tokens.curtain-gap);
+        spacing: Math.min(root.body, 30 * Tokens.screen.kt * root.u) * (root.curtain.gap > 0 ? root.curtain.gap : root.curtain.solid ? Tokens.curtain-gap-solid : Tokens.curtain-gap);
         alignment: start;
         if root.curtain.name != "": Text {
             text: root.curtain.name;
@@ -141,6 +143,7 @@ export component VelvetCurtain inherits Rectangle {
         if root.steps.length > 0: VelvetSteps {
             steps: root.steps;
             line: root.curtain.step-line;
+            lined: !root.curtain.unlined;
             size: root.body;
         }
         if root.curtain.progress == "indeterminate" || root.curtain.progress == "measured": Rectangle {
@@ -171,13 +174,15 @@ export component VelvetCurtain inherits Rectangle {
         // it had (Skip and Cancel, then Cancel, then none): the curtain never grows or shifts as
         // they come and go (src/curtain.ts, curtainLayout, keeps the same room: LAUNCH_ROWS).
         if root.buttons.length > 0 || root.curtain.solid: Rectangle {
-            height: Math.max(pills.block, root.curtain.solid ? root.launch-actions : 0px) + root.body * 0.6;
+            // A launch's room is its own, whatever its buttons draw now: its column never changes height.
+            height: (root.curtain.solid ? root.launch-actions : pills.block) + root.body * 0.6;
             pills := VelvetButtons {
                 x: root.curtain.stack ? (parent.width - self.width) / 2 : 0;
                 y: root.body * 0.6;
                 width: root.curtain.stack ? Math.min(parent.width, Tokens.screen.button * root.u * 22) : parent.width;
                 pills: root.buttons;
                 stack: root.curtain.stack;
+                girth: root.girth;
                 centred: true;
                 anchored: root.curtain.solid;
                 activated(target, at, released) => { root.activated(target, at, released); }

@@ -602,8 +602,8 @@ export function update(state: State, message: Message, model: Model): { state: S
       // The pages are planned above the strip the button hints keep (src/hints.ts).
       const width = Math.max(1, message.width), height = Math.max(1, message.height)
       const strip = hintStrip(width, height)
-      const size: PageSize = strip > 0 ? { width, height: Math.max(1, height - strip) } : { width, height, noHints: true }
-      const same = (old: PageSize | undefined) => size.width === old?.width && size.height === old.height && size.noHints === old.noHints
+      const size: PageSize = strip > 0 ? { width, height: Math.max(1, height - strip), window: height } : { width, height, noHints: true }
+      const same = (old: PageSize | undefined) => size.width === old?.width && size.height === old.height && size.noHints === old.noHints && size.window === old.window
       // ADR 0086: window 1 is the Floor's own window.
       if (message.window !== undefined && message.window > 0) {
         if (!same(state.floor)) next = { ...next, floor: size }
