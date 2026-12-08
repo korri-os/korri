@@ -42,22 +42,31 @@ pub const LOCATIONS: &[(&str, &str)] = &[
 ];
 
 /// Legacy ReleaseDiscoveryProvider data; executable code lives in handlers.
+/// ADR 0045: the plugin names an entry by its local `key` (a list entry's
+/// bare key, as runner `steps[].key` is); korrid derives `id` as
+/// `<pluginId>/<key>`. The closed first-party list below matches derived ids.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReleaseDiscoveryProvider {
-    pub id: String,
+    pub key: String,
     pub title: String,
+    #[serde(skip)]
+    pub id: String,
 }
 
-pub fn validate(owner: &str, providers: &[ReleaseDiscoveryProvider]) -> Result<(), String> {
+/// Checks `providers` against the closed first-party list and derives each
+/// id. A copy of android-app under any other namespace derives
+/// `@<ns>:android-app/installed-apps`, which is not first-party: refused.
+pub fn validate(owner: &str, providers: &mut [ReleaseDiscoveryProvider]) -> Result<(), String> {
     let mut seen = BTreeSet::new();
     for provider in providers {
-        let id = &provider.id;
-        let known = (is_steam_plugin(owner) && steam_installed_apps_plugin(id) == Some(owner))
-            || (owner == "@korri:android-app" && id == ANDROID_INSTALLED_APPS);
-        if !known || provider.title.trim().is_empty() || !seen.insert(id) {
-            return Err(format!("invalid discovery provider {}: unknown first-party provider, empty title or duplicate id", provider.id));
+        let id = format!("{owner}/{}", provider.key);
+        let known = (is_steam_plugin(owner) && provider.key == INSTALLED_APPS_KEY)
+            || id == ANDROID_INSTALLED_APPS;
+        if !known || provider.title.trim().is_empty() || !seen.insert(id.clone()) {
+            return Err(format!("invalid discovery provider {id}: unknown first-party provider, empty title or duplicate key"));
         }
+        provider.id = id;
     }
     Ok(())
 }

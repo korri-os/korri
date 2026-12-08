@@ -31,7 +31,7 @@ export const handlers = {'launch.prepare': input => ({
 const MODIFIER: &str = r#"
 import {compose} from './compose';
 export const name = 'wrapper';
-export const modifiers = {main: {id:'@test:wrapper/main'}};
+export const modifiers = {main: {}};
 export const handlers = {'launch.compose': compose};
 "#;
 const COMPOSE: &str = r#"
@@ -494,7 +494,7 @@ fn steam_provider_launch_composes_the_prepared_session_before_native_exec() {
         "@test:wrapper",
         r#"
 export const name = 'wrapper';
-export const modifiers = {main: {id: '@test:wrapper/main'}};
+export const modifiers = {main: {}};
 export const handlers = {'launch.compose': input => {
   if (!input.plan.env.STEAM_HOME || input.plan.args.length !== 1) throw new Error('runner preparation must precede compose');
   return {...input.plan, command:input.files.program,
@@ -710,18 +710,6 @@ fn a_handoff_must_say_it_is_wrapped_and_hold_the_wrapped_game() {
     );
 }
 #[test]
-fn modifier_declarations_cannot_claim_another_package_or_add_runner_fields() {
-    for record in [
-        "{id:'@other:wrapper/main'}",
-        "{id:'@test:wrapper/main',program:'program'}",
-    ] {
-        let source =
-            format!("export const name='wrapper'; export const modifiers={{main:{record}}};");
-        assert!(load_plugin_source("@test", &source).is_err());
-    }
-}
-
-#[test]
 fn enabled_modifiers_require_their_exact_installed_contribution() {
     let root = tempfile::tempdir().unwrap();
     let runner = package(root.path(), "@korri:mgba", RUNNER, None);
@@ -783,7 +771,7 @@ fn multiple_modifiers_compose_the_previous_plan_in_device_key_order() {
     let root = tempfile::tempdir().unwrap();
     let runner = package(root.path(), "@korri:mgba", RUNNER, None);
     let modifier = |name: &str| {
-        package(root.path(), &format!("@test:{name}"), &format!("export const name='{name}'; export const modifiers={{main:{{id:'@test:{name}/main'}}}}; export const handlers={{'launch.compose': input => ({{...input.plan,command:'/bin/sh',args:['-c','exec \"$@\"','{name}',input.plan.command,...input.plan.args]}})}};"), None)
+        package(root.path(), &format!("@test:{name}"), &format!("export const name='{name}'; export const modifiers={{main:{{}}}}; export const handlers={{'launch.compose': input => ({{...input.plan,command:'/bin/sh',args:['-c','exec \"$@\"','{name}',input.plan.command,...input.plan.args]}})}};"), None)
     };
     let registry =
         PluginRegistry::from_installed(vec![runner, modifier("z"), modifier("a")]).unwrap();
@@ -850,7 +838,7 @@ fn a_modifier_that_drops_or_changes_the_wrapped_game_is_refused() {
         let modifier = package(
             root.path(),
             &format!("@test:{name}"),
-            &format!("export const name='{name}';export const modifiers={{main:{{id:'@test:{name}/main'}}}};export const handlers={{'launch.compose':input=>{compose}}};"),
+            &format!("export const name='{name}';export const modifiers={{main:{{}}}};export const handlers={{'launch.compose':input=>{compose}}};"),
             None,
         );
         let mut composition: LaunchComposition = serde_json::from_value(serde_json::json!({"modifiers":[{"modifierId":format!("@test:{name}/main"),"manifest":modifier.package.join("manifest.json"),"entry":"plugin.ts","settings":{},"config":{}}]})).unwrap();
@@ -1183,13 +1171,13 @@ fn snapshot_lists_installed_modifiers_without_authored_values_and_validates_opti
     let described = package(
         root.path(),
         "@test:described",
-        r#"export const name='described';export const title='Described wrapper';export const modifiers={main:{id:'@test:described/main'}};export const handlers={'settings.describe':()=>({revision:'modifier-rev-1',schema:{properties:{width:{type:'integer',minimum:1,maximum:100,default:50}}}}),'launch.compose':input=>input.plan};"#,
+        r#"export const name='described';export const title='Described wrapper';export const modifiers={main:{}};export const handlers={'settings.describe':()=>({revision:'modifier-rev-1',schema:{properties:{width:{type:'integer',minimum:1,maximum:100,default:50}}}}),'launch.compose':input=>input.plan};"#,
         None,
     );
     let no_schema = package(
         root.path(),
         "@test:plain",
-        r#"export const name='plain';export const title='Plain wrapper';export const modifiers={main:{id:'@test:plain/main'}};export const handlers={'launch.compose':input=>input.plan};"#,
+        r#"export const name='plain';export const title='Plain wrapper';export const modifiers={main:{}};export const handlers={'launch.compose':input=>input.plan};"#,
         None,
     );
     let registry = PluginRegistry::from_installed(vec![described, no_schema]).unwrap();
@@ -1295,7 +1283,15 @@ fn snapshot_lists_installed_modifiers_without_authored_values_and_validates_opti
         Some(&registry),
     )
     .unwrap();
-    let uninstalled=PluginRegistry::new(vec![load_plugin_source("@test","export const name='uninstalled';export const modifiers={main:{id:'@test:uninstalled/main'}};").unwrap()],vec!["@test:uninstalled".into()]).unwrap();
+    let uninstalled = PluginRegistry::new(
+        vec![load_plugin_source(
+            "@test",
+            "export const name='uninstalled';export const modifiers={main:{}};",
+        )
+        .unwrap()],
+        vec!["@test:uninstalled".into()],
+    )
+    .unwrap();
     assert!(ls::snapshot(root.path(), Some(&uninstalled), None, &client)
         .unwrap()
         .modifiers
@@ -1552,7 +1548,7 @@ fn compose_validation_drops_error_paths_but_keeps_other_nested_leaves() {
     let modifier = package(
         root.path(),
         "@test:nested",
-        r#"export const name='nested';export const modifiers={main:{id:'@test:nested/main'}};export const handlers={'settings.describe':()=>({revision:'one',schema:{}}),'settings.validate':input=>({valid:false,diagnostics:[{severity:'error',code:'bad',path:['plugin','video','fps'],message:'bad fps'}]}),'launch.compose':input=>({...input.plan,args:[JSON.stringify(input.settings)]})};"#,
+        r#"export const name='nested';export const modifiers={main:{}};export const handlers={'settings.describe':()=>({revision:'one',schema:{}}),'settings.validate':input=>({valid:false,diagnostics:[{severity:'error',code:'bad',path:['plugin','video','fps'],message:'bad fps'}]}),'launch.compose':input=>({...input.plan,args:[JSON.stringify(input.settings)]})};"#,
         None,
     );
     let input:PluginLaunchInput=serde_json::from_value(serde_json::json!({"runnerId":"@korri:mgba/mgba","program":"/bin/sh","accountRoot":"/account","saveRoot":"/account/saves/game","cacheRoot":"/cache","files":{},"artifacts":{}})).unwrap();

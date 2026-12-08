@@ -145,12 +145,10 @@ impl Declaration {
         Ok(declaration)
     }
 
-    fn validate(&self) -> Result<(), String> {
+    fn validate(&mut self) -> Result<(), String> {
         validate_id(&self.id())?;
-        crate::plugin_discovery::validate(
-            &self.id(),
-            self.discovery.as_deref().unwrap_or_default(),
-        )?;
+        let id = self.id();
+        crate::plugin_discovery::validate(&id, self.discovery.as_deref_mut().unwrap_or_default())?;
         if self
             .title
             .as_ref()

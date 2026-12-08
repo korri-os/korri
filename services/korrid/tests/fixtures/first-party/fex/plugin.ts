@@ -14,7 +14,6 @@ export const description =
 // `bytes` is each server's Content-Length, read on 2026-10-19.
 export const artifacts = {
   rootfs: {
-    id: "@korri:fex/rootfs",
     version: "archlinux-2026-01-08-mesa-26.1.2",
     files: [
       {

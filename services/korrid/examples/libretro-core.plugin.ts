@@ -17,10 +17,9 @@ export const runners = {
   },
 }
 export const controls = {
-  openMenu: {
+  "open-menu": {
     order: 0,
-    id: "@korri:mgba/open-menu",
-    owner: { kind: "runner", id: "@korri:mgba/mgba" },
+    owner: { kind: "runner", id: "mgba" },
     label: "Open RetroArch menu",
     interaction: { kind: "command" },
     effect: "@korri:retroarch/open-menu",
@@ -28,8 +27,7 @@ export const controls = {
   },
   quit: {
     order: 1,
-    id: "@korri:mgba/quit",
-    owner: { kind: "runner", id: "@korri:mgba/mgba" },
+    owner: { kind: "runner", id: "mgba" },
     label: "Quit game",
     interaction: { kind: "command" },
     effect: "@korri:retroarch/quit",

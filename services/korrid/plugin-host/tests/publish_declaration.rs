@@ -18,9 +18,10 @@ fn build_metadata_uses_the_real_declaration_and_explicit_source_inventory() {
     assert!(output.status.success(), "{:?}", output);
     let declaration: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(declaration["name"], "steam");
+    // The authored entry, named by key; korrid derives the id (ADR 0045).
     assert_eq!(
-        declaration["discovery"][0]["id"],
-        "@korri:steam/installed-apps"
+        declaration["discovery"][0],
+        serde_json::json!({"key": "installed-apps", "title": "Steam installed apps"})
     );
     assert!(!evaluate(root.path(), &[]).status.success());
     assert!(!evaluate(root.path(), &["../plugin.ts"]).status.success());
