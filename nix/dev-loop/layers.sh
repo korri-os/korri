@@ -62,10 +62,12 @@ revert_shell() { revert_velvet; }
 # --- 3. korrid ---------------------------------------------------------------
 edit_korrid() {
   marker=$1
-  edit_line '"korrid catalog: {error}"' services/korrid/src/main.rs "s/\"korrid catalog: {error}\"/\"korrid catalog $1: {error}\"/"
+  # A library module inside korrid's large module cycle (the compile-speed
+  # brief edits the same file); an edit to main.rs rebuilds only the binary.
+  edit_line '"relay list contains a duplicate"' services/korrid/src/relay.rs "s/\"relay list contains a duplicate\"/\"relay list contains a duplicate $1\"/"
 }
 loop_baseline_korrid() { task korrid-dev-device; }
-probe_korrid() { wait_on_device 'started_after korrid && exe_has korrid && korri status 2>/dev/null | grep -q "^Daemon: running"'; }
+probe_korrid() { wait_on_device 'started_after korrid && exe_has korrid && korri status 2>/dev/null | grep "^Daemon: running" >/dev/null'; }
 revert_korrid() { (cd "$tree" && KORRI_ROOT="$tree" task korrid-dev-device --revert); }
 
 # --- 4. a plugin's plugin.ts ----------------------------------------------------
