@@ -95,7 +95,7 @@ for ((run = 0; counted < runs; run++)); do
   rc=0
   (cd "$tree" && KORRI_ROOT="$tree" "loop_${path}_$layer") >"$log" 2>&1 || rc=$?
   if ((rc == 0)); then
-    "probe_$layer" "$marker" || rc=$?
+    "probe_$layer" "$marker" >>"$log" 2>&1 || rc=$?
   fi
   t1=$(date +%s.%N)
   seconds=$(awk -v a="$t0" -v b="$t1" 'BEGIN { printf "%.1f", b - a }')
