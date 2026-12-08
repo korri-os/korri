@@ -101,6 +101,7 @@ assert
       x
       y
       transform
+      scale
       touch
       ;
   }) host.displays == [
@@ -110,20 +111,24 @@ assert
       x = 0;
       y = 0;
       transform = "90";
+      scale = 1;
       touch = "/soc@0/geniqup@ac0000/i2c@a90000/touchscreen@38";
     }
     {
       name = "DSI-1";
       mode = "1080x1240@60Hz";
-      x = 340;
+      x = 421;
       y = 1080;
       transform = "90";
+      scale = 1.15;
       touch = "/soc@0/geniqup@9c0000/i2c@98c000/touchscreen@38";
     }
   ];
 assert host.localInput.enable;
 assert lib.hasInfix "output DSI-2 transform 90\noutput DSI-1 transform 90\n" sway;
-assert lib.hasInfix "output DSI-1 position 340 1080\noutput DSI-1 power off" sway;
+assert lib.hasInfix "output DSI-1 position 421 1080\noutput DSI-1 power off" sway;
+# One logical pixel has the top's physical size on both panels.
+assert lib.hasInfix "output DSI-2 scale 1\noutput DSI-1 scale 1.150000\n" sway;
 assert !lib.hasInfix "output DSI-2 power off" sway;
 assert !lib.hasInfix "DSI-2 disable" sway;
 assert !lib.hasInfix "type:touch" sway;

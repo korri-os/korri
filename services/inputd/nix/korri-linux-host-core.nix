@@ -129,6 +129,11 @@ let
       display.transform != "normal"
     ) "output ${display.name} transform ${display.transform}\n"
   ) cfg.compositor.displays;
+  # Every display gets its scale, 1 by default, so korrid's logical sizes are
+  # never Sway's guess from a panel's physical size.
+  displayScales = lib.concatMapStrings (
+    display: "output ${display.name} scale ${toString display.scale}\n"
+  ) cfg.compositor.displays;
   deviceConfig = if cfg.deviceConfig == null then generatedDeviceConfig else cfg.deviceConfig;
   swayConfig = pkgs.writeText "korri-sway.conf" ''
     default_border none
@@ -160,7 +165,7 @@ let
     )}
     workspace "${compositorWorkspace}" output ${cfg.compositor.mainDisplay}
     workspace "${compositorWorkspace}"
-    ${displayTransforms}${cfg.compositor.extraConfig}
+    ${displayTransforms}${displayScales}${cfg.compositor.extraConfig}
   '';
   resolveDrmDevice = pkgs.writeShellScript "korri-resolve-drm-device" ''
     set -eu
@@ -571,6 +576,7 @@ in
             y
             touch
             transform
+            scale
             unwatched
             mode
             ;

@@ -208,10 +208,10 @@ in
       renderer = "gles2";
       # Touch (fts1ba90a) reaches the shell through the compositor.
       localInput.enable = true;
-      # sway would pick scale 2 from the panel's 227x142 mm, as on the console.
+      # The display's scale stays the default 1: sway would pick 2 from the
+      # panel's 227x142 mm, as on the console.
       # --inhibited: the fullscreen shell and games inhibit shortcuts.
       extraConfig = ''
-        output DSI-1 scale 1
         bindsym --locked --inhibited --no-repeat XF86PowerOff exec ${powerToggle}
       '';
     };

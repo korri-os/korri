@@ -164,6 +164,8 @@ assert lib.elem "tabs6-usb-gadget.service" console.systemd.services.tabs6-usb-ro
 assert c.services.korriLinuxHost.compositor.backend == "drm";
 assert c.services.korriLinuxHost.compositor.mainDisplay == "DSI-1";
 assert (builtins.head c.services.korriLinuxHost.compositor.displays).mode == "2560x1600@60Hz";
+# Scale 1 from the display declaration: sway would pick 2 from the panel's size.
+assert lib.hasInfix "output DSI-1 scale 1\n" c.systemd.services.korri-compositor.environment.KORRI_SWAY_CONFIG.text;
 assert c.services.korriLinuxHost.compositor.localInput.enable;
 # The shell keeps GPU rendering but must not enter the A640 GMEM path that
 # faults in CCU. Do not apply this workaround to the compositor or games.

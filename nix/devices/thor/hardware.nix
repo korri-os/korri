@@ -133,8 +133,17 @@ in
       # Sway's layout the top is 1920x1080 and the bottom 1240x1080 (Sway
       # outputs after a re-plug, 2026-11-20).
       #
-      # Position: the bottom sits under the top, centred: x = (1920 - 1240)
-      # / 2 = 340, y = 1080.
+      # Scale: one logical pixel has the same physical size on both panels,
+      # the top's (owner question, 2026-12-08). AYN's product page gives a
+      # 6" Full HD top and a 3.92" bottom: 2203 px / 6" = 367 ppi and
+      # 1644 px / 3.92" = 419.5 ppi. The bottom's panel driver agrees
+      # (rpminiv2_display_mode: 65 x 75 mm, 420 ppi); the top's (icna3520_desc,
+      # 136 x 68 mm) is not 16:9 and is not used. 419.5 / 367 = 1.1425. Sway
+      # rounds a scale to 1/120 and truncates the logical size: 1.15 (138/120)
+      # gives 1078 x 939, a logical pixel 0.65% larger than the top's.
+      #
+      # Position: the bottom sits under the top, centred in logical pixels:
+      # x = (1920 - 1078) / 2 = 421, y = 1080.
       #
       # Touch: devicetree paths of the two ft5x06 controllers (pinned DTS:
       # top_touchscreen at i2c4 = i2c@a90000 under geniqup@ac0000, bottom at
@@ -157,9 +166,10 @@ in
         {
           name = bottom;
           mode = "1080x1240@60Hz";
-          x = 340;
+          x = 421;
           y = 1080;
           transform = "90";
+          scale = 1.15;
           touch = "/soc@0/geniqup@9c0000/i2c@98c000/touchscreen@38";
         }
       ];

@@ -179,6 +179,10 @@ assert lib.hasInfix "workspace \"korri:game:active\"\noutput DSI-2 transform 90\
   swayText turned
 );
 assert !(lib.hasInfix "output DSI-1 transform" (swayText turned));
+# Every display gets its scale, 1 unless declared, after the transforms.
+assert lib.hasInfix "output DSI-2 transform 90\noutput DSI-2 scale 1\noutput DSI-1 scale 1\n" (
+  swayText turned
+);
 assert !(lib.hasInfix "transform" (swayText touchUnmapped));
 assert lib.hasInfix "for_window [all] move scratchpad" (swayText touchUnmapped);
 assert lib.hasInfix "no_focus [all]" (swayText touchUnmapped);
@@ -295,6 +299,7 @@ assert
       height = 1080;
       touch = null;
       transform = "normal";
+      scale = 1;
     }
   ];
 assert cfg.services.korridLinuxDevice.compositorControlDirectory == "/run/korri-compositor";

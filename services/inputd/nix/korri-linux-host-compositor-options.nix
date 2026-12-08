@@ -63,6 +63,13 @@
             default = "normal";
             description = "Hardware fact: how Sway turns this panel. `mode` stays the panel's native mode; korrid places in the turned (logical) size.";
           };
+          scale = lib.mkOption {
+            # Sway's own value for `output <name> scale`, written for every
+            # display so Sway never picks one from the panel's size.
+            type = lib.types.numbers.positive;
+            default = 1;
+            description = "Device pixels per logical pixel on this display. A device with panels of different pixel density sets it so one logical pixel has the same physical size on each. Sway rounds it to a multiple of 1/120 and truncates the logical size; korrid places in that size.";
+          };
           unwatched = lib.mkOption {
             type = lib.types.bool;
             default = false;
