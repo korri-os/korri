@@ -1231,52 +1231,146 @@ fn invalid_yaml_setting_leaves_load_and_never_reach_plugins_in_any_place_kind() 
 }
 
 #[test]
-fn bubblewrap_switch_folds_like_a_modifier_switch_and_the_most_specific_place_wins() {
-    // ADR 0015, owner decision 2026-12-04: `bubblewrap.enabled` at any place
-    // and runner scope, with the leaf of a modifier record.
+fn the_sandbox_modifier_is_the_bubblewrap_switch_and_the_most_specific_place_wins() {
+    // ADR 0015, owner decision 2026-12-08: the switch is `@korri:sandbox`'s
+    // `enabled`, at any place and runner scope. The `bubblewrap` key is gone.
     let none = decode_config_documents(DEVICE, LIBRARY).unwrap();
     let resolved = resolve_launch(&none, &route(), None, None).unwrap();
     assert_eq!(resolved.bubblewrap, None);
-    assert!(!resolved.values.values.contains_key("bubblewrap.enabled"));
 
     let device = format!(
-        "host: {{bubblewrap: {{enabled: false}}, runners: {{'{RUNNER}': {{bubblewrap: {{enabled: true}}}}}}}}\nsystems: {{gba: {{bubblewrap: {{enabled: false}}}}}}\n"
+        "host: {{modifiers: {{'@korri:sandbox': {{enabled: false}}}}, runners: {{'{RUNNER}': {{modifiers: {{'@korri:sandbox/default': {{enabled: true}}}}}}}}}}\nsystems: {{gba: {{modifiers: {{'@korri:sandbox': {{enabled: false}}}}}}}}\n"
     );
     let snapshot = decode_config_documents(&device, LIBRARY).unwrap();
     let resolved = resolve_launch(&snapshot, &route(), None, None).unwrap();
     // The device's runner scope is more specific than the system's any scope.
     assert_eq!(resolved.bubblewrap, Some(true));
-    let value = &resolved.values.values["bubblewrap.enabled"];
+    let value = &resolved.values.values["modifiers.@korri:sandbox/default.enabled"];
     assert_eq!(value.value, json!(true));
-    assert!(matches!(value.path, LaunchValuePath::BubblewrapEnabled));
     assert!(
         matches!(&value.source, Some(LaunchSource::Place(LaunchPlace {layer: LaunchLayer::Device, scope: LaunchRunnerScope::Runner(id)})) if id == RUNNER)
     );
 
     let mut library: serde_json::Value = serde_yaml::from_str(LIBRARY).unwrap();
     let game = &mut library["library"]["game"];
-    game["families"] = json!({FAMILY: {"bubblewrap": {"enabled": true}}});
-    game["releases"][0]["bubblewrap"] = json!({"enabled": true});
-    game["profiles"]["quiet"]["bubblewrap"] = json!({"enabled": false});
+    game["families"] = json!({FAMILY: {"modifiers": {"@korri:sandbox": {"enabled": true}}}});
+    game["releases"][0]["modifiers"] = json!({"@korri:sandbox": {"enabled": true}});
+    game["profiles"]["quiet"]["modifiers"] = json!({"@korri:sandbox": {"enabled": false}});
     let snapshot = decode_config_documents(&device, &library.to_string()).unwrap();
     let resolved = resolve_launch(&snapshot, &route(), None, None).unwrap();
     assert_eq!(resolved.bubblewrap, Some(false));
-    assert!(matches!(
-        &resolved.values.values["bubblewrap.enabled"].source,
-        Some(LaunchSource::Place(LaunchPlace {
-            layer: LaunchLayer::Profile { .. },
-            scope: LaunchRunnerScope::Any
-        }))
-    ));
 
     for bad in [
-        "host: {bubblewrap: {enabled: false, binds: []}}\n",
-        "host: {bubblewrap: {enabled: null}}\n",
-        "host: {bubblewrap: false}\n",
-        "host: {runners: {'@korri:test/runner': {bubblewrap: {enabled: 1}}}}\n",
+        "host: {bubblewrap: {enabled: false}}\n",
+        "host: {runners: {'@korri:test/runner': {bubblewrap: {enabled: false}}}}\n",
+        "host: {modifiers: {'@korri:sandbox': {enabled: 1}}}\n",
+        // One contribution, two keys.
+        "host: {modifiers: {'@korri:sandbox': {}, '@korri:sandbox/default': {}}}\n",
     ] {
         assert!(decode_config_documents(bad, LIBRARY).is_err(), "{bad}");
     }
-    // Not a one-launch value.
-    assert!(serde_json::from_value::<LaunchOverride>(json!({"bubblewrap": {}})).is_err());
+}
+
+/// Owner decision 2026-12-08: a game in catalog/library.yaml sets a modifier
+/// directly. The cascade is device < device runner < game < game runner.
+#[test]
+fn a_game_sets_a_modifier_between_the_device_runner_and_the_game_runner() {
+    let enabled = |device: &str, game: &str| {
+        let library = format!("library:\n  game:\n    title: Game\n{game}    releases: [{{id: gba, system: gba, identity: {{kind: provider, value: '@korri:content/one'}}}}]\n");
+        let snapshot = decode_config_documents(device, &library).unwrap();
+        let resolved = resolve_launch(&snapshot, &route(), None, None).unwrap();
+        resolved.modifiers["@korri:gamescope/default"].enabled
+    };
+    let device = format!("host: {{modifiers: {{'@korri:gamescope': {{enabled: true}}}}, runners: {{'{RUNNER}': {{modifiers: {{'@korri:gamescope': {{enabled: false}}}}}}}}}}\n");
+    assert_eq!(enabled(&device, ""), Some(false));
+    let game = "    modifiers: {'@korri:gamescope': {enabled: true}}\n";
+    assert_eq!(enabled(&device, game), Some(true));
+    let game_runner = format!("{game}    runners: {{'{RUNNER}': {{modifiers: {{'@korri:gamescope/default': {{enabled: false}}}}}}}}\n");
+    assert_eq!(enabled(&device, &game_runner), Some(false));
+}
+
+/// Owner decision 2026-12-08: the bare plugin id names the `default` runner
+/// in a runner scope and in a runner choice.
+#[test]
+fn a_bare_plugin_id_names_the_default_runner() {
+    let library = "library:\n  game:\n    title: Game\n    runner: '@korri:test'\n    runners: {'@korri:test': {env: {SCOPED: 'yes'}}}\n    releases: [{id: gba, system: gba, identity: {kind: provider, value: '@korri:content/one'}}]\n";
+    let snapshot = decode_config_documents("{}\n", library).unwrap();
+    let game = &snapshot.library["game"].place;
+    assert_eq!(game.runner.as_ref().unwrap().0, "@korri:test/default");
+    let mut route = route();
+    route.runner_id = "@korri:test/default".into();
+    let resolved = resolve_launch(&snapshot, &route, None, None).unwrap();
+    assert_eq!(resolved.env["SCOPED"].as_deref(), Some("yes"));
+    assert!(decode_config_documents(
+        "host: {runners: {'@korri:test': {}, '@korri:test/default': {}}}\n",
+        library
+    )
+    .is_err());
+}
+
+/// Owner decision 2026-12-08: korrid writes a `default` contribution by its
+/// bare plugin id, and keeps a key the file already has in either spelling.
+#[test]
+fn a_write_names_the_default_contribution_by_its_plugin_id() {
+    let root = root();
+    let private = tempfile::tempdir().unwrap();
+    let lock = Mutex::new(());
+    let client = unavailable(root.path());
+    let write = |place: LaunchPlace, path: LaunchPath, value: serde_json::Value| {
+        let revisions = settings::runner_choice_revisions(root.path()).unwrap();
+        let revision = match place.layer {
+            LaunchLayer::Device => revisions.device,
+            _ => revisions.games,
+        };
+        let request = req(place, path, Some(value), revision);
+        store::set_with_registry(root.path(), private.path(), &lock, &request, &client, None)
+            .unwrap();
+    };
+    let gamescope = || LaunchPath::ModifierEnabled {
+        id: "@korri:gamescope/default".into(),
+    };
+    write(any(LaunchLayer::Device), gamescope(), json!(true));
+    let scoped = LaunchPlace {
+        layer: LaunchLayer::Game("game".into()),
+        scope: LaunchRunnerScope::Runner("@korri:test/default".into()),
+    };
+    write(scoped, gamescope(), json!(false));
+    write(
+        any(LaunchLayer::Game("game".into())),
+        LaunchPath::Runner,
+        json!("@korri:test/default"),
+    );
+    let device: serde_yaml::Value =
+        serde_yaml::from_str(&fs::read_to_string(root.path().join("device.yaml")).unwrap())
+            .unwrap();
+    assert_eq!(
+        device["host"]["modifiers"]["@korri:gamescope"]["enabled"],
+        true
+    );
+    let library: serde_yaml::Value = serde_yaml::from_str(
+        &fs::read_to_string(root.path().join("catalog/library.yaml")).unwrap(),
+    )
+    .unwrap();
+    let game = &library["library"]["game"];
+    assert_eq!(game["runner"], "@korri:test");
+    assert_eq!(
+        game["runners"]["@korri:test"]["modifiers"]["@korri:gamescope"]["enabled"],
+        false
+    );
+
+    // A key already spelled in full stays the record's one key.
+    fs::write(
+        root.path().join("device.yaml"),
+        "host: {modifiers: {'@korri:gamescope/default': {enabled: true}}}\n",
+    )
+    .unwrap();
+    write(any(LaunchLayer::Device), gamescope(), json!(false));
+    let device = fs::read_to_string(root.path().join("device.yaml")).unwrap();
+    let snapshot = decode_config_documents(&device, LIBRARY).unwrap();
+    let host = snapshot.host.unwrap();
+    assert_eq!(host.place.modifiers.len(), 1, "{device}");
+    assert_eq!(
+        host.place.modifiers["@korri:gamescope/default"].enabled,
+        Some(false)
+    );
 }

@@ -49,7 +49,13 @@ let
     # (image-plugins.nix). Its service stays stopped until the person signs
     # in from setup or settings.
     "tailscale"
-  ];
+  ]
+  # Owner decision 2026-12-08: `@korri:sandbox` ships next to Gamescope. Its
+  # modifier's `enabled` is the bubblewrap switch (ADR 0015). The image seeds
+  # no record for it: with none, korrid wraps every launch but Steam's. It
+  # enters the image when the pinned catalog (published-plugins.nix) carries
+  # it; until then the selection is unchanged.
+  ++ (if plugins ? korri-plugin-sandbox then [ plugins.korri-plugin-sandbox ] else [ ]);
   n64AndDreamcast = select [
     "mupen64plus"
     "flycast"

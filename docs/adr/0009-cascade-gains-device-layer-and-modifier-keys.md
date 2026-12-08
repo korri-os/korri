@@ -14,7 +14,9 @@ override. Every layer held records keyed by runner or family
   `device.yaml`, but not under `systems.<id>.runners` or `library.<id>.runners`.
   Discovery-v2 replaced the games schema with library records.
 - Records are keyed by contribution ID, as runner records are, for example
-  `'@korri:gamescope/gamescope'`.
+  `'@korri:gamescope/gamescope'`. Since 2026-12-08 (ADR 0045, "the `default`
+  key") Gamescope's id is `@korri:gamescope/default`, and config names it
+  `'@korri:gamescope'`.
 - A record holds `enabled` (on or off), `settings` (typed values named after
   the modifier's native options) and `config`. A modifier record may use only
   `config.append`. `prepend` and `replace` are refused.

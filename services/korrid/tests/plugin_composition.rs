@@ -34,6 +34,7 @@ export const name = 'wrapper';
 export const modifiers = {main: {}};
 export const handlers = {'launch.compose': compose};
 "#;
+const SANDBOX: &str = "export const name='sandbox';export const modifiers={default:{}};";
 const COMPOSE: &str = r#"
 // Start the composition with an empty environment, except the loader's
 // preload. Once bubblewrap-enter has started bubblewrap (it connected to
@@ -503,7 +504,9 @@ export const handlers = {'launch.compose': input => {
 "#,
         None,
     );
-    let registry = PluginRegistry::from_installed(vec![runner, fex, proton, modifier]).unwrap();
+    let sandbox = package(root.path(), "@korri:sandbox", SANDBOX, None);
+    let registry =
+        PluginRegistry::from_installed(vec![runner, fex, proton, modifier, sandbox]).unwrap();
     for artifact in registry.artifacts().values() {
         let (owner, key) = artifact.id.split_once('/').unwrap();
         let name = owner.split_once(':').unwrap().1;
@@ -549,7 +552,7 @@ export const handlers = {'launch.compose': input => {
     // and a place that turns it on wins over that default.
     assert!(composition.without_bubblewrap);
     let opted_in = decode_config_documents(
-        "locations:\n  '@korri:steam/401710': [{provider: '@korri:steam', ref: '401710'}]\nhost: {modifiers: {'@test:wrapper/main': {enabled: true}}, runners: {'@korri:steam/steam': {bubblewrap: {enabled: true}}}}\n",
+        "locations:\n  '@korri:steam/401710': [{provider: '@korri:steam', ref: '401710'}]\nhost: {modifiers: {'@test:wrapper/main': {enabled: true}}, runners: {'@korri:steam/steam': {modifiers: {'@korri:sandbox': {enabled: true}}}}}\n",
         "library:\n  flinthook:\n    title: Flinthook\n    releases:\n      - id: steam\n        system: steam\n        identity: {kind: provider, value: '@korri:steam/401710'}\n",
     )
     .unwrap();

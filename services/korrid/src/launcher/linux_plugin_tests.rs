@@ -1160,8 +1160,9 @@ fn a_target_that_is_no_longer_a_file_is_storage_unavailable() {
     );
 }
 
-/// ADR 0015: the person's `bubblewrap.enabled` reaches the launch, and with
-/// no place setting every non-Steam runner is wrapped.
+/// ADR 0015: the person's `@korri:sandbox` `enabled` reaches the launch, and
+/// with no place setting every non-Steam runner is wrapped. Turned on, it is
+/// an enabled modifier: without its plugin the launch is refused.
 #[test]
 fn a_game_place_turns_bubblewrap_off_for_its_launch() {
     let mut game = DiscoveredGame::new();
@@ -1173,15 +1174,35 @@ fn a_game_place_turns_bubblewrap_off_for_its_launch() {
     let plan = crate::launcher::plugin_launch::prepared_plan(&wrapped.command).unwrap();
     assert_eq!(plan.args[0], super::super::bubblewrap::ENTER);
 
-    game.snapshot
-        .library
-        .get_mut(&game.route.playable_id)
-        .unwrap()
-        .place
-        .values
-        .bubblewrap = Some(crate::config::modifiers::BubblewrapConfig {
-        enabled: Some(false),
-    });
+    let sandbox = |game: &mut DiscoveredGame, enabled| {
+        game.snapshot
+            .library
+            .get_mut(&game.route.playable_id)
+            .unwrap()
+            .place
+            .values
+            .modifiers
+            .insert(
+                super::super::bubblewrap::SANDBOX.into(),
+                crate::config::modifiers::ModifierConfig {
+                    enabled: Some(enabled),
+                    ..Default::default()
+                },
+            );
+    };
+    sandbox(&mut game, true);
+    let outcome = game.launch();
+    assert!(
+        matches!(
+            &outcome,
+            Err(LaunchError::RouteUnavailable(
+                _,
+                Some(crate::FailureCause::LaunchOptionNeedsSetup)
+            ))
+        ),
+        "{outcome:?}"
+    );
+    sandbox(&mut game, false);
     let plain = game.launch().unwrap();
     assert!(composition(&plain).without_bubblewrap);
     let plan = crate::launcher::plugin_launch::prepared_plan(&plain.command).unwrap();

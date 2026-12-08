@@ -46,6 +46,15 @@ pub struct ModifierConfig {
 #[derive(Clone, Debug, Default, Serialize, PartialEq, Eq)]
 #[serde(transparent)]
 pub struct ModifierConfigs(IndexMap<String, ModifierConfig>);
+impl ModifierConfigs {
+    /// The records keyed as korrid writes them into a config file.
+    pub fn authored(&self) -> IndexMap<&str, &ModifierConfig> {
+        self.0
+            .iter()
+            .map(|(id, record)| (super::contribution::authored(id), record))
+            .collect()
+    }
+}
 impl Deref for ModifierConfigs {
     type Target = IndexMap<String, ModifierConfig>;
     fn deref(&self) -> &Self::Target {
@@ -67,13 +76,14 @@ impl<'de> Deserialize<'de> for ModifierConfigs {
             }
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
                 let mut records = IndexMap::new();
-                while let Some((id, record)) = map.next_entry::<String, ModifierConfig>()? {
+                while let Some((key, record)) = map.next_entry::<String, ModifierConfig>()? {
+                    let id = super::contribution::full(&key).into_owned();
                     let valid = id.split_once('/').is_some_and(|(owner, local)| {
                         super::validate_provider_id("modifier", owner).is_ok()
                             && super::catalog::valid_local_id(local)
                     });
                     if !valid {
-                        return Err(A::Error::custom(format!("modifier key {id:?} must be a contribution ID like '@korri:example/main'")));
+                        return Err(A::Error::custom(format!("modifier key {key:?} must be a contribution ID like '@korri:example' or '@korri:example/main'")));
                     }
                     if records.insert(id.clone(), record).is_some() {
                         return Err(A::Error::custom(format!("duplicate modifier key {id}")));
@@ -84,20 +94,6 @@ impl<'de> Deserialize<'de> for ModifierConfigs {
         }
         deserializer.deserialize_map(Records)
     }
-}
-
-/// ADR 0015: the person's switch for bubblewrap at one place. Its `enabled`
-/// leaf is the same as a modifier record's (Gamescope's, ADR 0008); owner
-/// decision 2026-12-04.
-#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct BubblewrapConfig {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional_non_null"
-    )]
-    pub enabled: Option<bool>,
 }
 
 /// Launch services have settings, but neither a switch nor a composition plan.

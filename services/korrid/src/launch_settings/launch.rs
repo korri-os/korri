@@ -26,7 +26,8 @@ pub struct ResolvedLaunch {
     pub env: BTreeMap<String, Option<String>>,
     pub args: LaunchArgs,
     pub cwd: Option<String>,
-    /// ADR 0015: the most specific place's `bubblewrap.enabled`, if any.
+    /// ADR 0015: the `@korri:sandbox` modifier's resolved `enabled`, if any
+    /// place sets it.
     pub bubblewrap: Option<bool>,
     pub hooks: ResolvedHooks,
     pub limits: LaunchSettingsResolved,
@@ -218,6 +219,7 @@ pub(crate) fn override_body(
     }
     body.settings = launch.settings.clone();
     for (id, values) in &launch.plugin {
+        let id = &crate::config::contribution::full(id).into_owned();
         crate::config::place::validate_scope_id("runners", id).map_err(|e| invalid(&e))?;
         if values.is_empty() {
             continue;
@@ -443,7 +445,6 @@ pub fn resolve_launch(
     let mut env = BTreeMap::new();
     let mut args = LaunchArgs::default();
     let mut cwd = None;
-    let mut bubblewrap = None;
     let mut hooks = ResolvedHooks::default();
     let mut values = HashMap::new();
     for cell in &cells {
@@ -574,16 +575,6 @@ pub fn resolve_launch(
         if let Some(v) = &v.cwd {
             cwd = Some(v.clone());
             put(&mut values, "cwd", LaunchValuePath::Cwd, v, p);
-        }
-        if let Some(enabled) = v.bubblewrap.as_ref().and_then(|v| v.enabled) {
-            bubblewrap = Some(enabled);
-            put(
-                &mut values,
-                "bubblewrap.enabled",
-                LaunchValuePath::BubblewrapEnabled,
-                enabled,
-                p,
-            );
         }
         if let Some(v) = &v.hooks {
             for name in v.use_profiles.iter().flatten() {
@@ -738,6 +729,9 @@ pub fn resolve_launch(
             *runner_id = Some(route.runner_id.clone());
         }
     }
+    let bubblewrap = modifiers
+        .get(crate::launcher::bubblewrap::SANDBOX)
+        .and_then(|record| record.enabled);
     Ok(ResolvedLaunch {
         runner,
         modifiers,

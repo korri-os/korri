@@ -661,8 +661,8 @@ mod tests {
                 side: Side::Holder { runner: None },
             },
             Change {
-                row: "launch:row:modifier:@korri:gamescope/gamescope:enabled".into(),
-                path: json!({"_tag":"ModifierEnabled","payload":{"id":"@korri:gamescope/gamescope"}}),
+                row: "launch:row:modifier:@korri:gamescope/default:enabled".into(),
+                path: json!({"_tag":"ModifierEnabled","payload":{"id":"@korri:gamescope/default"}}),
                 value: json!(true),
                 side: Side::Holder { runner: None },
             },
@@ -673,7 +673,7 @@ mod tests {
             json!({
                 "settings": {"video": {"render-scale": 3, "vsync": null}},
                 "plugin": {"@test:runner/main": {"speed": 2}},
-                "modifiers": {"@korri:gamescope/gamescope": {"enabled": true, "settings": {}}},
+                "modifiers": {"@korri:gamescope/default": {"enabled": true, "settings": {}}},
                 "services": {"@korri:sunshine/sunshine": {"settings": {"video": {"bitrate": 20}}}},
                 "cpu": {"max": 60, "governor": "performance"},
             })

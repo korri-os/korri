@@ -1,5 +1,6 @@
 pub mod cascade;
 pub(crate) mod catalog;
+pub mod contribution;
 pub mod place;
 pub use catalog::ReleaseKey;
 pub mod library;

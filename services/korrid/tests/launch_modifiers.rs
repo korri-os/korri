@@ -168,12 +168,12 @@ fn coordinator_keeps_authored_modifier_order_and_rejects_bad_ids() {
             .collect::<Vec<_>>(),
         ["@test:z/main", "@test:a/main"]
     );
-    for id in [
-        "unscoped",
-        "@test:plugin",
-        "@test:plugin/",
-        "@test:plugin/a/b",
-    ] {
+    // Owner decision 2026-12-08: a bare plugin id names its `default`
+    // contribution.
+    let bare = decode_config_documents("host: {modifiers: {'@test:plugin': {}}}", "{}").unwrap();
+    let host = bare.host.unwrap();
+    assert!(host.modifiers.contains_key("@test:plugin/default"));
+    for id in ["unscoped", "@test:plugin/", "@test:plugin/a/b"] {
         assert!(
             decode_config_documents(&format!("host: {{modifiers: {{'{id}': {{}}}}}}"), "{}")
                 .is_err()
