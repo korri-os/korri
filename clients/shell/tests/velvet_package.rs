@@ -87,6 +87,10 @@ fn settle() {
 
 thread_local! {
     static WINDOW: RefCell<Option<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(None) };
+    /// This thread's windows are only walked (`walk_frame`), never rendered: each keeps
+    /// its last frame, and a walk lays out every item again but prepares the draw calls
+    /// only of what changed.
+    static WALKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 struct Headless {
@@ -95,7 +99,11 @@ struct Headless {
 
 impl Platform for Headless {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
-        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        let window = MinimalSoftwareWindow::new(if WALKED.get() {
+            RepaintBufferType::ReusedBuffer
+        } else {
+            RepaintBufferType::NewBuffer
+        });
         WINDOW.with(|w| *w.borrow_mut() = Some(window.clone()));
         Ok(window)
     }
@@ -547,6 +555,7 @@ fn focus_stays_in_sight_through_every_scenario_at_every_size() {
         &cases,
         || {
             platform();
+            WALKED.set(true);
             compile(&root)
         },
         |views, &(name, scenario, width, height)| {
