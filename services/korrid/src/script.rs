@@ -223,6 +223,8 @@ enum ModuleQuestion<'a> {
     Declaration,
     HasOperation(&'a str),
     Invoke(Invocation<'a>),
+    /// DEV-ONLY (`dev_plugins`): each program's kinds in declared order.
+    ProgramKinds,
 }
 
 /// Inspect a callable without invoking it. Launch must reject authored settings
@@ -439,6 +441,7 @@ fn evaluate_module(
                 )?
             }
             ModuleQuestion::Declaration => declaration,
+            ModuleQuestion::ProgramKinds => program_kinds(&exports)?,
         };
         completion.drain(&ctx, &rejections)?;
         let output = serde_json::to_string(&result)
@@ -452,6 +455,31 @@ fn evaluate_module(
         return Err(format!("plugin exceeded its {} MiB heap", heap::HEAP_BYTES >> 20).into());
     }
     outcome
+}
+
+/// DEV-ONLY: `[[program, [kind, ...]], ...]` in the `programs` export's own
+/// order. A declaration is a JSON object, whose key order a build of serde_json
+/// without `preserve_order` (the plugin host's) does not keep; a device uses a
+/// program's first kind it can run, so the order is part of the export.
+/// Runs after admission, so `programs` is JSON data.
+fn program_kinds(exports: &Object<'_>) -> Result<serde_json::Value, String> {
+    let programs: Value = exports.get("programs").map_err(|error| error.to_string())?;
+    let mut ordered = Vec::new();
+    if let Some(programs) = programs.as_object() {
+        for program in programs.props::<String, Value>() {
+            let (name, kinds) = program.map_err(|error| error.to_string())?;
+            let kinds = match kinds.as_object() {
+                Some(kinds) => kinds
+                    .keys::<String>()
+                    .map(|kind| kind.map(serde_json::Value::String))
+                    .collect::<rquickjs::Result<Vec<_>>>()
+                    .map_err(|error| error.to_string())?,
+                None => Vec::new(),
+            };
+            ordered.push(serde_json::json!([name, kinds]));
+        }
+    }
+    Ok(serde_json::Value::Array(ordered))
 }
 
 /// Every entry of the `handlers` export must be callable. Admission inspects
@@ -666,6 +694,16 @@ pub fn eval_plugin_ts(source: &str) -> Result<String, String> {
     eval_plugin_snapshot(&source::SourceSnapshot::plugin(source)?)
 }
 
+/// DEV-ONLY (`korri-publish dev-programs`): each program's kinds in declared
+/// order, as JSON text. See `program_kinds`.
+pub fn eval_dev_program_kinds(snapshot: &source::SourceSnapshot) -> Result<String, String> {
+    evaluate_module(
+        preparation::PreparedGraph::new(snapshot, "plugin.ts")?,
+        ModuleQuestion::ProgramKinds,
+    )
+    .map_err(|failure| failure.to_string())
+}
+
 /// Eagerly prepare the closed source graph from retained bytes only.
 /// Preparation has no hard host-memory or time guarantee; VM limits start after it.
 pub fn eval_plugin_snapshot(snapshot: &source::SourceSnapshot) -> Result<String, String> {
@@ -681,6 +719,24 @@ pub fn eval_plugin_snapshot(snapshot: &source::SourceSnapshot) -> Result<String,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dev_program_kinds_keep_their_declared_order() {
+        let source = source::SourceSnapshot::plugin(
+            "export const name = 'game'\n\
+             export const programs = { b: { nix: { flake: 'x' }, appimage: { release: 'github:o/r' } },\n\
+               a: { appimage: { release: 'github:o/r' }, nix: { flake: 'x' } } }",
+        )
+        .unwrap();
+        let kinds: serde_json::Value =
+            serde_json::from_str(&eval_dev_program_kinds(&source).unwrap()).unwrap();
+        assert_eq!(
+            kinds,
+            serde_json::json!([["b", ["nix", "appimage"]], ["a", ["appimage", "nix"]]])
+        );
+        let none = source::SourceSnapshot::plugin("export const name = 'game'").unwrap();
+        assert_eq!(eval_dev_program_kinds(&none).unwrap(), "[]");
+    }
 
     #[test]
     fn named_module_exports_are_the_only_declaration_source() {

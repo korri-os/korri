@@ -91,9 +91,16 @@ prints the time of each step:
 
 1. It evaluates `plugin.ts` with korrid's evaluator (`korri-publish
    dev-programs`) and reads `name` and `programs`.
-2. It builds each `programs.<p>.nix.flake` for `--system` (default: the
-   device's `uname -m` plus `-linux`). Zao's `nix.conf` sends the build to aka, fuji or yari.
-   A relative flake reference is relative to the plugin folder.
+2. It resolves each program to the first kind, in declared order, that the
+   device can run, for `--system` (default: the device's `uname -m` plus
+   `-linux`). Zao's `nix.conf` sends every build to aka, fuji or yari.
+   - `nix`: it builds `programs.<p>.nix.flake`. A relative flake reference
+     is relative to the plugin folder.
+   - `appimage`: it reads the latest release of the GitHub repository, picks
+     the release file for the device's architecture, downloads it on this
+     machine with `nix store prefetch-file`, checks that it is an ELF file
+     for that architecture, and builds `dev-appimage.nix`: a script that
+     runs the pinned file with nixpkgs' `appimage-run`.
 3. It signs, with `~/.config/korri/cache-key.secret` (the key of
    `thor-dev-switch`), only the closure paths that the device does not have
    and that have no signature of that key.
@@ -101,7 +108,9 @@ prints the time of each step:
 5. On the device it roots each program in
    `/run/korrid-dev/plugins/<name>/roots/`, writes `programs.json`, and
    rsyncs the folder's `.ts`, `.js`, `.mjs`, `.cjs` and `.json` files to
-   `/run/korrid-dev/plugins/<name>/plugin/`.
+   `/run/korrid-dev/plugins/<name>/plugin/`. When the resolution changed, it
+   first keeps the previous one as `programs.previous.json` and
+   `roots.previous/`.
 6. It runs `korri library folders rescan` on the device and prints any
    `korrid dev plugins:` line that korrid logged.
 
@@ -110,14 +119,61 @@ The `programs` export is a placeholder that the owner has not approved:
 ```ts
 export const programs = {
   lasrecomp: { nix: { flake: "../..#lasrecomp-launcher", run: "bin/lasrecomp" } },
+  mgba: { appimage: { release: "github:mgba-emu/mgba" } },
 }
 ```
 
+A program lists one or more kinds. A device uses the first kind, in declared
+order, that it can run:
+
+| Kind | Shape | The device can run it when |
+|---|---|---|
+| `nix` | `{ flake, run? }` | it has Nix |
+| `appimage` | `{ release: "github:<owner>/<repo>", asset? }` | it has Nix (for `appimage-run`), and the latest release has a file for its architecture |
+
 `run` is a path inside the build output. Without `run`, the program is the
-output itself. `programs.json` maps each program name to its store path, for
-example `{"lasrecomp": "/nix/store/…-lasrecomp/bin/lasrecomp"}`. korrid
-puts that map in the `files` map that `plugin.nix` file keys fill for an
-installed plugin, so `program`, `core` and the launch input do not change.
+output itself. `release` names a repository, never a version: each
+`korri-plugin-dev` run follows its latest release. `asset` is a shell glob
+over the release's file names; without it, every file named `*.AppImage` in
+any letter case. Of the files that match, a file whose name names another
+architecture (`arm64`, `x64`, …) is dropped. When more than one is left, only
+those that name the device's architecture (`x86_64`, `x64`, `amd64`;
+`aarch64`, `arm64`) stay. Several files left is an error: set `asset`.
+
+`programs.json` records, for each program, the kind that was resolved and
+the store path korrid gives the runner:
+
+```json
+{
+  "lasrecomp": { "nix": "/nix/store/…-lasrecomp/bin/lasrecomp" },
+  "mgba": { "appimage": { "url": "https://github.com/…/mGBA-0.10.5-appimage-x64.appimage",
+                          "sha256": "sha256:fdf0…", "path": "/nix/store/…-mgba-appimage" } }
+}
+```
+
+`url` and `sha256` pin the release file the device holds; it is in the Nix
+store as a fixed-output path. korrid puts each `path` in the `files` map that
+`plugin.nix` file keys fill for an installed plugin, so `program`, `core` and
+the launch input do not change, and a plugin's `launch.prepare` does not know
+the kind. `appimage-run` runs inside Korri's bubblewrap launch, in its own
+nested bubblewrap with an FHS root. It extracts the file once per release to
+`$XDG_CACHE_HOME/appimage-run/<sha256>`, or `~/.cache` without it. Nothing
+compiles on the device.
+
+To put the previous resolution back by hand, as root on the device:
+
+```sh
+cd /run/korrid-dev/plugins/<name>
+cp programs.previous.json programs.json   # roots.previous/ still holds its paths
+```
+
+then `korri library folders rescan`. The next `korri-plugin-dev` run follows
+the latest release again.
+
+`KORRI_PLUGIN_DEV_RELEASE_TAG=<tag>` resolves that release in place of the
+latest one. It is a test hook, to measure an update; a plugin never names a
+version. `GITHUB_TOKEN`, when set, authenticates the release lookups (GitHub
+allows 60 unauthenticated lookups per hour).
 
 Rules in korrid:
 
@@ -126,8 +182,10 @@ Rules in korrid:
 - Only `@dev` plugins may export `programs`. The plugin host refuses the
   export (`Declaration` denies unknown fields), so an installed plugin cannot
   have it.
-- `programs.json` must name exactly the declared programs, each a plain path
-  under `/nix/store`.
+- `programs.json` must name exactly the declared programs, each with one
+  resolved kind whose `path` is a plain path under `/nix/store`. An
+  `appimage` entry must have an `https` `url` and a
+  `sha256:<64 lowercase hex>` `sha256`.
 - Every folder and file must belong to root and must not be writable by group
   or others. Symlinks are refused.
 - korrid reads the folder each time it builds its plugin registry, so an
@@ -149,9 +207,39 @@ Two effects of a dev plugin stay after a reboot or `--revert`:
 - A session through a `@dev` runner records a save snapshot with that
   runner id, like any session.
 
+Observed on aka on 2026-12-08 after `--revert`, with `@dev:mgba` (below):
+the declared game also stays in `catalog/library.yaml`, so `korri library
+games list` shows `anguna` with "has no installed Linux runner". The
+artifact's cache folder (`cache/mgba/anguna/`) and the person's
+`<account root>/mgba/` (mGBA's configuration and the AppImages that
+`appimage-run` extracted, 128 MB for three releases) stay too.
+
 Measured on 2026-12-08 on aka, which was builder and device (Metroid Dread,
 three runs each): a `plugin.ts` edit was live 4.4 to 6.6 s after the edit,
 and a change to the launcher program 6.0 to 7.1 s after the edit (3.8 to
 4.9 s of it the Nix build). Nothing was copied, because aka built the paths
 itself. A device that is not the builder adds the `nix copy` of the changed
 paths.
+
+Measured on 2026-12-08 on aka, builder and device, with an `appimage`
+program (`github:mgba-emu/mgba`, playing the homebrew game Anguna as the
+public `retrobrews` plugin pins it). Every run reads the latest release
+again, which takes 3.1 to 4.5 s when it has not changed (the GitHub lookup,
+`prefetch-file` of a file already in the store, and a Nix build that is a
+no-op).
+
+| Change | `korri-plugin-dev` | Edit to live |
+|---|---|---|
+| `plugin.ts` edit (4 runs) | 5.2 to 7.1 s | 5.4 to 7.8 s |
+| New release, file never downloaded (0.10.4, 0.10.3) | 7.3, 8.4 s | 7.5, 8.7 s |
+| New release, file already in the stores (5 runs) | 5.0 to 7.6 s | 5.2 to 7.7 s |
+
+`KORRI_PLUGIN_DEV_RELEASE_TAG` stood in for a new release. Nothing was
+copied, because aka built the paths itself. A device that is not the
+builder adds the `nix copy` of the missing paths: the release file (25 MB
+for mGBA) and the script, and the first time also those of `appimage-run`'s
+closure (473 store paths in all, with the script and the file). The first
+launch after a release change extracted the file in 70 ms; mGBA ran about
+0.5 s after systemd started the game unit. Each launch ran 30 s, wrote
+`anguna.sav` under the save root, and ended cleanly with `korri end`.
+

@@ -8,8 +8,14 @@
 //!
 //! ```text
 //! /run/korrid-dev/plugins/<name>/plugin/         the plugin folder: plugin.ts + imports
-//! /run/korrid-dev/plugins/<name>/programs.json   {"<program>": "/nix/store/…"}
+//! /run/korrid-dev/plugins/<name>/programs.json   {"<program>": {"<kind>": …}}
 //! ```
+//!
+//! `programs.json` names, for each program, the one kind that
+//! `korri-plugin-dev` resolved for this device and the store path it gave:
+//! `{"nix": "/nix/store/…"}` or
+//! `{"appimage": {"url", "sha256", "path": "/nix/store/…"}}`, where `url`
+//! and `sha256` pin the release file the device holds.
 //!
 //! `/run/korrid-dev` is where `korrid-dev-device` puts a development korrid:
 //! a reboot or `korrid-dev-device --revert` removes both together. Each
@@ -36,12 +42,48 @@ const MAX_PLUGINS: usize = 32;
 const SOURCE_SUFFIXES: [&str; 5] = [".ts", ".js", ".mjs", ".cjs", ".json"];
 const SOURCE_ENTRIES: usize = 512;
 
-/// PLACEHOLDER shape, not approved by the owner (sketch open decision 2):
-/// `programs.<name>.nix = { flake, run? }`. Only the dev route accepts it.
+/// PLACEHOLDER shape, not approved by the owner (sketch open decisions 2
+/// and 3): `programs.<name>` lists one or more kinds,
+/// `nix = { flake, run? }` and `appimage = { release, asset? }`.
+/// `korri-plugin-dev` resolves the first kind, in declared order, that the
+/// device can run. Only the dev route accepts it.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProgramDeclaration {
-    pub nix: NixProgram,
+    #[serde(default)]
+    pub nix: Option<NixProgram>,
+    #[serde(default)]
+    pub appimage: Option<AppImageProgram>,
+}
+
+impl ProgramDeclaration {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.nix.is_none() && self.appimage.is_none() {
+            return Err("a program needs at least one kind");
+        }
+        if let Some(appimage) = &self.appimage {
+            let repository = appimage
+                .release
+                .strip_prefix("github:")
+                .and_then(|path| path.split_once('/'))
+                .filter(|(owner, repository)| {
+                    [owner, repository].iter().all(|part| {
+                        !part.is_empty()
+                            && !part.starts_with('.')
+                            && part
+                                .bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+                    })
+                });
+            if repository.is_none() {
+                return Err("appimage release must be github:<owner>/<repository>");
+            }
+            if appimage.asset.as_deref() == Some("") {
+                return Err("appimage asset must not be empty");
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -50,6 +92,53 @@ pub struct NixProgram {
     pub flake: String,
     #[serde(default)]
     pub run: Option<String>,
+}
+
+/// The latest release of a GitHub repository, never a version. `asset` is a
+/// shell glob over the release's file names; without it, every `.AppImage`
+/// file. `korri-plugin-dev` picks the one for the device's architecture.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AppImageProgram {
+    pub release: String,
+    #[serde(default)]
+    pub asset: Option<String>,
+}
+
+/// One entry of `programs.json`: the kind resolved for this device.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ResolvedProgram {
+    Nix(PathBuf),
+    Appimage(ResolvedAppImage),
+}
+
+/// The release file the device holds (`url`, `sha256` as in an artifact
+/// file) and the program that runs it in an FHS environment.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ResolvedAppImage {
+    url: String,
+    sha256: String,
+    path: PathBuf,
+}
+
+impl ResolvedProgram {
+    fn path(&self) -> Result<&Path, &'static str> {
+        match self {
+            Self::Nix(path) => Ok(path),
+            Self::Appimage(appimage) => {
+                if !appimage.url.starts_with("https://") {
+                    return Err("appimage url must be https");
+                }
+                let hex = appimage.sha256.strip_prefix("sha256:").unwrap_or_default();
+                if hex.len() != 64 || !hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+                    return Err("appimage sha256 must be sha256:<64 lowercase hex>");
+                }
+                Ok(&appimage.path)
+            }
+        }
+    }
 }
 
 /// The dev plugins on this device. A missing directory is none; a broken
@@ -187,8 +276,8 @@ fn sources(source: &Path, owner: u32) -> Result<Vec<String>, String> {
     Ok(selected)
 }
 
-/// The resolved file: each program name to an absolute path in the Nix
-/// store, written by the dev command after `nix copy`.
+/// The resolved file: each program name to its resolved kind, whose path is
+/// in the Nix store, written by the dev command after `nix copy`.
 fn programs(path: &Path, owner: u32) -> Result<BTreeMap<String, PathBuf>, String> {
     let metadata = fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
     if !metadata.is_file() || metadata.uid() != owner || metadata.mode() & 0o022 != 0 {
@@ -200,10 +289,14 @@ fn programs(path: &Path, owner: u32) -> Result<BTreeMap<String, PathBuf>, String
     if metadata.len() > PROGRAMS_BYTES {
         return Err(format!("{} exceeds {PROGRAMS_BYTES} bytes", path.display()));
     }
-    let programs: BTreeMap<String, PathBuf> =
+    let resolved: BTreeMap<String, ResolvedProgram> =
         serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?)
             .map_err(|e| format!("{}: {e}", path.display()))?;
-    for (name, program) in &programs {
+    let mut programs = BTreeMap::new();
+    for (name, program) in &resolved {
+        let program = program
+            .path()
+            .map_err(|reason| format!("program {name}: {reason}"))?;
         let store = program
             .strip_prefix("/nix/store")
             .map_err(|_| format!("program {name} must be in /nix/store"))?;
@@ -214,6 +307,7 @@ fn programs(path: &Path, owner: u32) -> Result<BTreeMap<String, PathBuf>, String
         {
             return Err(format!("program {name} must be a plain /nix/store path"));
         }
+        programs.insert(name.clone(), program.to_path_buf());
     }
     Ok(programs)
 }
@@ -262,7 +356,7 @@ mod tests {
             root.path(),
             "game",
             SOURCE,
-            r#"{"play":"/nix/store/abc-play/bin/play"}"#,
+            r#"{"play":{"nix":"/nix/store/abc-play/bin/play"}}"#,
         );
         let packages = packages_in(root.path(), owner);
         assert_eq!(packages.len(), 1);
@@ -290,7 +384,7 @@ mod tests {
             root.path(),
             "game",
             SOURCE,
-            r#"{"play":"/nix/store/abc-play/bin/play"}"#,
+            r#"{"play":{"nix":"/nix/store/abc-play/bin/play"}}"#,
         );
         let package = root.path().join("game").join(SOURCE_FOLDER);
         let (sources, programs) = launch_package_in(root.path(), &package, owner)
@@ -323,11 +417,11 @@ mod tests {
             root.path(),
             "good",
             &SOURCE.replace("'game'", "'good'"),
-            r#"{"play":"/nix/store/abc-play"}"#,
+            r#"{"play":{"nix":"/nix/store/abc-play"}}"#,
         );
         for (name, programs) in [
-            ("outside", r#"{"play":"/tmp/play"}"#),
-            ("escape", r#"{"play":"/nix/store/../etc/passwd"}"#),
+            ("outside", r#"{"play":{"nix":"/tmp/play"}}"#),
+            ("escape", r#"{"play":{"nix":"/nix/store/../etc/passwd"}}"#),
             ("garbage", "not json"),
         ] {
             write_plugin(root.path(), name, SOURCE, programs);
@@ -355,7 +449,20 @@ mod tests {
         let error = crate::plugin::decode_plugin_declaration("@korri", json).unwrap_err();
         assert!(error.to_string().contains("dev plugins"), "{error}");
         for shape in [
+            r#"{"name":"game","programs":{"play":{"appimage":{"release":"github:mgba-emu/mgba"}}}}"#,
+            r#"{"name":"game","programs":{"play":{"appimage":{"release":"github:o/r","asset":"*-x64.appimage"},"nix":{"flake":"x"}}}}"#,
+        ] {
+            crate::plugin::decode_plugin_declaration(NAMESPACE, shape).expect(shape);
+        }
+        for shape in [
+            r#"{"name":"game","programs":{"play":{}}}"#,
             r#"{"name":"game","programs":{"play":{"appimage":{}}}}"#,
+            r#"{"name":"game","programs":{"play":{"appimage":{"release":"mgba-emu/mgba"}}}}"#,
+            r#"{"name":"game","programs":{"play":{"appimage":{"release":"github:o/r/x"}}}}"#,
+            r#"{"name":"game","programs":{"play":{"appimage":{"release":"github:../r"}}}}"#,
+            r#"{"name":"game","programs":{"play":{"appimage":{"release":"github:o/r","asset":""}}}}"#,
+            r#"{"name":"game","programs":{"play":{"appimage":{"release":"github:o/r","tag":"1.0"}}}}"#,
+            r#"{"name":"game","programs":{"play":{"flatpak":{"app":"x"}}}}"#,
             r#"{"name":"game","programs":{"play":{"nix":{"flake":"x","pin":"y"}}}}"#,
             r#"{"name":"game","programs":{"Play":{"nix":{"flake":"x"}}}}"#,
         ] {
@@ -373,9 +480,68 @@ mod tests {
             root.path(),
             "game",
             SOURCE,
-            r#"{"play":"/nix/store/a","extra":"/nix/store/b"}"#,
+            r#"{"play":{"nix":"/nix/store/a"},"extra":{"nix":"/nix/store/b"}}"#,
         );
         let packages = packages_in(root.path(), owner);
         assert!(crate::plugin::PluginRegistry::from_installed(packages).is_err());
+    }
+
+    const APPIMAGE_SOURCE: &str = "export const name = 'game'\n\
+        export const programs = { play: { appimage: { release: 'github:mgba-emu/mgba' } } }\n\
+        export const runners = { play: { program: 'play' } }\n\
+        export const handlers = { 'launch.prepare': (input) => ({ command: input.program, args: [] }),\n\
+          'settings.render': () => ({ files: [] }) }";
+    const SHA: &str = "sha256:fdf0a5c1588e1606c38315735cf48a9f9dca3573f32a3947ebc956f8297e85cd";
+
+    #[test]
+    fn a_resolved_appimage_gives_its_runner_the_program_that_runs_it() {
+        let (root, owner) = tree();
+        let resolved = format!(
+            r#"{{"play":{{"appimage":{{"url":"https://github.com/x.appimage","sha256":"{SHA}","path":"/nix/store/abc-play-appimage"}}}}}}"#
+        );
+        write_plugin(root.path(), "game", APPIMAGE_SOURCE, &resolved);
+        let packages = packages_in(root.path(), owner);
+        assert_eq!(packages.len(), 1);
+        let registry =
+            crate::plugin::PluginRegistry::from_installed(packages).expect("dev plugin loads");
+        assert_eq!(
+            registry.installed_file("@dev:game/play", "play").unwrap(),
+            PathBuf::from("/nix/store/abc-play-appimage")
+        );
+    }
+
+    #[test]
+    fn a_resolved_appimage_needs_its_pin_and_a_store_path() {
+        let (root, owner) = tree();
+        let entry = |url: &str, sha: &str, path: &str| {
+            format!(
+                r#"{{"play":{{"appimage":{{"url":"{url}","sha256":"{sha}","path":"{path}"}}}}}}"#
+            )
+        };
+        let upper = SHA.to_uppercase().replace("SHA256:", "sha256:");
+        for (name, resolved) in [
+            ("http", entry("http://github.com/x", SHA, "/nix/store/abc")),
+            (
+                "short",
+                entry("https://github.com/x", "sha256:abc", "/nix/store/abc"),
+            ),
+            (
+                "upper",
+                entry("https://github.com/x", &upper, "/nix/store/abc"),
+            ),
+            ("outside", entry("https://github.com/x", SHA, "/tmp/play")),
+            (
+                "unpinned",
+                r#"{"play":{"appimage":{"path":"/nix/store/abc"}}}"#.into(),
+            ),
+            (
+                "two",
+                r#"{"play":{"nix":"/nix/store/a","appimage":"/nix/store/b"}}"#.into(),
+            ),
+            ("bare", r#"{"play":"/nix/store/abc"}"#.into()),
+        ] {
+            write_plugin(root.path(), name, APPIMAGE_SOURCE, &resolved);
+        }
+        assert!(packages_in(root.path(), owner).is_empty());
     }
 }

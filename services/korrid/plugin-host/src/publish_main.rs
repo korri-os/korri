@@ -74,6 +74,9 @@ fn run(args: Vec<String>) -> Result<(), String> {
             // DEV-ONLY (korrid dev_plugins, `nix run .#korri-plugin-dev`): the
             // raw `name` and placeholder `programs` exports, which installed
             // plugin admission refuses. korrid checks their shape on the device.
+            // `kinds` lists each program's kinds in declared order: a device
+            // uses the first one it can run, and this crate's serde_json sorts
+            // the keys of `programs`.
             let sources = sources.iter().map(|name| name.to_string()).collect::<Vec<_>>();
             let snapshot = korri_plugin_host::script::source::SourceSnapshot::package_plugin(
                 Path::new(source_root),
@@ -87,9 +90,13 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 .get_mut("programs")
                 .map(serde_json::Value::take)
                 .unwrap_or_else(|| serde_json::json!({}));
+            let kinds: serde_json::Value = serde_json::from_str(
+                &korri_plugin_host::script::eval_dev_program_kinds(&snapshot)?,
+            )
+            .map_err(|e| e.to_string())?;
             println!(
                 "{}",
-                serde_json::json!({ "name": declaration["name"], "programs": programs })
+                serde_json::json!({ "name": declaration["name"], "programs": programs, "kinds": kinds })
             );
             Ok(())
         }

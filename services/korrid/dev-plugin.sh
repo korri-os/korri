@@ -9,16 +9,23 @@
 #
 # Steps, each timed:
 # 1. Evaluate plugin.ts with korrid's evaluator: its `name` and its
-#    placeholder `programs` export (`programs.<p>.nix = { flake, run? }`).
-# 2. Build each flake output for the device's system (`<uname -m>-linux` on
-#    the device unless --system names one). Zao's nix.conf sends the
-#    build to aka, fuji or yari (max-jobs = 0); nothing compiles on the device.
+#    placeholder `programs` export (`programs.<p>.nix = { flake, run? }`,
+#    `programs.<p>.appimage = { release: "github:<owner>/<repo>", asset? }`).
+# 2. Resolve each program to the first kind, in declared order, that the
+#    device can run, for the device's system (`<uname -m>-linux` on the device
+#    unless --system names one). nix: build the flake output. appimage: read
+#    the repository's latest GitHub release, pick its file for the device's
+#    architecture, download and hash it here, and build the script that runs
+#    it with nixpkgs' appimage-run. Zao's nix.conf sends builds to aka, fuji
+#    or yari (max-jobs = 0); nothing compiles on the device.
 # 3. Sign, with the key thor-dev-switch uses (KORRI_CACHE_SECRET_KEY, default
 #    ~/.config/korri/cache-key.secret), only closure paths that the device
 #    lacks and that have no signature of that key.
 # 4. nix copy only the paths the device lacks.
 # 5. On the device, root each program under /run/korrid-dev/plugins/<name>/roots,
 #    write programs.json and rsync the plugin's source files to .../plugin.
+#    A changed resolution keeps the previous one in programs.previous.json
+#    and roots.previous.
 # 6. `korri library folders rescan` on the device, then print any dev-plugin
 #    error korrid logged.
 set -euo pipefail
@@ -126,25 +133,45 @@ mapfile -t sources < <(cd "$folder" && find . -type f \
 declaration=$(korri-publish dev-programs "$folder" "${sources[@]}")
 name=$(jq -r '.name | strings' <<<"$declaration")
 [[ "$name" =~ ^[a-z0-9][a-z0-9._-]{0,63}$ ]] || fail "plugin name must be a lowercase id, got '$name'"
-# PLACEHOLDER shape (not approved): programs.<p>.nix = { flake, run? }.
+# PLACEHOLDER shape (not approved): programs.<p> = { nix?: { flake, run? },
+# appimage?: { release: "github:<owner>/<repo>", asset? } }, at least one kind.
 bad=$(jq -r '.programs | to_entries[]
-  | select((.value | type) != "object" or (.value | keys) != ["nix"]
-      or (.value.nix | type) != "object"
-      or ((.value.nix | keys) - ["flake", "run"] | length) > 0
-      or (.value.nix.flake | type) != "string"
-      or (.value.nix.run != null and ((.value.nix.run | type) != "string"
-        or (.value.nix.run | startswith("/"))
-        or (.value.nix.run | split("/") | any(. == "" or . == "." or . == "..")))))
+  | select((.value | type) != "object" or (.value | length) == 0
+      or ((.value | keys) - ["nix", "appimage"] | length) > 0
+      or ((.value | has("nix")) and ((.value.nix | type) != "object"
+        or ((.value.nix | keys) - ["flake", "run"] | length) > 0
+        or (.value.nix.flake | type) != "string"
+        or (.value.nix.run != null and ((.value.nix.run | type) != "string"
+          or (.value.nix.run | startswith("/"))
+          or (.value.nix.run | split("/") | any(. == "" or . == "." or . == ".."))))))
+      or ((.value | has("appimage")) and ((.value.appimage | type) != "object"
+        or ((.value.appimage | keys) - ["release", "asset"] | length) > 0
+        or (.value.appimage.release | type) != "string"
+        or (.value.appimage.release | test("^github:[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_-][A-Za-z0-9_.-]*$") | not)
+        or (.value.appimage.asset != null and ((.value.appimage.asset | type) != "string"
+          or .value.appimage.asset == "")))))
   | .key' <<<"$declaration")
-[[ -z "$bad" ]] || fail "programs must be { nix: { flake, run? } } with a relative run: $bad"
+[[ -z "$bad" ]] || fail "programs must be { nix?: { flake, run? }, appimage?: { release: \"github:<owner>/<repo>\", asset? } }: $bad"
 mapfile -t program_names < <(jq -r '.programs | keys[]' <<<"$declaration")
 echo "    @dev:$name, ${#sources[@]} source files, programs: ${program_names[*]:-none}"
 
-step "build programs for $system"
+# A device runs a program's first kind, in declared order, that it can run.
+# nix: the device has Nix. appimage: the device has Nix (appimage-run is its
+# FHS environment) and the latest release has a file for its architecture.
+device_has_nix=no
+if on_device command -v nix-store >/dev/null; then device_has_nix=yes; fi
+case "$arch" in
+  x86_64) arch_words='x86_64|x86-64|amd64|x64'; other_words='aarch64|arm64|armhf|armv7l|i386|i686' ;;
+  aarch64) arch_words='aarch64|arm64'; other_words='x86_64|x86-64|amd64|x64|armhf|armv7l|i386|i686' ;;
+esac
+appimage_nix="$(dirname "$(realpath "${BASH_SOURCE[0]}")")/dev-appimage.nix"
 outputs=()
 roots=()
 resolved='{}'
-for program in "${program_names[@]}"; do
+
+# Sets out, path and entry for a nix kind.
+resolve_nix() {
+  local program="$1" flake run
   flake=$(jq -r --arg p "$program" '.programs[$p].nix.flake' <<<"$declaration")
   run=$(jq -r --arg p "$program" '.programs[$p].nix.run // ""' <<<"$declaration")
   # A relative flake reference is relative to the plugin folder.
@@ -152,10 +179,94 @@ for program in "${program_names[@]}"; do
   [[ "$out" == /nix/store/* ]] || fail "program $program: unexpected build result: $out"
   path="$out${run:+/$run}"
   [[ -e "$path" ]] || fail "program $program: $path does not exist"
-  echo "    $program: $path"
+  entry=$(jq -cn --arg v "$path" '{nix: $v}')
+  echo "    $program: nix $path"
+}
+
+# Sets out, path and entry for an appimage kind, or returns 1 when the latest
+# release has no file for this architecture.
+resolve_appimage() {
+  local program="$1" release repository pattern api release_json tag file url
+  release=$(jq -r --arg p "$program" '.programs[$p].appimage.release' <<<"$declaration")
+  repository="${release#github:}"
+  pattern=$(jq -r --arg p "$program" '.programs[$p].appimage.asset // "*.[Aa][Pp][Pp][Ii][Mm][Aa][Gg][Ee]"' <<<"$declaration")
+  # DEV-ONLY test hook: resolve one tag instead of the latest release, to
+  # measure an update. A plugin never names a version.
+  if [[ -n "${KORRI_PLUGIN_DEV_RELEASE_TAG:-}" ]]; then
+    api="https://api.github.com/repos/$repository/releases/tags/$KORRI_PLUGIN_DEV_RELEASE_TAG"
+  else
+    api="https://api.github.com/repos/$repository/releases/latest"
+  fi
+  local auth=()
+  [[ -z "${GITHUB_TOKEN:-}" ]] || auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
+  release_json=$(curl -fsSL --max-time 30 --retry 3 -H 'Accept: application/vnd.github+json' \
+    "${auth[@]}" "$api") || fail "program $program: cannot read $api"
+  tag=$(jq -r '.tag_name' <<<"$release_json")
+  local names=() candidates=() own=() name
+  mapfile -t names < <(jq -r '.assets[].name' <<<"$release_json")
+  for name in "${names[@]}"; do
+    # shellcheck disable=SC2053 # the pattern is a glob on purpose
+    [[ "$name" == $pattern ]] || continue
+    [[ "${name,,}" =~ (^|[^a-z0-9])($other_words)([^a-z0-9]|$) ]] && continue
+    candidates+=("$name")
+    [[ "${name,,}" =~ (^|[^a-z0-9])($arch_words)([^a-z0-9]|$) ]] && own+=("$name")
+  done
+  ((${#candidates[@]} > 1)) && candidates=("${own[@]}")
+  if ((${#candidates[@]} == 0)); then
+    echo "    $program: appimage: $release $tag has no file for $arch matching '$pattern'"
+    return 1
+  fi
+  ((${#candidates[@]} == 1)) || fail "program $program: $release $tag has several files for $arch: ${candidates[*]}; set asset"
+  file="${candidates[0]}"
+  [[ "$file" =~ ^[A-Za-z0-9+_.-]+$ && "$file" != .* ]] || fail "program $program: unusable file name: $file"
+  url=$(jq -r --arg n "$file" '.assets[] | select(.name == $n) | .browser_download_url' <<<"$release_json")
+  [[ "$url" == https://* ]] || fail "program $program: $file has no https download: $url"
+  local prefetch sri stored hex machine
+  prefetch=$(timeout 900 nix store prefetch-file --json --hash-type sha256 --name "$file" "$url") ||
+    fail "program $program: download of $url failed"
+  sri=$(jq -r '.hash' <<<"$prefetch")
+  stored=$(jq -r '.storePath' <<<"$prefetch")
+  hex=$(sha256sum "$stored" | cut -d' ' -f1)
+  [[ "$hex" =~ ^[0-9a-f]{64}$ && "$sri" == sha256-* ]] || fail "program $program: cannot hash $stored"
+  # An AppImage is an ELF file: check it is one for this device.
+  machine=$(od -An -tx1 -j0 -N20 "$stored" | tr -d ' \n')
+  [[ "${machine:0:8}" == 7f454c46 ]] || fail "program $program: $file is not an ELF AppImage"
+  case "$arch:${machine:36:4}" in
+    x86_64:3e00 | aarch64:b700) ;;
+    *) fail "program $program: $file is not built for $arch (ELF machine ${machine:36:4})" ;;
+  esac
+  out=$(nix build --no-link --print-out-paths --system "$system" --file "$appimage_nix" \
+    --arg nixpkgs "${KORRI_DEV_NIXPKGS:?korri-plugin-dev needs KORRI_DEV_NIXPKGS}" --argstr system "$system" \
+    --argstr name "$program" --argstr url "$url" --argstr hash "$sri" --argstr file "$file" | head -n 1)
+  [[ "$out" == /nix/store/* ]] || fail "program $program: unexpected build result: $out"
+  path="$out"
+  entry=$(jq -cn --arg u "$url" --arg s "sha256:$hex" --arg v "$path" '{appimage: {url: $u, sha256: $s, path: $v}}')
+  echo "    $program: appimage $release $tag $file sha256:$hex"
+  echo "      $path"
+}
+
+step "resolve programs for $system"
+for program in "${program_names[@]}"; do
+  out='' path='' entry=''
+  # Declared order: `kinds`, since `programs` comes with sorted keys.
+  mapfile -t kinds < <(jq -r --arg p "$program" '.kinds[] | select(.[0] == $p) | .[1][]' <<<"$declaration")
+  for kind in "${kinds[@]}"; do
+    case "$kind" in
+      nix)
+        if [[ "$device_has_nix" == yes ]]; then resolve_nix "$program"; break; fi
+        echo "    $program: nix: the device has no Nix" ;;
+      appimage)
+        if [[ "$device_has_nix" != yes ]]; then
+          echo "    $program: appimage: the device has no Nix for appimage-run"
+        elif resolve_appimage "$program"; then
+          break
+        fi ;;
+    esac
+  done
+  [[ -n "$entry" ]] || fail "program $program: no kind this device can run (${kinds[*]})"
   outputs+=("$out")
   roots+=("$program=$out")
-  resolved=$(jq -c --arg p "$program" --arg v "$path" '. + {($p): $v}' <<<"$resolved")
+  resolved=$(jq -c --arg p "$program" --argjson v "$entry" '. + {($p): $v}' <<<"$resolved")
 done
 
 missing=()
@@ -191,6 +302,17 @@ dir="$1"
 resolved="$2"
 shift 2
 install -d -m 0755 /run/korrid-dev /run/korrid-dev/plugins "$dir" "$dir/plugin"
+# Keep the previous resolution and its roots when this one differs, so a
+# release that follows "latest" can be put back by hand (README).
+if [[ -f "$dir/programs.json" ]] && [[ "$(cat "$dir/programs.json")" != "$resolved" ]]; then
+  rm -rf "$dir/roots.previous"
+  install -d -m 0755 "$dir/roots.previous"
+  for link in "$dir"/roots/*; do
+    [[ -L "$link" ]] || continue
+    nix-store --realise --add-root "$dir/roots.previous/${link##*/}" "$(readlink "$link")" >/dev/null
+  done
+  cp -f "$dir/programs.json" "$dir/programs.previous.json"
+fi
 rm -rf "$dir/roots"
 install -d -m 0755 "$dir/roots"
 for root in "$@"; do

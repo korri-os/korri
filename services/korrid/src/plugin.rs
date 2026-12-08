@@ -1356,7 +1356,7 @@ fn normalize_plugin(
     if !is_provider_id(&id) {
         return Err(PluginError::InvalidPluginId(id));
     }
-    for name in declaration.programs.keys() {
+    for (name, program) in &declaration.programs {
         if declaration.namespace != crate::dev_plugins::NAMESPACE {
             return Err(invalid_contribution(
                 "program",
@@ -1371,6 +1371,9 @@ fn normalize_plugin(
                 "invalid program name",
             ));
         }
+        program
+            .validate()
+            .map_err(|reason| invalid_contribution("program", name, reason))?;
     }
 
     // Native services belong to the Linux host, not the data registry. Accept
