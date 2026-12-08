@@ -101,8 +101,8 @@ printf '%s\n' "$dropin_text" | sed 's/^/    /'
 # Every store path the new unit names must already be on the device.
 mapfile -t paths < <(grep -o '/nix/store/[a-z0-9]\{32\}-[^/" ]*' <<<"$dropin_text" | sort -u)
 # shellcheck disable=SC2016 # expands on the device
-if ((${#paths[@]})) && missing=$(on_device bash -s -- "${paths[@]}" <<<'for p; do [[ -e $p ]] || echo "$p"; done') && [[ -n "$missing" ]]; then
-  fail "the new unit needs store paths the device lacks (use thor-dev-switch): $missing"
+if ((${#paths[@]})) && absent=$(on_device bash -s -- "${paths[@]}" <<<'for p; do [[ -e $p ]] || echo "$p"; done') && [[ -n "$absent" ]]; then
+  fail "the new unit needs store paths the device lacks (use thor-dev-switch): $absent"
 fi
 printf '%s\n' "$dropin_text" | on_device "install -d -m 0755 $dropin_dir && cat > $dropin.new && mv -f $dropin.new $dropin"
 
