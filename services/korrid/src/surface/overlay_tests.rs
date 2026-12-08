@@ -440,7 +440,7 @@ async fn a_different_live_launch_still_reports_session_changed() {
     assert_eq!(script.lock().unwrap().calls.len(), 1);
 }
 
-/// ADR 0109: the overlay carries the session's game as the catalog's card,
+/// ADR 0110: the overlay carries the session's game as the catalog's card,
 /// whether its window lies over the game, and the paused frame's still.
 #[tokio::test]
 async fn the_overlay_carries_its_game_its_place_and_the_paused_frame() {
@@ -513,7 +513,7 @@ async fn the_overlay_carries_its_game_its_place_and_the_paused_frame() {
 
 use korri_surface_treaty::SurfacePresentation;
 
-/// ADR 0108, ADR 0109: the overlay's placement answers whether it left the
+/// ADR 0109, ADR 0110: the overlay's placement answers whether it left the
 /// overlay's window over the game, and the overlay carries that answer.
 #[tokio::test]
 async fn the_overlay_placement_says_whether_it_lies_over_the_game() {

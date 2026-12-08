@@ -167,7 +167,7 @@ report "korri-product-module-devices" (
     (expectEqual "thor: DRM device" thorCompositor.drmDevice "/dev/dri/card0")
     (expectEqual "thor: render device" thorCompositor.renderDevice "/dev/dri/renderD128")
     (expectEqual "thor: main display" thorCompositor.mainDisplay "DSI-2")
-    # ADR 0108: the Thor declares its bottom panel its companion display; the
+    # ADR 0109: the Thor declares its bottom panel its companion display; the
     # Tab S6 declares none.
     (expectEqual "thor: companion display" thorCompositor.companionDisplay "DSI-1")
     (expectEqual "thor: korrid reads the companion display"

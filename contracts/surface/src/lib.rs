@@ -1867,7 +1867,7 @@ pub struct SurfaceModel {
     /// nothing installs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installs: Option<Vec<SurfaceInstall>>,
-    /// What this device's pad prints on each semantic button (ADR 0107).
+    /// What this device's pad prints on each semantic button (ADR 0108).
     /// Absent when Korri knows no label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub button_labels: Option<SurfaceButtonLabels>,

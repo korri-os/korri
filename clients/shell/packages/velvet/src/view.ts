@@ -423,7 +423,7 @@ function whole(state: State, model: Model, size: Size, part: Part) {
     layer,
     elsewhere: part.elsewhere === true,
     // Button hints (src/hints.ts) follow the focus: the window that holds it. Each shows the
-    // label the pad prints there (ADR 0107), else the button's role glyph.
+    // label the pad prints there (ADR 0108), else the button's role glyph.
     hintsShown: part.elsewhere !== true && part.unfocused !== true && size.noHints !== true,
     hints: hintRow.hints,
     hintsLeastW: hintRow.leastW,

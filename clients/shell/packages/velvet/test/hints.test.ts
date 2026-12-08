@@ -1,6 +1,6 @@
 /**
  * The button hints show the label the pad prints at each button's position
- * (`SurfaceModel.buttonLabels`, ADR 0107), else the button's role glyph,
+ * (`SurfaceModel.buttonLabels`, ADR 0108), else the button's role glyph,
  * never a guessed letter.
  */
 import { describe, expect, test } from "bun:test"

@@ -42,7 +42,7 @@ pub struct Placement {
     failed: Option<(PlacementKey, u32, Instant)>,
     retry_scheduled: bool,
     attempts: u64,
-    /// ADR 0109: whether the last overlay placement left the overlay's
+    /// ADR 0110: whether the last overlay placement left the overlay's
     /// window over the game. None until a placement says; a new window
     /// (`redeclare`) does not forget it.
     over_game: Option<bool>,
@@ -50,7 +50,7 @@ pub struct Placement {
 
 impl Placement {
     /// The overlay's window lies over the game: today's rule on every
-    /// device, until an overlay placement says otherwise (ADR 0108).
+    /// device, until an overlay placement says otherwise (ADR 0109).
     pub fn overlay_over_game(&self) -> bool {
         self.over_game.unwrap_or(true)
     }

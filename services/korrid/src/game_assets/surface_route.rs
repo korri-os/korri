@@ -11,7 +11,7 @@ use axum::http::{header, HeaderMap};
 /// names the image; the capability travels in the `Authorization` header.
 /// An image this device does not hold is a peer's (ADR 0094,
 /// `peer_game_asset`). The paused frame of a live overlay is answered from
-/// memory (ADR 0109, `paused_frame`).
+/// memory (ADR 0110, `paused_frame`).
 pub(super) async fn game_asset_object(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -26,7 +26,7 @@ pub(super) async fn game_asset_object(
     let RpcRequest::GameAssetObject(request) = request else {
         return Err(StatusCode::BAD_REQUEST);
     };
-    // ADR 0109: the paused frame of a live overlay, kept in memory only.
+    // ADR 0110: the paused frame of a live overlay, kept in memory only.
     if let Some(bytes) = paused_frame::frames().object(&request.asset_id) {
         return Ok((
             [

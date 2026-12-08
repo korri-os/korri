@@ -25,12 +25,12 @@
     type = lib.types.strMatching "^[A-Za-z0-9._-]+$";
     default = "HEADLESS-1";
   };
-  # ADR 0108: named like mainDisplay. The owner's rule (2026-12-07): a
+  # ADR 0109: named like mainDisplay. The owner's rule (2026-12-07): a
   # device with a companion screen shows overlay-type panes there.
   companionDisplay = lib.mkOption {
     type = lib.types.nullOr (lib.types.strMatching "^[A-Za-z0-9._-]+$");
     default = null;
-    description = "Hardware fact: the display that is this device's companion screen, where korrid places overlay-type panes such as the gameplay overlay (ADR 0108). One of `displays`, never the main display. Null: the device has no companion screen.";
+    description = "Hardware fact: the display that is this device's companion screen, where korrid places overlay-type panes such as the gameplay overlay (ADR 0109). One of `displays`, never the main display. Null: the device has no companion screen.";
   };
   displays = lib.mkOption {
     default = [

@@ -981,7 +981,7 @@ impl Root {
                 }
                 let mut changed = displays.windows != windows;
                 displays.windows = windows;
-                // ADR 0108, ADR 0109: an overlay placement says if it lies over the game.
+                // ADR 0109, ADR 0110: an overlay placement says if it lies over the game.
                 if key.1 {
                     changed |= displays.placement.set_overlay_over_game(over_game);
                 }

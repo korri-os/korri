@@ -45,7 +45,7 @@ export type SurfaceAttempt = "Start" | "Resume" | "End" | "Cancel" | "LoadLibrar
 /**
  * A semantic button. The shell, not the surface, decides how each device
  * maps to these. A surface learns one display label for each of them
- * (`SurfaceButtonLabels`, ADR 0107) and nothing else about the device: never
+ * (`SurfaceButtonLabels`, ADR 0108) and nothing else about the device: never
  * a key code, a device name or an id.
  */
 export type SurfaceButton = "up" | "down" | "left" | "right" | "confirm" | "back" | "options" | "menu" | "system";
@@ -684,21 +684,21 @@ export interface SurfaceGameplayOverlayPresentation {
 	 * The game this session runs, as the catalog publishes it: the same
 	 * `SurfaceGame` as the session's Continue card, with the same `media`
 	 * and `coverArtUrl` (ADR 0091), so a surface draws its logo, hero and
-	 * poster by the catalog's rules (ADR 0109). Absent while Korri has not
+	 * poster by the catalog's rules (ADR 0110). Absent while Korri has not
 	 * loaded the catalog, and for a session the catalog does not list.
 	 */
 	game?: SurfaceGame;
 	/**
 	 * Whether the overlay's window lies over the game: true when Korri
 	 * placed it on the display that shows the game, false when it has a
-	 * display of its own, such as a companion display (ADR 0108, ADR 0109).
+	 * display of its own, such as a companion display (ADR 0109, ADR 0110).
 	 * The surface never learns which display it is, or how many there are.
 	 */
 	overGame: boolean;
 	/**
 	 * A still of the game's last frame before the overlay opened, for a
 	 * window that lies over the game and cannot show the game through it
-	 * (ADR 0109). Kind `picture`, measured, served as a game image is: hand
+	 * (ADR 0110). Kind `picture`, measured, served as a game image is: hand
 	 * `url` back unchanged as an image. Absent when Korri has none: the
 	 * surface must have a fallback. Korri keeps it only in memory.
 	 */
@@ -985,7 +985,7 @@ export interface SurfaceModel {
 	 */
 	installs?: SurfaceInstall[];
 	/**
-	 * What this device's pad prints on each semantic button (ADR 0107).
+	 * What this device's pad prints on each semantic button (ADR 0108).
 	 * Absent when Korri knows no label.
 	 */
 	buttonLabels?: SurfaceButtonLabels;

@@ -2,7 +2,7 @@
  * While a sheet holds the focus (a game's More, Sort and filter, an install
  * entry, the house menu), the button hints describe the sheet: confirm
  * chooses the focused row and back closes the sheet. They keep the labels
- * the pad prints (ADR 0107), else the role glyphs, and they stand at the
+ * the pad prints (ADR 0108), else the role glyphs, and they stand at the
  * sheet's foot, inside its width, never over its rows
  * (ui/organisms/VelvetSheet.slint; the pixels are proven in
  * clients/shell/tests/velvet_package.rs, the sheet's hints test).

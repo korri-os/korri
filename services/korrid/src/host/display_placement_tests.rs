@@ -44,7 +44,7 @@ fn stacked_panes_fill_matching_displays_and_the_overlay_covers_the_companion() {
     assert!(p.global);
     assert_eq!((p.width, p.height), (640, 960));
     assert_eq!(p.outputs, vec!["DSI-2", "DSI-1"]);
-    // ADR 0108: the lower pane is on the companion display; the overlay
+    // ADR 0109: the lower pane is on the companion display; the overlay
     // covers it there and does not move to the main display.
     assert_eq!(overlay_display(&ds).unwrap().name, "DSI-1");
     assert_eq!(surface_rectangles(&ds, Some(&p))[0].id, "DSI-1");
@@ -73,7 +73,7 @@ fn the_overlay_lies_over_the_game_only_without_a_companion() {
     let mut without = displays();
     without[1].companion = false;
     let game = choose(None, &runner(), &with).unwrap();
-    // ADR 0108: a declared companion takes the overlay off the game.
+    // ADR 0109: a declared companion takes the overlay off the game.
     assert!(!over_game(true, &surface_rectangles(&with, Some(&game))));
     assert!(over_game(true, &surface_rectangles(&without, Some(&game))));
     assert!(over_game(
@@ -919,7 +919,7 @@ fn real_swaymsg_path_places_game_and_overlay_and_restores_game_power() {
     .unwrap();
     let commands = std::fs::read_to_string(dir.path().join("commands")).unwrap();
     assert!(commands.contains("[con_id=20] resize set width 640 px height 960 px"));
-    // ADR 0108: the overlay fills the companion display over the game's
+    // ADR 0109: the overlay fills the companion display over the game's
     // lower pane, and the game keeps its spanning size under it.
     assert!(commands.ends_with(
         "[con_id=10] resize set width 640 px height 480 px\n[con_id=10] move absolute position 0 px 480 px\n[con_id=10] focus\n"
