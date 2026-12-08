@@ -76,11 +76,11 @@ revert_korrid() { (cd "$tree" && KORRI_ROOT="$tree" task korrid-dev-device --rev
 # without a dev-plugin error.
 edit_plugin() {
   marker=$1
-  edit_line 'export const title = "PPSSPP"' plugins/ppsspp/plugin.ts "s/export const title = \"PPSSPP\"/export const title = \"PPSSPP $1\"/"
+  edit_line 'export const title = "Dev loop fixture"' nix/dev-loop/plugin/plugin.ts "s/export const title = \"Dev loop fixture\"/export const title = \"Dev loop fixture $1\"/"
 }
-loop_baseline_plugin() { nix run "$tree#korri-plugin-dev" -- "$tree/plugins/ppsspp" --host "$host" --port "$port"; }
+loop_baseline_plugin() { nix run "$tree#korri-plugin-dev" -- "$tree/nix/dev-loop/plugin" --host "$host" --port "$port"; }
 probe_plugin() {
-  wait_on_device 'grep -qF "$marker" /run/korrid-dev/plugins/ppsspp/plugin/plugin.ts &&
+  wait_on_device 'grep -qF "$marker" /run/korrid-dev/plugins/dev-loop/plugin/plugin.ts &&
     ! journalctl -u korrid --since "@$t0_wall" -o cat | grep -q "korrid dev plugins"' 30
 }
 revert_plugin() { revert_korrid; }
