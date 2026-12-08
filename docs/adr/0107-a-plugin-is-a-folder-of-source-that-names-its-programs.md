@@ -79,11 +79,23 @@ lanes). Writing or running a plugin required Nix.
 1. **Plugin identity without a publisher key.** The trace recommends keeping
    today's id strings (`@<namespace>:<name>`) for existing plugins. That
    avoids migrations M1–M5 and M7 and the save-record conflict. The namespace
-   then needs a source other than a signing key.
+   then needs a source other than a signing key. A second part (#678):
+   artifacts, modifiers, families and discovery still make the author type
+   the full `@<namespace>:` id, so 13 of 33 public dev folders load under
+   another namespace only after a rewrite. Finishing ADR 0045 (local keys,
+   korrid builds the id) would fix that, if the built ids equal today's
+   strings.
 2. **The shape of `programs`**, and how `program`, `core`, `unpack` and other
-   file keys name a path inside a program. Evidence:
-   `docs/briefs/2026-12-08-private-plugins-on-programs.md` (all 50 private
-   game plugins converted).
+   file keys name a path inside a program. Evidence: all 50 private game
+   plugins (`docs/briefs/2026-12-08-private-plugins-on-programs.md`: one
+   program each, always `bin/<key>`) and all 29 public folders
+   (`docs/briefs/2026-12-08-public-plugins-on-programs.md`: up to 6 paths
+   per program, 14 of them data files, so `run` stays explicit). Both briefs
+   also show a program must be allowed to exist on some systems only (25
+   private plugins have no aarch64 build), and that unit files name store
+   paths, so they belong inside a program.
+   The dev route already runs two kinds on aka: Nix (Metroid Dread) and
+   AppImage (mGBA), with a plugin edit live in 4–8 s.
 3. **The default kind for the owner's own builds** (AppImage or Flatpak).
 4. **Steam runner ids in old save records:** keep the `@<ns>:steam/engine`
    shape, or accept that Steam Cloud sides recorded before the cut lose
