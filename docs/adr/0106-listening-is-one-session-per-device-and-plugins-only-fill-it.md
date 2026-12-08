@@ -42,6 +42,20 @@ The session's rules (round 2):
 - Each device has one music level and one game level. Both stay set across
   games and restarts.
 
+The first sources (owner, 2026-12-08): ossicle for podcasts and pyxis for
+music, each as a plugin in the owner's personal plugins repository.
+
+- Pyxis provides its on-demand albums, artists and tracks (its ytmusic
+  source and its library). Pandora stations are not in the first cut: a
+  station never ends, and its tracks are one-play tokens that cannot be
+  library items. Stations are designed later.
+- korrid reports playback back to the source: resume positions and played
+  marks to ossicle, listening history to pyxis. The plugin returns the
+  report as data; korrid performs the call. Korri uses only a source's
+  catalog and streams, never its own queue or session.
+- Each source states a release's format in its contract, so ADR 0093's
+  rule holds. Today neither ossicle nor pyxis does; both will add it.
+
 Velvet's presentation, chosen in the same rounds:
 
 - On home, what plays is a chip in the top-right cluster, beside the clock.
