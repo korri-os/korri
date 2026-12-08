@@ -217,6 +217,7 @@ mod tests {
                 height: 1080,
                 touch: None,
                 transform: crate::host::display_placement::Transform::Normal,
+                scale: Default::default(),
                 unwatched: true,
                 mode: "1920x1080@60Hz".into(),
             }],

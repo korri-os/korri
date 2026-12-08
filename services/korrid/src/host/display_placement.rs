@@ -21,9 +21,54 @@ pub struct Display {
     /// Hardware path, not a compositor input identifier.
     pub touch: Option<String>,
     /// Sway's output transform. After `configured_displays`, `width` and
-    /// `height` are the logical (post-transform) size every placement uses;
-    /// `mode` stays the panel's native mode.
+    /// `height` are the logical (post-transform, post-scale) size every
+    /// placement uses; `mode` stays the panel's native mode.
     pub transform: Transform,
+    /// Sway's output scale. Absent means 1, the host option's default.
+    #[serde(default)]
+    pub scale: Scale,
+}
+
+/// Sway's output scale in its own steps of 1/120: Sway rounds a configured
+/// scale to one (sway/config/output.c), the wp_fractional_scale_v1 step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Scale(u32);
+
+impl Default for Scale {
+    fn default() -> Self {
+        Scale(120)
+    }
+}
+
+impl Scale {
+    /// What Sway stores: the configured float, rounded to 1/120, as a float.
+    fn value(self) -> f32 {
+        (f64::from(self.0) / 120.0) as f32
+    }
+
+    /// wlroots' `wlr_output_effective_resolution`: the turned size divided
+    /// by the scale in single precision, truncated.
+    fn logical(self, side: u32) -> u32 {
+        (side as f32 / self.value()) as u32
+    }
+}
+
+impl<'de> Deserialize<'de> for Scale {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        // Sway reads the configured value as a float (strtof).
+        let configured = f64::deserialize(deserializer)? as f32;
+        let steps = (f64::from(configured) * 120.0).round();
+        if !steps.is_finite() || steps < 1.0 || steps > f64::from(u16::MAX) {
+            return Err(serde::de::Error::custom("invalid display scale"));
+        }
+        Ok(Scale(steps as u32))
+    }
+}
+
+impl Serialize for Scale {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_f64(f64::from(self.0) / 120.0)
+    }
 }
 
 /// Sway's own transform vocabulary (`output <name> transform <t>`); flipped
@@ -46,14 +91,26 @@ impl Transform {
     }
 }
 
-/// The panel's native size, which its mode names. A quarter turn swaps the
-/// logical size back.
-fn native_size(display: &Display) -> (u32, u32) {
-    if display.transform.swaps_axes() {
-        (display.height, display.width)
+/// The panel's native size, which its mode names.
+fn native_size(display: &Display) -> Option<(u32, u32)> {
+    let (size, _) = display.mode.split_once('@')?;
+    let (width, height) = size.split_once('x')?;
+    let side = |s: &str| {
+        (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| s.parse::<u32>().ok())
+            .flatten()
+    };
+    Some((side(width)?, side(height)?))
+}
+
+/// The size Sway lays a display out in: its native size turned, then scaled.
+fn logical_size(display: &Display, (width, height): (u32, u32)) -> (u32, u32) {
+    let (width, height) = if display.transform.swaps_axes() {
+        (height, width)
     } else {
-        (display.width, display.height)
-    }
+        (width, height)
+    };
+    (display.scale.logical(width), display.scale.logical(height))
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -74,14 +131,15 @@ pub fn configured_displays() -> Result<Vec<Display>, String> {
 }
 
 /// The published facts carry the native mode size. Every placement works in
-/// Sway's layout space, so turn a quarter-turned display's size here, once.
+/// Sway's layout space, so turn and scale each display's size here, once.
 pub(crate) fn parse_displays(value: &str) -> Result<Vec<Display>, String> {
     let mut displays: Vec<Display> =
         serde_json::from_str(value).map_err(|e| format!("invalid display facts: {e}"))?;
     for display in &mut displays {
-        if display.transform.swaps_axes() {
-            std::mem::swap(&mut display.width, &mut display.height);
+        if native_size(display) != Some((display.width, display.height)) {
+            return Err("configured mode disagrees with display geometry".into());
         }
+        (display.width, display.height) = logical_size(display, (display.width, display.height));
     }
     if displays.iter().filter(|d| d.main).count() != 1
         || displays.iter().filter(|d| d.companion).count() > 1
@@ -105,8 +163,10 @@ pub(crate) fn parse_displays(value: &str) -> Result<Vec<Display>, String> {
 // Mode is the native Sway value authored in the Nix display option. Validate
 // it before inserting it in an IPC command, without maintaining another mode.
 fn configured_refresh(display: &Display) -> Result<&str, String> {
-    let (width, height) = native_size(display);
-    let prefix = format!("{width}x{height}@");
+    let native = native_size(display)
+        .filter(|&native| logical_size(display, native) == (display.width, display.height))
+        .ok_or("configured mode disagrees with display geometry")?;
+    let prefix = format!("{}x{}@", native.0, native.1);
     let refresh = display
         .mode
         .strip_prefix(&prefix)
@@ -433,7 +493,7 @@ fn restore_commands(
     if game.is_none() {
         for display in displays.iter().filter(|d| d.main && d.unwatched) {
             let current = output_size(control, &display.name)?;
-            if (current.width, current.height) != native_size(display) {
+            if Some((current.width, current.height)) != native_size(display) {
                 configured_refresh(display)?;
                 commands.push(configured_mode_command(display));
             }

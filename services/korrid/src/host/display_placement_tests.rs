@@ -20,6 +20,7 @@ fn displays() -> Vec<Display> {
             height: 480,
             touch: None,
             transform: Transform::Normal,
+            scale: Scale::default(),
         },
         Display {
             name: "DSI-1".into(),
@@ -33,6 +34,7 @@ fn displays() -> Vec<Display> {
             height: 480,
             touch: None,
             transform: Transform::Normal,
+            scale: Scale::default(),
         },
     ]
 }
@@ -806,6 +808,7 @@ fn catalog_handles_irregular_display_arrangements_without_a_bounding_viewport() 
         height: 1080,
         touch: None,
         transform: Transform::Normal,
+        scale: Scale::default(),
     });
     let facts = place_surface(
         &control,
@@ -1309,6 +1312,84 @@ fn the_overlay_on_a_quarter_turned_companion_fits_it() {
     assert!(batches.lines().last().unwrap().ends_with(
             "[con_id=10] resize set width 1240 px height 1080 px; [con_id=10] move absolute position 340 px 1080 px; [con_id=10] focus"
         ));
+}
+
+/// The Thor as it ships: the bottom panel at Sway scale 1.15, so a logical
+/// pixel has the top's physical size, centred under the top in logical px.
+fn thor_scaled_facts() -> String {
+    thor_facts("1080x1920@120Hz")
+        .replacen(r#""x":340,"#, r#""x":421,"#, 1)
+        .replacen(
+            r#""transform":"90"}]"#,
+            r#""transform":"90","scale":1.15}]"#,
+            1,
+        )
+}
+
+#[test]
+fn a_scaled_display_places_in_sways_logical_size() {
+    let ds = parse_displays(&thor_scaled_facts()).unwrap();
+    assert_eq!(
+        (ds[0].width, ds[0].height, ds[0].scale),
+        (1920, 1080, Scale(120))
+    );
+    // 1240 / 1.15 = 1078.26 and 1080 / 1.15 = 939.13, truncated as wlroots does.
+    assert_eq!(
+        (ds[1].x, ds[1].y, ds[1].width, ds[1].height, ds[1].scale),
+        (421, 1080, 1078, 939, Scale(138))
+    );
+    // The mode stays the panel's native one and still validates.
+    assert_eq!(configured_refresh(&ds[1]), Ok("60Hz"));
+    assert_eq!(native_size(&ds[1]), Some((1080, 1240)));
+    assert_eq!(
+        lower_output(
+            &ds,
+            r#"[{"name":"DSI-2","active":true},{"name":"DSI-1","active":true}]"#
+        )
+        .as_deref(),
+        Some("DSI-1")
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let control = sway_program(dir.path(), r#"[{"success":true}]"#);
+    let game = choose(None, &runner(), &ds).unwrap();
+    // A game on the top panel keeps its full size.
+    assert_eq!((game.width, game.height), (1920, 1080));
+    let mut timings = SurfacePlacementTimings::default();
+    let rectangles = place_surface_timed(
+        &control,
+        &ds,
+        Some(&game),
+        &[200].into_iter().collect(),
+        &[100].into_iter().collect(),
+        None,
+        &mut timings,
+    )
+    .unwrap();
+    assert_eq!((rectangles[0].width, rectangles[0].height), (1078, 939));
+    let batches = std::fs::read_to_string(dir.path().join("batches")).unwrap();
+    assert!(batches.lines().last().unwrap().ends_with(
+        "[con_id=10] resize set width 1078 px height 939 px; [con_id=10] move absolute position 421 px 1080 px; [con_id=10] focus"
+    ));
+}
+
+#[test]
+fn a_scale_follows_sways_rounding_to_one_hundred_and_twentieths() {
+    let scaled = |scale: &str| {
+        parse_displays(&thor_facts("1080x1920@120Hz").replacen(
+            r#""transform":"90"}]"#,
+            &format!(r#""transform":"90","scale":{scale}}}]"#),
+            1,
+        ))
+        .map(|ds| (ds[1].scale, ds[1].width, ds[1].height))
+    };
+    // 419.5 / 367.2 = 1.1425 is 137.1 steps: Sway uses 137/120, and 1080 /
+    // 1.1417 = 945.99 truncates to 945.
+    assert_eq!(scaled("1.1425"), Ok((Scale(137), 1086, 945)));
+    assert_eq!(scaled("1"), Ok((Scale(120), 1240, 1080)));
+    assert_eq!(scaled("2"), Ok((Scale(240), 620, 540)));
+    for invalid in ["0", "-1", "0.001", "1e9"] {
+        assert!(scaled(invalid).is_err(), "{invalid}");
+    }
 }
 
 #[test]
