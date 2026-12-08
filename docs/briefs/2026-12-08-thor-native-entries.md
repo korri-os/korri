@@ -51,12 +51,12 @@ so they refuse. This is not a token problem.
 `services/korrid/src`), and `@korri:native` never sees the place values: korrid
 merges them after the plugin returns. The `paths-bases` work (uncommitted
 worktree, read 2026-12-08) changes only `paths` and refuses `{content}` in a
-path. ADR 0100 (2026-12-06) lists `{contentPath}`, `{accountRoot}`,
-`{saveRoot}`, `{cacheRoot}` for entry arguments and environment; that is not
-built. Not fixed here, as the task says.
+path. ADR 0100 (2026-12-06) lists `{content}`, `{account}`, `{saves}`,
+`{cache}` (camelCase until the 2026-12-08 rename) for entry arguments and
+environment; that is not built. Not fixed here, as the task says.
 
-**B3. No display size in an entry.** ADR 0100 allows `{displayWidth}` and
-`{displayHeight}` in an entry; korrid does not replace them. Only THPS
+**B3. No display size in an entry.** ADR 0100 allows `{display-width}` and
+`{display-height}` in an entry; korrid does not replace them. Only THPS
 passes the screen size.
 
 Rejected workaround: an absolute path in place `args` or `env` (for example
