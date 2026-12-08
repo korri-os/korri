@@ -796,7 +796,7 @@ fn a_sheets_hints_stand_at_its_foot_under_its_rows() {
             let mut failures = Vec::new();
             let (mut engine, mut korri) = start(&root, &scenario["models"][0], width, height);
             for press in scenario["steps"].as_array().unwrap() {
-                step(&mut engine, &mut korri, &scenario, press.as_str().unwrap());
+                step(&mut engine, &mut korri, scenario, press.as_str().unwrap());
             }
             let instance = views.surface.create().unwrap();
             instance
@@ -810,7 +810,7 @@ fn a_sheets_hints_stand_at_its_foot_under_its_rows() {
                 .map_or(0, Vec::len);
             for walk in 0..=rows {
                 if walk > 0 {
-                    step(&mut engine, &mut korri, &scenario, "down");
+                    step(&mut engine, &mut korri, scenario, "down");
                 }
                 let view = engine.view().unwrap();
                 binder.apply(&instance, &view, &mut images).unwrap();
