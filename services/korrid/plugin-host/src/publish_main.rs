@@ -79,7 +79,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             // the keys of `programs`.
             let sources = sources.iter().map(|name| name.to_string()).collect::<Vec<_>>();
             let snapshot = korri_plugin_host::script::source::SourceSnapshot::package_plugin(
-                Path::new(source_root),
+                &folder_path(source_root),
                 "plugin.ts",
                 &sources,
             )?;
@@ -108,6 +108,11 @@ fn run(args: Vec<String>) -> Result<(), String> {
         )
         .into()),
     }
+}
+
+/// A folder path as a person types it: a trailing `/` names the same folder.
+fn folder_path(path: &str) -> PathBuf {
+    Path::new(path).components().collect()
 }
 
 fn archive_arguments(args: Vec<String>) -> Result<(Vec<String>, Option<PathBuf>, bool), String> {
@@ -189,6 +194,20 @@ mod tests {
         ] {
             assert!(archive_arguments(args(&invalid)).is_err());
         }
+    }
+
+    #[test]
+    fn dev_programs_accepts_a_folder_with_a_trailing_slash() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(
+            folder.path().join("plugin.ts"),
+            "export const name = 'game'\nexport const programs = { play: { nix: { flake: 'x' } } }",
+        )
+        .unwrap();
+        assert_eq!(folder_path("/a/b/"), PathBuf::from("/a/b"));
+        assert_eq!(folder_path("/"), PathBuf::from("/"));
+        let root = format!("{}/", folder.path().display());
+        run(vec!["dev-programs".into(), root, "plugin.ts".into()]).expect("trailing slash");
     }
 
     #[test]
