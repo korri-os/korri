@@ -469,8 +469,10 @@ fn program_kinds(exports: &Object<'_>) -> Result<serde_json::Value, String> {
         for program in programs.props::<String, Value>() {
             let (name, kinds) = program.map_err(|error| error.to_string())?;
             let kinds = match kinds.as_object() {
+                // `paths` is the program's paths (ADR 0107), not a kind.
                 Some(kinds) => kinds
                     .keys::<String>()
+                    .filter(|kind| !matches!(kind.as_deref(), Ok("paths")))
                     .map(|kind| kind.map(serde_json::Value::String))
                     .collect::<rquickjs::Result<Vec<_>>>()
                     .map_err(|error| error.to_string())?,
@@ -724,8 +726,8 @@ mod tests {
     fn dev_program_kinds_keep_their_declared_order() {
         let source = source::SourceSnapshot::plugin(
             "export const name = 'game'\n\
-             export const programs = { b: { nix: { flake: 'x' }, appimage: { release: 'github:o/r' } },\n\
-               a: { appimage: { release: 'github:o/r' }, nix: { flake: 'x' } } }",
+             export const programs = { b: { nix: { flake: 'x' }, paths: { run: 'x' }, appimage: { release: 'github:o/r' } },\n\
+               a: { paths: { run: 'x' }, appimage: { release: 'github:o/r' }, nix: { flake: 'x' } } }",
         )
         .unwrap();
         let kinds: serde_json::Value =
