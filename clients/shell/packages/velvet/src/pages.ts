@@ -23,7 +23,7 @@ import type {
   SurfaceModel as Model,
   SurfaceStoreGet,
 } from "../../../../../contracts/generated/surface"
-import { allDetailButtons, overflowsHere, stageCinema } from "./browse"
+import { allDetailButtons, overflowsHere, pillsStack, stageCinema } from "./browse"
 import { gameById, sameQuery } from "./lists"
 import { onForget } from "./memo"
 import { actionRow, connectionLine, connectionWords, question, settingRows, wifiRows, WIFI_PASSWORD_MAX, WIFI_SSID_MAX, numberFits } from "./settings"
@@ -349,6 +349,32 @@ function codeFirst(panel: PanelSpec, state: State, model: Model): PanelSpec {
     ...panel.buttons.map((button): RowSpec => ({ id: button.id, kind: "row", label: button.label, ...(button.dim === true ? { dim: true } : {}), ...(button.danger === true ? { danger: true } : {}), press: button.press })),
   ]
   return { ...panel, rows, buttons: [], codeFirst: true, first: "a:code" }
+}
+
+/**
+ * A list page on a window too short for its head, its rows and its buttons at the foot (the
+ * head and the buttons would leave the rows less than two of their rows): its buttons join the
+ * list as its last rows, and the head keeps its title alone, the words under it the list's first
+ * row. Focus scrolls the list to every button; nothing leaves the window. The buttons keep their
+ * ids, so focus on one survives a resize either way. With a window each (ADR 0086), or a page
+ * already one list (`codeFirst`), the page stays as it is.
+ */
+function buttonsJoin(panel: PanelSpec, state: State, model: Model): PanelSpec {
+  if (panel.codeFirst === true || panel.buttons.length === 0 || (model.windows?.length ?? 0) >= 2) return panel
+  const p = plan(state.size.width, state.size.height)
+  const subLines = panel.sub === undefined || panel.sub === "" ? 0 : breakLines(panel.sub, p.fact, Math.min(p.width - 2 * p.padX, p.body * 34)).length
+  const head = titleHeight(p, pageTitle(p, panel.title, stepWords(panel)))
+  const sideH = panel.side === undefined || p.panelBeside ? 0 : Math.min((p.height - p.headY - head - p.padY) * 0.4, p.width - 2 * p.padX) + p.fact
+  const block = pillsStack(panel.buttons, p) ? panel.buttons.length * p.button * 2.8 - p.button * 0.5 : p.button * 2.3
+  const rowsRoom = p.height - (p.headY + head + p.fact * 1.1) - sideH - p.padY - (block + p.body * 0.9)
+  if (rowsRoom >= p.rowHeight * 2) return panel
+  const rows: RowSpec[] = [
+    ...(panel.sub === undefined || panel.sub === "" ? [] : [note("j:sub", panel.sub)]),
+    ...panel.rows,
+    ...panel.buttons.map((button): RowSpec => ({ id: button.id, kind: "row", label: button.label, ...(button.dim === true ? { dim: true } : {}), ...(button.danger === true ? { danger: true } : {}), press: button.press })),
+  ]
+  const { sub: _sub, ...rest } = panel
+  return { ...rest, rows, buttons: [] }
 }
 
 export function pagePanel(page: PageRef, state: State, model: Model): PanelSpec {
@@ -684,6 +710,7 @@ export function screenPanel(state: State, model: Model): PanelSpec | undefined {
     default:
       panel = undefined
   }
+  if (panel !== undefined && shown(state, model) !== "overlay") panel = buttonsJoin(panel, state, model)
   lastPanel = { state, model, panel }
   return panel
 }
