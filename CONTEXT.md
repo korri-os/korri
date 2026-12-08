@@ -329,6 +329,10 @@ _Avoid_: book (alone), narration
 The one session per device that plays tracks, episodes and audiobooks: what plays, what comes next, and where it is in the item. korrid holds it; surfaces and the gameplay overlay show it and send requests to it; plugins only provide the items. A person sees it as "Music".
 _Avoid_: music channel, channel, now playing (for the session), player
 
+**Player**:
+A program, declared by a plugin, that plays the releases of tracks and episodes that listening hands it: the one that plays and the one after it. korrid starts it, drives it through one protocol and sets its volume. It is not a runner: it has no launch settings, profiles or saves.
+_Avoid_: runner (for audio), audio backend, output
+
 **Music level** and **Game level**:
 The two volumes a person sets while a game runs: the listening's and the game's. Listening keeps playing at the music level when a game starts.
 _Avoid_: channel volume, mix, ducking

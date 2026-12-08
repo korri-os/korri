@@ -22,6 +22,23 @@ sound. ADR 0107 (proposed) lets a plugin name programs in several kinds
 - Korri defines one control protocol for every player. It is a treaty in
   `contracts/`, so a player from any plugin works the same way.
 
+The player's rules (owner, 2026-12-08, the same round):
+
+- **Player** is its own word, not a kind of runner. A player has no launch
+  settings, profiles or saves.
+- `@korri` publishes one player plugin, offered with the starter set, so
+  listening works on a new device. It is a plugin like any other.
+- korrid hands a player the item that plays and the one after it, so an
+  album plays without gaps. korrid keeps the rest of the queue; Up next,
+  remove and jump stay korrid's.
+- When several players can play a release, korrid picks the first that can.
+  A person may set a preferred player for the device.
+- korrid sets the music level on the player's audio stream. A player never
+  sets its own volume.
+- A player runs as a unit of the runtime user. korrid starts it at the first
+  play and stops it when listening is cleared. It runs on while games start
+  and end, and while listening is paused.
+
 ## Considered options
 
 - **A. korrid plays audio in its own process.** Rejected: a decoder crash
@@ -51,7 +68,7 @@ sound. ADR 0107 (proposed) lets a plugin name programs in several kinds
 
 ## Not decided here
 
-The protocol's messages, how a player declares what it can play, which
-player korrid picks when several can, whether `@korri` publishes a default
-player, who sets the music level, the player's process lifetime, and
-Android. The schema guard in `AGENTS.md` applies to each.
+The protocol's messages and how a player declares what it can play: both
+come from the first real player (`@korri`'s) and ADR 0093's release needs,
+under the schema guard in `AGENTS.md`. How korrid finds the player's stream
+in PipeWire (untested). Android.
