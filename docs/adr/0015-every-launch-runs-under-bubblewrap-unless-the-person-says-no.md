@@ -96,3 +96,27 @@ Not tested: the Odin 2 Portal and the Retroid Pocket Mini V2, a launch
 through korrid with bubblewrap on for the Steam engine runner, and Balatro to
 its first frame.
 
+## Owner decision, 2026-12-08: the per-launch sandbox
+
+The goal is durable, self-contained launches that do not change the system
+and cannot lose saves. korrid keeps the mechanism: it runs bubblewrap and
+checks every mount, and refuses a mount outside the game, save and cache
+folders. A first-party modifier plugin, `@korri:sandbox`, will later supply
+the policy. Until then korrid has one built-in policy, and a launch opts in
+with a `sandbox` object in its plan (`services/korrid/SCRIPTING.md`). A
+launch without it keeps the host view above. The sandbox is opt-in, not the
+default, because at least 7 games installed on aka on 2026-12-08 would
+change behaviour (a static read of their `plugin.ts`, not a full audit):
+`ffta-recomp` sets `XDG_DATA_HOME` to `accountRoot` and writes outside its
+save and game folders, and `actraiser`, `nocturne`, `melee-pc`, `skate-3`,
+`vegas-dream` and `wiicompiled` set neither XDG folders nor `cwd`, so the
+sandbox's XDG defaults would move the place where they look for their saves.
+`kameo-repowered` has the same shape but is not installed there. `bubblewrap: {enabled: false}` still turns the
+sandbox off with bubblewrap, and Steam stays exempt.
+
+The binds are bubblewrap's own. bubblewrap 0.12.0 opened every folder above a
+bind's target for reading, and the game user may only pass through
+`/var/lib/korri` (#660). Upstream fixed that in 0.13.1 (commit c336e929);
+Korri's bubblewrap carries that commit (`services/korrid/bubblewrap.nix`), so
+korrid needs no capability and makes no mount itself (#662).
+

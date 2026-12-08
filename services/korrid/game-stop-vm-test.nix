@@ -8,6 +8,8 @@
   module,
 }:
 let
+  # The bubblewrap korrid names at build time (KORRID_BWRAP).
+  bwrap = pkgs.callPackage ./bubblewrap.nix { };
   source = pkgs.writeText "game-stop-plugin.ts" ''
     export const name = "game-stop"
     export const handlers = {
@@ -21,6 +23,24 @@ let
         }
       },
     }
+  '';
+  # A runner that asks for the sandbox (ADR 0015, 2026-12-08): its game
+  # folder is its cwd, and its save location is mounted where it expects it.
+  sandboxSource = pkgs.writeText "game-stop-sandbox.ts" ''
+    export const name = "game-stop"
+    export const handlers = {
+      "launch.prepare": input => ({
+        command: input.program, args: ["-c", input.contentPath], env: {},
+        cwd: input.accountRoot + "/game",
+        saveLocations: [{ key: "save", kind: "save", path: input.saveRoot + "/save" }],
+        sandbox: { saveBinds: [{ key: "save", path: input.accountRoot + "/game/data/save" }] },
+      }),
+    }
+  '';
+  sandboxPlugin = pkgs.runCommand "game-stop-sandbox-plugin" { } ''
+    mkdir -p $out
+    cp ${sandboxSource} $out/plugin.ts
+    echo '{"entry":"plugin.ts","sources":["plugin.ts"]}' > $out/manifest.json
   '';
   plugin = pkgs.runCommand "game-stop-plugin" { } ''
     mkdir -p $out
@@ -115,13 +135,15 @@ pkgs.testers.runNixOSTest {
     # that bubblewrap must start under.
     HARDENED = " -p NotifyAccess=all -p NoNewPrivileges=yes -p CapabilityBoundingSet= -p AmbientCapabilities= -p PrivateTmp=yes -p ProtectKernelModules=yes -p ProtectControlGroups=yes -p ProtectProc=invisible -p RestrictSUIDSGID=yes"
 
-    def start(name, script, native=False, temporary=False, unwrapped=False, modifier=False, extra=HARDENED, then=""):
+    def start(name, script, native=False, temporary=False, unwrapped=False, modifier=False, extra=HARDENED, then="", sandbox=False):
         request = {
             "runnerId": "@test:game-stop/sh",
             "program": "${pkgs.bash}/bin/sh", "contentPath": script,
             "accountRoot": "/home/korri", "saveRoot": "/home/korri/saves",
             "cacheRoot": "/home/korri/cache", "files": {}, "artifacts": {},
         }
+        if sandbox:
+            request.update(accountRoot=ACCOUNT, saveRoot=ACCOUNT + "/saves/game", cacheRoot=STATE + "/cache")
         composition = {"modifiers": []}
         if unwrapped:
             composition["withoutBubblewrap"] = True
@@ -132,7 +154,7 @@ pkgs.testers.runNixOSTest {
         if temporary:
             request["overrides"] = {"settings": {"video": {"render-scale": 4}}}
             composition["persistent"] = {"settings": {}, "modifiers": []}
-        args = ["${plugin}/plugin.ts", json.dumps(request), json.dumps(composition)]
+        args = [("${sandboxPlugin}" if sandbox else "${plugin}") + "/plugin.ts", json.dumps(request), json.dumps(composition)]
         prepared = machine.succeed(shlex.join(["${korrid}/bin/korrid", "plugin-prepare", *args, "fixture"]))
         machine.succeed(unit(name, extra=extra) + " " + shlex.join(["${korrid}/bin/korrid", "plugin-launch", *args, prepared]) + then)
         return prepared
@@ -254,7 +276,7 @@ pkgs.testers.runNixOSTest {
         prepared = json.loads(start("view", script))
         assert prepared["bubblewrap"] is True, prepared
         assert prepared["plan"]["command"] == "${korrid}/bin/korrid", prepared["plan"]
-        assert prepared["plan"]["args"][:6] == ["bubblewrap-enter", "${pkgs.bubblewrap}/bin/bwrap", "--dev-bind", "/", "/", "--"], prepared["plan"]
+        assert prepared["plan"]["args"][:6] == ["bubblewrap-enter", "${bwrap}/bin/bwrap", "--dev-bind", "/", "/", "--"], prepared["plan"]
         machine.wait_until_succeeds("test -f /home/korri/view-ready", timeout=30)
         main = machine.succeed("systemctl show view -p MainPID --value").strip()
         assert machine.succeed(f"readlink /proc/{main}/ns/mnt").strip() != machine.succeed("cat /home/korri/view-mnt").strip()
@@ -271,6 +293,49 @@ pkgs.testers.runNixOSTest {
         start("nested", script)
         machine.wait_until_succeeds("test \"$(systemctl show nested -p ActiveState --value)\" != active", timeout=30)
         machine.succeed("test -f /home/korri/nested-ran")
+
+    # The production shape of #660: the game user may only pass through the
+    # folder above its account root, which another user owns.
+    STATE = "/var/lib/korri-sandbox"
+    ACCOUNT = STATE + "/users/person"
+
+    with subtest("a sandboxed game writes only its own folders, and its save is mounted where it expects it"):
+        machine.succeed(
+            f"install -d -m 0711 -o root -g root {STATE}; install -d -m 0770 -o root -g korri {STATE}/users; "
+            f"install -d -m 0755 -o root -g korri {STATE}/cache; "
+            f"install -d -o korri -g korri {ACCOUNT} {ACCOUNT}/game {ACCOUNT}/saves {ACCOUNT}/saves/game {ACCOUNT}/saves/game/save; "
+            f"printf kept > {ACCOUNT}/saves/game/save/slot; chown korri:korri {ACCOUNT}/saves/game/save/slot"
+        )
+        machine.fail(f"runuser -u korri -- ls {STATE}")
+        game = ACCOUNT + "/game"
+        script = (
+            f"set -e; cd {game}; ${pkgs.coreutils}/bin/cat data/save/slot > {ACCOUNT}/saves/game/seen; "
+            "printf new > data/save/slot2; printf ini > game.ini; printf tmp > /tmp/sandbox-tmp; "
+            "${pkgs.coreutils}/bin/test -c /dev/null; printf dev > /dev/null; "
+            'test "$XDG_DATA_HOME" = ' + ACCOUNT + "/saves/game || exit 85; "
+            f"if ${pkgs.coreutils}/bin/touch /home/korri/sandbox-escape 2>/dev/null; then exit 83; fi; "
+            f"if ${pkgs.coreutils}/bin/touch {ACCOUNT}/escape 2>/dev/null; then exit 84; fi; "
+            f"if ${pkgs.coreutils}/bin/touch {STATE}/cache/escape 2>/dev/null; then exit 86; fi; "
+            # A game that runs bubblewrap itself, as Metroid Dread's launcher does.
+            "ns=$(${pkgs.coreutils}/bin/mktemp -d /tmp/ns.XXXXXX); ${pkgs.coreutils}/bin/mkdir $ns/game; "
+            f"${pkgs.bubblewrap}/bin/bwrap --die-with-parent --ro-bind / / --dev-bind /dev /dev --proc /proc "
+            f"--bind {game} $ns/game --bind {ACCOUNT}/saves/game/save $ns/game/data/save -- "
+            "${pkgs.coreutils}/bin/cp $ns/game/data/save/slot $ns/game/nested; "
+            f"${pkgs.coreutils}/bin/touch {ACCOUNT}/saves/game/ran"
+        )
+        prepared = json.loads(start("sandbox", script, sandbox=True))
+        assert prepared["plan"]["args"][:6] == ["bubblewrap-enter", "${bwrap}/bin/bwrap", "--ro-bind", "/", "/", "--dev-bind"], prepared["plan"]
+        machine.wait_until_succeeds("test \"$(systemctl show sandbox -p ActiveState --value)\" != active", timeout=30)
+        print(machine.succeed("journalctl -u sandbox --no-pager | tail -n 20"))
+        assert machine.succeed("systemctl show sandbox -p ExecMainStatus --value").strip() == "0"
+        machine.succeed(f"test -f {ACCOUNT}/saves/game/ran")
+        assert machine.succeed(f"cat {ACCOUNT}/saves/game/seen") == "kept"
+        assert machine.succeed(f"cat {ACCOUNT}/saves/game/save/slot2") == "new"
+        assert machine.succeed(f"cat {game}/game.ini") == "ini"
+        assert machine.succeed(f"cat {game}/nested") == "kept"
+        machine.fail(f"test -e /home/korri/sandbox-escape || test -e {ACCOUNT}/escape || test -e {STATE}/cache/escape")
+        # The bind's mount point is a folder in the game folder; the save stays in saveRoot.
+        machine.fail(f"test -e {game}/data/save/slot")
 
     with subtest("a launch with bubblewrap turned off runs in the unit's own mount view"):
         script = "${pkgs.coreutils}/bin/readlink /proc/self/ns/mnt > /home/korri/plain-mnt; ${pkgs.coreutils}/bin/touch /home/korri/plain-ready; exec ${pkgs.coreutils}/bin/sleep 1000"
@@ -318,7 +383,7 @@ pkgs.testers.runNixOSTest {
     with subtest("a host.toml game runs under bubblewrap, stops on the first SIGTERM and is refused without it"):
         # host_game_command's argv, as the unit's own process (PID 1).
         def host_game(script):
-            return shlex.join(["${korrid}/bin/korrid", "bubblewrap-enter", "${pkgs.bubblewrap}/bin/bwrap", "--dev-bind", "/", "/", "--", "${korrid}/bin/korrid", "bubblewrap-exec", "--", "${pkgs.bash}/bin/sh", "-c", script])
+            return shlex.join(["${korrid}/bin/korrid", "bubblewrap-enter", "${bwrap}/bin/bwrap", "--dev-bind", "/", "/", "--", "${korrid}/bin/korrid", "bubblewrap-exec", "--", "${pkgs.bash}/bin/sh", "-c", script])
         script = "${pkgs.coreutils}/bin/readlink /proc/self/ns/mnt > /home/korri/static-mnt; ${pkgs.coreutils}/bin/touch /home/korri/static-ready; exec ${pkgs.coreutils}/bin/sleep 1000"
         machine.succeed(unit("static", extra=HARDENED) + " " + host_game(script))
         machine.wait_until_succeeds("test -f /home/korri/static-ready", timeout=30)

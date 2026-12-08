@@ -215,6 +215,9 @@ pub struct PluginLaunchOutput {
     /// only paths the modifier was given.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub applied_settings: Vec<String>,
+    /// ADR 0015: this launch runs in the sandbox (`sandbox.rs`). Placeholder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<super::sandbox::LaunchSandbox>,
 }
 
 /// The compositor's logical output size, after transform and scaling.
@@ -785,6 +788,7 @@ fn default_launch(input: &PluginLaunchInput) -> Result<PluginLaunchOutput, Strin
         save_locations: Vec::new(),
         diagnostics: Vec::new(),
         applied_settings: Vec::new(),
+        sandbox: None,
     })
 }
 
@@ -1091,7 +1095,7 @@ fn prepare_with_diagnostics(
     merge_place_values(&mut plan, composition);
     validate_plan(&plan, &input.account_root, &input.save_root)?;
     redaction.add_env(plan.env.values().cloned());
-    let runner_argv = std::iter::once(plan.command.clone())
+    let runner_argv: Vec<String> = std::iter::once(plan.command.clone())
         .chain(plan.args.clone())
         .collect();
     // ADR 0015: wrap the runner before any modifier composes it, so a
@@ -1199,6 +1203,8 @@ fn prepare_with_diagnostics(
             &mut plan.save_locations,
         );
     }
+    let wrapped = bubblewrap.then_some(&runner_argv[..]);
+    warnings.extend(super::sandbox::apply(&mut plan, &input, wrapped, package)?);
     // ADR 0057 and 0102: the runner's "not supported" warning stands only
     // for a value no modifier applied.
     warnings.extend(
@@ -1435,12 +1441,7 @@ pub fn execute(
     } = prepared;
     validate_plan(&output, &input.account_root, &input.save_root)?;
     validate_save_locations(&input.save_root, &output.save_locations)?;
-    if bubblewrap {
-        super::bubblewrap::program()?;
-        if !super::bubblewrap::holds(&argv(&output), &runner_argv) {
-            return Err(super::bubblewrap::DROPPED.into());
-        }
-    }
+    let view = super::sandbox::check(bubblewrap, &input, &output, &runner_argv)?;
     let mut redaction = LaunchRedaction::from_composition(&composition)?;
     redaction.add_env(output.env.values().cloned());
     let mut environment: std::collections::BTreeMap<_, _> = std::env::vars().collect();
@@ -1504,10 +1505,9 @@ pub fn execute(
             }
         }
     }
-    // ADR 0015: refuse before any declared effect and before any modifier
-    // starts. Korri never starts the game without bubblewrap instead.
-    if bubblewrap {
-        super::bubblewrap::probe()?;
+    // ADR 0015: refuse before any declared effect or modifier; never unwrapped.
+    if let Some(view) = &view {
+        super::sandbox::probe(&input, &output, view)?;
     }
     // ADR 0015: as the namespace's init, plugin-launch hears every
     // bubblewrap-enter of this launch and waits for it, so a modifier around

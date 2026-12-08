@@ -352,6 +352,36 @@ replaces itself with that command. It refuses root. Callback-selected files,
 environment and cwd are applied only during execution, never during preparation.
 Approval authorizes output; runners and modifiers add no path or argument policy.
 
+A launch may ask for Korri's sandbox with `sandbox` in its plan, from the
+runner's `launch.prepare` or a modifier's `launch.compose` (ADR 0015, owner
+decision 2026-12-08). Without it, the game sees the host as it is. With it,
+korrid replaces the host view after composition (`launcher/sandbox.rs`):
+
+- The whole device is read-only. `/dev` keeps its device nodes, `/proc` stays
+  writable for a nested bubblewrap, and `/tmp` is the unit's private one.
+- Writable: `saveRoot`, which holds every save location; `cacheRoot`, when it
+  exists (writes there still need the game user's permission); the game
+  folder; and the unit's runtime folder when `XDG_RUNTIME_DIR` names it.
+- The game folder is the plan's `cwd` when it is inside `accountRoot`, is
+  not `accountRoot` itself, is not above `saveRoot`, and is not inside the
+  folder that holds every game's `saveRoot` (`accountRoot/saves`). Any
+  other `cwd`, for example a store path, stays read-only. A prepared game that
+  keeps its files beside its program works from there.
+- `XDG_DATA_HOME` and `XDG_CONFIG_HOME` are `saveRoot` and `XDG_CACHE_HOME`
+  is `cacheRoot`, unless the plan sets or unsets them.
+- `sandbox.saveBinds: [{ key, path }]` mounts the save location `key` at
+  `path`, a folder inside the game folder where the program expects it.
+  korrid refuses a bind of an unknown or repeated key, a path outside the game
+  folder (also through a symlink), a file, two nested paths, and a launch
+  without a game folder. When bubblewrap is off for the launch, korrid drops
+  the save binds and the save locations they carry, and warns that those are
+  not synced.
+
+korrid builds the view when it prepares the launch and again in the game
+unit, and refuses the launch when the two differ. The `sandbox` field is a
+placeholder: the first-party modifier `@korri:sandbox` will supply this policy,
+and its shape is decided then.
+
 Plugin authors and sandbox fixtures can run both stages through the supported CLI:
 
 ```sh

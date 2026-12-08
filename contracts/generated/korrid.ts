@@ -990,6 +990,27 @@ export interface LaunchRunnerSnapshot {
 	prepare: LaunchRunnerFacts;
 }
 
+/**
+ * One of the plan's save locations, mounted at a folder inside the game
+ * folder where the program reads and writes it.
+ */
+export interface SaveBind {
+	/** The key of one of the plan's `saveLocations`. */
+	key: string;
+	/** Where the program expects that save location. */
+	path: string;
+}
+
+/**
+ * A launch's request for Korri's sandbox: the device read-only, its save,
+ * cache and game folders writable. Without it a launch sees the host as it
+ * is. A placeholder: the `@korri:sandbox` modifier will supply this policy,
+ * and its final shape is decided then.
+ */
+export interface LaunchSandbox {
+	saveBinds?: SaveBind[];
+}
+
 export interface LaunchServiceSnapshot {
 	id: string;
 	title: string;
@@ -1633,6 +1654,8 @@ export interface PluginLaunchOutput {
 	 * only paths the modifier was given.
 	 */
 	appliedSettings?: string[];
+	/** ADR 0015: this launch runs in the sandbox (`sandbox.rs`). Placeholder. */
+	sandbox?: LaunchSandbox;
 }
 
 export interface PluginIniSection {

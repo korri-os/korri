@@ -1,6 +1,8 @@
 //! ADR 0015: every Linux launch runs under bubblewrap, as a mount view.
 //!
-//! This slice shows the program the host as it is. The runner's plan is
+//! A launch shows the program the host as it is (`mount_view`), unless its
+//! plan asks for the sandbox (`sandbox.rs`), whose view takes the host
+//! view's place after composition (`rewrap`). The runner's plan is
 //! wrapped before any launch modifier composes it, so Gamescope stays outside
 //! bubblewrap: Gamescope, then bubblewrap, then the program. A host.toml game
 //! has no runner and no modifier; its command is wrapped the same way.
@@ -8,7 +10,7 @@
 //! The wrapped argv is
 //!
 //! ```text
-//! korrid bubblewrap-enter BWRAP --dev-bind / / -- korrid bubblewrap-exec -- PROGRAM ARGS...
+//! korrid bubblewrap-enter BWRAP VIEW... -- korrid bubblewrap-exec -- PROGRAM ARGS...
 //! ```
 //!
 //! A modifier may put programs before this argv. It may not change or drop
@@ -98,7 +100,8 @@ fn is_steam_runner(runner_id: &str) -> bool {
         .is_some_and(|(plugin, _)| crate::plugin_discovery::is_steam_plugin(plugin))
 }
 
-/// The mount view: the whole host, writable where it is writable today.
+/// The host view, for a launch that does not ask for the sandbox
+/// (`sandbox.rs`): the whole host, writable where it is writable today.
 /// `--dev-bind` keeps device nodes usable; `--bind` would add `nodev`.
 /// bubblewrap keeps each submount's own flags, so read-only and hidden paths
 /// of the game unit stay as they are.
@@ -152,20 +155,21 @@ pub fn wrap_command(command: &[String], korrid: &str) -> Result<Vec<String>, Str
 }
 
 fn wrapped_argv(korrid: &str, bwrap: &str, argv: &[String]) -> Vec<String> {
+    wrapped_argv_in(korrid, bwrap, &mount_view(), argv)
+}
+
+fn wrapped_argv_in(korrid: &str, bwrap: &str, view: &[String], argv: &[String]) -> Vec<String> {
     let mut wrapped = vec![korrid.to_owned(), ENTER.to_owned(), bwrap.to_owned()];
-    wrapped.extend(mount_view());
+    wrapped.extend_from_slice(view);
     wrapped.extend(["--".into(), korrid.into(), EXEC.into(), "--".into()]);
     wrapped.extend_from_slice(argv);
     wrapped
 }
 
-/// Whether `argv` ends with the wrapped `runner_argv`: the runner under this
-/// korrid's bubblewrap, with only programs before it.
-pub(crate) fn holds(argv: &[String], runner_argv: &[String]) -> bool {
-    let Some(start) = argv
-        .len()
-        .checked_sub(runner_argv.len() + mount_view().len() + 7)
-    else {
+/// Whether `argv` ends with the wrapped `runner_argv` in `view`: the runner
+/// under this korrid's bubblewrap, with only programs before it.
+pub(crate) fn holds(argv: &[String], view: &[String], runner_argv: &[String]) -> bool {
+    let Some(start) = argv.len().checked_sub(runner_argv.len() + view.len() + 7) else {
         return false;
     };
     let tail = &argv[start..];
@@ -173,7 +177,31 @@ pub(crate) fn holds(argv: &[String], runner_argv: &[String]) -> bool {
         return false;
     };
     let korrid = &tail[0];
-    Path::new(korrid).is_absolute() && tail == wrapped_argv(korrid, bwrap, runner_argv).as_slice()
+    Path::new(korrid).is_absolute()
+        && tail == wrapped_argv_in(korrid, bwrap, view, runner_argv).as_slice()
+}
+
+/// Put `view` in place of the host view in a composed plan, which must end
+/// with the runner wrapped in the host view (`sandbox::apply`).
+pub(crate) fn rewrap(
+    plan: &mut PluginLaunchOutput,
+    view: &[String],
+    runner_argv: &[String],
+) -> Result<(), String> {
+    let mut argv: Vec<String> = std::iter::once(std::mem::take(&mut plan.command))
+        .chain(std::mem::take(&mut plan.args))
+        .collect();
+    let host = mount_view();
+    if !holds(&argv, &host, runner_argv) {
+        return Err(DROPPED.into());
+    }
+    let start = argv.len() - (runner_argv.len() + host.len() + 7);
+    let child = wrapped_argv_in(&argv[start], &argv[start + 2], view, runner_argv);
+    argv.splice(start.., child);
+    let mut argv = argv.into_iter();
+    plan.command = argv.next().expect("a wrapped argv names korrid");
+    plan.args = argv.collect();
+    Ok(())
 }
 
 /// The refusal for a modifier whose composition does not keep the wrapped
@@ -185,13 +213,19 @@ pub(crate) const DROPPED: &str = "the composition does not end with the game und
 /// namespace, the launch is refused with bubblewrap's own reason. Korri never
 /// starts the game without it. The launch's own invocation reports its own
 /// failure too (`enter`).
-pub fn probe() -> Result<(), String> {
-    probe_with(program()?)
+/// `runtime_dir` is the launch's `XDG_RUNTIME_DIR` (`sandbox::expand`).
+pub fn probe(view: &[String], runtime_dir: Option<&OsStr>) -> Result<(), String> {
+    probe_with(program()?, view, runtime_dir)
 }
 
-pub(crate) fn probe_with(bwrap: &str) -> Result<(), String> {
+pub(crate) fn probe_with(
+    bwrap: &str,
+    view: &[String],
+    runtime_dir: Option<&OsStr>,
+) -> Result<(), String> {
+    let view: Vec<OsString> = view.iter().map(OsString::from).collect();
     let output = Command::new(bwrap)
-        .args(mount_view())
+        .args(super::sandbox::expand(&view, runtime_dir))
         .args(["--", bwrap, "--version"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -644,9 +678,11 @@ fn supervise(arguments: &[OsString]) -> Result<i32, String> {
         return Err(cannot_start(&std::io::Error::last_os_error().to_string()));
     }
     let stderr = unsafe { OwnedFd::from_raw_fd(stderr) };
+    // The sandbox's runtime folder is the one this unit gives the game.
+    let rest = super::sandbox::expand(rest, std::env::var_os("XDG_RUNTIME_DIR").as_deref());
     let bwrap_pid = {
         let mut command = Command::new(bwrap);
-        command.args(rest).stderr(Stdio::from(capture_write)).env(
+        command.args(&rest).stderr(Stdio::from(capture_write)).env(
             CHANNEL_ENV,
             format!("{},{}", theirs.as_raw_fd(), stderr.as_raw_fd()),
         );
@@ -961,6 +997,7 @@ mod tests {
             save_locations: vec![],
             diagnostics: vec![],
             applied_settings: vec![],
+            sandbox: None,
         }
     }
 
@@ -1029,11 +1066,11 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(
-            probe_with(fake.to_str().unwrap()).unwrap_err(),
+            probe_with(fake.to_str().unwrap(), &mount_view(), None).unwrap_err(),
             "bubblewrap cannot start, so Korri did not start the game: bwrap: setting up uid map: Permission denied"
         );
         let missing = root.path().join("missing");
-        assert!(probe_with(missing.to_str().unwrap())
+        assert!(probe_with(missing.to_str().unwrap(), &mount_view(), None)
             .unwrap_err()
             .starts_with("bubblewrap cannot start, so Korri did not start the game: "));
     }
@@ -1056,8 +1093,8 @@ mod tests {
         let child = wrapped_argv("/k/korrid", bwrap, &runner);
         let mut composed = vec!["/bin/gamescope".to_owned(), "--".into()];
         composed.extend(child.clone());
-        assert!(holds(&child, &runner));
-        assert!(holds(&composed, &runner));
+        assert!(holds(&child, &mount_view(), &runner));
+        assert!(holds(&composed, &mount_view(), &runner));
         // Dropped, changed, or with arguments after it.
         assert!(!holds(
             &[
@@ -1066,14 +1103,15 @@ mod tests {
                 "/bin/game".into(),
                 "a".into()
             ],
+            &mount_view(),
             &runner
         ));
         let mut appended = composed.clone();
         appended.push("extra".into());
-        assert!(!holds(&appended, &runner));
+        assert!(!holds(&appended, &mount_view(), &runner));
         let other = wrapped_argv("/k/korrid", bwrap, &["/bin/other".into(), "a".into()]);
-        assert!(!holds(&other, &runner));
+        assert!(!holds(&other, &mount_view(), &runner));
         let relative = wrapped_argv("korrid", bwrap, &runner);
-        assert!(!holds(&relative, &runner));
+        assert!(!holds(&relative, &mount_view(), &runner));
     }
 }

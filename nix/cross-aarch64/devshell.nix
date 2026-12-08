@@ -27,7 +27,7 @@ pkgs.mkShell (
     KORRI_CROSS_TARGET = toolchain.triple;
 
     # ADR 0015: the device's bubblewrap, which korrid names at build time.
-    KORRID_BWRAP = "${targetPkgs.bubblewrap}/bin/bwrap";
+    KORRID_BWRAP = "${targetPkgs.callPackage ../../services/korrid/bubblewrap.nix { }}/bin/bwrap";
 
     shellHook = ''
       export KORRI_ROOT="''${KORRI_ROOT:-$(git rev-parse --show-toplevel)}"
