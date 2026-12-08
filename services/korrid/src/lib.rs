@@ -1049,6 +1049,8 @@ pub struct LocalGames {
 
 #[cfg(test)]
 mod failure_cause_tests;
+#[cfg(test)]
+mod local_end_tests;
 
 #[cfg(test)]
 mod unrouted_tests {
@@ -7773,9 +7775,6 @@ mod peer_catalog_tests;
 mod tests {
     mod peer_list {
         include!("peer_list_tests.rs");
-    }
-    mod local_end {
-        include!("local_end_tests.rs");
     }
     mod federation_lifecycle {
         include!("federation/lifecycle_tests.rs");

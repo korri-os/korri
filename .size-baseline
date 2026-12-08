@@ -12,7 +12,7 @@ clients/viewer/src/android/input.rs 3989
 clients/viewer/src/network_core/nightjar.rs 1554
 contracts/surface/src/lib.rs 3297
 nix/stream-cadence/cli.py 2548
-nix/tasks.nix 903
+nix/tasks.nix 888
 services/inputd/deploy/device-check.sh 2754
 services/inputd/deploy/test-device-check.sh 3235
 services/inputd/nix/korri-linux-host-core.nix 806
@@ -37,7 +37,7 @@ services/korrid/src/launcher/plugin_launch.rs 2345
 services/korrid/src/lib.rs 11859
 services/korrid/src/main.rs 1514
 services/korrid/src/peer_rpc.rs 2658
-services/korrid/src/plugin.rs 3462
+services/korrid/src/plugin.rs 3352
 services/korrid/src/relay.rs 4047
 services/korrid/src/saves/peer/tests.rs 1749
 services/korrid/src/saves/store.rs 1647

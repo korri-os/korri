@@ -1,4 +1,4 @@
-// korri#670: `korri end` without a launch id from this device's own CLI.
+//! korri#670: `korri end` without a launch id from this device's own CLI.
 use super::*;
 
 /// korri#670: `korri end` with no id reaches korrid through the
@@ -49,4 +49,3 @@ async fn the_local_cli_ends_the_tracked_session_without_naming_it() {
     let status = serde_json::to_value(status).unwrap();
     assert!(status["outcome"]["payload"]["active"].is_null(), "{status}");
 }
-
