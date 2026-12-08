@@ -56,6 +56,9 @@ Velvet's presentation, chosen in the same rounds:
   companion display, filled, when the device declares one; otherwise a side
   sheet over the game). It is drawn in the overlay's D2 "Marquee" cards.
   At rest, nothing about listening shows on a companion display either.
+  When a person explores music on a companion display, the poster slot
+  shows the focused item's cover, not the game's poster (owner,
+  2026-12-07); the game stays in view on the main display.
 - On home, a person explores music and podcasts in the lobby, on shelves
   after the game shelves, in this order: Continue listening, Recently
   played, Podcasts, Albums, Artists. An empty shelf is hidden. There is no
