@@ -116,8 +116,12 @@ step "write drop-in, restart $unit"
   echo "ExecStart=$dev_bin${args[*]:+ ${args[*]}}"
 } | on_device "set -euo pipefail; install -d -m 0755 $dropin_dir; cat > $dropin.new; mv -f $dropin.new $dropin
   systemctl daemon-reload; systemctl restart $unit
-  for _ in \$(seq 1 40); do [[ \$(systemctl is-active $unit) == active ]] && break; sleep 0.1; done
-  pid=\$(systemctl show -P MainPID $unit); exe=\$(readlink /proc/\$pid/exe)
+  # Until the unit is active and its main process has left systemd-executor.
+  for _ in \$(seq 1 50); do
+    pid=\$(systemctl show -P MainPID $unit); exe=\$(readlink /proc/\$pid/exe 2>/dev/null || true)
+    [[ \$(systemctl is-active $unit) == active && \$exe == $dev_bin ]] && break
+    sleep 0.1
+  done
   [[ \$exe == $dev_bin ]] || { systemctl --no-pager status $unit >&2; echo 'expected $dev_bin, got '\$exe >&2; exit 1; }
   echo \"$unit runs pid \$pid: \$exe\""
 report_times
