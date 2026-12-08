@@ -15,7 +15,6 @@ nix/stream-cadence/cli.py 2548
 nix/tasks.nix 888
 services/inputd/deploy/device-check.sh 2754
 services/inputd/deploy/test-device-check.sh 3235
-services/inputd/nix/korri-linux-host-core.nix 806
 services/korrid/nixos-module.nix 945
 services/korrid/plugin-host/src/host.rs 7595
 services/korrid/plugin-host/src/package.rs 2159
