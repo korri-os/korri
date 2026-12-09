@@ -81,7 +81,8 @@ export component VelvetRow inherits Rectangle {
     out property <bool> stacked: valued && label-measure.preferred-width + root.gap + value-measure.preferred-width + root.trail > root.words-w;
     property <length> label-w: root.words-w - root.trail - (valued && !stacked ? value-measure.preferred-width + root.gap : 0px);
     property <length> v-pad: root.size * 0.3;
-    out property <bool> label-wraps: it.kind == "row" && label-measure.preferred-width > root.label-w && label-wrapped.preferred-height + 2 * root.v-pad <= root.room;
+    // A listening row's second line counts in that room too (`sub-h`).
+    out property <bool> label-wraps: it.kind == "row" && label-measure.preferred-width > root.label-w && label-wrapped.preferred-height + 2 * root.v-pad + root.sub-h <= root.room;
     property <length> label-block: root.label-wraps ? label-wrapped.preferred-height : label-measure.preferred-height;
     out property <bool> value-under: root.stacked && label-block + under.preferred-height + 2 * root.v-pad <= root.room;
     // Lines over each other: the label's, then the value's.
