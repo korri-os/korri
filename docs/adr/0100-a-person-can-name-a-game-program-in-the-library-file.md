@@ -241,3 +241,14 @@ conflict, this section wins.
 - The schema additions are `program` and `paths` on a release. The owner
   chose `program` in conversation on 2026-12-08, and the `paths` keys, bases
   and location key rule later that day.
+
+## Implementation note, 2026-12-08 (not an owner decision)
+
+Tokens in a release program's place `args` and `env` are built
+(`config/release_paths.rs`, `expand_value`; SCRIPTING.md). They apply only to
+launches through `@korri:native/program`; a plugin runner gets its place
+values word for word, because its input already has every fact. One rule
+needs the owner's review: when an argument names `{content}`, the entry
+places the game file itself, so the place `args` replace the runner's own
+arguments instead of wrapping them. Without `{content}`, `args` still wrap
+the game file, as "No `args` field" above says.

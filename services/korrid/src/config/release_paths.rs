@@ -30,6 +30,9 @@
 //! existing history lines up. Every entry of a list takes `<key>:<path>`,
 //! with the path relative to the game's save folder, so reordering a list
 //! never moves history. Going from one path to a list changes the key.
+//!
+//! The same tokens, `{content}` and the display size also stand in the
+//! release program's place `args` and `env` (`expand_value`).
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -384,6 +387,203 @@ impl ReleasePaths {
     }
 }
 
+/// ADR 0100: a token in a place `args` or `env` value of a launch through
+/// `@korri:native/program`. The base folders and `{content}` are path tokens;
+/// the display size is a number.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Token {
+    Base(Base),
+    Content,
+    DisplayWidth,
+    DisplayHeight,
+}
+
+const VALUE_TOKENS: &str =
+    "{saves}, {cache}, {account}, {program-dir}, {content}, {display-width} or {display-height}";
+
+fn value_token(name: &str) -> Option<Token> {
+    match name {
+        "content" => Some(Token::Content),
+        "display-width" => Some(Token::DisplayWidth),
+        "display-height" => Some(Token::DisplayHeight),
+        _ => TOKENS
+            .iter()
+            .find(|(token, _)| *token == name)
+            .map(|(_, base)| Token::Base(*base)),
+    }
+}
+
+/// The facts a place value's tokens name for one launch.
+pub struct Facts<'a> {
+    pub layout: &'a Layout,
+    /// The game's file; `None` for a launch from a provider reference.
+    pub content: Option<&'a str>,
+    /// The display width and height that plugins get as `display`.
+    pub display: Option<(u32, u32)>,
+}
+
+/// One checked place value: its display tokens, and at most one path token
+/// with the normal path after it.
+struct Value<'a> {
+    /// Each `{name}` as (start, end, token), in order.
+    tokens: Vec<(usize, usize, Token)>,
+    path: Option<(Token, String)>,
+    text: &'a str,
+}
+
+/// Reads `value`, or says why korrid refuses it. A `{name}` whose name is
+/// not a token is refused; other braces are text. A path token starts the
+/// value or follows its first `=` (`--save={saves}/x`) and ends it: nothing
+/// after it, or `/` and a path without `..`. `{content}` takes no path.
+fn read_value<'a>(label: &str, value: &'a str) -> Result<Value<'a>, String> {
+    let refuse = |why: String| Err(format!("{label} `{value}` {why}"));
+    let mut tokens = Vec::new();
+    let mut at = 0;
+    while let Some(open) = value[at..].find('{').map(|i| at + i) {
+        let name_end = value[open + 1..]
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+            .map_or(value.len(), |i| open + 1 + i);
+        let name = &value[open + 1..name_end];
+        at = open + 1;
+        if !name.starts_with(|c: char| c.is_ascii_alphabetic()) {
+            continue;
+        }
+        if !value[name_end..].starts_with('}') {
+            if value_token(name).is_some() {
+                return refuse(format!("opens {{{name} without closing it"));
+            }
+            continue;
+        }
+        let Some(token) = value_token(name) else {
+            return refuse(format!(
+                "uses the unknown token {{{name}}}; use {VALUE_TOKENS}"
+            ));
+        };
+        tokens.push((open, name_end + 1, token));
+        at = name_end + 1;
+    }
+    let mut path = None;
+    for (index, &(start, end, token)) in tokens.iter().enumerate() {
+        if matches!(token, Token::DisplayWidth | Token::DisplayHeight) {
+            continue;
+        }
+        let name = &value[start + 1..end - 1];
+        if !(start == 0 || value[..start].find('=') == Some(start - 1)) || index + 1 < tokens.len()
+        {
+            return refuse(format!(
+                "must start with {{{name}}} or have it right after its first `=`, with nothing but a path after it"
+            ));
+        }
+        let rest = match (&value[end..], token) {
+            ("", _) => String::new(),
+            (_, Token::Content) => {
+                return refuse("must end with {content}, the game's file".into())
+            }
+            (rest, _) => match rest.strip_prefix('/').and_then(normal) {
+                Some(rest) => rest,
+                None => {
+                    return refuse(format!(
+                        "must have `/` and a path without `..` after {{{name}}}"
+                    ))
+                }
+            },
+        };
+        path = Some((token, rest));
+    }
+    Ok(Value {
+        tokens,
+        path,
+        text: value,
+    })
+}
+
+/// A path under the account's saves must be inside this game's save folder:
+/// a value cannot hand the program another game's saves. `real` makes each
+/// path real (lexical at load, through symlinks at launch).
+fn check_value_path(
+    label: &str,
+    value: &str,
+    path: &Path,
+    layout: &Layout,
+    real: impl Fn(&Path) -> Result<PathBuf, String>,
+) -> Result<(), String> {
+    let path = real(path)?;
+    if path.starts_with(real(&layout.account.join("saves"))?)
+        && !path.starts_with(real(&layout.saves)?)
+    {
+        return Err(format!(
+            "{label} `{value}` must not name another game's saves"
+        ));
+    }
+    Ok(())
+}
+
+/// The check at load of a place `args` or `env` value of a release program:
+/// known tokens in their places, no `..`, and the save rule for paths under
+/// `{saves}`, `{cache}` and `{account}`. `{program-dir}` waits for the launch.
+pub fn check_value(label: &str, value: &str, game: &str, program: &Path) -> Result<(), String> {
+    let layout = Layout::new(Path::new("/account"), game, program);
+    match read_value(label, value)?.path {
+        Some((Token::Base(base @ (Base::Saves | Base::Cache | Base::Account)), rest)) => {
+            check_value_path(label, value, &layout.base(base).join(rest), &layout, |p| {
+                Ok(p.to_owned())
+            })
+        }
+        _ => Ok(()),
+    }
+}
+
+/// True when `value` names `{content}`, the game's file.
+pub fn names_content(value: &str) -> bool {
+    read_value("", value).is_ok_and(|value| matches!(value.path, Some((Token::Content, _))))
+}
+
+/// `value` with every token replaced for this launch. A path is checked on
+/// this device, symlinks included.
+pub fn expand_value(label: &str, value: &str, facts: &Facts) -> Result<String, String> {
+    let read = read_value(label, value)?;
+    let missing = |what: &str| Err(format!("{label} `{value}` {what}"));
+    let mut out = String::new();
+    let mut at = 0;
+    for &(start, end, token) in &read.tokens {
+        out.push_str(&read.text[at..start]);
+        at = end;
+        match token {
+            Token::DisplayWidth | Token::DisplayHeight => {
+                let Some((width, height)) = facts.display else {
+                    return missing(
+                        "names the display size, which korrid does not know for this launch",
+                    );
+                };
+                let number = if token == Token::DisplayWidth {
+                    width
+                } else {
+                    height
+                };
+                out.push_str(&number.to_string());
+            }
+            Token::Content => match facts.content {
+                Some(content) => out.push_str(content),
+                None => return missing("names {content}, but this launch has no game file"),
+            },
+            Token::Base(base) => {
+                let Some((_, rest)) = &read.path else {
+                    unreachable!("read_value keeps the path")
+                };
+                let path = match rest.as_str() {
+                    "" => facts.layout.base(base).to_owned(),
+                    rest => facts.layout.base(base).join(rest),
+                };
+                check_value_path(label, value, &path, facts.layout, crate::saves::real_path)?;
+                out.push_str(&path.display().to_string());
+                at = read.text.len();
+            }
+        }
+    }
+    out.push_str(&read.text[at..]);
+    Ok(out)
+}
+
 /// The containment rules on `entries`, each path and base made real by
 /// `real`: synced keys inside the game's save folder and not the folder
 /// itself; `cache` inside the account, not the account itself and not inside
@@ -529,6 +729,76 @@ mod tests {
             let message = paths(yaml).entries(&layout()).unwrap_err();
             assert!(message.contains(why), "{yaml}: {message}");
         }
+    }
+
+    fn facts(layout: &Layout) -> Facts<'_> {
+        Facts {
+            layout,
+            content: Some("/roms/game.nsp"),
+            display: Some((1920, 1080)),
+        }
+    }
+
+    /// A place value's tokens become the folders, the game file and the
+    /// display size of the launch; other text and braces stay as written.
+    #[test]
+    fn place_values_expand_their_tokens() {
+        let layout = layout();
+        let expand = |value: &str| expand_value("args.append[0]", value, &facts(&layout)).unwrap();
+        for (value, expanded) in [
+            ("{saves}/save", "/a/saves/g/save"),
+            ("{saves}", "/a/saves/g"),
+            ("--cache={cache}/mesa", "--cache=/a/caches/g/mesa"),
+            ("{account}/shared", "/a/shared"),
+            ("{program-dir}/Data", "/p/Data"),
+            ("{content}", "/roms/game.nsp"),
+            ("--rom={content}", "--rom=/roms/game.nsp"),
+            ("{display-width}x{display-height}", "1920x1080"),
+            ("-w {display-width}", "-w 1920"),
+            ("{\"a\":1} {1} { saves }", "{\"a\":1} {1} { saves }"),
+            ("plain", "plain"),
+        ] {
+            assert_eq!(expand(value), expanded, "{value}");
+        }
+        assert!(names_content("--rom={content}"));
+        assert!(!names_content("{saves}/save"));
+    }
+
+    /// Unknown tokens, `..`, a path token in the middle of a value and paths
+    /// into another game's saves are refused with the key and the reason.
+    #[test]
+    fn place_values_with_unknown_tokens_or_escapes_are_refused() {
+        for (value, why) in [
+            ("{save}/x", "unknown token {save}"),
+            ("{contentPath}", "unknown token {contentPath}"),
+            ("{saves/x", "opens {saves without closing it"),
+            ("{saves}/../other", "without `..` after {saves}"),
+            ("{saves}x", "after {saves}"),
+            ("{content}/x", "must end with {content}"),
+            ("x{saves}", "must start with {saves}"),
+            ("{saves}:{cache}", "must start with {saves}"),
+            (
+                "{account}/saves/other/s",
+                "must not name another game's saves",
+            ),
+            ("{account}/saves", "must not name another game's saves"),
+        ] {
+            let message = check_value("env.SAVE_DIR", value, "g", Path::new("/p/run")).unwrap_err();
+            assert!(
+                message.starts_with(&format!("env.SAVE_DIR `{value}` ")),
+                "{message}"
+            );
+            assert!(message.contains(why), "{value}: {message}");
+        }
+        let layout = layout();
+        let no_facts = Facts {
+            layout: &layout,
+            content: None,
+            display: None,
+        };
+        let refused = |value| expand_value("args.append[0]", value, &no_facts).unwrap_err();
+        assert!(refused("{display-width}").contains("display size"));
+        assert!(refused("{content}").contains("no game file"));
     }
 
     /// The YAML a person writes comes back the same when discovery writes

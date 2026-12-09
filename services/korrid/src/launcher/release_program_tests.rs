@@ -6,6 +6,7 @@ use crate::{
         library::PROGRAM_RUNNER, release_paths::ProgramPaths, resolver::resolve_linux_route,
         snapshot,
     },
+    launcher::plugin_launch::{prepare, PluginLaunchOutput},
     plugin_installation::EnabledPackage,
     saves::types::SaveKind,
 };
@@ -461,4 +462,177 @@ fn absolute_paths_resolve_and_follow_the_same_rules_through_symlinks() {
     fs::create_dir_all(&elsewhere).unwrap();
     std::os::unix::fs::symlink(&elsewhere, saves.join("link")).unwrap();
     assert!(refusal(&linked).contains("inside the game's save folder"));
+}
+
+/// A release program whose release block also has these lines (`args`,
+/// `env`), indented as release keys.
+fn with_values(lines: &str) -> Fixture {
+    let fixture = with_paths("");
+    let library = fixture.root.path().join("catalog/library.yaml");
+    let text = fs::read_to_string(&library).unwrap();
+    fs::write(&library, format!("{text}{lines}")).unwrap();
+    fixture
+}
+
+impl Fixture {
+    /// The launch's input and the runner's plan after korrid merges the
+    /// place values, as the prepared unit gets it (bubblewrap left out).
+    fn plan(
+        &self,
+        display: Option<PluginDisplay>,
+    ) -> Result<(PluginLaunchInput, PluginLaunchOutput), LaunchError> {
+        let spec = launch_route(
+            self.root.path(),
+            &self.snapshot(),
+            &self.registry,
+            &self.route(),
+            None,
+            display,
+            None,
+            PERSON,
+        )?;
+        let input: PluginLaunchInput = serde_json::from_str(&spec.command[3]).unwrap();
+        let mut composition: LaunchComposition = serde_json::from_str(&spec.command[4]).unwrap();
+        composition.without_bubblewrap = true;
+        let plan = prepare(Path::new(&spec.command[2]), &input, &composition).unwrap();
+        Ok((input, plan))
+    }
+}
+
+/// ADR 0100 (brief B2, B3): a release program's `args` and `env` name the
+/// game's folders and the display size. Link's Awakening's launcher takes
+/// the game file and then its save folder.
+#[test]
+fn a_release_programs_args_and_env_expand_their_tokens() {
+    let fixture = with_values(
+        "        args:\n          append: ['{saves}/save', '{display-width}x{display-height}']\n        env:\n          PS3_GAMEDATA_ROOT: '{saves}/gamedata'\n          SHADERS: '--dir={cache}/mesa'\n          DATA: '{program-dir}/Data'\n",
+    );
+    let display = PluginDisplay {
+        width: 1920,
+        height: 1080,
+    };
+    let (input, plan) = fixture.plan(Some(display)).unwrap();
+    let saves = PathBuf::from(&input.save_root);
+    let account = PathBuf::from(&input.account_root);
+    let rom = fixture.root.path().join("roms/wl4.gba");
+    assert_eq!(
+        plan.args,
+        [
+            rom.display().to_string(),
+            saves.join("save").display().to_string(),
+            "1920x1080".into()
+        ]
+    );
+    let env = |key: &str| plan.env.get(key).cloned().unwrap_or_default();
+    assert_eq!(
+        env("PS3_GAMEDATA_ROOT"),
+        saves.join("gamedata").display().to_string()
+    );
+    assert_eq!(
+        env("SHADERS"),
+        format!(
+            "--dir={}",
+            account.join("caches").join(GAME).join("mesa").display()
+        )
+    );
+    assert_eq!(
+        env("DATA"),
+        fixture.root.path().join("Data").display().to_string()
+    );
+}
+
+/// Brief B1: an argument that names `{content}` places the game file
+/// itself, so the place `args` replace the runner's own argument.
+#[test]
+fn an_argument_naming_content_replaces_the_default_argument() {
+    let fixture = with_values(
+        "        args:\n          prepend: ['--rom={content}']\n          append: ['{saves}/save']\n",
+    );
+    let (input, plan) = fixture.plan(None).unwrap();
+    let rom = fixture.root.path().join("roms/wl4.gba");
+    assert_eq!(
+        plan.args,
+        [
+            format!("--rom={}", rom.display()),
+            PathBuf::from(&input.save_root)
+                .join("save")
+                .display()
+                .to_string()
+        ]
+    );
+}
+
+/// The library refuses an unknown token or `..` in a release program's
+/// `args` and `env`, with the key and the reason; a launch refuses a token
+/// it has no fact for, and a path that a symlink takes into another game's
+/// saves.
+#[test]
+fn bad_tokens_in_args_and_env_are_refused() {
+    let reason = |lines: &str| {
+        let fixture = Fixture::new(&format!("        program: /bin/game\n{lines}"), "");
+        let state = snapshot::ConfigSnapshotCoordinator::new(fixture.root.path()).reload();
+        state.diagnostic.map(|d| d.message)
+    };
+    for (lines, why) in [
+        (
+            "        args: {append: ['{save}/x']}\n",
+            "args.append[0] `{save}/x` uses the unknown token {save}",
+        ),
+        (
+            "        args: {prepend: [a, '{saves}/../b']}\n",
+            "args.prepend[1] `{saves}/../b` must have `/` and a path without `..`",
+        ),
+        (
+            "        env: {SAVE: '{account}/saves/other/s'}\n",
+            "env.SAVE `{account}/saves/other/s` must not name another game's saves",
+        ),
+    ] {
+        let message = reason(lines).unwrap_or_else(|| panic!("accepted: {lines}"));
+        assert!(message.contains(why), "{lines}: {message}");
+    }
+    assert_eq!(
+        reason("        args: {append: ['{saves}/save', '{\"a\":1}']}\n"),
+        None
+    );
+
+    let refusal = |fixture: &Fixture| match fixture.plan(None) {
+        Err(LaunchError::RouteUnavailable(message, _)) => message,
+        other => panic!(
+            "expected a refusal, got {:?}",
+            other.map(|(_, plan)| plan.args)
+        ),
+    };
+    let sized = with_values("        args: {append: ['{display-width}']}\n");
+    assert!(refusal(&sized).contains("display size"));
+    let linked = with_values("        env: {SAVE: '{saves}/link/s'}\n");
+    let saves = PathBuf::from(linked.launch().unwrap().save_root);
+    fs::create_dir_all(&saves).unwrap();
+    let other = saves.parent().unwrap().join("other-game");
+    fs::create_dir_all(&other).unwrap();
+    std::os::unix::fs::symlink(&other, saves.join("link")).unwrap();
+    assert!(
+        refusal(&linked).contains("env.SAVE `{saves}/link/s` must not name another game's saves")
+    );
+}
+
+/// A plugin runner's place values stay word for word: tokens are an entry's,
+/// and a plugin already gets every fact from its input.
+#[test]
+fn a_plugin_runner_gets_place_values_word_for_word() {
+    let fixture = Fixture::new("        args: {append: ['{saves}/save']}\n", "");
+    assert_eq!(fixture.route().runner_id, "@korri:mgba/mgba");
+    let spec = launch_route(
+        fixture.root.path(),
+        &fixture.snapshot(),
+        &fixture.registry,
+        &fixture.route(),
+        None,
+        None,
+        None,
+        PERSON,
+    )
+    .unwrap();
+    let composition: LaunchComposition = serde_json::from_str(&spec.command[4]).unwrap();
+    assert_eq!(composition.args.append, ["{saves}/save"]);
+    assert!(!composition.replace_args);
 }

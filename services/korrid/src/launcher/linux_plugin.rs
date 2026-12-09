@@ -474,6 +474,14 @@ fn inspect_route(
             file.key.split(':').next().unwrap_or(&file.key)
         )));
     }
+    if release.is_some() {
+        let facts = crate::config::release_paths::Facts {
+            layout: &layout,
+            content: content_path.as_deref(),
+            display: composition.display.as_ref().map(|d| (d.width, d.height)),
+        };
+        expand_place_values(&mut composition, &facts).map_err(error)?;
+    }
     let settings = folded.settings.clone();
     let input = PluginLaunchInput {
         display: composition.display.clone(),
@@ -538,6 +546,33 @@ fn inspect_route(
             route.release_id.clone(),
         ],
     }))
+}
+
+/// ADR 0100: a launch through `@korri:native/program` replaces the tokens in
+/// its place `args` and `env`. When an argument names `{content}`, the entry
+/// places the game file itself: the place `args` replace the runner's own.
+fn expand_place_values(
+    composition: &mut LaunchComposition,
+    facts: &crate::config::release_paths::Facts,
+) -> Result<(), String> {
+    use crate::config::release_paths::{expand_value, names_content};
+    let args = &mut composition.args;
+    composition.replace_args = args
+        .prepend
+        .iter()
+        .chain(&args.append)
+        .any(|v| names_content(v));
+    for (list, values) in [("prepend", &mut args.prepend), ("append", &mut args.append)] {
+        for (index, value) in values.iter_mut().enumerate() {
+            *value = expand_value(&format!("args.{list}[{index}]"), value, facts)?;
+        }
+    }
+    for (key, value) in composition.env.iter_mut() {
+        if let Some(value) = value {
+            *value = expand_value(&format!("env.{key}"), value, facts)?;
+        }
+    }
+    Ok(())
 }
 
 /// ADR 0100: the library release whose own program this route starts. The

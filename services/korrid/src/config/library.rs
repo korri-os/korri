@@ -220,6 +220,27 @@ pub(crate) fn validate_release_program(
         };
         paths.validate(game, std::path::Path::new(&program.0))?;
     }
+    // A release program's own `args` and `env` may name tokens, which korrid
+    // replaces at launch (`release_paths::expand_value`).
+    if let Some(program) = &release.program {
+        let program = std::path::Path::new(&program.0);
+        let values = &release.inheritable.values;
+        let args = [
+            ("prepend", &values.args.prepend),
+            ("append", &values.args.append),
+        ];
+        for (list, args) in args {
+            for (index, value) in args.iter().enumerate() {
+                let label = format!("args.{list}[{index}]");
+                super::release_paths::check_value(&label, value, game, program)?;
+            }
+        }
+        for (key, value) in &values.env {
+            if let Some(value) = value {
+                super::release_paths::check_value(&format!("env.{key}"), value, game, program)?;
+            }
+        }
+    }
     Ok(())
 }
 

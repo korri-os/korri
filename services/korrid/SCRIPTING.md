@@ -354,6 +354,22 @@ among the save locations and `logs` that are the same or nest. A save
 location is a whole folder: korrid refuses the launch when one, `config` for
 example, is a file. `korri library paths <game>` shows each key as written
 and as it resolves on this device.
+
+For a launch through `@korri:native/program`, korrid replaces tokens in the
+place `args.prepend`, `args.append` and `env` values before it merges them
+into the runner's plan: the four base tokens and `{content}` (the game's
+file) name a path, and `{display-width}`/`{display-height}` are the
+`display` size plugins get. A path token starts the value or follows its
+first `=` (`--save={saves}/save`), and only `/` and a path without `..` may
+follow it (nothing after `{content}`). Display tokens may stand anywhere. A
+`{name}` that is not a token is refused; other braces stay text. korrid
+checks the release's own values at load and every value at launch, where a
+path under the account's saves must be inside this game's save folder,
+symlinks included. The refusal names the key (`args.append[0]`, `env.KEY`),
+the written value and the reason. When an argument names `{content}`, the
+entry places the game file itself, and the place `args` replace the runner's
+own arguments instead of wrapping them. A plugin runner gets its place
+values word for word: its input already has every one of these facts.
 One-launch requests carry only the restricted `launch: LaunchOverride` shape;
 plugin `PluginLaunchInput.overrides` remains the authored runner settings and
 file-only native config consumed by the callback.

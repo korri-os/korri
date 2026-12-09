@@ -672,6 +672,9 @@ pub struct LaunchComposition {
     pub env: std::collections::BTreeMap<String, Option<String>>,
     #[serde(default)]
     pub args: crate::launch_settings::LaunchArgs,
+    /// ADR 0100: `args` name `{content}`, so they replace the runner's own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub replace_args: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display: Option<PluginDisplay>,
     /// ADR 0015: true only when `bubblewrap::wraps` said no for this launch.
@@ -1015,12 +1018,17 @@ pub fn merge_place_values(plan: &mut PluginLaunchOutput, composition: &LaunchCom
             }
         }
     }
-    plan.args = composition
-        .args
+    let own = if composition.replace_args {
+        &[][..]
+    } else {
+        &plan.args
+    };
+    let args = &composition.args;
+    plan.args = args
         .prepend
         .iter()
-        .chain(&plan.args)
-        .chain(&composition.args.append)
+        .chain(own)
+        .chain(&args.append)
         .cloned()
         .collect();
 }
@@ -1745,28 +1753,8 @@ mod tests {
 }
 
 #[cfg(test)]
-mod place_merge_tests {
-    use super::*;
-    use serde_json::json;
-    #[test]
-    fn layer_environment_and_arguments_merge_once_and_the_plugin_keeps_its_cwd() {
-        let mut plan:PluginLaunchOutput=serde_json::from_value(json!({"command":"/bin/true","args":["plugin"],"env":{"KEEP":"plugin","CHANGE":"plugin","REMOVE":"plugin"},"envUnset":["SET"],"cwd":"/plugin"})).unwrap();
-        let layer = json!({"modifiers":[],"env":{"CHANGE":"layer","REMOVE":null,"SET":"layer"},"args":{"prepend":["before"],"append":["after"]}});
-        let composition: LaunchComposition = serde_json::from_value(layer).unwrap();
-        merge_place_values(&mut plan, &composition);
-        assert_eq!(plan.args, ["before", "plugin", "after"]);
-        assert_eq!(plan.cwd.as_deref(), Some("/plugin"));
-        assert_eq!(
-            plan.env,
-            HashMap::from([
-                ("KEEP".into(), "plugin".into()),
-                ("CHANGE".into(), "layer".into()),
-                ("SET".into(), "layer".into())
-            ])
-        );
-        assert_eq!(plan.env_unset, ["REMOVE"]);
-    }
-}
+#[path = "plugin_launch_place_tests.rs"]
+mod place_merge_tests;
 
 #[cfg(test)]
 #[path = "plugin_launch_modifier_ini_tests.rs"]
