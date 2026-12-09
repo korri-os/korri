@@ -47,6 +47,7 @@ use std::{
 
 mod velvet_cases;
 mod velvet_korri;
+mod velvet_words;
 use velvet_cases::in_parallel;
 use velvet_korri::{
     deliver, frame_scenarios, limits, longest_update, scenario, scenarios, start, step, Korri,
