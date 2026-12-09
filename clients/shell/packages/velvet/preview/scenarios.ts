@@ -22,6 +22,7 @@
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { musicScenarios } from "./music"
 
 const here = import.meta.dir
 const korri = JSON.parse(readFileSync(join(here, "fixtures/korri.json"), "utf8"))
@@ -280,8 +281,8 @@ const club = { id: "club", title: "Cartridge Club", cover: clubCover, episodeCou
 /** The same episodes with nothing started: the head has Newest alone. */
 const clubFresh = clubEpisodes.map(one => ({ ...one, item: { ...one.item, positionSeconds: 0 } }))
 /** Listening on a host where nothing plays and no source offers podcasts: the levels alone. */
-const bareListening = { upNext: [], continueListening: [], podcasts: [], levels }
-const listening = (more: object = {}) => ({ now: { item: now, playing: true }, upNext, continueListening, podcasts, levels, ...more })
+const bareListening = { upNext: [], continueListening: [], podcasts: [], artists: [], levels }
+const listening = (more: object = {}) => ({ now: { item: now, playing: true }, upNext, continueListening, podcasts, artists: [], levels, ...more })
 const listen = (more: object = {}, model: object = ready) => ({ ...model, listening: listening(more) })
 const listenOpen = (openPodcast: object, more: object = {}) => listen({ openPodcast, ...more })
 /** Home to the lobby's Continue listening shelf: after Lately, Not started, Plays on zao and By system. */
@@ -293,11 +294,7 @@ const toDock = Array.from({ length: 14 }, () => "down")
 /** Presses from the first row of Settings to its first account row (under More, after Wi-Fi and Identity). */
 const ACCOUNT_ROW_DOWNS = 10
 
-interface Scenario {
-  readonly name: string
-  readonly models: readonly unknown[]
-  readonly steps: readonly string[]
-}
+type Scenario = import("./music").Scenario
 
 const toMenu = ["menu"]
 const toSettings = ["menu", "down", "confirm"]
@@ -593,6 +590,8 @@ const scenarios: Scenario[] = [
   { name: "listen-overlay-filled-paused", models: [session(korri.overlay.plain, false, true, { listening: listening({ now: { item: now, playing: false } }) })], steps: [] },
   { name: "listen-overlay-filled-empty", models: [session(korri.overlay.plain, false, true, { listening: listening({ now: undefined, upNext: [] }) })], steps: toDock },
   { name: "overlay-filled-no-card", models: [overlay({ ...korri.overlay.plain, overGame: false }, { listening: listening({ now: undefined, upNext: [] }) })], steps: [] },
+  // Library music (ADR 0114): preview/music.ts.
+  ...musicScenarios({ ready, listening, session: (overGame, more) => session(korri.overlay.plain, overGame, true, more), toListening, toDock }),
 ]
 
 const out = join(here, "scenarios")

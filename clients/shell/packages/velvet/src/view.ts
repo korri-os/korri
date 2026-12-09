@@ -17,7 +17,7 @@
 import type { SurfaceModel as Model } from "../../../../../contracts/generated/surface"
 import { gameCard, marqueeOf, NO_IMAGE, NO_MARQUEE, NO_TILE, pictures, stageOf, take, type Pictures, type StageView } from "./art"
 import { detailGame, focusedGame, homeExits, homeStage, homeView, litGame, lobbyListen, NO_PILL, pill, pillsStack, setExits, setView, stageCinema, type PillView } from "./browse"
-import { chipView, cornerFit, dockView, exploredItem, heardStage, heardView, keyPills, NO_CHIP, NO_DOCK, NO_HEARD, NO_NOW, nowHead, nowSheetWidth, podcastBox, type Heard } from "./listen-view"
+import { chipView, cornerFit, dockView, exploredItem, heardStage, heardView, keyPills, NO_CHIP, NO_DOCK, NO_HEARD, NO_NOW, nowHead, nowSheetWidth, pageHeard, podcastBox, type Heard } from "./listen-view"
 import { DOCK, onChip, TRANSPORT } from "./listening"
 import { clusterOf, NO_CLUSTER } from "./cluster"
 import { curtainLayout, curtainOf, FULL_LAUNCH, headingLines, launchFit, launchLogoBox, launchTitleRoom, asksInAside, type CurtainSpec } from "./curtain"
@@ -55,6 +55,7 @@ function rowView(row: RowSpec, region: string, focus: string, live: boolean): Ro
   const base = {
     kind: row.kind, label: row.label, value: row.value ?? "", note: row.note ?? "", mark: row.mark ?? "none", signal: row.bars !== undefined, bars: row.bars ?? 0,
     dim: row.dim === true, danger: row.danger === true, share: row.share ?? 0, tier: row.tier ?? "", icon: row.icon ?? "", held: false, line: row.line ?? "",
+    number: row.number ?? "", numbered: row.numbered === true,
   }
   return takesFocus(row) ? { ...base, focusId: row.id, focused: live && row.id === focus, focusRegion: region } : { ...base, focusId: "" }
 }
@@ -401,7 +402,7 @@ function stageWindow(state: State, model: Model) {
   // covers the game, and the Stage stays lit with the button that opened it marked.
   if (what === "detail") return onStage(state, model, size, top === "sheet" ? { stage: true, elsewhere: true, layersOff: true } : { stage: true })
   if (what === "home" && lists.pick === undefined) return onStage(state, model, size, { stage: true })
-  // An episode or a podcast on a lobby shelf: the Stage shows it whole.
+  // A listening item on a lobby shelf (an episode, a podcast, an album, an artist): the Stage shows it whole.
   const heard = what === "home" && top === "screen" ? lobbyListen(state, model) : undefined
   if (heard !== undefined) return onStage(state, model, size, { stage: true, elsewhere: true, layersOff: true, heard })
   // Home's row holds the focus: its game's buttons and the Menu pill take a finger, and up
@@ -410,9 +411,9 @@ function stageWindow(state: State, model: Model) {
   // The Floor holds focus: the Stage shows the game in front of the person, or a page's
   // own side content (the backup's QR code), or the last lit game under a veil.
   const panel = library ? undefined : screenPanel(state, model)
-  // A podcast's head stands on the Stage, its episodes on the Floor.
+  // A podcast's, an album's or an artist's head stands on the Stage, its rows on the Floor.
   const side = panel?.side
-  if (side?.kind === "listen") return onStage(state, model, size, { stage: true, elsewhere: true, layersOff: true, heard: { kind: "page", title: side.title ?? "", lines: side.lines ?? [], ...(side.cover === undefined ? {} : { cover: side.cover }) } })
+  if (side?.kind === "listen") return onStage(state, model, size, { stage: true, elsewhere: true, layersOff: true, heard: pageHeard(side, panel!.key) })
   if (side !== undefined) return onStage(state, model, size, { elsewhere: true, sideOnly: true, layersOff: true })
   const lead = leadOf(state, model)
   if (lead === undefined) return onStage(state, model, size, { elsewhere: true, blank: true, layersOff: true })
@@ -533,7 +534,7 @@ function whole(state: State, model: Model, size: Size, part: Part) {
   const taken = (top === "curtain" && !("wait" in curtain.curtain && curtain.curtain.wait)) || top === "keyboard"
   // A listening item the Stage shows whole, or one the lobby's focus is on, lights the stage with its cover.
   const podcastSide = page === "podcast" && panel?.side?.kind === "listen" ? panel.side : undefined
-  const podcastHead: Heard | undefined = podcastSide === undefined ? undefined : { kind: "page", title: podcastSide.title ?? "", lines: podcastSide.lines ?? [], ...(podcastSide.cover === undefined ? {} : { cover: podcastSide.cover }) }
+  const podcastHead: Heard | undefined = podcastSide === undefined ? undefined : pageHeard(podcastSide, panel!.key)
   const heardLit = part.heard ?? podcastHead ?? (page === "home" && state.depth === 2 ? lobbyListen(state, model) : undefined)
   const heardLight = heardLit === undefined ? undefined : heardStage(heardLit, model, part.heard !== undefined ? part.veil ?? 0 : veil)
   const lit0: StageView = heardLight !== undefined ? heardLight : page === "empty" || (page === "none" && lead === undefined) ? stageOf(asked, undefined, part.veil ?? 0, false) : stageOf(asked, lead, taken ? Math.max(veil, 0.84) : veil, state.drift && top === "screen" && (page === "home" || page === "detail"), page === "set" || page === "list" || (page === "home" && state.depth === 2), p.width, p.height)

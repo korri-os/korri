@@ -6,13 +6,13 @@ import { VelvetPreview } from "../preview-frame.slint";
 import { VelvetListen } from "VelvetListen.slint";
 
 export component Episode inherits VelvetPreview {
-    VelvetListen { x: Tokens.screen.pad-x * Tokens.unit; y: Tokens.screen.pad-y * Tokens.unit; width: parent.width - 2 * self.x; heard: { shown: true, side: 482, words-w: 1169, cover-shown: true, cover: @image-url("../../preview/art/cover-ember.png"), tint: 4597792, lines: 1, line1: "THE SOUND CHIP THAT SANG", size: 64, by: "Cartridge Club", facts: { count: 1, first: { count: 1, a: { icon: "watch", text: "47 min left" } } }, button: { shown: true, label: "Resume", icon: "play" } }; centred: true; }
+    VelvetListen { x: Tokens.screen.pad-x * Tokens.unit; y: Tokens.screen.pad-y * Tokens.unit; width: parent.width - 2 * self.x; heard: { shown: true, side: 482, words-w: 1169, cover-shown: true, cover: @image-url("../../preview/art/cover-ember.png"), tint: 4597792, lines: 1, line1: "THE SOUND CHIP THAT SANG", size: 64, by: "Cartridge Club", facts: { count: 1, first: { count: 1, a: { icon: "watch", text: "47 min left" } } }, button: { shown: true, label: "Resume", icon: "play" }, icon: "music" }; centred: true; }
 }
 
 export component Podcast inherits VelvetPreview {
-    VelvetListen { x: Tokens.screen.pad-x * Tokens.unit; y: Tokens.screen.pad-y * Tokens.unit; width: parent.width - 2 * self.x; heard: { shown: true, side: 482, words-w: 1169, cover-shown: true, cover: @image-url("../../preview/art/cover-ember.png"), tint: 4597792, lines: 1, line1: "CARTRIDGE CLUB", size: 64, facts: { count: 1, first: { count: 1, a: { icon: "music", text: "640 episodes" } } } }; centred: true; }
+    VelvetListen { x: Tokens.screen.pad-x * Tokens.unit; y: Tokens.screen.pad-y * Tokens.unit; width: parent.width - 2 * self.x; heard: { shown: true, side: 482, words-w: 1169, cover-shown: true, cover: @image-url("../../preview/art/cover-ember.png"), tint: 4597792, lines: 1, line1: "CARTRIDGE CLUB", size: 64, facts: { count: 1, first: { count: 1, a: { icon: "music", text: "640 episodes" } } }, icon: "music" }; centred: true; }
 }
 
 export component PodcastHead inherits VelvetPreview {
-    VelvetListen { x: Tokens.screen.pad-x * Tokens.unit; y: Tokens.screen.pad-y * Tokens.unit; width: parent.width - 2 * self.x; heard: { shown: true, narrow: true, side: 211, words-w: 393, cover-shown: true, cover: @image-url("../../preview/art/cover-ember.png"), tint: 4597792, lines: 1, line1: "CARTRIDGE CLUB", size: 41, facts: { count: 1, first: { count: 1, a: { icon: "music", text: "640 episodes" } } } }; centred: true; }
+    VelvetListen { x: Tokens.screen.pad-x * Tokens.unit; y: Tokens.screen.pad-y * Tokens.unit; width: parent.width - 2 * self.x; heard: { shown: true, narrow: true, side: 211, words-w: 393, cover-shown: true, cover: @image-url("../../preview/art/cover-ember.png"), tint: 4597792, lines: 1, line1: "CARTRIDGE CLUB", size: 41, facts: { count: 1, first: { count: 1, a: { icon: "music", text: "640 episodes" } } }, icon: "music" }; centred: true; }
 }

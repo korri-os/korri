@@ -50,13 +50,13 @@ export component Marked inherits VelvetPreview {
 }
 
 export component Episode inherits VelvetPreview {
-    VelvetTile { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: self.height * Tokens.tile-ratio; height: parent.height * 0.7; tile: { shown: true, kind: "listen", art-kind: "cover", art: @image-url("../../preview/art/cover-ember.png"), field: 4597792, cap-lines: ["THE SOUND", "CHIP THAT SANG"], cap-size: 8.405, label: "The sound chip that sang", share: 0.373, focus-id: "shelf:continue:0", focused: true, shelf: 4 }; }
+    VelvetTile { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: self.height * Tokens.tile-ratio; height: parent.height * 0.7; tile: { shown: true, kind: "listen", art-kind: "cover", art: @image-url("../../preview/art/cover-ember.png"), field: 4597792, cap-lines: ["THE SOUND", "CHIP THAT SANG"], cap-size: 8.405, label: "The sound chip that sang", share: 0.373, icon: "music", focus-id: "shelf:continue:0", focused: true, shelf: 4 }; }
 }
 
 export component Podcast inherits VelvetPreview {
-    VelvetTile { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: self.height * Tokens.tile-ratio; height: parent.height * 0.7; tile: { shown: true, kind: "listen", art-kind: "cover", art: @image-url("../../preview/art/cover-ember.png"), field: 4597792, cap-lines: ["CARTRIDGE", "CLUB"], cap-size: 12, label: "Cartridge Club", focus-id: "shelf:podcasts:0", focused: true, shelf: 5 }; }
+    VelvetTile { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: self.height * Tokens.tile-ratio; height: parent.height * 0.7; tile: { shown: true, kind: "listen", art-kind: "cover", art: @image-url("../../preview/art/cover-ember.png"), field: 4597792, cap-lines: ["CARTRIDGE", "CLUB"], cap-size: 12, label: "Cartridge Club", icon: "music", focus-id: "shelf:podcasts:0", focused: true, shelf: 5 }; }
 }
 
 export component PodcastNoCover inherits VelvetPreview {
-    VelvetTile { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: self.height * Tokens.tile-ratio; height: parent.height * 0.7; tile: { shown: true, kind: "listen", art-kind: "cover", field: 2630212, cap-lines: ["THE LONG", "SAVE"], cap-size: 12, label: "The Long Save", focus-id: "shelf:podcasts:1", focused: true, at: 1, shelf: 5 }; }
+    VelvetTile { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: self.height * Tokens.tile-ratio; height: parent.height * 0.7; tile: { shown: true, kind: "listen", art-kind: "cover", field: 2630212, cap-lines: ["THE LONG", "SAVE"], cap-size: 12, label: "The Long Save", icon: "music", focus-id: "shelf:podcasts:1", focused: true, at: 1, shelf: 5 }; }
 }

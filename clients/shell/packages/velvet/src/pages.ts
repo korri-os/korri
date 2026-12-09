@@ -34,6 +34,7 @@ import { codeSlot, CODE_MODULE_PX, plan, type Plan } from "./plan"
 import { installSheet, installsLater, installsPage, laterRow, OPEN_INSTALLS } from "./installs"
 import { INSTALLS } from "./phrases"
 import { dockRow, dockRows, nowSheet, podcastPage, podcastsPage } from "./listening"
+import { albumPage, artistPage, libraryPage, trackSheet } from "./music"
 
 const run = (actionId: string): Act => send({ _tag: "RunAction", actionId })
 const head = (id: string, label: string): RowSpec => ({ id, kind: "head", label })
@@ -128,6 +129,7 @@ function actionsSheet(state: State, model: Model): PanelSpec {
 
 export function sheetPanel(kind: SheetKind, state: State, model: Model): PanelSpec {
   if (kind === "listening") return nowSheet(state, model)
+  if (kind === "track") return trackSheet(state, model)
   return kind === "menu" ? menuSheet(model) : kind === "sort" ? sortSheet(state, model) : kind === "install" ? installSheet(state.sheet?.installId, model) : actionsSheet(state, model)
 }
 
@@ -387,7 +389,7 @@ function exploredPanel(panel: PanelSpec, state: State, model: Model): PanelSpec 
   // With nothing in listening the dock is "Play music", which these pages already are.
   const dock = model.listening?.now === undefined ? undefined : dockRow(model)
   const docked = dock === undefined ? [] : dockFits(state, model) ? [dock] : dockRows(model)
-  // A podcast's head buttons (Resume, Newest) lead its episodes; a page's own (Back) follow its words.
+  // A podcast's head buttons (Resume, Newest), an album's or an artist's (Play, Shuffle) lead its rows; a page's own (Back) follow its words.
   const head = panel.side?.kind === "listen"
   return { ...panel, rows: [...(head ? buttons : []), ...panel.rows, ...(head ? [] : buttons), ...docked], buttons: [] }
 }
@@ -416,6 +418,12 @@ export function pagePanel(page: PageRef, state: State, model: Model): PanelSpec 
       return podcastsPage(model)
     case "podcast":
       return podcastPage(page.id, model)
+    case "music":
+      return libraryPage(model)
+    case "album":
+      return albumPage(page.id, model)
+    case "artist":
+      return artistPage(page.name, model)
   }
 }
 

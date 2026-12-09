@@ -273,6 +273,8 @@ export interface TileView {
   readonly rests?: boolean
   /** How far through an episode is, 0 to 1 (a listen tile's bar). */
   readonly share?: number
+  /** A listen tile's mark on its field where it has no cover: "music", or "person" for an artist. */
+  readonly icon?: string
 }
 
 /** A place with nothing in it. */

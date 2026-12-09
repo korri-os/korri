@@ -147,7 +147,8 @@ export type Act =
   | { readonly t: "close" }
   | { readonly t: "type"; readonly entry: Entry; readonly draft?: string }
   | { readonly t: "ask"; readonly ask: AskSpec }
-  | { readonly t: "sheet"; readonly sheet: SheetKind; readonly installId?: string }
+  /** `installId`: the install an install's sheet is about; `itemId` and `albumId`: the track a track's More is about. */
+  | { readonly t: "sheet"; readonly sheet: SheetKind; readonly installId?: string; readonly itemId?: string; readonly albumId?: string }
   | { readonly t: "set"; readonly set: SetState }
   | { readonly t: "sort"; readonly order?: CatalogOrder; readonly systemId?: string | null }
   | { readonly t: "detail"; readonly game: Game }
@@ -208,6 +209,12 @@ export interface RowSpec {
    */
   readonly keys?: readonly KeySpec[]
   readonly keyFirst?: number
+  /**
+   * A track's printed number, in a column before its label (src/music.ts). `numbered`: the list
+   * keeps the column, so its titles share one edge where a track has no number.
+   */
+  readonly number?: string
+  readonly numbered?: boolean
 }
 
 /** One button of a row of keys. `word`: words drawn in place of an icon ("+30"). */
@@ -232,7 +239,7 @@ export interface ButtonSpec {
 }
 
 export interface PanelSide {
-  /** "listen": a podcast's head (src/listening.ts): its cover, its title and its lines. */
+  /** "listen": a podcast's, an album's or an artist's head (src/listening.ts, src/music.ts): its cover, its title and its lines. */
   readonly kind: "text" | "tile" | "qr" | "listen"
   readonly title?: string
   readonly lines?: readonly string[]
@@ -242,8 +249,12 @@ export interface PanelSide {
   /** The code's badge: the service's logo, else this letter. */
   readonly mark?: string
   readonly logo?: SurfaceMedia
-  /** A podcast's cover (kind "listen"). */
+  /** A podcast's or an album's cover (kind "listen"). */
   readonly cover?: SurfaceMedia
+  /** Who an album is by, under its title (kind "listen"). */
+  readonly by?: string
+  /** The head's facts with their marks (kind "listen"); else each line is a fact with the music mark. */
+  readonly facts?: readonly { readonly icon: string; readonly text: string }[]
 }
 
 export interface PanelSpec {
@@ -287,9 +298,13 @@ export type PageRef =
   /** Listening (src/listening.ts): the podcasts the sources offer, and one podcast's episodes. */
   | { readonly p: "podcasts" }
   | { readonly p: "podcast"; readonly id: string }
+  /** Library music (src/music.ts): what "Play music" opens in the overlay, an album, an artist (a credit, by its exact words). */
+  | { readonly p: "music" }
+  | { readonly p: "album"; readonly id: string }
+  | { readonly p: "artist"; readonly name: string }
 
-/** "listening": what plays now (src/listening.ts). */
-export type SheetKind = "menu" | "sort" | "actions" | "install" | "listening"
+/** "listening": what plays now (src/listening.ts). "track": a track's More (src/music.ts). */
+export type SheetKind = "menu" | "sort" | "actions" | "install" | "listening" | "track"
 
 // ---- The keyboard ----
 
@@ -399,8 +414,8 @@ export interface State {
   readonly scrolled?: Readonly<Record<string, number>>
   readonly set?: SetState
   readonly detail?: DetailState
-  /** `installId`: the install an install's sheet is about. */
-  readonly sheet?: { readonly kind: SheetKind; readonly installId?: string }
+  /** `installId`: the install an install's sheet is about; `itemId`, `albumId`: the track a track's More is about. */
+  readonly sheet?: { readonly kind: SheetKind; readonly installId?: string; readonly itemId?: string; readonly albumId?: string }
   readonly pages: readonly PageRef[]
   /** Each panel's focus, by the panel's key. */
   readonly panels: Readonly<Record<string, PanelState>>

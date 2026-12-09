@@ -35,6 +35,7 @@ import { lastAttempt, rejectedEntry, sameAttempt } from "./settings"
 import type { Act, ButtonSpec, Direction, KeyboardState, PageSize, PanelSpec, PanelState, Request, RowSpec, State } from "./types"
 import { hintStrip } from "./hints"
 import { keysPress, keysTap, LISTEN_START, listenPage, nowOf, OPEN_NOW, podcastBeside, settleListen } from "./listening"
+import { settleTrackSheet } from "./music"
 
 export const MOTION_KEY = "velvet.motion"
 /** The tap target that is the Back button (ADR 0055: a touch screen has none). */
@@ -228,7 +229,8 @@ export function perform(state: State, act: Act | undefined, model: Model, out: R
     case "sheet": {
       const { [`sheet:${act.sheet}`]: _dropped, ...panels } = state.panels
       // A sheet opens with each row of keys on its first key (Now playing: Pause).
-      return { ...state, sheet: act.installId === undefined ? { kind: act.sheet } : { kind: act.sheet, installId: act.installId }, panels, listen: { ...state.listen, keys: {} } }
+      const about = { ...(act.installId === undefined ? {} : { installId: act.installId }), ...(act.itemId === undefined ? {} : { itemId: act.itemId }), ...(act.albumId === undefined ? {} : { albumId: act.albumId }) }
+      return { ...state, sheet: { kind: act.sheet, ...about }, panels, listen: { ...state.listen, keys: {} } }
     }
     case "set":
       out.push(openSet(act.set, setPlan({ ...state, set: act.set }, model)))
@@ -273,7 +275,8 @@ export function perform(state: State, act: Act | undefined, model: Model, out: R
   }
 }
 
-export const pageKey = (page: State["pages"][number]): string => (page.p === "provider" ? `page:provider:${page.id}` : page.p === "podcast" ? `page:podcast:${page.id}` : `page:${page.p}`)
+export const pageKey = (page: State["pages"][number]): string =>
+  page.p === "provider" || page.p === "podcast" || page.p === "album" ? `page:${page.p}:${page.id}` : page.p === "artist" ? `page:artist:${page.name}` : `page:${page.p}`
 
 // ---- The curtain ----
 
@@ -619,6 +622,8 @@ function settle(state: State, model: Model, out: Request[], tick: boolean): Stat
   }
   // Listening: the chip and Now playing need something playing; a level Korri caught up with stops.
   next = settleListen(next, model)
+  // A track's More needs its track on the page it was opened on (src/music.ts).
+  next = settleTrackSheet(next, model)
   // The curtain: a new one puts focus on its first button; the same one keeps it on the
   // same role while Korri's actions change (src/curtain.ts, heldFocus).
   const curtain = curtainOf(next, model)

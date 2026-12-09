@@ -35,7 +35,8 @@ import { textWidth } from "./fit"
 import { gridMove, lineMove } from "./focus"
 import { hereButtons, installsLater } from "./installs"
 import { homeOf, shelvesOf, type ShelfItem, type ShelfSpec } from "./lists"
-import { cornerPress, listenAct, listenNow, toCorner, type ListenItem } from "./listening"
+import { cornerPress, isListen, toCorner, type ListenItem } from "./listening"
+import { listenAct, listenNow } from "./music"
 import { listenTile } from "./listen-view"
 import { sortWords } from "./pages"
 import { onForget } from "./memo"
@@ -116,7 +117,7 @@ export function lobbyListen(state: State, model: Model): ListenItem | undefined 
   const shelves = shelvesOf(state.lists, model, lobbySlots(state, model))
   const shelf = shelves[shelfAt(state, shelves)]
   const item = shelf?.items[columnOf(state, shelf)]
-  return item?.kind === "listen" || item?.kind === "podcast" ? item : undefined
+  return item !== undefined && isListen(item) ? item : undefined
 }
 
 /** The game focus is on in the library, if it is on a game. */
@@ -189,7 +190,7 @@ export function pressHome(state: State, button: Direction | "confirm" | "back", 
     case "confirm": {
       const item = shelf.items[column]
       if (item === undefined) return stay(state)
-      if (item.kind === "listen" || item.kind === "podcast") return { state, act: listenAct(item) }
+      if (isListen(item)) return { state, act: listenAct(item) }
       return item.kind === "game" ? { state, act: { t: "detail", game: item.game } } : { state, act: { t: "set", set: item.set } }
     }
   }
@@ -215,7 +216,8 @@ export function tapHome(state: State, target: string, model: Model): Step | unde
     if (shelf === undefined || item === undefined) return undefined
     const had = !state.onMenu && state.depth === 2 && state.shelf === key && columnOf(state, shelf) === at
     const next: State = { ...state, onMenu: false, depth: 2, shelf: key, columns: { ...state.columns, [key]: at } }
-    return (item.kind === "game" || item.kind === "listen" || item.kind === "podcast") && !had ? stay(next) : pressHome(next, "confirm", model)
+    // A game or a listening item takes the focus on the first tap and opens on the second; Try again acts at once.
+    return (item.kind === "game" || (isListen(item) && item.kind !== "retry")) && !had ? stay(next) : pressHome(next, "confirm", model)
   }
   return undefined
 }
@@ -230,8 +232,15 @@ function shelfTile(asked: Pictures, item: ShelfItem, region: string, id: string,
       return navTile(item.label, item.count === undefined ? "" : String(item.count), region, id, focused, at, standing)
     case "system":
       return systemTile(item.systemId, item.system, gamesWords(item.count), region, id, focused, at, standing)
+    // A shelf Korri still reads: a quiet empty place (Velvet's loading). A read that failed: Try again.
+    case "wait":
+      return navTile("", "", region, id, focused, at, standing)
+    case "retry":
+      return navTile("Try again", "", region, id, focused, at, standing)
     case "listen":
     case "podcast":
+    case "album":
+    case "artist":
       return listenTile(asked, item, region, id, focused, at, standing.shelf ?? 0, standing.rests === true, drawn, marked)
   }
 }
@@ -278,7 +287,7 @@ function nowOf(state: State, model: Model, shelves: readonly ShelfSpec[], plan: 
   if (item === undefined) return { title: "", fact: "" }
   if (item.kind === "game") return { title: item.game.title, fact: ago(item.game.lastPlayedAt, model.publishedAt) }
   if (item.kind === "system") return { title: item.system, fact: gamesWords(item.count) }
-  if (item.kind === "listen" || item.kind === "podcast") return listenNow(item)
+  if (isListen(item)) return listenNow(item)
   return { title: item.set.title, fact: item.count === undefined ? "" : gamesWords(item.count) }
 }
 

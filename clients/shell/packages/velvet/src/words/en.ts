@@ -214,6 +214,24 @@ function listening(problem: SurfaceListeningProblem): string {
     case "sourceUnreachable": return "The podcast's source didn't answer. Try again in a moment."
     case "streamFailed": return "This episode wouldn't play. Try it again, or play another."
     case "playerFailed": return "The player stopped. Press play to start it again."
+    case "credentialMissing": return CREDENTIAL_MISSING
+    case "credentialUnauthorized": return CREDENTIAL_REFUSED
+    default: return unreached(problem, UNEXPECTED)
+  }
+}
+
+// Library music comes from pyxis alone in this slice (ADR 0114), and its token is set per device.
+const CREDENTIAL_MISSING = "Set the pyxis token on this device."
+const CREDENTIAL_REFUSED = "Pyxis refused this device's token. Check the token, then try again."
+
+/** Why library music, an album or a track did not come or stopped (ADR 0114): what happened, then what to do. */
+function music(problem: SurfaceListeningProblem): string {
+  switch (problem) {
+    case "sourceUnreachable": return "Pyxis can't be reached. Check the connection, then try again."
+    case "streamFailed": return "This track wouldn't play. Try it again, or play another."
+    case "playerFailed": return "The player stopped. Press play to start it again."
+    case "credentialMissing": return CREDENTIAL_MISSING
+    case "credentialUnauthorized": return CREDENTIAL_REFUSED
     default: return unreached(problem, UNEXPECTED)
   }
 }
@@ -229,4 +247,8 @@ export const en: Words = {
   warning,
   listening,
   episodesMissing: "Episodes didn't load",
+  music,
+  tracksMissing: "Tracks didn't load",
+  musicMissing: "Music didn't load",
+  historyMissing: "Recently played didn't load",
 }

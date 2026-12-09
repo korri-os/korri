@@ -123,6 +123,8 @@ export struct Tile {
     rests: bool,
     // "listen" only: how far through its episode is, 0 to 1 (its bar at the foot).
     share: float,
+    // "listen" only: the mark on its field where it has no cover ("music"; "person": an artist).
+    icon: string,
 }
 
 // One fact of the focused game: a small drawn mark and its words.
@@ -234,8 +236,12 @@ export struct Row {
     icon: string,
     // It opened the aside in front: a half-strength mark, as Back returns here.
     held: bool,
-    // A quiet second line under the label, at rest too (an episode's date).
+    // A quiet second line under the label, at rest too (an episode's date, a track's credit).
     line: string,
+    // A track's printed number, in a column before the label; `numbered`: the list keeps the
+    // column, so its titles share one edge where a track has no number (src/music.ts).
+    number: string,
+    numbered: bool,
 }
 
 // A key of the keyboard.
@@ -497,6 +503,8 @@ export struct Heard {
     by: string,
     facts: Facts,
     button: Pill,
+    // The mark on its field where it has no cover ("music"; "person": an artist; "note": a read that failed).
+    icon: string,
 }
 
 // The overlay's listening dock (src/listen-view.ts): what plays and its progress; `empty`:

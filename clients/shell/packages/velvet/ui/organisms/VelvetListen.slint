@@ -47,11 +47,11 @@ export component VelvetListen inherits Rectangle {
         border-radius: Tokens.card-radius(root.side);
         background: Tokens.tint(root.heard.tint);
         clip: true;
-        // No cover: its field and the music mark where the picture would be, as a tile has.
+        // No cover: its field and its mark where the picture would be, as a tile has (an artist's: a person).
         if !root.heard.cover-shown: VelvetIcon {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            name: "music";
+            name: root.heard.icon == "" ? "music" : root.heard.icon;
             size: parent.width * 0.3;
             ink: Tokens.house-light;
             opacity: 0.7;

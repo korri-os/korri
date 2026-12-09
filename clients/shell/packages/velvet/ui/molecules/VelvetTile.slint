@@ -9,9 +9,10 @@
 //   a system   the system's own card, its count at the head.
 //   a title    no game card (the overlay's session the catalog does not list):
 //              its title in the display face on a House plate, no colour.
-//   listening  an episode or a podcast (src/listen-view.ts): its square cover
-//              over its field, the title under it; with no cover, the field
-//              and a music mark where the cover would stand. An episode's
+//   listening  an episode, a podcast, an album or an artist (src/listen-view.ts):
+//              its square cover over its field, the title under it; with no
+//              cover, the field and its mark where the cover would stand (an
+//              artist's is a person: Korri has no portraits). An episode's
 //              progress is a bar at the card's foot.
 //
 // Focus: the tile grows from its foot (Tokens.focus-scale) and takes the
@@ -145,7 +146,7 @@ export component VelvetTile inherits Rectangle {
             if listen-cover.source.width <= 1: VelvetIcon {
                 x: (parent.width - self.width) / 2;
                 y: (parent.width - self.height) / 2;
-                name: "music";
+                name: root.tile.icon == "" ? "music" : root.tile.icon;
                 size: parent.width * 0.3;
                 ink: Tokens.house-light;
                 opacity: 0.7;

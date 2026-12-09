@@ -23,9 +23,13 @@
 // episode is dim too, with its tick, and still plays again on Confirm.
 //
 // A row's `line` is a quiet second line under its label at rest (an episode's
-// date), and a row with a `share` draws its progress beside that line (a
-// started episode). Such a row's value stands at the right of its second line,
-// so its label has the whole first line ("2D ago ▬▬▬ 47 min left").
+// date, a track's credit), and a row with a `share` draws its progress beside
+// that line (a started episode). Such a row's value stands at the right of its
+// second line, so its label has the whole first line ("2D ago ▬▬▬ 47 min left").
+//
+// A numbered row (a track) keeps a column before its label for its printed
+// number, right-aligned, quiet; its label, its second line and its note start
+// after it, so every title of the list shares one edge.
 
 import { Tokens } from "../tokens.slint";
 import { Row, Page } from "../types.slint";
@@ -62,8 +66,10 @@ export component VelvetRow inherits Rectangle {
     property <length> sub-h: root.subbed ? size * 1.05 : 0px;
     property <bool> noted: it.note != "" && (lit || it.kind == "range" || (card && it.dim)) && body-h + sub-h + note.preferred-height + (multi ? under-gap + v-pad : size * 0.35) <= room;
     property <length> line: it.tier == "lead" ? size * 2.6 : it.tier == "minor" ? Math.max(Tokens.screen.row-height * Tokens.unit * 0.9, size * 2.3) : card ? Math.max(Tokens.screen.row-height * Tokens.unit, size * 2.5) : Math.max(Tokens.screen.row-height * Tokens.unit, size * 2.1);
-    // The words' edge: after the icon column, where the list has one.
-    property <length> lead: root.card && root.icons ? root.size * 1.7 : 0px;
+    // The words' edge: after the icon column, where the list has one, and the number column.
+    property <length> number-w: root.size * 1.5;
+    property <length> icon-lead: root.card && root.icons ? root.size * 1.7 : 0px;
+    property <length> lead: root.icon-lead + (it.numbered ? root.number-w + root.size * 0.6 : 0px);
     // A word shows whole or gives way (#683: "20.1 M…" and "Frames dro…" said nothing). Where
     // the value does not stand whole beside its label, it goes on its own lines under the
     // label, and a label that does not stand whole on its line wraps between words; the row
@@ -227,7 +233,20 @@ export component VelvetRow inherits Rectangle {
         width: root.width;
         height: root.multi ? root.label-block : root.line;
         opacity: root.it.dim ? 0.45 : 1;
-        if root.lead > 0 && root.it.icon != "": VelvetIcon {
+        if root.it.numbered: Text {
+            x: root.pad + root.icon-lead;
+            width: root.number-w;
+            height: parent.height;
+            text: root.it.number;
+            color: root.quiet;
+            font-family: Tokens.text;
+            font-weight: Tokens.text-weight;
+            font-size: root.value-size;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+            overflow: elide;
+        }
+        if root.icon-lead > 0 && root.it.icon != "": VelvetIcon {
             x: root.pad;
             y: (parent.height - self.height) / 2;
             name: root.it.icon;

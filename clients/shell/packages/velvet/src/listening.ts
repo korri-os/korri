@@ -12,10 +12,11 @@
  *             each an absolute `SeekListening`), Up next (Confirm plays an item,
  *             Options removes it; no reordering), the Media level, Go to
  *             podcast. The play or pause key holds the focus when it opens.
- *   lobby     Continue listening and Podcasts, after the game shelves, each
- *             hidden while empty (ADR 0106's order; slice 1 has no others)
+ *   lobby     Continue listening, Recently played, Podcasts, Albums, Artists,
+ *             after the game shelves (ADR 0106's order; src/music.ts)
  *   pages     the podcasts the sources offer, and one podcast's episodes
- *             (`OpenPodcast`: loading, ready or a problem)
+ *             (`OpenPodcast`: loading, ready or a problem); library music's
+ *             pages are src/music.ts's
  *   overlay   the Sound group (the Game and Media levels) and the dock at the
  *             panel's foot: what plays, play or pause, next; "Play music"
  *             opens the podcasts in the overlay's own window when nothing is in it
@@ -25,14 +26,15 @@
  */
 import type {
   SurfaceLevel,
+  SurfaceListeningAlbum,
   SurfaceListeningEpisode,
   SurfaceListeningItem,
   SurfaceListeningLevel,
   SurfaceListeningNow,
   SurfaceListeningPodcast,
+  SurfaceListeningProblem,
   SurfaceModel as Model,
 } from "../../../../../contracts/generated/surface"
-import { onForget } from "./memo"
 import { plan, TYPE_FLOOR, type Plan } from "./plan"
 import { ago, duration } from "./phrases"
 import { NONE, send, seq, type Act, type ButtonSpec, type KeySpec, type ListenState, type PanelSide, type PanelSpec, type RowSpec, type State } from "./types"
@@ -75,8 +77,12 @@ export const lengthOf = (item: SurfaceListeningItem): string => (item.durationSe
 
 export const episodesWords = (count: number): string => `${count.toLocaleString("en-US")} ${count === 1 ? "episode" : "episodes"}`
 
-/** Why the item stopped, in Velvet's words; nothing while it is well. */
-export const problemWords = (now: SurfaceListeningNow | undefined): string => (now?.problem === undefined ? "" : WORDS.listening(now.problem))
+/** A track carries its album (ADR 0114); an episode carries none. */
+export const isTrack = (item: SurfaceListeningItem): boolean => item.albumId !== undefined
+
+/** Why the item stopped, in Velvet's words (a track's are library music's); nothing while it is well. */
+export const problemWords = (now: SurfaceListeningNow | undefined): string =>
+  now?.problem === undefined ? "" : isTrack(now.item) ? WORDS.music(now.problem) : WORDS.listening(now.problem)
 
 // ---- Acts ----
 
@@ -84,15 +90,24 @@ export const playItem = (itemId: string): Act => send({ _tag: "PlayListening", i
 /** A podcast's page: Korri reads its episodes, and they arrive in `listening.openPodcast`. */
 export const openPodcast = (podcastId: string): Act => seq(send({ _tag: "OpenPodcast", podcastId }), { t: "open", page: { p: "podcast", id: podcastId } })
 export const OPEN_PODCASTS: Act = { t: "open", page: { p: "podcasts" } }
+/** Library music's page: albums, artists and podcasts (src/music.ts), where a source offers music. */
+export const OPEN_MUSIC: Act = { t: "open", page: { p: "music" } }
+/** An album's page (`OpenAlbum`): Korri reads its tracks, and they arrive in `listening.openAlbum`. */
+export const openAlbum = (albumId: string): Act => seq(send({ _tag: "OpenAlbum", albumId }), { t: "open", page: { p: "album", id: albumId } })
+/** An artist's page (`OpenArtist`), by the credit's exact words: their albums and tracks arrive in `listening.openArtist`. */
+export const openArtist = (artist: string): Act => seq(send({ _tag: "OpenArtist", artist }), { t: "open", page: { p: "artist", name: artist } })
+/** Whether a source offers library music: korrid omits both album reads when none does (contract section 4). */
+export const hasMusic = (model: Model): boolean => model.listening?.albums !== undefined || model.listening?.recentlyPlayed !== undefined
 export const OPEN_NOW: Act = { t: "sheet", sheet: "listening" }
 
 /**
  * The podcast an item belongs to. The treaty names it only by its title (`by`), so a podcast
  * whose title no source offers has no page to go to (parent, 2026-12-09: a podcast id on the
- * item is a later treaty change).
+ * item is a later treaty change). A track is never a podcast's, whatever its credit says
+ * (contract section 4).
  */
 export function podcastOf(model: Model, item: SurfaceListeningItem): SurfaceListeningPodcast | undefined {
-  return model.listening?.podcasts.find(podcast => podcast.title === item.by)
+  return isTrack(item) ? undefined : model.listening?.podcasts.find(podcast => podcast.title === item.by)
 }
 
 // ---- Keys: the transport and the dock ----
@@ -228,6 +243,9 @@ export function nowSheet(state: State, model: Model): PanelSpec {
   rows.push(levelRow("l:media", "Media", "media", listening.levels.media, state))
   const podcast = podcastOf(model, now.item)
   if (podcast !== undefined) rows.push({ id: "l:podcast", kind: "row", label: "Go to podcast", value: podcast.title, mark: "more", press: seq(CLOSE, openPodcast(podcast.id)) })
+  // A track's album, where korrid could name it (contract section 4: omitted when it cannot).
+  const albumId = now.item.albumId
+  if (albumId !== undefined) rows.push({ id: "l:album", kind: "row", label: "Go to album", mark: "more", press: seq(CLOSE, openAlbum(albumId)) })
   return { ...base, rows, first: rows.some(row => row.id === TRANSPORT) ? TRANSPORT : "l:key:toggle" }
 }
 
@@ -306,7 +324,7 @@ export function podcastPage(id: string, model: Model): PanelSpec {
 export const podcastBeside = (p: Plan): boolean => p.panelBeside && (p.width - 2 * p.padX) * 0.34 >= p.button * 7.6
 
 /** Whether a page is listening's: it closes when Korri publishes no listening. */
-export const listenPage = (page: { readonly p: string }): boolean => page.p === "podcasts" || page.p === "podcast"
+export const listenPage = (page: { readonly p: string }): boolean => ["podcasts", "podcast", "music", "album", "artist"].includes(page.p)
 
 // ---- The gameplay overlay ----
 
@@ -326,7 +344,7 @@ export function dockRow(model: Model): RowSpec | undefined {
   const listening = model.listening
   if (listening === undefined) return undefined
   const now = listening.now
-  if (now === undefined) return { id: DOCK, kind: "keys", label: "Play music", keys: [{ id: "music", label: "Play music", icon: "music", press: OPEN_PODCASTS }] }
+  if (now === undefined) return { id: DOCK, kind: "keys", label: "Play music", keys: [{ id: "music", label: "Play music", icon: "music", press: hasMusic(model) ? OPEN_MUSIC : OPEN_PODCASTS }] }
   const next: KeySpec = listening.upNext.length === 0
     ? { id: "next", label: "Next", icon: "next", dim: true, press: NONE }
     : { id: "next", label: "Next", icon: "next", press: send({ _tag: "NextListening" }) }
@@ -346,51 +364,30 @@ export function dockRows(model: Model): RowSpec[] {
     ...(now === undefined ? [] : [{ ...head("l:dock:head", now.item.title), tier: "minor" as const }]),
     ...dock.keys.map((key, index): RowSpec => ({
       id: `${DOCK}:${index}`, kind: "row", label: key.label, tier: "minor",
-      ...(key.dim === true ? { dim: true, rests: true } : { press: key.press }), ...(key.press === OPEN_PODCASTS ? { mark: "more" as const } : {}),
+      ...(key.dim === true ? { dim: true, rests: true } : { press: key.press }), ...(key.press === OPEN_PODCASTS || key.press === OPEN_MUSIC ? { mark: "more" as const } : {}),
     })),
   ]
 }
 
 // ---- The lobby ----
 
+/**
+ * What a listening tile on a lobby shelf stands for (src/music.ts makes the shelves): an
+ * episode, a podcast, an album, an artist (a credit, by its exact words), a shelf Korri still
+ * reads (`wait`: Velvet's loading treatment, no press), or a read that failed (`retry`).
+ */
 export type ListenItem =
   | { readonly kind: "listen"; readonly item: SurfaceListeningItem }
   | { readonly kind: "podcast"; readonly podcast: SurfaceListeningPodcast }
+  | { readonly kind: "album"; readonly album: SurfaceListeningAlbum }
+  | { readonly kind: "artist"; readonly artist: string; readonly albums: number }
+  | { readonly kind: "wait"; readonly title: string; readonly words: string }
+  | { readonly kind: "retry"; readonly title: string; readonly problem: SurfaceListeningProblem }
 
-export interface ListenShelf {
-  readonly key: string
-  readonly label: string
-  readonly items: readonly ListenItem[]
-}
+const LISTEN_KINDS: readonly string[] = ["listen", "podcast", "album", "artist", "wait", "retry"]
 
-// The shelves, kept by what they are made of: Korri sends listening anew with every model.
-let lastShelves: { readonly made: string; readonly shelves: readonly ListenShelf[] } | undefined
-onForget(() => {
-  lastShelves = undefined
-})
-
-/** Continue listening, then Podcasts, after the game shelves (ADR 0106's order); an empty one is left out. */
-export function listenShelves(model: Model): readonly ListenShelf[] {
-  const listening = model.listening
-  if (listening === undefined) return []
-  const made = JSON.stringify([listening.continueListening, listening.podcasts])
-  if (lastShelves?.made === made) return lastShelves.shelves
-  const shelves: ListenShelf[] = []
-  if (listening.continueListening.length > 0) shelves.push({ key: "continue", label: "Continue listening", items: listening.continueListening.map(item => ({ kind: "listen", item })) })
-  if (listening.podcasts.length > 0) shelves.push({ key: "podcasts", label: "Podcasts", items: listening.podcasts.map(podcast => ({ kind: "podcast", podcast })) })
-  lastShelves = { made, shelves }
-  return shelves
-}
-
-/** Confirm on a shelf's item: an episode plays from where it stands; a podcast opens. */
-export const listenAct = (item: ListenItem): Act => (item.kind === "listen" ? playItem(item.item.itemId) : openPodcast(item.podcast.id))
-
-/** The lobby's readout of a focused item: its name and one fact. */
-export function listenNow(item: ListenItem): { readonly title: string; readonly fact: string } {
-  return item.kind === "listen"
-    ? { title: item.item.title, fact: leftOf(item.item) ?? item.item.by }
-    : { title: item.podcast.title, fact: episodesWords(item.podcast.episodeCount) }
-}
+/** Whether a shelf's item is listening's. */
+export const isListen = (item: { readonly kind: string }): item is ListenItem => LISTEN_KINDS.includes(item.kind)
 
 // ---- Home's corner ----
 

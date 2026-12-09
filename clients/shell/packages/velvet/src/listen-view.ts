@@ -9,11 +9,12 @@
  * the pixel budget (src/art.ts, `take`), and where there is none the part shows
  * the item's own field colour (the title's gel when the cover has no colour).
  */
-import type { SurfaceListeningItem, SurfaceListeningPodcast, SurfaceMedia, SurfaceModel as Model } from "../../../../../contracts/generated/surface"
+import type { SurfaceListeningAlbum, SurfaceListeningItem, SurfaceListeningPodcast, SurfaceMedia, SurfaceModel as Model } from "../../../../../contracts/generated/surface"
 import { factLines, fieldOf, imageSize, NO_FACTS, NO_IMAGE, take, type FactView, type FactsView, type Image, type MarqueeView, type Pictures, type StageView, type TileView } from "./art"
 import { stageLight } from "./colour"
 import { capsWidth, fitCaps, fitCapsOnce, textWidth } from "./fit"
 import { episodesWords, keyAt, leftOf, lengthOf, nowOf, nowShort, onChip, podcastBeside, problemWords, shareOf, clock, type ListenItem } from "./listening"
+import { WORDS } from "./words/language"
 import { TILE_RATIO, TYPE_FLOOR, type Plan } from "./plan"
 import { NO_POSTER } from "./poster"
 import type { RowSpec, State } from "./types"
@@ -173,11 +174,26 @@ export function nowHead(asked: Pictures, model: Model, p: Plan, width: number, n
 
 // ---- The Stage's item, whole ----
 
-/** What the Stage shows whole: what plays, an episode or a podcast the lobby's focus is on, a podcast's page. */
+/** A fact of a listening head: its mark and its words. */
+export interface HeardFact {
+  readonly icon: string
+  readonly text: string
+}
+
+/** What the Stage shows whole: what plays, an item the lobby's focus is on, a podcast's, an album's or an artist's page. */
 export type Heard =
   | { readonly kind: "now" }
   | ListenItem
-  | { readonly kind: "page"; readonly title: string; readonly lines: readonly string[]; readonly cover?: SurfaceMedia }
+  | { readonly kind: "page"; readonly title: string; readonly lines: readonly string[]; readonly cover?: SurfaceMedia; readonly by?: string; readonly facts?: readonly HeardFact[]; readonly icon?: string }
+
+/** A list page's listening head as the Stage's item (src/view.ts): an artist's has no cover and the person mark. */
+export function pageHeard(side: { readonly title?: string; readonly lines?: readonly string[]; readonly cover?: SurfaceMedia; readonly by?: string; readonly facts?: readonly HeardFact[] }, key: string): Heard {
+  return {
+    kind: "page", title: side.title ?? "", lines: side.lines ?? [],
+    ...(side.cover === undefined ? {} : { cover: side.cover }), ...(side.by === undefined ? {} : { by: side.by }), ...(side.facts === undefined ? {} : { facts: side.facts }),
+    ...(key.startsWith("page:artist:") ? { icon: "person" } : {}),
+  }
+}
 
 export interface HeardView {
   readonly shown: boolean
@@ -195,9 +211,11 @@ export interface HeardView {
   readonly by: string
   readonly facts: FactsView
   readonly button: KeyPill
+  /** The mark on its field where there is no cover: music, or a person for an artist. */
+  readonly icon: string
 }
 
-export const NO_HEARD: HeardView = { shown: false, narrow: false, side: 0, wordsW: 0, coverShown: false, cover: NO_IMAGE, tint: 0, lines: 0, line1: "", line2: "", line3: "", size: 0, by: "", facts: NO_FACTS, button: NO_KEY }
+export const NO_HEARD: HeardView = { shown: false, narrow: false, side: 0, wordsW: 0, coverShown: false, cover: NO_IMAGE, tint: 0, lines: 0, line1: "", line2: "", line3: "", size: 0, by: "", facts: NO_FACTS, button: NO_KEY, icon: "music" }
 
 interface Subject {
   readonly key: string
@@ -206,6 +224,7 @@ interface Subject {
   readonly cover?: SurfaceMedia
   readonly facts: readonly FactView[]
   readonly resume: boolean
+  readonly icon?: string
 }
 
 function subjectOf(heard: Heard, model: Model): Subject | undefined {
@@ -218,6 +237,10 @@ function subjectOf(heard: Heard, model: Model): Subject | undefined {
     key: `podcast:${podcast.id}`, title: podcast.title, by: "", ...(podcast.cover === undefined ? {} : { cover: podcast.cover }),
     facts: fact("music", episodesWords(podcast.episodeCount)), resume: false,
   })
+  const albumOf = (album: SurfaceListeningAlbum): Subject => ({
+    key: `album:${album.id}`, title: album.title, by: album.artist, ...(album.cover === undefined ? {} : { cover: album.cover }),
+    facts: [...(album.year === undefined ? [] : fact("clock", String(album.year))), ...fact("music", `${album.trackCount.toLocaleString("en-US")} ${album.trackCount === 1 ? "track" : "tracks"}`)], resume: false,
+  })
   switch (heard.kind) {
     case "now": {
       const now = nowOf(model)
@@ -227,8 +250,20 @@ function subjectOf(heard: Heard, model: Model): Subject | undefined {
       return itemOf(heard.item, true)
     case "podcast":
       return podcastOf(heard.podcast)
+    case "album":
+      return albumOf(heard.album)
+    case "artist":
+      return { key: `artist:${heard.artist}`, title: heard.artist, by: "", facts: heard.albums > 0 ? fact("grid", `${heard.albums} ${heard.albums === 1 ? "album" : "albums"}`) : [], resume: false, icon: "person" }
+    case "wait":
+      return { key: `wait:${heard.title}`, title: heard.title, by: heard.words, facts: [], resume: false }
+    case "retry":
+      return { key: `retry:${heard.title}`, title: heard.title, by: WORDS.music(heard.problem), facts: [], resume: false, icon: "note" }
     case "page":
-      return { key: `page:${heard.title}`, title: heard.title, by: "", ...(heard.cover === undefined ? {} : { cover: heard.cover }), facts: heard.lines.flatMap(line => fact("music", line)), resume: false }
+      return {
+        key: `page:${heard.title}`, title: heard.title, by: heard.by ?? "", ...(heard.cover === undefined ? {} : { cover: heard.cover }),
+        facts: heard.facts !== undefined ? heard.facts.flatMap(one => fact(one.icon, one.text)) : heard.lines.flatMap(line => fact("music", line)), resume: false,
+        ...(heard.icon === undefined ? {} : { icon: heard.icon }),
+      }
   }
 }
 
@@ -275,6 +310,7 @@ export function heardView(asked: Pictures, heard: Heard, model: Model, p: Plan, 
     lines: fit.lines.length, line1: fit.lines[0] ?? "", line2: fit.lines[1] ?? "", line3: fit.lines[2] ?? "", size: fit.size, by: subject.by,
     facts: factLines(subject.facts, p.detailFact, box.wordsW, 0, 2),
     button: subject.resume ? { ...NO_KEY, shown: true, label: "Resume", icon: "play" } : NO_KEY,
+    icon: subject.icon ?? "music",
   }
 }
 
@@ -335,6 +371,8 @@ export function exploredItem(model: Model, pageKey: string, focus: string): List
   const listening = model.listening
   if (listening === undefined) return undefined
   const podcast = (id: string) => listening.podcasts.find(candidate => candidate.id === id)
+  const music = exploredMusic(listening, pageKey, focus)
+  if (music !== undefined) return music
   if (focus.startsWith("p:")) {
     const found = podcast(focus.slice(2))
     return found === undefined ? undefined : { kind: "podcast", podcast: found }
@@ -347,17 +385,54 @@ export function exploredItem(model: Model, pageKey: string, focus: string): List
   return page === undefined ? undefined : { kind: "podcast", podcast: page }
 }
 
+/** The album or the artist the focus is on in library music's pages (src/music.ts), else the page's own. */
+function exploredMusic(listening: NonNullable<Model["listening"]>, pageKey: string, focus: string): ListenItem | undefined {
+  const albums = [listening.albums, listening.recentlyPlayed].flatMap(read => (read?.state === "ready" ? read.albums : []))
+  if (listening.openArtist?.state === "ready") albums.push(...listening.openArtist.albums)
+  if (listening.openAlbum?.state === "ready") albums.push(listening.openAlbum.album)
+  const album = (id: string): ListenItem | undefined => {
+    const found = albums.find(candidate => candidate.id === id)
+    return found === undefined ? undefined : { kind: "album", album: found }
+  }
+  for (const prefix of ["a:", "r:", "al:"]) if (focus.startsWith(prefix)) return album(focus.slice(prefix.length))
+  if (focus.startsWith("ar:") && !focus.startsWith("ar:head")) return { kind: "artist", artist: focus.slice(3), albums: albums.filter(one => one.artist === focus.slice(3)).length }
+  if (pageKey.startsWith("page:album:")) return album(pageKey.slice(11))
+  if (pageKey.startsWith("page:artist:")) return { kind: "artist", artist: pageKey.slice(12), albums: listening.openArtist?.state === "ready" ? listening.openArtist.albums.length : 0 }
+  return undefined
+}
+
 // ---- A lobby tile ----
 
-/** An episode or a podcast on a lobby shelf: its square cover over its field, its title under it, an episode's progress at its foot. */
+/** A tile's name, its cover and the mark on its field without one. */
+function tileOf(item: ListenItem): { readonly title: string; readonly media?: SurfaceMedia; readonly icon: string } {
+  switch (item.kind) {
+    case "listen":
+      return { title: item.item.title, ...(item.item.cover === undefined ? {} : { media: item.item.cover }), icon: "music" }
+    case "podcast":
+      return { title: item.podcast.title, ...(item.podcast.cover === undefined ? {} : { media: item.podcast.cover }), icon: "music" }
+    case "album":
+      return { title: item.album.title, ...(item.album.cover === undefined ? {} : { media: item.album.cover }), icon: "music" }
+    case "artist":
+      // No portrait: Korri has none, and Velvet invents none (contract section 1).
+      return { title: item.artist, icon: "person" }
+    case "wait":
+    case "retry":
+      return { title: item.title, icon: "music" }
+  }
+}
+
+/**
+ * An episode, a podcast, an album or an artist on a lobby shelf: its square cover over its
+ * field (the field and its mark where it has none), its title under it, an episode's progress
+ * at its foot.
+ */
 export function listenTile(asked: Pictures, item: ListenItem, region: string, focusId: string, focused: boolean, at: number, shelf: number, rests: boolean, drawn: number, marked: boolean): TileView {
-  const title = item.kind === "listen" ? item.item.title : item.podcast.title
-  const media = item.kind === "listen" ? item.item.cover : item.podcast.cover
+  const { title, media, icon } = tileOf(item)
   const fit = fitCapsOnce(title, 52, 24, 12, 4.2)
   const cover = coverImage(asked, media, Math.ceil(drawn * TILE_RATIO))
   return {
     shown: true, kind: "listen", artKind: "cover", art: cover ?? NO_IMAGE, field: fieldOf(media?.color, title), capLines: fit.lines, capSize: fit.size,
-    poster: NO_POSTER, label: title, share: item.kind === "listen" ? shareOf(item.item) : 0,
+    poster: NO_POSTER, label: title, share: item.kind === "listen" ? shareOf(item.item) : 0, icon,
     focusId, focused, focusRegion: region, at, marked, shelf, rests: rests && !marked,
   }
 }
