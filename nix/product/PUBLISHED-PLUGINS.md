@@ -6,26 +6,27 @@ raw-cache fallback, receipt migration, or outside repository is in this lane.
 
 ## Published input
 
-- Plugins source: `1b865cbd546161464fb019ed3dc260c87102434a`.
-- Immutable tag: `build-1b865cbd5461-no-moonlight`.
-- Publication dry run: `45481298144`, all four jobs passed.
-- Live publication: `45505023459` passed; Pages deployment `45508255945`
-  passed on attempt 2. The first two publication attempts hit GitHub HTTP 504
-  responses. Normal retries verified and retained their existing draft assets.
-- Catalog: <https://github.com/korri-os/plugins/releases/download/build-1b865cbd5461-no-moonlight/catalog.json>.
-- Catalog SHA-256: `f18201cc234adb2a0c59b0120ff64bad999b104bce2b5f0d0dd8add7f6c2f7a0`.
-- SRI: `sha256-8YIBzCNK2yoMWbASD/ZLrZmbEEvOK18NDdit1/bC96A=`.
-- 34 plugin IDs, 64 records; 34 x86_64 and 33 aarch64 selections.
-  Homebrew Hub, PICO-8 and RetroBrews use `any`.
+- Plugins source: `c762bd22b60bc481689d21f6a334b6844f5c32a6` (Core pin
+  `8d1590e7f`: ADR 0045 derived ids, `default` modifiers, `@korri:sandbox`).
+- Immutable tag: `build-c762bd22b60b-modifier-ids`.
+- Publication dry run: `48225605130`, all four jobs passed.
+- Live publication: `48245592140` passed.
+- Catalog: <https://github.com/korri-os/plugins/releases/download/build-c762bd22b60b-modifier-ids/catalog.json>.
+- Catalog SHA-256: `d01fb5c53ebd3e3548148df538bc8c138482bfcd95ccf93e551e6c366669f04d`.
+- SRI: `sha256-0B+1xT69PjVIFI31OLyME4SCv82VzPk+VR5sNmZp8E0=`.
+- 112 plugin IDs, 214 records: every output whose path the #678 cut changed
+  (all libretro cores, Steam, FEX, Proton, Gamescope, Unreal, RetroArch,
+  Homebrew Hub, RetroBrews, Android app, Starter pack, viewer), the new
+  `@korri:sandbox`, and the unchanged PICO-8, Solarus, SSH, Sunshine,
+  Tailscale and ZQuest Classic outputs, so every image selection resolves.
 - Bound key remains
   `korri-plugins-1:qlK5Mgb3dYhF76WC4jGhrvL+CHsU93De7GpBFtrXb98=`.
 
-ADR 0099 removes `@korri:moonlight` from this catalog. Every other plugin ID
-from `build-e3343461a76e-engine-default-2` remains. `@korri:viewer` is built
-against Core `a27386cb0d2efcd7bf2e20dc909f30b19ae0fee0`; its viewer treaty is
-`834af1f4a4f1f2beecf6a75bbe2d1ef69933a5c34d62ccca7b1cb1014c9c9cc9`.
-The Rust viewer is x86_64 only in this release. ARM image defaults no longer
-select a viewer; the accepted streaming loss is recorded in the removal brief.
+The previous pin, `build-1b865cbd5461-no-moonlight` (34 IDs), carries
+old-form plugins that this Core refuses ("id is derived; remove it").
+
+ADR 0099 removed `@korri:moonlight`. The Rust viewer is x86_64 only. ARM
+image defaults select no viewer.
 
 The publisher output is now `korri-plugin-tailscale`, matching Core's catalog
 selection. Its plugin ID, native identity and store paths do not change. The
