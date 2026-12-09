@@ -212,41 +212,50 @@ step_done "copy"
 
 # --- 5. activate -------------------------------------------------------------
 step "switch-to-configuration $mode"
+# The bundle step runs on every path that leaves $system running, including
+# a run that finds it already active: re-running is the way to finish a
+# switch whose bundle step did not run.
+status=0
 if [[ "$current" == "$system" ]]; then
   echo "    the Thor already runs $system; nothing to activate"
   step_done "activate"
-  echo; echo "Total: $(since "$run_start") s"
-  exit 0
-fi
-log=$(mktemp)
-trap 'rm -f "$log"' EXIT
-set +e
-"${thor_ssh[@]}" bash -s -- "$current" "$system" "$mode" <<'EOF' 2>&1 | tee "$log"
+  live=1
+else
+  live=0
+  [[ "$mode" == switch ]] && live=1
+  log=$(mktemp)
+  trap 'rm -f "$log"' EXIT
+  set +e
+  "${thor_ssh[@]}" bash -s -- "$current" "$system" "$mode" <<'EOF' 2>&1 | tee "$log"
 set -eu
 old=$1 new=$2 action=$3
 nix-env -p /nix/var/nix/profiles/system-thor-previous --set "$old"
 nix-env -p /nix/var/nix/profiles/system --set "$new"
 env -u NIXOS_INSTALL_BOOTLOADER -u NIXOS_INSTALL_GRUB "$new/bin/switch-to-configuration" "$action"
 EOF
-status=${PIPESTATUS[0]}
-set -e
-step_done "activate"
-if [[ "$mode" == switch ]]; then
-  echo
-  echo "What changed (from switch-to-configuration):"
-  grep -E '^(stopping|starting|restarting|reloading) the following (user )?units|^the following new units were started' "$log" \
-    | sed 's/^/    /' || echo "    no unit was stopped, started, restarted or reloaded"
-fi
-if ((status != 0)); then
-  echo "switch-to-configuration $mode failed with status $status." >&2
-  echo "Roll back: set the system profile to $current and run its switch-to-configuration boot (README)." >&2
-  exit "$status"
+  status=${PIPESTATUS[0]}
+  set -e
+  step_done "activate"
+  if [[ "$mode" == switch ]]; then
+    echo
+    echo "What changed (from switch-to-configuration):"
+    grep -E '^(stopping|starting|restarting|reloading) the following (user )?units|^the following new units were started' "$log" \
+      | sed 's/^/    /' || echo "    no unit was stopped, started, restarted or reloaded"
+  fi
+  # Status 4: the new system is active, but some units failed to start or
+  # reload. Its bundle must still be selected: on 2026-12-09 this step was
+  # skipped, and the new system ran the old bundle's pre-#678 korrid.
+  if ((status != 0)) && ! [[ "$status" == 4 && "$mode" == switch ]]; then
+    echo "switch-to-configuration $mode failed with status $status." >&2
+    echo "Roll back: set the system profile to $current and run its switch-to-configuration boot (README)." >&2
+    exit "$status"
+  fi
 fi
 
 # A new generation does not select its own Korri bundle (README).
 bundle_cmd="/run/current-system/sw/bin/korri-bundle-select switch $new_bundle /run/current-system/sw/bin/systemctl"
 if [[ -n "$new_bundle" && "$new_bundle" != "$(field bundle)" ]]; then
-  if [[ "$mode" == switch ]]; then
+  if ((live)); then
     step "Select the new Korri bundle"
     "${thor_ssh[@]}" "test -e $new_bundle && $bundle_cmd"
     step_done "bundle"
@@ -257,7 +266,13 @@ if [[ -n "$new_bundle" && "$new_bundle" != "$(field bundle)" ]]; then
   fi
 fi
 
-if [[ "$mode" == boot ]]; then
+if ((status != 0)); then
+  echo "switch-to-configuration $mode finished with status $status: the new system is active, but units failed (above)." >&2
+  echo "Roll back: set the system profile to $current and run its switch-to-configuration boot (README)." >&2
+  exit "$status"
+fi
+
+if [[ "$mode" == boot && "$current" != "$system" ]]; then
   echo
   echo "Installed for the next boot. Reboot the Thor to run it: ssh -p $port root@$host systemctl reboot"
 fi

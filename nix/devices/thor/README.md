@@ -174,7 +174,11 @@ each:
 5. Sets `system-thor-previous` and `system`, then runs
    `switch-to-configuration switch` and prints the units it stopped,
    started, restarted or reloaded. It then selects the new Korri bundle if
-   the active one differs.
+   the active one differs. It also does this when `switch-to-configuration`
+   exits with status 4 (the new system is active, but units failed), and
+   then exits 4. A run that finds the new system already active still
+   selects its bundle, so running the command again finishes an earlier
+   switch that stopped before this step.
 
 It refuses a live switch when `kernel`, `initrd`, `kernel-modules`,
 `firmware`, `dtbs` or `kernel-params` differ from `/run/current-system`. Then
