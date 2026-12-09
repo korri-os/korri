@@ -16,10 +16,15 @@ use std::{
 use url::Url;
 
 #[derive(Clone)]
-pub(super) struct DownloadEngine {
+pub(crate) struct DownloadEngine {
     stall_window: Duration,
     retry_delay: Duration,
     addresses: policy::AddressPolicy,
+    /// ADR 0113: a turn's text body may go as `application/json` when the
+    /// handler names it. Listening turns only; acquisition keeps text/plain.
+    json_bodies: bool,
+    /// The largest turn response body. Acquisition: `MAX_TEXT_BYTES`.
+    max_text_bytes: u64,
     /// ADR 0092 (#556): game and artifact downloads yield to play.
     pub(super) gate: super::play::Gate,
     /// Test-only file system space, so the free-space floor can be reached.
@@ -39,6 +44,8 @@ impl Default for DownloadEngine {
             stall_window: Duration::from_secs(60),
             retry_delay: Duration::from_secs(2),
             addresses: policy::AddressPolicy::Public,
+            json_bodies: false,
+            max_text_bytes: MAX_TEXT_BYTES,
             gate: Default::default(),
             #[cfg(test)]
             space: None,
@@ -71,6 +78,8 @@ pub(super) struct PostBody<'a> {
 pub(super) const FORM_CONTENT_TYPE: &str = "application/x-www-form-urlencoded";
 /// The Content-Type of a raw text POST (ADR 0016, IGDB amendment).
 pub(super) const TEXT_CONTENT_TYPE: &str = "text/plain; charset=utf-8";
+/// The Content-Type of a JSON text body, in listening turns (ADR 0113).
+pub(super) const JSON_CONTENT_TYPE: &str = "application/json";
 
 impl<'a> PostBody<'a> {
     pub(super) fn form(text: &'a str) -> Self {
@@ -259,12 +268,43 @@ fn ranges_served(response: &Response) -> bool {
 const PAUSE_RESUMES: u32 = 10;
 
 impl DownloadEngine {
+    /// ADR 0113: listening turns of a `@dev` plugin reach its declared DNS
+    /// names on private and tailnet addresses too; never loopback, never an
+    /// IP literal (turn admission takes declared DNS names only).
+    pub(crate) fn for_private_network() -> Self {
+        Self {
+            addresses: policy::AddressPolicy::PrivateNetwork,
+            ..Self::default()
+        }
+    }
+
+    /// ADR 0113: listening turns may send a text body as `application/json`
+    /// (ossicle's `POST /rpc` takes nothing else).
+    pub(crate) fn with_json_bodies(mut self) -> Self {
+        self.json_bodies = true;
+        self
+    }
+
+    /// ADR 0113: a listening turn's response may be as large as a handler
+    /// input (a feed's episodes: 720 KB for 500 on aka, about 2.2 MB for
+    /// 1,500). Acquisition keeps `MAX_TEXT_BYTES`.
+    pub(crate) fn with_text_limit(mut self, bytes: u64) -> Self {
+        self.max_text_bytes = bytes;
+        self
+    }
+
+    pub(super) fn json_bodies(&self) -> bool {
+        self.json_bodies
+    }
+
     #[cfg(test)]
-    pub(super) fn for_test(stall_window: Duration) -> Self {
+    pub(crate) fn for_test(stall_window: Duration) -> Self {
         Self {
             stall_window,
             retry_delay: Duration::from_millis(1),
             addresses: policy::AddressPolicy::AllowLoopback,
+            json_bodies: false,
+            max_text_bytes: MAX_TEXT_BYTES,
             gate: Default::default(),
             space: None,
             names: Default::default(),
@@ -417,7 +457,7 @@ impl DownloadEngine {
     }
 
     #[cfg(test)]
-    pub(super) fn with_name(mut self, name: &str, ip: IpAddr) -> Self {
+    pub(crate) fn with_name(mut self, name: &str, ip: IpAddr) -> Self {
         self.names.insert(name.into(), ip);
         self
     }
@@ -584,7 +624,7 @@ impl DownloadEngine {
                 .await?;
             if response
                 .content_length()
-                .is_some_and(|length| length > MAX_TEXT_BYTES)
+                .is_some_and(|length| length > self.max_text_bytes)
             {
                 return Err(Failure::TooLarge.into());
             }
@@ -602,7 +642,7 @@ impl DownloadEngine {
             let status = response.status().as_u16();
             let mut body = Vec::new();
             while let Some(chunk) = response.chunk().await.map_err(transfer)? {
-                if body.len() as u64 + chunk.len() as u64 > MAX_TEXT_BYTES {
+                if body.len() as u64 + chunk.len() as u64 > self.max_text_bytes {
                     return Err(Failure::TooLarge.into());
                 }
                 body.extend_from_slice(&chunk);

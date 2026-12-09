@@ -9,7 +9,7 @@ use std::{
 };
 
 #[derive(Clone)]
-pub(super) struct Route {
+pub(crate) struct Route {
     pub status: u16,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
@@ -27,7 +27,7 @@ pub(super) struct Route {
 
 /// Where a route repeats the request's `Authorization` header.
 #[derive(Clone)]
-pub(super) enum Echo {
+pub(crate) enum Echo {
     /// In a response header.
     Header,
     /// In a response header, every byte percent-encoded.
@@ -47,7 +47,7 @@ pub(super) enum Echo {
 
 /// Where in a redirect's address a route puts the secret.
 #[derive(Clone, Copy)]
-pub(super) enum Place {
+pub(crate) enum Place {
     Query,
     Path,
     /// In the query, every byte percent-encoded.
@@ -112,14 +112,14 @@ impl Route {
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct Received {
+pub(crate) struct Received {
     pub method: String,
     pub path: String,
     pub headers: Vec<String>,
     pub body: Vec<u8>,
 }
 
-pub(super) struct HttpFixture {
+pub(crate) struct HttpFixture {
     pub address: SocketAddr,
     routes: Arc<Mutex<BTreeMap<String, Route>>>,
     /// Routes answered in turn: each request takes the first, and the last

@@ -7,6 +7,9 @@ use super::Failure;
 #[derive(Clone, Copy)]
 pub(super) enum AddressPolicy {
     Public,
+    /// Public, private and tailnet (CGNAT) addresses: listening turns of a
+    /// `@dev` plugin (ADR 0113). Never loopback, link-local or unspecified.
+    PrivateNetwork,
     #[cfg(test)]
     AllowLoopback,
 }
@@ -17,7 +20,7 @@ impl AddressPolicy {
         if matches!(self, Self::AllowLoopback) && ip.is_loopback() {
             return true;
         }
-        public_address(ip)
+        public_address(ip) || (matches!(self, Self::PrivateNetwork) && private_address(ip))
     }
 
     /// An artwork image comes over HTTPS. Tests reach a loopback server
@@ -50,6 +53,21 @@ pub(super) fn public_address(ip: IpAddr) -> bool {
                 && s[..6] != [0x64, 0xff9b, 0, 0, 0, 0]
                 && s[..6] != [0, 0, 0, 0, 0, 0xffff]
         }
+    }
+}
+
+/// A private or tailnet address: 10/8, 172.16/12, 192.168/16, 100.64/10,
+/// and IPv6 unique local fc00::/7.
+fn private_address(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => {
+            let [a, b, _, _] = ip.octets();
+            a == 10
+                || (a == 172 && (16..=31).contains(&b))
+                || (a == 192 && b == 168)
+                || (a == 100 && (64..=127).contains(&b))
+        }
+        IpAddr::V6(ip) => ip.segments()[0] & 0xfe00 == 0xfc00,
     }
 }
 
@@ -155,6 +173,38 @@ pub(super) fn basename(value: &str) -> Result<String, Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn listening_reaches_private_and_tailnet_addresses_but_never_loopback() {
+        let private = AddressPolicy::PrivateNetwork;
+        for allowed in [
+            "10.1.2.3",
+            "172.16.0.9",
+            "192.168.1.20",
+            "100.101.102.103",
+            "fd7a:115c:a1e0::1",
+            "8.8.8.8",
+        ] {
+            assert!(private.allows(allowed.parse().unwrap()), "{allowed}");
+        }
+        for refused in [
+            "127.0.0.1",
+            "::1",
+            "169.254.169.254",
+            "0.0.0.0",
+            "::",
+            "fe80::1",
+        ] {
+            assert!(!private.allows(refused.parse().unwrap()), "{refused}");
+        }
+        for host in ["localhost", "localhost."] {
+            let url = Url::parse(&format!("http://{host}/x")).unwrap();
+            assert!(validate(&url, private).is_err());
+        }
+        // Acquisition's own rule does not change.
+        assert!(!AddressPolicy::Public.allows("10.1.2.3".parse().unwrap()));
+        assert!(!AddressPolicy::Public.allows("100.101.102.103".parse().unwrap()));
+    }
     #[test]
     fn legacy_public_url_policy() {
         for value in [

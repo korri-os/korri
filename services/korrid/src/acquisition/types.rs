@@ -270,7 +270,7 @@ pub enum AcquireJobOutcome {
 /// Never send transport, filesystem or unpack stderr strings to the shell.
 /// A closed vocabulary is stronger than trying to redact arbitrary diagnostics.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Failure {
+pub(crate) enum Failure {
     UnsafeUrl,
     UnsafePath,
     Redirect,

@@ -178,7 +178,7 @@ pub enum PluginResolveDownloadOutput {
 pub(super) const MAX_CALLS: usize = 4;
 pub(super) const MAX_REQUESTS_PER_TURN: usize = 8;
 /// Serialized handler input, all responses included.
-pub(super) const MAX_INPUT_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const MAX_INPUT_BYTES: usize = 4 * 1024 * 1024;
 
 /// Request headers a provider may not set: no credentials, no host override.
 const REFUSED_HEADERS: [&str; 5] = [
@@ -192,7 +192,7 @@ const REFUSED_HEADERS: [&str; 5] = [
 /// Why a provider operation produced no admitted result. The string is a
 /// diagnostic for logs at debug level only; the shell gets fixed copy.
 #[derive(Debug, Eq, PartialEq)]
-pub(super) enum ProviderError {
+pub(crate) enum ProviderError {
     /// Transport: DNS, connect, timeout, stall, oversize body, refused redirect.
     Unreachable(super::Failure),
     /// The plugin: thrown error, invalid output, undeclared host, exceeded bound.
@@ -234,7 +234,7 @@ impl ProviderError {
 
 /// One provider: its plugin source, its declared hosts and its id.
 #[derive(Clone)]
-pub(super) struct ProviderContext {
+pub(crate) struct ProviderContext {
     pub provider_id: String,
     pub source: std::sync::Arc<crate::script::source::SourceSnapshot>,
     pub hosts: std::sync::Arc<Vec<String>>,
@@ -243,14 +243,14 @@ pub(super) struct ProviderContext {
     pub credential: Option<std::sync::Arc<crate::plugin_secrets::PluginCredential>>,
 }
 
-pub(super) enum Turn<T> {
+pub(crate) enum Turn<T> {
     Requests(Vec<PluginHttpRequest>),
     Result(T),
 }
 
 /// Run one operation to its result: call, fetch the requested responses,
 /// call again with all responses so far, within the ADR 0016 bounds.
-pub(super) async fn run<T>(
+pub(crate) async fn run<T>(
     engine: &super::download::DownloadEngine,
     context: &ProviderContext,
     operation: &'static str,
@@ -302,7 +302,7 @@ pub(super) async fn run<T>(
         }
         let admitted = requests
             .iter()
-            .map(|request| admit(request, &context.hosts))
+            .map(|request| admit(request, &context.hosts, engine.json_bodies()))
             .collect::<Result<Vec<_>, _>>()?;
         for request in admitted {
             let mut renewed = false;
@@ -427,7 +427,11 @@ struct Admitted {
     body: Option<(&'static str, String)>,
 }
 
-fn admit(request: &PluginHttpRequest, hosts: &[String]) -> Result<Admitted, ProviderError> {
+fn admit(
+    request: &PluginHttpRequest,
+    hosts: &[String],
+    json_bodies: bool,
+) -> Result<Admitted, ProviderError> {
     let failed = |reason: &str| ProviderError::Failed(reason.to_owned());
     super::claims::safe_url(&request.url).map_err(|e| failed(e.0))?;
     let mut url = url::Url::parse(&request.url).map_err(|_| failed("invalid request URL"))?;
@@ -461,6 +465,7 @@ fn admit(request: &PluginHttpRequest, hosts: &[String]) -> Result<Admitted, Prov
         url.query_pairs_mut().clear().extend_pairs(pairs);
     }
     let mut headers = Vec::new();
+    let mut text_type = super::download::TEXT_CONTENT_TYPE;
     for (name, value) in request.headers.iter().flatten() {
         let lower = name.to_ascii_lowercase();
         if REFUSED_HEADERS.contains(&lower.as_str())
@@ -471,6 +476,12 @@ fn admit(request: &PluginHttpRequest, hosts: &[String]) -> Result<Admitted, Prov
         }
         if request.method.is_some() && lower == "content-type" {
             let text = matches!(request.body, Some(PluginHttpBody::Text(_)));
+            // ADR 0113: a listening turn may send its text as JSON.
+            if text && json_bodies && value.eq_ignore_ascii_case(super::download::JSON_CONTENT_TYPE)
+            {
+                text_type = super::download::JSON_CONTENT_TYPE;
+                continue;
+            }
             let matching = if text {
                 is_text_content_type(value)
             } else {
@@ -500,7 +511,7 @@ fn admit(request: &PluginHttpRequest, hosts: &[String]) -> Result<Admitted, Prov
             }
             // The same 8192-character bound as a form (ADR 0016 amendment).
             super::claims::safe_text(text).map_err(|error| failed(error.0))?;
-            Some((super::download::TEXT_CONTENT_TYPE, text.clone()))
+            Some((text_type, text.clone()))
         }
         Some(PluginHttpBody::Form(fields)) => admit_form(request.method, &Some(fields.clone()))
             .map_err(|error| failed(error.0))?
@@ -543,7 +554,7 @@ fn requests<T>(value: &serde_json::Value) -> Option<serde_json::Result<Turn<T>>>
 
 /// The tag decides: `_tag: "HttpRequests"` asks for data, anything else is
 /// the result, decoded strictly as the legacy type.
-pub(super) fn decode_turn<T: serde::de::DeserializeOwned>(
+pub(crate) fn decode_turn<T: serde::de::DeserializeOwned>(
     output: &str,
 ) -> serde_json::Result<Turn<T>> {
     let value: serde_json::Value = serde_json::from_str(output)?;
@@ -633,4 +644,42 @@ pub(super) async fn resolve_download(
             .map_err(|_| ProviderError::Failed("download from an undeclared host".into()))?;
     }
     Ok(resolution)
+}
+
+#[cfg(test)]
+mod json_body_tests {
+    use super::*;
+
+    fn post(content_type: &str) -> PluginHttpRequest {
+        serde_json::from_value(serde_json::json!({
+            "url": "https://ossicle.example.net/rpc",
+            "method": "POST",
+            "body": "{\"method\":\"position.write\"}",
+            "headers": {"Content-Type": content_type},
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn only_a_listening_turn_sends_a_text_body_as_json() {
+        let hosts = ["ossicle.example.net".to_owned()];
+        // Acquisition: text/plain only, as before.
+        assert!(admit(&post("application/json"), &hosts, false).is_err());
+        let text = admit(&post("text/plain"), &hosts, false).unwrap();
+        assert_eq!(
+            text.body.unwrap().0,
+            super::super::download::TEXT_CONTENT_TYPE
+        );
+        // Listening: the handler's application/json goes as given.
+        let json = admit(&post("application/json"), &hosts, true).unwrap();
+        assert_eq!(json.body.unwrap().0, "application/json");
+        assert!(json.headers.iter().all(|(name, _)| name != "content-type"));
+        let text = admit(&post("text/plain"), &hosts, true).unwrap();
+        assert_eq!(
+            text.body.unwrap().0,
+            super::super::download::TEXT_CONTENT_TYPE
+        );
+        // Anything else stays refused.
+        assert!(admit(&post("application/xml"), &hosts, true).is_err());
+    }
 }

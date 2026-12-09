@@ -23,6 +23,7 @@ use crate::{
 };
 use indexmap::IndexSet;
 
+pub(crate) use download::DownloadEngine;
 pub use game::GameContext;
 pub(crate) use game::{acquired_game_content, discovered_provider_game};
 pub(super) use install::Listed;
@@ -36,7 +37,7 @@ use std::{
     time::Duration,
 };
 use tokio::sync::watch;
-use types::Failure;
+pub(crate) use types::Failure;
 pub use types::{
     AcquireArtifactRequest, AcquireCancelRequest, AcquireJobOutcome, AcquireJobState,
     AcquireJobStatus, AcquireStatusRequest, AcquisitionCancelRequest, AcquisitionDownloadRequest,
@@ -1144,7 +1145,7 @@ mod fantasy_live_tests;
 #[cfg(test)]
 mod game_download_tests;
 #[cfg(test)]
-mod http_fixture;
+pub(crate) mod http_fixture;
 #[cfg(test)]
 mod provider_live_tests;
 #[cfg(test)]
