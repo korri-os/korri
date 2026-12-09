@@ -97,7 +97,11 @@ impl SystemdPlayer {
             format!("--property=BindReadOnlyPaths={}:{inside}", socket.display()),
             "--property=NoNewPrivileges=yes".into(),
             "--property=ProtectSystem=strict".into(),
-            "--property=ProtectHome=yes".into(),
+            // ProtectHome=yes hides /run/user, PipeWire's home: the player
+            // sees an empty /run/user with only its user's PipeWire socket
+            // in it (the Thor, 2026-12-09: "PipeWire: Creation failed").
+            "--property=ProtectHome=tmpfs".into(),
+            format!("--property=BindPaths=/run/user/{}/pipewire-0", self.uid),
             "--property=PrivateTmp=yes".into(),
             "--property=PrivateDevices=yes".into(),
             "--property=RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6".into(),
@@ -127,17 +131,33 @@ pub(super) fn run(program: &Path, arguments: &[String]) -> Result<Vec<u8>, Strin
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| format!("{}: {error}", program.display()))?;
+    // Drain both pipes while waiting: pw-dump writes far more than a pipe
+    // holds, and a full pipe would stop it until the timeout (the Thor,
+    // 2026-12-09: 217 KB).
+    let drain = |pipe: Option<Box<dyn std::io::Read + Send>>| {
+        std::thread::spawn(move || {
+            use std::io::Read as _;
+            let mut bytes = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut bytes);
+            }
+            bytes
+        })
+    };
+    let stdout = drain(child.stdout.take().map(|p| Box::new(p) as Box<dyn std::io::Read + Send>));
+    let stderr = drain(child.stderr.take().map(|p| Box::new(p) as Box<dyn std::io::Read + Send>));
     let started = std::time::Instant::now();
     loop {
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-            let output = child.wait_with_output().map_err(|e| e.to_string())?;
+            let stdout = stdout.join().unwrap_or_default();
+            let stderr = stderr.join().unwrap_or_default();
             return if status.success() {
-                Ok(output.stdout)
+                Ok(stdout)
             } else {
                 Err(format!(
                     "{} failed with {status}: {}",
                     program.display(),
-                    String::from_utf8_lossy(&output.stderr).trim()
+                    String::from_utf8_lossy(&stderr).trim()
                 ))
             };
         }
@@ -230,6 +250,8 @@ mod tests {
             "--property=BindReadOnlyPaths=/run/korrid/listening/player.sock:/run/korri-listening-player/player.sock",
             "--setenv=XDG_RUNTIME_DIR=/run/user/1000",
             "--setenv=PIPEWIRE_PROPS={ state.restore-props = false }",
+            "--property=ProtectHome=tmpfs",
+            "--property=BindPaths=/run/user/1000/pipewire-0",
         ] {
             assert!(arguments.iter().any(|a| a == expected), "{expected}: {arguments:?}");
         }
@@ -241,5 +263,15 @@ mod tests {
             ]
         );
         assert!(player.program().is_err(), "no registry, no player");
+    }
+
+    #[test]
+    fn a_helper_that_writes_more_than_a_pipe_holds_finishes() {
+        let output = run(
+            Path::new("sh"),
+            &["-c".to_owned(), "head -c 300000 /dev/zero".to_owned()],
+        )
+        .unwrap();
+        assert_eq!(output.len(), 300_000);
     }
 }
