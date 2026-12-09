@@ -173,3 +173,10 @@ rejected for the same reason as C(b).
   Thor's two windows, and 640x480.
 
 Must not touch: the Pico/Zone tags, firmware or partitions, `legacy`, generated files by hand.
+
+## 8. Names chosen at the start of the finish run (2026-12-08)
+
+- Export `listening`: `{ <id>: { id?, title } }`, as `providers`.
+- Handlers: `podcasts.list`, `episodes.list`, `release.resolve-stream`, `playback.report`.
+- `hosts`: `export const hosts = ["..."]`, admitted only for `@dev` plugins.
+- `players`: `{ <id>: { program: "<a key of programs>" } }`.
