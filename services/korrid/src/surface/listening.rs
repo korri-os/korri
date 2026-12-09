@@ -29,6 +29,8 @@ pub(crate) trait ListeningAccess: Send + Sync {
     fn perform(&self, request: Request);
     /// A game started or ended (the game level goes on its streams).
     fn game_changed(&self);
+    /// A person asked to try again.
+    fn refresh(&self);
 }
 
 impl ListeningAccess for Session {
@@ -43,6 +45,9 @@ impl ListeningAccess for Session {
     }
     fn game_changed(&self) {
         Session::game_changed(self)
+    }
+    fn refresh(&self) {
+        Session::refresh(self)
     }
 }
 
@@ -97,7 +102,14 @@ impl Listening {
 
     /// `SurfaceModel.listening`.
     pub fn model(&self) -> Option<SurfaceListening> {
-        model_of(&self.access.as_ref()?.snapshot())
+        Some(model_of(&self.access.as_ref()?.snapshot()))
+    }
+
+    /// Retry and Reload: read the sources again where they failed.
+    pub fn refresh(&self) {
+        if let Some(access) = &self.access {
+            access.refresh();
+        }
     }
 
     /// Perform one of listening's requests; any other is not listening's.
@@ -127,19 +139,17 @@ impl Listening {
     }
 }
 
-/// The snapshot in the treaty's words. Absent while listening is empty and
-/// no source offers podcasts. Covers stay absent in slice 1 (ADR 0113).
-pub fn model_of(snapshot: &Snapshot) -> Option<SurfaceListening> {
-    if snapshot.now.is_none() && snapshot.podcasts.is_empty() {
-        return None;
-    }
+/// The snapshot in the treaty's words, also while nothing plays and no
+/// source offers podcasts: the levels are the device's (ADR 0113, amended
+/// 2026-12-09). Covers stay absent in slice 1.
+pub fn model_of(snapshot: &Snapshot) -> SurfaceListening {
     let level = |value: f64| SurfaceListeningLevel {
         value,
         min: 0.0,
         max: 100.0,
         step: LEVEL_STEP,
     };
-    Some(SurfaceListening {
+    SurfaceListening {
         now: snapshot.now.as_ref().map(|now| SurfaceListeningNow {
             item: item(&now.item),
             playing: now.playing,
@@ -178,7 +188,7 @@ pub fn model_of(snapshot: &Snapshot) -> Option<SurfaceListening> {
             music: level(snapshot.levels.music),
             game: level(snapshot.levels.game),
         },
-    })
+    }
 }
 
 fn item(item: &snapshot::Item) -> SurfaceListeningItem {

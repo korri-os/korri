@@ -35,6 +35,7 @@ impl ListeningAccess for RecordingAccess {
     fn game_changed(&self) {
         self.games.fetch_add(1, Ordering::SeqCst);
     }
+    fn refresh(&self) {}
 }
 
 fn item(id: &str, position: f64) -> Item {
@@ -58,13 +59,20 @@ fn podcast() -> PodcastFacts {
 }
 
 #[test]
-fn listening_is_absent_while_empty_with_no_podcasts() {
-    assert_eq!(model_of(&Snapshot::default()), None);
+fn listening_is_present_with_its_levels_while_nothing_plays_and_no_source_offers() {
+    // ADR 0113, amended 2026-12-09: the overlay's Sound group needs no source.
+    let empty = model_of(&Snapshot::default());
+    assert!(empty.now.is_none() && empty.podcasts.is_empty() && empty.up_next.is_empty());
+    assert!(empty.continue_listening.is_empty() && empty.open_podcast.is_none());
+    assert_eq!(
+        (empty.levels.music.value, empty.levels.game.value),
+        (50.0, 100.0)
+    );
     let offered = Snapshot {
         podcasts: vec![podcast()],
         ..Snapshot::default()
     };
-    let model = model_of(&offered).unwrap();
+    let model = model_of(&offered);
     assert!(model.now.is_none());
     assert_eq!(model.podcasts[0].episode_count, 3);
     assert_eq!(
@@ -101,7 +109,7 @@ fn the_snapshot_reads_in_the_treatys_words() {
             game: 80.0,
         },
     };
-    let model = model_of(&snapshot).unwrap();
+    let model = model_of(&snapshot);
     let now = model.now.unwrap();
     assert_eq!(
         (
@@ -134,7 +142,7 @@ fn the_snapshot_reads_in_the_treatys_words() {
         ..Snapshot::default()
     };
     assert_eq!(
-        model_of(&loading).unwrap().open_podcast,
+        model_of(&loading).open_podcast,
         Some(SurfaceOpenPodcast::Loading {
             podcast_id: "p1".into()
         })
