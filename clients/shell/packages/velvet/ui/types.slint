@@ -301,6 +301,8 @@ export struct Curtain {
     logo: image,
     logo-w: float,
     logo-h: float,
+    // Korri reconnecting to a game: the curtain comes up only after Tokens.reconnect-wait.
+    wait: bool,
 }
 
 // The cluster at the top right of every screen (ADR 0094): the clock, the network, the

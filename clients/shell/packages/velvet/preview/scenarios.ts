@@ -210,6 +210,8 @@ const launchNeeds = launchAt(1, "Checking what it needs", [launchCancel])
 const launchQuiet = launchAt(1, "Opening your session", [])
 /** A Busy about a game with nothing but its kicker. */
 const launchBare = { _tag: "Busy", kicker: "Starting Tide Pool…", gameId: "tide-pool" }
+/** korri#670: Korri reattaches to a game that kept running through its restart; End stays reachable. */
+const reconnecting = { _tag: "Busy", kicker: "Reconnecting to Tide Pool…", actions: [{ id: "end-reconnecting", label: "End", enabled: true, destructive: true }], gameId: "tide-pool", reconnecting: true }
 const failedSetting = { _tag: "Problem", settingId: "device-name", message: "That name is already used by another device." }
 const wifiFailed = { ...korri.networkFailed, wifi: { ...korri.networkFailed.wifi, attempt: { _tag: "Failed", ssid: "Attic 5G", message: "The password was not accepted.", passwordRejected: false } } }
 
@@ -358,6 +360,7 @@ const scenarios: Scenario[] = [
   { name: "busy-launch-cancel", models: [withStatus(launchNeeds)], steps: [] },
   { name: "busy-launch-quiet", models: [withStatus(launchQuiet)], steps: [] },
   { name: "busy-launch-bare", models: [withStatus(launchBare)], steps: [] },
+  { name: "reconnecting", models: [withStatus(reconnecting)], steps: [] },
   // The same launch as its parts arrive: the last frame is the one with no actions left.
   { name: "busy-launch", models: [withStatus(launchCheck), withStatus(launchNeeds), withStatus(launchQuiet)], steps: ["model 1", "model 2"] },
   { name: "problem", models: [withStatus({ ...korri.status.problem, gameId: "tide-pool", gameTitle: "Tide Pool" })], steps: [] },

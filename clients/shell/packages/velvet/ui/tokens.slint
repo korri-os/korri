@@ -167,6 +167,10 @@ export global Tokens {
     out property <duration> t-detail: still ? 0ms : 150ms;
     out property <duration> t-reveal: still ? 0ms : 420ms;
     out property <duration> t-stagger: still ? 0ms : 40ms;
+    // Korri reconnecting to a game that kept running through its restart: the curtain waits this
+    // long before it shows, so a reconnection that ends sooner shows nothing (src/curtain.ts).
+    // A wait, not motion: it holds when motion is reduced.
+    out property <duration> reconnect-wait: 300ms;
     // The facts wait for the focus to rest, also when motion is reduced.
     out property <duration> dwell: 450ms;
     // The backdrop's slow push: one way in this long, then back.

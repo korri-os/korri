@@ -4,7 +4,9 @@
  * Velvet asks before something that cannot be undone. The stage dims and
  * the words stand on it; there is no card.
  *
- *   Busy        Korri's kicker and detail, a launch's steps (one segment a
+ *   Busy        (a reconnection to a game that kept running through Korri's
+ *               restart waits a moment before it shows, so a quick one shows
+ *               nothing) Korri's kicker and detail, a launch's steps (one segment a
  *               step, the current step's label under them), measured progress, and
  *               Korri's own actions. A failure while the work waits is Velvet's
  *               sentence for it, before the detail. Back runs Korri's
@@ -82,6 +84,8 @@ export interface CurtainSpec {
   readonly column?: boolean
   /** What Back does; "swallow": nothing, and nothing under the curtain hears it either. */
   readonly back: Act | "swallow"
+  /** Korri reconnects to a game that kept running through its restart: the curtain waits before it shows (ui/tokens.slint, reconnect-wait). */
+  readonly wait?: true
 }
 
 const run = (actionId: string): Act => send({ _tag: "RunAction", actionId })
@@ -169,6 +173,7 @@ function statusCurtain(state: State, model: Model): CurtainSpec | undefined {
         ...(progress === undefined ? {} : { progressLine: progress.total === undefined ? `${bytes(progress.done)} so far` : `${bytes(progress.done)} of ${bytes(progress.total)}` }),
         buttons: actionButtons(actions, decline), first: firstOf(actions, decline),
         back: decline === undefined ? "swallow" : run(decline),
+        ...(status.reconnecting === true ? { wait: true as const } : {}),
       }
     }
     case "Confirm":

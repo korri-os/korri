@@ -231,6 +231,7 @@ function curtainView(asked: Pictures, state: State, model: Model, p: Plan, windo
       logo: mark?.logoShown === true ? mark.logo : NO_IMAGE,
       logoW: mark?.logoShown === true ? mark.logoW : 0,
       logoH: mark?.logoShown === true ? mark.logoH : 0,
+      wait: spec.wait === true,
     },
     kicker: kicker.lines,
     lines: layout.lines.slice(line, line + layout.room),
@@ -482,8 +483,9 @@ function whole(state: State, model: Model, size: Size, part: Part) {
   // The stage: lit by the game in front of the person; dimmer the further from it.
   const lead = what === "detail" ? detailGame(state, model) : leadOf(state, model)
   const veil = Math.max(part.veil ?? 0, page === "list" ? 0.86 : page === "set" ? 0.8 : page === "home" && state.depth === 2 ? 0.78 : 0)
-  // The keyboard and the curtain take the house: its lights go down further.
-  const taken = top === "curtain" || top === "keyboard"
+  // The keyboard and the curtain take the house: its lights go down further. A curtain that
+  // waits before it shows (a reconnection) leaves them until it stands: nothing flashes.
+  const taken = (top === "curtain" && !("wait" in curtain.curtain && curtain.curtain.wait)) || top === "keyboard"
   const lit0: StageView = page === "empty" || (page === "none" && lead === undefined) ? stageOf(asked, undefined, part.veil ?? 0, false) : stageOf(asked, lead, taken ? Math.max(veil, 0.84) : veil, state.drift && top === "screen" && (page === "home" || page === "detail"), page === "set" || page === "list" || (page === "home" && state.depth === 2), p.width, p.height)
   // Under an aside beside it, the page steps back: its light loses its colour (main.slint dims it).
   const stage: StageView = aside !== undefined && recedes(aside.form) && top === "sheet" ? { ...lit0, light: greyed(lit0.light) } : lit0
