@@ -27,6 +27,7 @@ let
         "contracts/settings"
         "contracts/input"
         "contracts/surface"
+        "contracts/player"
         "contracts/viewer"
         "contracts/generated"
         "contracts/generated/korrid.ts"
@@ -43,8 +44,9 @@ let
           || lib.hasPrefix "services/korrid/" relative
           || lib.hasPrefix "contracts/settings/" relative
           || lib.hasPrefix "contracts/input/" relative
-          # korrid's path dependencies on the surface and viewer treaty crates.
+          # korrid's path dependencies on the surface, player and viewer treaty crates.
           || lib.hasPrefix "contracts/surface/" relative
+          || lib.hasPrefix "contracts/player/" relative
           || lib.hasPrefix "contracts/viewer/" relative
         )
         && craneLib.filterCargoSources path type
