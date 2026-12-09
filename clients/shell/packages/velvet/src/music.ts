@@ -90,6 +90,8 @@ function collectionButtons(playable: boolean, play: SurfaceRequest, shuffle: Sur
 export interface ListenShelf {
   readonly key: string
   readonly label: string
+  /** What its read is doing, or why it failed: a quieter line after the label, at rest. */
+  readonly note?: string
   readonly items: readonly ListenItem[]
 }
 
@@ -118,7 +120,10 @@ function artistItems(listening: SurfaceListening): readonly ListenItem[] {
 function shelvesFrom(listening: SurfaceListening): readonly ListenShelf[] {
   const shelves: ListenShelf[] = []
   const push = (key: string, label: string, items: readonly ListenItem[]) => {
-    if (items.length > 0) shelves.push({ key, label, items })
+    // A shelf of one quiet place, or of Try again, says on its head line what that is.
+    const only = items.length === 1 ? items[0]! : undefined
+    const note = only?.kind === "wait" ? only.words : only?.kind === "retry" ? WORDS.music(only.problem) : undefined
+    if (items.length > 0) shelves.push({ key, label, items, ...(note === undefined ? {} : { note }) })
   }
   const albums = listening.albums
   const recent = listening.recentlyPlayed
@@ -292,9 +297,9 @@ export function artistPage(name: string, model: Model): PanelSpec {
   const titles = new Map(ready.albums.map(album => [album.id, album.title]))
   const numbered = ready.tracks.some(track => track.trackNumber !== undefined)
   const rows: RowSpec[] = [
-    head("ar:albums", "Albums"),
+    head("ah:albums", "Albums"),
     ...ready.albums.map(album => albumRow(album, "al", false)),
-    ...(ready.tracks.length === 0 ? [] : [head("ar:tracks", "Tracks")]),
+    ...(ready.tracks.length === 0 ? [] : [head("ah:tracks", "Tracks")]),
     ...ready.tracks.map(track => trackRow(track, model, { artist: name, numbered, ...(track.item.albumId === undefined ? {} : { albumTitle: titles.get(track.item.albumId) ?? "" }) })),
   ]
   const playable = ready.tracks.some(track => track.playable)
@@ -325,21 +330,21 @@ export function libraryPage(model: Model): PanelSpec {
   const recent = listening?.recentlyPlayed
   const albums = listening?.albums
   if (recent !== undefined && !(recent.state === "ready" && recent.albums.length === 0) && !(albums?.state === "problem" && recent.state === "problem")) {
-    rows.push(head("r:head", "Recently played"), ...readRows(recent, "r", WORDS.historyMissing))
+    rows.push(head("mh:recent", "Recently played"), ...readRows(recent, "r", WORDS.historyMissing))
   }
-  if (albums?.state === "problem") rows.push(head("a:head", "Music"), ...readRows(albums, "a", WORDS.musicMissing))
+  if (albums?.state === "problem") rows.push(head("mh:music", "Music"), ...readRows(albums, "a", WORDS.musicMissing))
   else if (albums !== undefined) {
-    rows.push(head("a:head", "Albums"), ...readRows(albums, "a", WORDS.musicMissing))
-    if (albums.state === "ready" && albums.albums.length === 0) rows.push(note("a:none", "No saved albums yet. Albums you save in pyxis show here."))
+    rows.push(head("mh:albums", "Albums"), ...readRows(albums, "a", WORDS.musicMissing))
+    if (albums.state === "ready" && albums.albums.length === 0) rows.push(note("mh:none", "No saved albums yet. Albums you save in pyxis show here."))
     const artists = albums.state === "ready" && listening !== undefined ? artistItems(listening) : []
-    if (artists.length > 0 || albums.state === "loading") rows.push(head("ar:head", "Artists"))
+    if (artists.length > 0 || albums.state === "loading") rows.push(head("mh:artists", "Artists"))
     for (const artist of artists) {
       if (artist.kind !== "artist") continue
       rows.push({ id: `ar:${artist.artist}`, kind: "row", label: artist.artist, ...(artist.albums > 0 ? { value: albumsWords(artist.albums) } : {}), mark: "more", press: openArtist(artist.artist) })
     }
   }
   const podcasts = listening?.podcasts ?? []
-  if (podcasts.length > 0) rows.push(head("p:head", "Podcasts"))
+  if (podcasts.length > 0) rows.push(head("mh:podcasts", "Podcasts"))
   for (const podcast of podcasts) rows.push({ id: `p:${podcast.id}`, kind: "row", label: podcast.title, line: episodesWords(podcast.episodeCount), mark: "more", press: openPodcast(podcast.id) })
   if (rows.length === 0) rows.push(note("m:none", "Nothing to play yet. When a plugin offers music or podcasts, they show here."))
   return { key: "page:music", title: "Music", rows, buttons: [], back: CLOSE }

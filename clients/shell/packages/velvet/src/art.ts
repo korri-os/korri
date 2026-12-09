@@ -273,7 +273,7 @@ export interface TileView {
   readonly rests?: boolean
   /** How far through an episode is, 0 to 1 (a listen tile's bar). */
   readonly share?: number
-  /** A listen tile's mark on its field where it has no cover: "music", or "person" for an artist. */
+  /** A listen tile's mark on its field where it has no cover ("music"; "person": an artist); a nav tile's mark ("grid"; "again": Try again; "blank": none). */
   readonly icon?: string
 }
 
@@ -486,7 +486,8 @@ export function setTile(asked: Pictures, game: Game, at: number, lit: boolean, s
 /** A place in a set whose game Korri has not sent yet. */
 export const blankTile = (at: number): TileView => ({ ...BLANK, at, lit: false, marked: false })
 
-const NAV: TileView = { shown: true, kind: "nav", poster: NO_POSTER }
+// A way in carries its mark (ui/molecules/VelvetTile.slint): every nav tile sends it, so a list row never keeps another kind's.
+const NAV: TileView = { shown: true, kind: "nav", poster: NO_POSTER, icon: "grid" }
 const navs = new Map<string, TileView>()
 
 /** A way further in: "All games", "See all", "A to Z". */

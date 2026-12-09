@@ -72,7 +72,7 @@ const one = (component: string, props: string) => `${component} { ${props} }`
   ])
   add("atoms", "VelvetGhost", [{ name: "Place", body: one("VelvetGhost", centre("parent.height * 0.4", "parent.height * 0.6")) }])
   add("atoms", "VelvetHead", [{ name: "Library", body: one("VelvetHead", `x: Tokens.screen.pad-x * ${U}; y: Tokens.screen.pad-y * ${U}; height: Tokens.screen.head-h * ${U}; text: "LIBRARY";`) }])
-  add("atoms", "VelvetIcon", ["clock", "watch", "here", "peer", "play", "resume", "grid", "sliders", "check", "plus", "gear", "menu", "more", "back", "lock", "save", "down", "note", "key", "wifi", "person", "stop", "bolt", "wired", "slash", "pause", "next", "music", "sound", "pad"].map(name => ({
+  add("atoms", "VelvetIcon", ["clock", "watch", "here", "peer", "play", "resume", "grid", "sliders", "check", "plus", "gear", "menu", "more", "back", "lock", "save", "down", "note", "key", "wifi", "person", "stop", "bolt", "wired", "slash", "pause", "next", "music", "sound", "pad", "shuffle"].map(name => ({
     name: name.charAt(0).toUpperCase() + name.slice(1), body: one("VelvetIcon", `${centre("self.size", "self.size")} name: "${name}"; ink: Tokens.house-light; size: Math.min(parent.width, parent.height) * 0.3;`),
   })))
   const key = (id: string) => keys.find(entry => entry.focusId === id)
@@ -377,17 +377,23 @@ const one = (component: string, props: string) => `${component} { ${props} }`
   const head = (name: string, value: any, more = "") => ({ name, body: one("VelvetNowHead", `x: Tokens.screen.pad-x * ${U}; y: Tokens.screen.pad-y * ${U}; width: Math.min(parent.width - 2 * self.x, ${now.sheet.width} * ${U}); now: ${o(value)}; keys: ${o(keys)}; room: parent.height; rows-least: 0px; ${more}`) })
   add("organisms", "VelvetNowHead", [head("Named", now.listen), head("Problem", view("listen-sheet-problem").listen), head("NoCover", view("listen-sheet-no-cover").listen), head("Floor", { ...now.listen, named: false })])
   const heard = (name: string, value: any) => ({ name, body: one("VelvetListen", `x: Tokens.screen.pad-x * ${U}; y: Tokens.screen.pad-y * ${U}; width: parent.width - 2 * self.x; heard: ${o(value)}; centred: true;`) })
-  add("organisms", "VelvetListen", [heard("Episode", paned("listen-lobby", 0).heard), heard("Podcast", paned("listen-lobby-podcasts", 0).heard), heard("PodcastHead", view("listen-podcast").heard)])
+  add("organisms", "VelvetListen", [
+    heard("Episode", paned("listen-lobby", 0).heard), heard("Podcast", paned("listen-lobby-podcasts", 0).heard), heard("PodcastHead", view("listen-podcast").heard),
+    heard("Album", paned("music-lobby-albums", 0).heard), heard("Artist", paned("music-artist", 0).heard), heard("Problem", paned("music-lobby-token", 0).heard),
+  ])
   const dock = (name: string, scene: string) => ({ name, body: one("VelvetDock", `x: Tokens.screen.pad-x * ${U}; y: parent.height - self.height - Tokens.screen.pad-y * ${U}; width: Math.min(parent.width - 2 * self.x, Tokens.screen.sheet-w * ${U} * 1.3); dock: ${o(view(scene).dock)}; keys: ${o(view(scene).dockKeys)};`) })
   add("organisms", "VelvetDock", [dock("Playing", "listen-overlay"), dock("Focused", "listen-overlay-dock"), dock("Empty", "listen-overlay-empty")])
   const tiles = (scene: string) => (view(scene).shelfTiles as any[]).find(entry => entry.kind === "listen" && entry.focused === true)
   const tile = (name: string, value: any) => ({ name, body: one("VelvetTile", `${centre("self.height * Tokens.tile-ratio", "parent.height * 0.7")} tile: ${m(value)};`) })
   const tileFile = files.find(file => file.component === "VelvetTile")!
-  tileFile.states.push(tile("Episode", tiles("listen-lobby")), tile("Podcast", tiles("listen-lobby-podcasts")), tile("PodcastNoCover", tiles("listen-lobby-no-cover")))
+  tileFile.states.push(tile("Episode", tiles("listen-lobby")), tile("Podcast", tiles("listen-lobby-podcasts")), tile("PodcastNoCover", tiles("listen-lobby-no-cover")), tile("Album", tiles("music-lobby-albums")), tile("Artist", tiles("music-lobby-artists")))
   const rowFile = files.find(file => file.component === "VelvetRow")!
   const episodes = view("listen-podcast-episodes").listRows as any[]
   const rowState = (name: string, row: any) => ({ name, body: one("VelvetRow", `x: Tokens.screen.pad-x * ${U}; y: parent.height / 2 - self.height / 2; width: Math.min(parent.width - 2 * self.x, Tokens.screen.page-w * ${U}); it: ${m(row)};`) })
   rowFile.states.push(rowState("Episode", episodes.find(row => row.share > 0)), rowState("Played", episodes.find(row => row.dim === true)))
+  // A track: its number in a column, its length; dim where no release plays; its credit where it is not the album's.
+  const focusedRow = (scene: string) => (view(scene).listRows as any[]).find(row => row.focused === true)
+  rowFile.states.push(rowState("Track", focusedRow("music-album-tracks")), rowState("TrackUnplayable", focusedRow("music-album-unplayable")), rowState("TrackCredit", focusedRow("music-album-compilation")))
   const sheetFile = files.find(file => file.component === "VelvetSheet")!
   const made = hintsOf(now.hints)
   sheetFile.states.push({ name: "NowPlaying", body: one("VelvetSheet", `${FILL} sheet: ${o(now.sheet)}; rows: ${o(now.sheetRows)}; now: ${o(now.listen)}; keys: ${o(keys)}; foot: parent.height - Tokens.screen.height * ${U}; hints-shown: true; hints: ${o(made.hints)}; hints-least-w: ${o(made.leastW)};`) })
@@ -401,7 +407,9 @@ const one = (component: string, props: string) => `${component} { ${props} }`
   const listening = (name: string, value: any) => ({ name, body: one("VelvetListening", `${FILL} heard: ${p(value.heard)}; cluster: ${p(value.cluster)};`) })
   add("pages", "VelvetListening", [listening("Now", paned("listen-sheet", 0)), listening("Episode", paned("listen-lobby", 0)), listening("Podcast", paned("listen-podcast", 0))])
   const podcast = (name: string, value: any) => ({ name, body: one("VelvetPodcast", `${FILL} page: ${p(value.list)};${value.heard.shown ? ` heard: ${p(value.heard)};` : ""} cluster: ${p(value.cluster)}; rows: ${p(value.listRows)}; buttons: ${p(value.listButtons)};`) })
-  add("pages", "VelvetPodcast", [podcast("Ready", view("listen-podcast")), podcast("Episodes", view("listen-podcast-episodes")), podcast("Loading", view("listen-podcast-loading")), podcast("Problem", view("listen-podcast-problem")), podcast("Floor", paned("listen-podcast", 1))])
+  add("pages", "VelvetPodcast", [podcast("Ready", view("listen-podcast")), podcast("Episodes", view("listen-podcast-episodes")), podcast("Loading", view("listen-podcast-loading")), podcast("Problem", view("listen-podcast-problem")), podcast("Floor", paned("listen-podcast", 1)),
+    podcast("Album", view("music-album-tracks")), podcast("AlbumSilent", view("music-album-silent")), podcast("Artist", view("music-artist-tracks")), podcast("AlbumFloor", paned("music-album", 1)),
+  ])
 }
 
 // Old previews go first, so a component that left takes its preview with it.

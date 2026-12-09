@@ -588,6 +588,8 @@ export type ShelfItem =
 export interface ShelfSpec {
   readonly key: string
   readonly label: string
+  /** A listening shelf's read, in Velvet's words: what it finds, or why it failed (src/music.ts). */
+  readonly note?: string
   readonly items: readonly ShelfItem[]
 }
 

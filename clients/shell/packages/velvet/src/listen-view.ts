@@ -395,7 +395,7 @@ function exploredMusic(listening: NonNullable<Model["listening"]>, pageKey: stri
     return found === undefined ? undefined : { kind: "album", album: found }
   }
   for (const prefix of ["a:", "r:", "al:"]) if (focus.startsWith(prefix)) return album(focus.slice(prefix.length))
-  if (focus.startsWith("ar:") && !focus.startsWith("ar:head")) return { kind: "artist", artist: focus.slice(3), albums: albums.filter(one => one.artist === focus.slice(3)).length }
+  if (focus.startsWith("ar:")) return { kind: "artist", artist: focus.slice(3), albums: albums.filter(one => one.artist === focus.slice(3)).length }
   if (pageKey.startsWith("page:album:")) return album(pageKey.slice(11))
   if (pageKey.startsWith("page:artist:")) return { kind: "artist", artist: pageKey.slice(12), albums: listening.openArtist?.state === "ready" ? listening.openArtist.albums.length : 0 }
   return undefined

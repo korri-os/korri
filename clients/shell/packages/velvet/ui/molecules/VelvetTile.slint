@@ -230,7 +230,7 @@ export component VelvetTile inherits Rectangle {
             if nav.signed: VelvetIcon {
                 x: (parent.width - self.width) / 2;
                 y: parent.height * (nav.named ? 0.3 : 0.5) - self.height / 2;
-                name: "grid";
+                name: root.tile.icon == "" ? "grid" : root.tile.icon;
                 size: parent.width * 0.26;
                 ink: Tokens.house-light;
                 opacity: 0.8;

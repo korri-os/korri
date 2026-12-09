@@ -42,7 +42,7 @@ export component System inherits VelvetPreview {
 }
 
 export component WayIn inherits VelvetPreview {
-    VelvetTile { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: self.height * Tokens.tile-ratio; height: parent.height * 0.7; tile: { shown: true, kind: "nav", label: "All games", word: "games", focus-id: "row:5", at: 5, count: "21", rests: true };  }
+    VelvetTile { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: self.height * Tokens.tile-ratio; height: parent.height * 0.7; tile: { shown: true, kind: "nav", icon: "grid", label: "All games", word: "games", focus-id: "row:5", at: 5, count: "21", rests: true };  }
 }
 
 export component Marked inherits VelvetPreview {
@@ -59,4 +59,12 @@ export component Podcast inherits VelvetPreview {
 
 export component PodcastNoCover inherits VelvetPreview {
     VelvetTile { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: self.height * Tokens.tile-ratio; height: parent.height * 0.7; tile: { shown: true, kind: "listen", art-kind: "cover", field: 2630212, cap-lines: ["THE LONG", "SAVE"], cap-size: 12, label: "The Long Save", icon: "music", focus-id: "shelf:podcasts:1", focused: true, at: 1, shelf: 5 }; }
+}
+
+export component Album inherits VelvetPreview {
+    VelvetTile { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: self.height * Tokens.tile-ratio; height: parent.height * 0.7; tile: { shown: true, kind: "listen", art-kind: "cover", art: @image-url("../../preview/art/cover-tide.png"), field: 2309443, cap-lines: ["NIGHT MARKET", "TAPES"], cap-size: 9.136, label: "Night Market Tapes", icon: "music", focus-id: "shelf:albums:0", focused: true, shelf: 7 }; }
+}
+
+export component Artist inherits VelvetPreview {
+    VelvetTile { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: self.height * Tokens.tile-ratio; height: parent.height * 0.7; tile: { shown: true, kind: "listen", art-kind: "cover", field: 3351108, cap-lines: ["JUNIPER", "VALE"], cap-size: 12, label: "Juniper Vale", icon: "person", focus-id: "shelf:artists:0", focused: true, shelf: 8 }; }
 }

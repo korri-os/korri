@@ -234,9 +234,9 @@ function shelfTile(asked: Pictures, item: ShelfItem, region: string, id: string,
       return systemTile(item.systemId, item.system, gamesWords(item.count), region, id, focused, at, standing)
     // A shelf Korri still reads: a quiet empty place (Velvet's loading). A read that failed: Try again.
     case "wait":
-      return navTile("", "", region, id, focused, at, standing)
+      return { ...navTile("", "", region, id, focused, at, standing), icon: "blank" }
     case "retry":
-      return navTile("Try again", "", region, id, focused, at, standing)
+      return { ...navTile("Try again", "", region, id, focused, at, standing), icon: "again" }
     case "listen":
     case "podcast":
     case "album":
@@ -350,7 +350,7 @@ export function homeView(asked: Pictures, state: State, model: Model, plan: Plan
     }
   }
   if (depth >= 2) fillRow()
-  const heads = shelves.map(shelf => ({ key: shelf.key, label: shelf.label, at: state.scrolled?.[shelfRegion(shelf.key)] ?? columnOf(state, shelf), count: shelf.items.length, widest: widestCount(shelf) }))
+  const heads = shelves.map(shelf => ({ key: shelf.key, label: shelf.label, at: state.scrolled?.[shelfRegion(shelf.key)] ?? columnOf(state, shelf), count: shelf.items.length, widest: widestCount(shelf), note: shelf.note ?? "" }))
   const rowAt = Math.max(0, Math.min(state.rowAt, Math.max(0, row.length - 1)))
   return {
     home: {

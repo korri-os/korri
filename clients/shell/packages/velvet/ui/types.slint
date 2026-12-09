@@ -123,7 +123,8 @@ export struct Tile {
     rests: bool,
     // "listen" only: how far through its episode is, 0 to 1 (its bar at the foot).
     share: float,
-    // "listen" only: the mark on its field where it has no cover ("music"; "person": an artist).
+    // "listen": the mark on its field where it has no cover ("music"; "person": an artist).
+    // "nav": its mark ("grid"; "again": Try again; "blank": none, a place Korri still reads).
     icon: string,
 }
 
@@ -209,6 +210,9 @@ export struct Shelf {
     count: int,
     // The widest of its tiles' counts: a count badge stands only where this one would too.
     widest: string,
+    // A quieter line after the label: what a listening shelf's read is doing ("Finding your
+    // albums.") or why it failed, in Velvet's words; "" for every other shelf.
+    note: string,
 }
 
 // A row of a list page, a sheet or the gameplay overlay.

@@ -52,7 +52,8 @@ the tests, and the freshness of `logic.js`, the scenarios and the previews.
 | `src/update.ts` | Every message. A row, a button and a key carry an `Act` (data); `perform` is the one place an act is done. |
 | `src/view.ts` | The view, from the state and the model. |
 | `src/browse.ts`, `src/detail-view.ts`, `src/set-window.ts`, `src/lists.ts` | Home, the row, the lobby, a set; the detail; a set's window over its query; the lists home keeps over the one catalog window. |
-| `src/listening.ts`, `src/listen-view.ts` | Listening (ADR 0106, ADR 0113): what each part does (home's chip and corner, Now playing, the podcasts and a podcast's pages, the lobby's shelves, the overlay's Sound group and dock), and their views. |
+| `src/listening.ts`, `src/listen-view.ts` | Listening (ADR 0106, ADR 0113): what each part does (home's chip and corner, Now playing, the podcasts and a podcast's pages, the overlay's Sound group and dock), and their views. |
+| `src/music.ts` | Library music (ADR 0114) and the lobby's listening shelves: Recently played, Albums, Artists; an album's and an artist's pages, track rows, a track's More, the overlay's Music page. |
 | `src/pages.ts`, `src/overlay.ts`, `src/settings.ts`, `src/curtain.ts`, `src/keys.ts` | Every other screen Korri publishes, as one list page (the gameplay overlay's in `src/overlay.ts`); status and questions as the curtain; the keyboard. |
 | `src/account.ts`, `docs/account-code.md` | Korri's account sign-ins (ADR 0089): one card for any entry, its words and buttons by state, and the QR code's ink in the "Pleats" style; the QR brief it follows. |
 | `src/art.ts`, `src/poster.ts`, `src/colour.ts` | Which picture a tile shows, the pixel budget, which no-art card a game gets, the stage light. |
@@ -143,6 +144,9 @@ shell, `VELVET_FRAMES` (below) through the test harness.
 | Listening: the lobby's Continue listening and Podcasts shelves | `listen-lobby`, `listen-lobby-podcasts`, `listen-lobby-no-cover` | `VelvetTile` (`.Episode`, `.Podcast`, `.PodcastNoCover`), `VelvetListen` |
 | Listening: a podcast's page (ready, loading, a problem) | `listen-podcast`, `listen-podcast-fresh`, `listen-podcast-episodes`, `listen-podcast-loading`, `listen-podcast-problem`, `listen-podcast-from-sheet` | `pages/VelvetPodcast`, `VelvetRow` (`.Episode`, `.Played`) |
 | Listening in the gameplay overlay: the Sound group, the dock, "Play music" and the podcasts in the overlay's window | `listen-overlay`, `listen-overlay-dock`, `listen-overlay-media`, `listen-overlay-filled`, `listen-overlay-filled-dock`, `listen-overlay-empty`, `listen-overlay-podcasts`, `listen-overlay-filled-podcasts`, `listen-overlay-podcast`, `listen-overlay-filled-podcast`; with nothing in listening and no podcasts: `listen-home-bare`, `listen-lobby-bare`, `listen-overlay-bare`, `listen-overlay-bare-podcasts` | `VelvetDock`, `VelvetSheet` (`.Overlay*`), `pages/VelvetPaused.Listening` |
+| Library music (ADR 0114): the lobby's Recently played, Albums and Artists shelves; loading, empty, a failed library (no token, refused, unreachable) and a failed history | `music-lobby-recent`, `music-lobby-albums`, `music-lobby-albums-long`, `music-lobby-artists`, `music-lobby-loading`, `music-lobby-empty`, `music-lobby-token`, `music-lobby-refused`, `music-lobby-unreachable`, `music-lobby-history` | `VelvetTile` (`.Episode`, `.Podcast`), `VelvetListen` |
+| Library music: an album's page (tracks, an unplayable one, thirty, none with a cover, one track, a compilation's credits, nothing playable, loading, a problem, the track that plays) and a track's More (refused while Up next holds podcasts) | `music-album`, `music-album-tracks`, `music-album-unplayable`, `music-album-long`, `music-album-no-cover`, `music-album-one`, `music-album-compilation`, `music-album-silent`, `music-album-loading`, `music-album-problem`, `music-album-sounding`, `music-track-more`, `music-track-more-refused` | `pages/VelvetPodcast`, `VelvetRow`, `VelvetSheet` |
+| Library music: an artist's page, a track in the chip, Now playing (Go to album, a refused token) and the overlay (the dock, Music, an album there) | `music-artist`, `music-artist-tracks`, `music-artist-long`, `music-artist-silent`, `music-artist-loading`, `music-artist-problem`, `music-chip`, `music-sheet`, `music-sheet-album`, `music-sheet-problem`, `music-overlay-dock`, `music-overlay-filled-dock`, `music-overlay-music`, `music-overlay-filled-music`, `music-overlay-album`, `music-overlay-filled-album` | `pages/VelvetPodcast`, `VelvetDock`, `VelvetSheet.NowPlaying` |
 | The cluster: clock, network, battery (ADR 0094) | `status-bars-0` to `status-bars-4`, `status-wifi-unmeasured`, `status-wired`, `status-offline`, `status-no-network`, `status-low`, `status-charging`, `status-bolt`, `status-no-battery`, `status-unverified`, `status-nothing`, `status-row`, `status-lobby`, `status-low-pause` | `VelvetCluster` (`.NoPercent`, `.GlyphsOnly`: a short room), `VelvetBattery`, `VelvetSignal`, `VelvetIcon` (`.Bolt`, `.Wired`, `.Slash`) |
 | Button hints: each shows the label the pad prints at that button's position (`SurfaceModel.buttonLabels`, ADR 0108; "B Play", "A Back", "Y More" on the Thor), else the button's role glyph (● confirm, ← back, ⋯ options, ☰ menu). The actions are a PLACEHOLDER: fixed Play, Back, More, Menu (`src/hints.ts`). One row in a strip at the foot of the window that holds the focus; the pages are planned above it, and a detail's facts share its line and give way first. While a sheet holds the focus, the sheet draws the row at its own foot, inside its width, as Choose and Close, and its rows end above it | every scenario (the bar is in `main.slint`); `set-sort`, `menu`, `detail-actions`, `installs-sheet` for a sheet's | `VelvetHints` (`.Thor`, `.Xbox`, `.Glyphs`, `.PlayStation`, `.TwoActions`, `.Longest`, `.ShortRoom`, `.TinyRoom`), `VelvetHint`, `VelvetButtonCap`, `VelvetSheet` (`.SortThor`, `.Asking`) |
 
@@ -380,6 +384,36 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   without listening shows neither. Now playing is an aside about home's Stage: beside it on
   one window, filling the Floor where the Stage shows what plays.
   Covers count against the pixel budget like a game's pictures.
+- Library music (ADR 0114; `src/music.ts`; contract
+  `docs/briefs/2026-12-09-listening-slice-2-contract.md`). The lobby's listening shelves
+  stand in ADR 0106's order: Continue listening, Recently played, Podcasts, Albums, Artists.
+  A shelf is hidden only when its read came back empty; while Korri reads it, its head stays
+  over one quiet empty tile and the readout says what it finds. A library read that failed is
+  one Music shelf with Try again (`Retry`), not three: no token says "Set the pyxis token on
+  this device.", a refused one asks the person to check it, an unreachable pyxis says so. A
+  failed history keeps Try again on Recently played and leaves the library shelves usable.
+  An album opens its page (`OpenAlbum`), an artist theirs (`OpenArtist`, by the credit's exact
+  words; an artist is a string, never an object). Both reuse the podcast page: the head
+  (cover, title, who it is by, year, how many tracks; an artist's has the person mark, never
+  a portrait) with Play and Shuffle (`PlayAlbum`, `ShuffleAlbum`, `PlayArtist`,
+  `ShuffleArtist`), and the rows. A track row has its number in a column (kept where a track
+  has none, so titles share an edge; absent where no track has one), its title, its credit
+  on a second line where the head does not already say it (a compilation; an artist's page
+  adds the album's name), and its length where Korri knows it. Confirm plays the album from
+  that track (`PlayListening` with its `albumId`); Options opens its More: Play next
+  (`PlayNext`) and Add to queue (`AddToQueue`). A track no release can play is dim, keeps its
+  place and says why. Where no track of a page can play, Play and Shuffle are dim, send
+  nothing, and a line over the rows says why (parent, 2026-12-09). Up next holds one kind at a
+  time (contract section 5): More on a track while it holds podcasts sends nothing, says that
+  Play starts a new queue, and offers Play. An artist's page lists their albums newest first
+  (as korrid orders them), then all their tracks in the same order. Now playing has Go to
+  album for a track (`albumId`); a track never has Go to podcast. In the gameplay overlay,
+  "Play music" opens Music where a source offers library music (Recently played, Albums,
+  Artists, Podcasts as rows; Albums says when there are none), and an album or an artist one
+  level deeper there; the poster slot shows the focused album. With a window each the Stage
+  shows the focused album or artist whole, and an open page's head; a track's More stands
+  on the Floor. Not yet: Options has no touch path (Up next's Remove has the same gap), and
+  every album and artist of a large library is a row of Music and a tile place on its shelf.
 - Failures (workflow surface-error-catalogs): Korri sends what was tried
   (`Problem.attempt`) and why (`failure`, `Ended.end`, `SaveCheck.warnings`,
   `Busy.failure`) as codes with display-safe values, and Velvet writes every

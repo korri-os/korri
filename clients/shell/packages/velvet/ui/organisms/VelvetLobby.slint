@@ -1,5 +1,7 @@
 // VelvetLobby: the library's first level, a few short shelves and nothing
-// else: Lately, Not started, one per other device, By system. The focused
+// else: Lately, Not started, one per other device, By system, then
+// listening's (src/music.ts), whose head line may say, quieter, what its read
+// is doing or why it failed. The focused
 // shelf stands at the top; the others step back to half. Up and down move a
 // shelf's pitch. A shelf's games or a system open as a set one level deeper.
 //
@@ -82,19 +84,36 @@ export component VelvetLobby inherits Rectangle {
             width: root.width;
             height: root.height;
             animate y { duration: lift.swiping ? 0ms : Tokens.t-focus; easing: cubic-bezier(0.16, 1, 0.3, 1); }
-            for shelf[n] in root.shelves: Text {
+            // A listening shelf's read says on the head line, quieter, what it is doing or why it
+            // failed (src/music.ts); the label keeps its words, the note is cut first.
+            for shelf[n] in root.shelves: HorizontalLayout {
                 x: root.pad;
                 y: n * root.pitch-y;
                 width: root.view;
                 height: Tokens.screen.shelf-label * root.u;
-                text: shelf.label;
-                color: Tokens.house-light;
-                font-family: Tokens.text;
-                font-weight: Tokens.strong-weight;
-                font-size: Tokens.screen.label * root.u;
-                vertical-alignment: center;
-                overflow: elide;
+                spacing: Tokens.screen.label * root.u * 0.6;
                 opacity: root.entered && n == root.shelf-at ? 1 : 0.5;
+                Text {
+                    horizontal-stretch: 0;
+                    min-width: Math.min(self.preferred-width, root.view);
+                    text: shelf.label;
+                    color: Tokens.house-light;
+                    font-family: Tokens.text;
+                    font-weight: Tokens.strong-weight;
+                    font-size: Tokens.screen.label * root.u;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                if shelf.note != "": Text {
+                    horizontal-stretch: 1;
+                    text: shelf.note;
+                    color: Tokens.usher;
+                    font-family: Tokens.text;
+                    font-weight: Tokens.text-weight;
+                    font-size: Tokens.screen.label * root.u;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
             }
             for tile in root.tiles: VelvetTile {
                 property <Shelf> on: root.shelves[tile.shelf];

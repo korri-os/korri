@@ -16,3 +16,15 @@ export component Podcast inherits VelvetPreview {
 export component PodcastHead inherits VelvetPreview {
     VelvetListen { x: Tokens.screen.pad-x * Tokens.unit; y: Tokens.screen.pad-y * Tokens.unit; width: parent.width - 2 * self.x; heard: { shown: true, narrow: true, side: 211, words-w: 393, cover-shown: true, cover: @image-url("../../preview/art/cover-ember.png"), tint: 4597792, lines: 1, line1: "CARTRIDGE CLUB", size: 41, facts: { count: 1, first: { count: 1, a: { icon: "music", text: "640 episodes" } } }, icon: "music" }; centred: true; }
 }
+
+export component Album inherits VelvetPreview {
+    VelvetListen { x: Tokens.screen.pad-x * Tokens.unit; y: Tokens.screen.pad-y * Tokens.unit; width: parent.width - 2 * self.x; heard: { shown: true, side: 482, words-w: 1169, cover-shown: true, cover: @image-url("../../preview/art/cover-tide.png"), tint: 2309443, lines: 1, line1: "NIGHT MARKET TAPES", size: 64, by: "Juniper Vale", facts: { count: 1, first: { count: 2, a: { icon: "clock", text: "2021" }, b: { icon: "music", text: "12 tracks" } } }, icon: "music" }; centred: true; }
+}
+
+export component Artist inherits VelvetPreview {
+    VelvetListen { x: Tokens.screen.pad-x * Tokens.unit; y: Tokens.screen.pad-y * Tokens.unit; width: parent.width - 2 * self.x; heard: { shown: true, side: 482, words-w: 1169, tint: 3351108, lines: 1, line1: "JUNIPER VALE", size: 64, facts: { count: 1, first: { count: 2, a: { icon: "grid", text: "2 albums" }, b: { icon: "music", text: "16 tracks" } } }, icon: "person" }; centred: true; }
+}
+
+export component Problem inherits VelvetPreview {
+    VelvetListen { x: Tokens.screen.pad-x * Tokens.unit; y: Tokens.screen.pad-y * Tokens.unit; width: parent.width - 2 * self.x; heard: { shown: true, side: 482, words-w: 1169, tint: 2243396, lines: 1, line1: "MUSIC DIDN'T LOAD", size: 64, by: "Set the pyxis token on this device.", icon: "note" }; centred: true; }
+}
