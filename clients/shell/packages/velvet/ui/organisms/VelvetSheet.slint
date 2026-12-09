@@ -19,7 +19,10 @@
 // over its rows: what plays, its progress and the transport (VelvetNowHead).
 // The gameplay overlay has listening's dock at its foot, over the hints (ADR
 // 0106): across the cards' column, and across the whole foot where the aside
-// fills its window (the poster's column too); the rows end above it.
+// fills its window (the poster's column too); the rows end above it. "Play
+// music" alone stands under the poster instead, in the poster's column, while
+// that column holds it: the cards keep their height, and the key never stands
+// alone in the empty half of the foot.
 
 import { Tokens } from "../tokens.slint";
 import { Sheet, Row, Hint, Now, Pill, Dock } from "../types.slint";
@@ -87,7 +90,9 @@ export component VelvetSheet inherits Rectangle {
     // Filling a window of its own: the poster at the left, the head and the cards beside it.
     property <length> poster-w: root.sheet.poster-shown ? root.sheet.poster-w * root.u : 0px;
     property <length> poster-h: root.poster-w * 1.5;
-    property <length> poster-y: Math.max(root.pad-y, (root.rows-end - root.poster-h) / 2);
+    // Under the poster "Play music" stands with it as one group, centred in the column's height.
+    property <length> poster-y: root.under-poster ? Math.max(root.pad-y, (root.rows-foot - root.poster-h - root.under-gap - dock-row.block) / 2)
+        : Math.max(root.pad-y, (root.rows-end - root.poster-h) / 2);
     property <length> side-x: root.poster-w > 0 ? root.pad-x + root.poster-w + root.pad-x * 0.6 : 0px;
     property <length> cards-w: root.w - root.side-x;
     // Between the head and the cluster.
@@ -95,10 +100,17 @@ export component VelvetSheet inherits Rectangle {
     // The rows end above the hints' caps (CAP_H at the row's type, its most) by the side inset;
     // without a strip, at the foot's pad. The same whether the hints show or not, so the rows
     // stay where they are when a curtain takes the focus.
-    property <length> rows-end: (root.foot > 0 ? root.line-y - Tokens.screen.small * root.u * 1.75 / 2 - root.pad-x : root.h - root.pad-y) - root.dock-h;
+    property <length> rows-foot: root.foot > 0 ? root.line-y - Tokens.screen.small * root.u * 1.75 / 2 - root.pad-x : root.h - root.pad-y;
+    property <length> rows-end: root.rows-foot - root.dock-h;
     // The overlay's dock over the hints: the rows end above it.
-    property <length> dock-h: root.dock.shown ? dock-row.block + Tokens.screen.fact * root.u * 0.6 : 0px;
+    property <length> dock-h: root.dock.shown && !root.under-poster ? dock-row.block + Tokens.screen.fact * root.u * 0.6 : 0px;
     property <length> dock-x: root.filled ? root.pad-x : root.side-x + root.pad-x;
+    // "Play music" alone (src/listen-view.ts, dockView) under the poster: while the key is no
+    // wider than the poster and the poster, the gap and the key stand above the foot.
+    property <length> under-gap: root.pad-x * 0.6;
+    property <bool> under-poster: root.filled && root.poster-w > 0 && root.dock.shown && root.dock.empty
+        && root.dock.pill-w * root.u <= root.poster-w
+        && root.pad-y + root.poster-h + root.under-gap + dock-row.block <= root.rows-foot;
     panel := Rectangle {
         x: root.width - root.w + (root.in || !root.beside ? 0px : root.shift);
         y: root.height - root.h + (root.in || !root.rising ? 0px : root.shift);
@@ -239,9 +251,9 @@ export component VelvetSheet inherits Rectangle {
             activated(target, at, released) => { root.activated(target, at, released); }
         }
         dock-row := VelvetDock {
-            x: root.dock-x;
-            y: root.rows-end + Tokens.screen.fact * root.u * 0.6;
-            width: root.w - root.dock-x - root.pad-x;
+            x: root.under-poster ? root.pad-x : root.dock-x;
+            y: root.under-poster ? root.poster-y + root.poster-h + root.under-gap : root.rows-end + Tokens.screen.fact * root.u * 0.6;
+            width: root.under-poster ? root.poster-w : root.w - root.dock-x - root.pad-x;
             visible: root.dock.shown;
             dock: root.dock;
             keys: root.dock-keys;

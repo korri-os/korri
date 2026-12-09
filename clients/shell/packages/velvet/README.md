@@ -121,7 +121,7 @@ shell, `VELVET_FRAMES` (below) through the test harness.
 | The lobby | `lobby`, `lobby-no-art`, `lobby-not-started`, `lobby-peer`, `lobby-systems` | `VelvetBrowse.Lobby`, `VelvetLobby` |
 | A set | `set`, `set-no-art`, `set-deep`, `set-system`, `set-peer`, `set-pill`, `set-sorted` | `pages/VelvetSet`, `VelvetGrid` |
 | Sort and filter | `set-sort` | `VelvetSheet.Sort` |
-| The detail (Cinema): the Stage alone (from a shelf or a set), or over the row (from home) | `detail`, `detail-no-art`, `detail-long-title`, `detail-peer`; `detail-two-places`, `detail-poster` | `pages/VelvetDetail`, `VelvetCinema` (`.Alone`, `.Home`, `.TwoPlaces`), `VelvetMark`, `VelvetMarquee`, `VelvetGrid.StageShows` |
+| The detail (Cinema): the Stage alone (from a shelf or a set), or over the row (from home) | `detail`, `detail-no-art`, `detail-long-title`, `detail-peer`; `detail-two-places`, `detail-poster`; More: `detail-actions`, `detail-actions-no-poster` | `pages/VelvetDetail`, `VelvetCinema` (`.Alone`, `.Home`, `.TwoPlaces`), `VelvetMark`, `VelvetMarquee`, `VelvetGrid.StageShows` |
 | A game's other actions | `detail-actions`, `detail-actions-asking` | `VelvetSheet.Actions` |
 | No-art cards | `row-no-art`, `lobby-no-art`, `set-no-art`, `detail-no-art` | `VelvetPoster`, `VelvetTile.NoArt` |
 | Empty library, loading, error | `empty`, `empty-no-store`, `loading`, `error` | `pages/VelvetHouse`, `VelvetEmpty` |
@@ -137,7 +137,7 @@ shell, `VELVET_FRAMES` (below) through the test harness.
 | Account sign-ins (ADR 0083, ADR 0089) | `account-rows`, `account-rows-busy`, `account-signed-out`, `account-expired`, `account-checking`, `account-starting`, `account-code`, `account-code-tailscale`, `account-code-renewed`, `account-code-smallest`, `account-code-largest`, `account-code-malformed`, `account-code-logo`, `account-code-no-detail`, `account-signed-in`, `account-signed-in-long`, `account-problem`, `account-refused`, `account-for-game`, `account-working`, `first-boot-account`, `first-boot-account-code`, `first-boot-account-done`, `first-boot-accounts`, `first-boot-steam` | `VelvetList.Account*`, `.FirstBootAccount*`, `VelvetProgramme.AccountCode`, `VelvetCode`, `VelvetRow.Account` |
 | Saves, the runner, launch settings | `saves`, `saves-empty`, `saves-restore`, `runner`, `launch-settings`, `launch-changes`, `launch-keep`, `launch-streamed`, `launch-unreachable`, `launch-conflict`, `launch-loading`, `launch-empty` | `VelvetList.Saves`, `.Runner`, `.LaunchSettings` |
 | Installs (ADR 0092): a game only another device holds, why not, the question while it installs, the list | `install-offered`, `install-offered-focus`, `install-later`, `install-plugin`, `install-plugin-review`, `install-checking`, `install-running`, `install-running-later`, `install-waiting`, `install-paused`, `install-slowed`, `install-no-runner`, `install-no-space`, `install-no-source`, `install-not-allowed`, `install-meanwhile`, `install-meanwhile-places`, `installs-menu`, `installs`, `installs-many`, `installs-empty`, `installs-failed`, `installs-sheet`, `installs-sheet-next`, `installs-sheet-running`, `installs-sheet-failed`, `installs-cancel`, `installs-settings`, `installs-paused`, `installs-slowed`, `installs-paused-sheet` | `VelvetDetail` (`.InstallOffered`, `.Installing`, `.NoSpace`), `VelvetCinema` (`.Installing`, `.NoRunner`), `VelvetSheet` (`.InstallLater`, `.Install`, `.InstallFailed`), `VelvetList` (`.Installs`, `.InstallsEmpty`) |
-| The gameplay overlay (ADR 0106): the session's aside, over the game on the paused frame or on the game's light greyed, or filling a window of its own | `overlay`, `overlay-no-frame`, `overlay-end`, `overlay-no-frame-end`, `overlay-filled`, `overlay-filled-end`, `overlay-filled-groups`, `overlay-no-game`, `overlay-groups`, `overlay-stream`, `overlay-asking`, `status-low-pause` | `pages/VelvetPaused` (`.OverGame`, `.NoFrame`, `.Filled`, `.EndFocused`, `.Stream`, `.LowBattery`), `VelvetSheet`, `VelvetRow` |
+| The gameplay overlay (ADR 0106): the session's aside, over the game on the paused frame or on the game's light greyed, or filling a window of its own | `overlay`, `overlay-no-frame`, `overlay-end`, `overlay-no-frame-end`, `overlay-filled`, `overlay-filled-end`, `overlay-filled-groups`, `overlay-filled-no-poster`, `overlay-no-game`, `overlay-groups`, `overlay-stream`, `overlay-asking`, `status-low-pause` | `pages/VelvetPaused` (`.OverGame`, `.NoFrame`, `.Filled`, `.EndFocused`, `.Stream`, `.LowBattery`), `VelvetSheet`, `VelvetRow` |
 | Listening: home's chip (Up from Play; no chip with nothing in listening) | `listen-home`, `listen-home-paused`, `listen-chip`, `listen-chip-paused`, `listen-chip-long`, `listen-chip-none` | `VelvetChip`, `VelvetDisc`, `VelvetSound`, `VelvetBrowse`, `VelvetDetail` |
 | Listening: Now playing, Velvet's sheet (two windows: the Stage shows the item large) | `listen-sheet`, `listen-sheet-next`, `listen-sheet-media`, `listen-sheet-podcast`, `listen-sheet-last`, `listen-sheet-problem`, `listen-sheet-no-cover` | `VelvetSheet.NowPlaying`, `VelvetNowHead`, `VelvetKeys`, `VelvetRound`, `pages/VelvetListening` |
 | Listening: the lobby's Continue listening and Podcasts shelves | `listen-lobby`, `listen-lobby-podcasts`, `listen-lobby-no-cover` | `VelvetTile` (`.Episode`, `.Podcast`, `.PodcastNoCover`), `VelvetListen` |
@@ -261,7 +261,8 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   grey, not a true greyscale), then `velvet-55` dims it. The game's art
   heads the aside as on a game's More (`gameAside`): a strip of its picture
   cut by the Stage's rule with its logo beside the game, its poster where it
-  fills; the head says "Paused" where the art names the game, and the game's
+  fills (a game with no poster: the card its library tile shows, its no-art
+  card for a game with no picture, so the shape holds); the head says "Paused" where the art names the game, and the game's
   name where nothing does (the bottom sheet, no game yet, art that gave way).
   The art gives way before a card does: the strip where Korri's cards would
   not stand whole under it (`cardsHeight`), the poster where the cards beside
@@ -356,6 +357,8 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   fills its window, across the whole foot (play or pause, next; on a window too short for it,
   its keys are the list's last rows). With nothing in listening the dock is "Play music",
   which opens the podcasts in the overlay's own window (`OverlayState.explore`) and says so
+  (where the aside fills its window, the key alone stands under the poster while the poster's
+  column holds it, and the cards keep the foot's height: `DockView.pillW`, `VelvetSheet`)
   where no source offers any; there the aside's head names the page, and where the aside
   fills its window the poster slot shows the focused podcast's cover. korrid publishes
   `listening` whenever the host has it, the levels alone when nothing plays: then the overlay

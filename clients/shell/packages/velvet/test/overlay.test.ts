@@ -5,6 +5,7 @@
  */
 import { describe, expect, test } from "bun:test"
 import { OVERLAY_FILL_VEIL, PAUSED } from "../src/overlay"
+import { posterFor } from "../src/poster"
 import { Play, play, scenario } from "./korri"
 
 const FRAME = "preview/art/frame-ember.png"
@@ -76,6 +77,26 @@ describe("the game's art heads it", () => {
     const sheet = play(scenario("overlay-filled"), 1240, 1080).view.sheet
     expect(sheet).toMatchObject({ hero: false, posterShown: true, title: PAUSED })
     expect(sheet.poster.shown).toBe(true)
+  })
+
+  test("filling a window, a game with no picture: the poster slot holds its no-art card (the library tile's pattern, colour and title)", () => {
+    for (const [width, height] of [[1078, 939], [1920, 1080], [1280, 720]] as const) {
+      const run = play(scenario("overlay-filled-no-poster"), width, height)
+      const game = (run.model as any).presentation.game
+      const sheet = run.view.sheet
+      expect(sheet, `${width}x${height}`).toMatchObject({ form: "fill", posterShown: true, title: PAUSED })
+      expect(sheet.poster).toMatchObject({ shown: true, kind: "game", artKind: "none", label: game.title })
+      expect(sheet.poster.poster).toEqual(posterFor(game.title, game.systemId).view)
+    }
+  })
+
+  test("\"Play music\" alone carries its key's width, so it can stand under the poster on the Thor's display", () => {
+    const view = play(scenario("overlay-filled-no-poster"), 1078, 939).view
+    expect(view.dock).toMatchObject({ shown: true, empty: true })
+    expect(view.dock.pillW).toBeGreaterThan(0)
+    expect(view.dock.pillW).toBeLessThanOrEqual(view.sheet.posterW)
+    // Something playing: the dock is no lone key, and keeps the whole foot.
+    expect(play(scenario("listen-overlay-filled"), 1078, 939).view.dock).toMatchObject({ empty: false, pillW: 0 })
   })
 
   test("a bottom sheet has no art: its head names the game", () => {

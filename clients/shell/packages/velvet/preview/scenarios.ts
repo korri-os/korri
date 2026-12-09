@@ -354,6 +354,8 @@ const scenarios: Scenario[] = [
   { name: "detail-poster", models: [ready], steps: ["down", "right", "right", "confirm"] },
   { name: "detail-actions", models: [withActions(ready)], steps: ["options"] },
   { name: "detail-actions-asking", models: [withActions(ready)], steps: ["options", "down", "confirm"] },
+  // A game with no picture at all: More's poster slot holds its no-art card, as its tile does.
+  { name: "detail-actions-no-poster", models: [withActions(bare)], steps: ["options"] },
   { name: "detail-long-title", models: [bare], steps: [...toSet, "options", "down", "confirm", "back", "down", "down", "down", "down", "down", "right", "right", "confirm"] },
   // The library with no pick.
   { name: "empty", models: [{ ...base, catalog: { _tag: "Empty" } }], steps: [] },
@@ -530,6 +532,9 @@ const scenarios: Scenario[] = [
   { name: "overlay-filled", models: [session(korri.overlay.plain, false, true)], steps: [] },
   { name: "overlay-filled-end", models: [session(korri.overlay.plain, false, true)], steps: ["down", "down"] },
   { name: "overlay-no-game", models: [overlay({ ...korri.overlay.plain, overGame: true })], steps: [] },
+  // A game with no picture at all (the Thor, 3D Dot Game Heroes): the poster slot holds its
+  // no-art card, as its tile does; nothing plays, so the dock is "Play music".
+  { name: "overlay-filled-no-poster", models: [overlay({ ...korri.overlay.plain, game: game(fixtures.find(fixture => fixture.id === "night-ferry")!, true), overGame: false }, { listening: { upNext: [], continueListening, podcasts, levels } })], steps: [] },
   { name: "overlay-groups", models: [session(korri.overlay.groups, true, true)], steps: ["down", "down", "down"] },
   { name: "overlay-filled-groups", models: [session(korri.overlay.groups, false, true)], steps: ["down", "down", "down"] },
   { name: "overlay-stream", models: [overlay(korri.overlay.stream, { clockLabel: "21:47" })], steps: ["down", "down", "down"] },

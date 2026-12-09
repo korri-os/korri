@@ -9,6 +9,7 @@ import "../logic"
 import { ASIDE_BESIDE_LEAST, ASIDE_BESIDE_RATIO, ASIDE_BOTTOM_LEAST_H, asideOf } from "../src/plan"
 import { greyed, holdsSubject, subjectPane } from "../src/aside"
 import { toHsl } from "../src/colour"
+import { posterFor } from "../src/poster"
 import { Play, play, scenario } from "./korri"
 
 const TWO = [{ panes: ["stage"] }, { panes: ["floor"] }]
@@ -106,6 +107,17 @@ describe("with a window each (the Thor)", () => {
 })
 
 describe("a game's More (D2 Marquee)", () => {
+  test("a game with no picture: the poster slot holds its no-art card, the library tile's own, so the D2 shape holds", () => {
+    const run = opened("detail-actions-no-poster", TWO)
+    const f = floor(run)
+    const game = (scenario("detail-actions-no-poster").models[0] as any).catalog.games.find((candidate: any) => candidate.title === f.sheet.poster.label)
+    expect(game).toBeDefined()
+    expect(game.media).toBeUndefined()
+    expect(f.sheet.form).toBe("fill")
+    expect(f.sheet.posterShown).toBe(true)
+    expect(f.sheet.poster).toMatchObject({ shown: true, kind: "game", artKind: "none" })
+    expect(f.sheet.poster.poster).toEqual(posterFor(game.title, game.systemId).view)
+  })
   test("on the Thor it fills the Floor with the game's poster beside the cards; the Stage stays lit and uncovered", () => {
     const run = opened("detail-actions", TWO)
     const f = floor(run)
