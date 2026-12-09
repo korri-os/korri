@@ -6,32 +6,76 @@
 //! from `/sys/fs/cgroup` (`level::player_nodes`).
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
     time::Duration,
 };
 
 use futures::future::BoxFuture;
 use serde_json::Value;
 
-use super::{level, mixer::Mixer, systemd_player::run};
+use super::{
+    level,
+    mixer::{Lookup, Mixer},
+};
 
-/// The one helper unit; its runs are serialised by `lock`.
+/// The one helper unit; its runs are serialised by `helper`.
 const HELPER_UNIT: &str = "korri-listening-pipewire.service";
 /// How long korrid waits for a new player's stream to appear.
 const APPEAR_WITHIN: Duration = Duration::from_secs(3);
 const CGROUP_ROOT: &str = "/sys/fs/cgroup";
+/// The `wanted` key of the game level; a unit's own key is its name.
+const GAME: &str = "game";
+
+/// Runs one helper program and hands back its output. Production runs the
+/// process; tests answer as `systemd-run`, `systemctl` and PipeWire would.
+pub trait Runner: Send + Sync {
+    fn run(&self, program: &Path, arguments: &[String]) -> Result<Vec<u8>, String>;
+}
+
+pub struct ProcessRunner;
+
+impl Runner for ProcessRunner {
+    fn run(&self, program: &Path, arguments: &[String]) -> Result<Vec<u8>, String> {
+        super::systemd_player::run(program, arguments)
+    }
+}
+
+/// One output stream as korrid sets it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Node {
+    id: u64,
+    channels: usize,
+}
 
 #[derive(Clone)]
 pub struct PipewireMixer {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
     systemd_run: PathBuf,
     systemctl: PathBuf,
     uid: u32,
     gid: u32,
     /// The directory of `pw-dump` and `pw-cli` (`KORRID_PIPEWIRE_BIN`).
     tools: PathBuf,
-    lock: Arc<std::sync::Mutex<()>>,
+    cgroup_root: PathBuf,
+    runner: Arc<dyn Runner>,
+    /// One helper unit runs at a time: it has one name.
+    helper: Mutex<()>,
+    /// One level change at a time, so the latest wins.
+    apply: Mutex<()>,
+    /// Each unit's streams as last found. A set that fails finds them anew.
+    nodes: Mutex<BTreeMap<String, Vec<Node>>>,
+    /// Each target's latest request: a request that waited behind another
+    /// and is no longer the latest is dropped (the newer one applies).
+    wanted: Mutex<BTreeMap<String, u64>>,
+    tickets: AtomicU64,
 }
 
 impl PipewireMixer {
@@ -42,19 +86,47 @@ impl PipewireMixer {
                 .map(PathBuf::from)
                 .unwrap_or_default()
         };
-        Self {
-            systemd_run: path("KORRID_SYSTEMD_RUN"),
-            systemctl: path("KORRID_SYSTEMCTL"),
-            uid,
-            gid,
-            tools: path("KORRID_PIPEWIRE_BIN"),
-            lock: Arc::default(),
-        }
+        Self::with(
+            Arc::new(ProcessRunner),
+            path("KORRID_SYSTEMD_RUN"),
+            path("KORRID_SYSTEMCTL"),
+            (uid, gid),
+            path("KORRID_PIPEWIRE_BIN"),
+            PathBuf::from(CGROUP_ROOT),
+        )
     }
 
+    pub(super) fn with(
+        runner: Arc<dyn Runner>,
+        systemd_run: PathBuf,
+        systemctl: PathBuf,
+        (uid, gid): (u32, u32),
+        tools: PathBuf,
+        cgroup_root: PathBuf,
+    ) -> Self {
+        Self {
+            inner: Arc::new(Inner {
+                systemd_run,
+                systemctl,
+                uid,
+                gid,
+                tools,
+                cgroup_root,
+                runner,
+                helper: Mutex::default(),
+                apply: Mutex::default(),
+                nodes: Mutex::default(),
+                wanted: Mutex::default(),
+                tickets: AtomicU64::new(0),
+            }),
+        }
+    }
+}
+
+impl Inner {
     /// `systemd-run` arguments that run one PipeWire tool as the runtime
     /// user and hand back its output.
-    pub(super) fn arguments(&self, tool: &str, arguments: &[String]) -> Vec<String> {
+    fn arguments(&self, tool: &str, arguments: &[String]) -> Vec<String> {
         let mut all = vec![
             "--system".into(),
             "--no-ask-password".into(),
@@ -87,8 +159,9 @@ impl PipewireMixer {
     }
 
     fn tool(&self, tool: &str, arguments: &[String]) -> Result<Vec<u8>, String> {
-        let _held = self.lock.lock().expect("pipewire helper poisoned");
-        run(&self.systemd_run, &self.arguments(tool, arguments))
+        let _held = self.helper.lock().expect("pipewire helper poisoned");
+        self.runner
+            .run(&self.systemd_run, &self.arguments(tool, arguments))
     }
 
     fn dump(&self) -> Result<Value, String> {
@@ -96,36 +169,125 @@ impl PipewireMixer {
         serde_json::from_slice(&output).map_err(|error| error.to_string())
     }
 
-    /// Set `level` on every output stream of `unit` in `dump`. The number
-    /// of streams set.
-    fn set_in(&self, dump: &Value, unit: &str, level: f64) -> usize {
-        let pids = unit_pids(&self.systemctl, unit);
-        let cgroup = format!("0::/{unit}");
-        let nodes = level::player_nodes(dump, unit, |pid| {
-            pids.contains(&pid).then(|| cgroup.clone())
-        });
-        for node in &nodes {
-            let volume = level::channel_volume(level);
-            let channels = channel_count(dump, *node);
+    /// The next ticket for `target`: its request is now the latest.
+    fn ticket(&self, target: &str) -> u64 {
+        let ticket = self.tickets.fetch_add(1, Ordering::SeqCst) + 1;
+        self.wanted
+            .lock()
+            .expect("pipewire wanted poisoned")
+            .insert(target.to_owned(), ticket);
+        ticket
+    }
+
+    fn latest(&self, target: &str, ticket: u64) -> bool {
+        self.wanted
+            .lock()
+            .expect("pipewire wanted poisoned")
+            .get(target)
+            == Some(&ticket)
+    }
+
+    /// One `pw-cli set-param` per stream. False when one failed: its node
+    /// is gone, or the helper could not run.
+    fn set_nodes(&self, nodes: &[Node], level: f64) -> bool {
+        let volume = level::channel_volume(level);
+        nodes.iter().all(|node| {
             let props = format!(
                 "{{ channelVolumes: [ {} ] }}",
-                vec![volume.to_string(); channels].join(", ")
+                vec![volume.to_string(); node.channels].join(", ")
             );
-            if let Err(error) = self.tool(
-                "pw-cli",
-                &["set-param".into(), node.to_string(), "Props".into(), props],
-            ) {
-                eprintln!("korrid listening: level on node {node} not set: {error}");
+            let arguments = [
+                "set-param".into(),
+                node.id.to_string(),
+                "Props".into(),
+                props,
+            ];
+            match self.tool("pw-cli", &arguments) {
+                // pw-cli reports a missing node on its output.
+                Ok(output)
+                    if !String::from_utf8_lossy(&output)
+                        .to_lowercase()
+                        .contains("error") =>
+                {
+                    true
+                }
+                Ok(output) => {
+                    eprintln!(
+                        "korrid listening: node {}: {}",
+                        node.id,
+                        String::from_utf8_lossy(&output).trim()
+                    );
+                    false
+                }
+                Err(error) => {
+                    eprintln!(
+                        "korrid listening: level on node {} not set: {error}",
+                        node.id
+                    );
+                    false
+                }
             }
+        })
+    }
+
+    fn remembered(&self, unit: &str) -> Option<Vec<Node>> {
+        self.nodes
+            .lock()
+            .expect("pipewire nodes poisoned")
+            .get(unit)
+            .cloned()
+    }
+
+    /// Find `unit`'s streams in `dump`, remember them and set them.
+    fn find_and_set(&self, dump: &Value, unit: &str, level: f64) -> usize {
+        let pids = unit_pids(
+            self.runner.as_ref(),
+            &self.systemctl,
+            &self.cgroup_root,
+            unit,
+        );
+        let cgroup = format!("0::/{unit}");
+        let nodes: Vec<Node> = level::player_nodes(dump, unit, |pid| {
+            pids.contains(&pid).then(|| cgroup.clone())
+        })
+        .into_iter()
+        .map(|id| Node {
+            id,
+            channels: channel_count(dump, id),
+        })
+        .collect();
+        let mut remembered = self.nodes.lock().expect("pipewire nodes poisoned");
+        if nodes.is_empty() {
+            remembered.remove(unit);
+        } else {
+            remembered.insert(unit.to_owned(), nodes.clone());
         }
+        drop(remembered);
+        self.set_nodes(&nodes, level);
         nodes.len()
     }
 
-    fn set_unit_blocking(&self, unit: &str, level: f64) -> bool {
+    fn set_unit(&self, unit: &str, level: f64, lookup: Lookup) -> bool {
+        if lookup == Lookup::Anew {
+            self.nodes
+                .lock()
+                .expect("pipewire nodes poisoned")
+                .remove(unit);
+        }
+        let ticket = self.ticket(unit);
+        let _applying = self.apply.lock().expect("pipewire apply poisoned");
+        if !self.latest(unit, ticket) {
+            return true;
+        }
+        if let Some(nodes) = self.remembered(unit) {
+            if self.set_nodes(&nodes, level) {
+                return true;
+            }
+        }
         let started = std::time::Instant::now();
         while started.elapsed() < APPEAR_WITHIN {
             match self.dump() {
-                Ok(dump) if self.set_in(&dump, unit, level) > 0 => return true,
+                Ok(dump) if self.find_and_set(&dump, unit, level) > 0 => return true,
                 Ok(_) => {}
                 Err(error) => {
                     eprintln!("korrid listening: pw-dump failed: {error}");
@@ -137,33 +299,56 @@ impl PipewireMixer {
         false
     }
 
-    fn set_game_blocking(&self, level: f64) {
-        let units = run(
-            &self.systemctl,
-            &[
-                "--system",
-                "--no-ask-password",
-                "list-units",
-                "--plain",
-                "--no-legend",
-                "--type=service",
-                "--state=active",
-                "korri-game-*",
-            ]
-            .map(str::to_owned),
-        )
-        .map(|output| game_units(&String::from_utf8_lossy(&output)))
-        .unwrap_or_default();
-        if units.is_empty() {
+    fn set_game(&self, level: f64, lookup: Lookup) {
+        let ticket = self.ticket(GAME);
+        let _applying = self.apply.lock().expect("pipewire apply poisoned");
+        if !self.latest(GAME, ticket) {
             return;
         }
-        match self.dump() {
-            Ok(dump) => {
-                for unit in units {
-                    self.set_in(&dump, &unit, level);
+        let units = self
+            .runner
+            .run(
+                &self.systemctl,
+                &[
+                    "--system",
+                    "--no-ask-password",
+                    "list-units",
+                    "--plain",
+                    "--no-legend",
+                    "--type=service",
+                    "--state=active",
+                    "korri-game-*",
+                ]
+                .map(str::to_owned),
+            )
+            .map(|output| game_units(&String::from_utf8_lossy(&output)))
+            .unwrap_or_default();
+        // A game that ended leaves nothing remembered.
+        self.nodes
+            .lock()
+            .expect("pipewire nodes poisoned")
+            .retain(|unit, _| !unit.starts_with("korri-game-") || units.contains(unit));
+        let mut dump = None;
+        for unit in units {
+            if lookup == Lookup::Remembered {
+                if let Some(nodes) = self.remembered(&unit) {
+                    if self.set_nodes(&nodes, level) {
+                        continue;
+                    }
                 }
             }
-            Err(error) => eprintln!("korrid listening: pw-dump failed: {error}"),
+            if dump.is_none() {
+                match self.dump() {
+                    Ok(value) => dump = Some(value),
+                    Err(error) => {
+                        eprintln!("korrid listening: pw-dump failed: {error}");
+                        return;
+                    }
+                }
+            }
+            if let Some(dump) = &dump {
+                self.find_and_set(dump, &unit, level);
+            }
         }
     }
 }
@@ -180,8 +365,13 @@ fn game_units(listing: &str) -> Vec<String> {
 }
 
 /// The processes in `unit`'s cgroup and below it.
-fn unit_pids(systemctl: &Path, unit: &str) -> BTreeSet<u32> {
-    let Ok(output) = run(
+fn unit_pids(
+    runner: &dyn Runner,
+    systemctl: &Path,
+    cgroup_root: &Path,
+    unit: &str,
+) -> BTreeSet<u32> {
+    let Ok(output) = runner.run(
         systemctl,
         &[
             "--system",
@@ -199,7 +389,7 @@ fn unit_pids(systemctl: &Path, unit: &str) -> BTreeSet<u32> {
         return BTreeSet::new();
     }
     let mut pids = BTreeSet::new();
-    let mut pending = vec![Path::new(CGROUP_ROOT).join(group.trim_start_matches('/'))];
+    let mut pending = vec![cgroup_root.join(group.trim_start_matches('/'))];
     while let Some(directory) = pending.pop() {
         if let Ok(text) = std::fs::read_to_string(directory.join("cgroup.procs")) {
             pids.extend(
@@ -235,73 +425,23 @@ fn channel_count(dump: &Value, node: u64) -> usize {
 }
 
 impl Mixer for PipewireMixer {
-    fn set_unit(&self, unit: String, level: f64) -> BoxFuture<'static, bool> {
-        let mixer = self.clone();
+    fn set_unit(&self, unit: String, level: f64, lookup: Lookup) -> BoxFuture<'static, bool> {
+        let inner = self.inner.clone();
         Box::pin(async move {
-            tokio::task::spawn_blocking(move || mixer.set_unit_blocking(&unit, level))
+            tokio::task::spawn_blocking(move || inner.set_unit(&unit, level, lookup))
                 .await
                 .unwrap_or(false)
         })
     }
 
-    fn set_game(&self, level: f64) -> BoxFuture<'static, ()> {
-        let mixer = self.clone();
+    fn set_game(&self, level: f64, lookup: Lookup) -> BoxFuture<'static, ()> {
+        let inner = self.inner.clone();
         Box::pin(async move {
-            let _ = tokio::task::spawn_blocking(move || mixer.set_game_blocking(level)).await;
+            let _ = tokio::task::spawn_blocking(move || inner.set_game(level, lookup)).await;
         })
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn a_tool_runs_as_the_runtime_user_and_pipes_its_output() {
-        let mixer = PipewireMixer {
-            systemd_run: "/bin/systemd-run".into(),
-            systemctl: "/bin/systemctl".into(),
-            uid: 1000,
-            gid: 100,
-            tools: "/nix/store/abc-pipewire/bin".into(),
-            lock: Arc::default(),
-        };
-        let arguments = mixer.arguments("pw-cli", &["set-param".into(), "42".into()]);
-        for expected in [
-            "--pipe",
-            "--wait",
-            "--unit=korri-listening-pipewire.service",
-            "--property=User=1000",
-            "--setenv=XDG_RUNTIME_DIR=/run/user/1000",
-            "--setenv=PIPEWIRE_REMOTE=pipewire-0-manager",
-            "--property=BindPaths=/run/user/1000/pipewire-0-manager",
-        ] {
-            assert!(
-                arguments.iter().any(|a| a == expected),
-                "{expected}: {arguments:?}"
-            );
-        }
-        assert_eq!(
-            &arguments[arguments.len() - 3..],
-            ["/nix/store/abc-pipewire/bin/pw-cli", "set-param", "42"]
-        );
-    }
-
-    #[test]
-    fn game_units_and_channel_counts_are_read_from_their_listings() {
-        let listing = "korri-game-0123456789abcdef0123456789abcdef.service loaded active running Korri game\n\
-            korri-game-audio-0123456789abcdef0123456789abcdef.service loaded active running audio\n\
-            korri-shell.service loaded active running shell\n";
-        assert_eq!(
-            game_units(listing),
-            [
-                "korri-game-0123456789abcdef0123456789abcdef.service",
-                "korri-game-audio-0123456789abcdef0123456789abcdef.service"
-            ]
-        );
-        let dump = json!([{"id": 7, "info": {"params": {"Props": [{"channelVolumes": [1.0]}]}}}, {"id": 8}]);
-        assert_eq!(channel_count(&dump, 7), 1);
-        assert_eq!(channel_count(&dump, 8), 2);
-    }
-}
+#[path = "pipewire_tests.rs"]
+mod tests;

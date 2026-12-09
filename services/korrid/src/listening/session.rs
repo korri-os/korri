@@ -10,7 +10,7 @@ use korri_player_treaty::{Command, Event};
 use tokio::sync::{mpsc, watch};
 
 use super::{
-    mixer::Mixer,
+    mixer::{Lookup, Mixer},
     player::{Connection, Heard, PlayerHost},
     queue::{self, Queue},
     report::{Cadence, Clock},
@@ -406,13 +406,15 @@ impl Actor {
                 self.kept.levels.media = value;
                 if self.player.as_ref().is_some_and(|live| live.leveled) {
                     let (mixer, unit) = (self.deps.mixer.clone(), self.deps.player.unit());
-                    tokio::spawn(async move { mixer.set_unit(unit, value).await });
+                    tokio::spawn(
+                        async move { mixer.set_unit(unit, value, Lookup::Remembered).await },
+                    );
                 }
             }
             Level::Game => {
                 self.kept.levels.game = value;
                 let mixer = self.deps.mixer.clone();
-                tokio::spawn(async move { mixer.set_game(value).await });
+                tokio::spawn(async move { mixer.set_game(value, Lookup::Remembered).await });
             }
         }
         self.persist();
@@ -425,7 +427,7 @@ impl Actor {
         tokio::spawn(async move {
             for delay in [0, 2, 3, 5] {
                 tokio::time::sleep(Duration::from_secs(delay)).await;
-                mixer.set_game(level).await;
+                mixer.set_game(level, Lookup::Anew).await;
             }
         });
     }
@@ -553,7 +555,7 @@ impl Actor {
                     let (level, generation, tx) =
                         (self.kept.levels.media, live.generation, self.tx.clone());
                     tokio::spawn(async move {
-                        if !mixer.set_unit(unit, level).await {
+                        if !mixer.set_unit(unit, level, Lookup::Anew).await {
                             eprintln!("korrid listening: the player's stream did not appear; it plays without its level");
                         }
                         let _ = tx.send(Msg::Leveled { generation });
