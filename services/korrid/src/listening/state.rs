@@ -38,14 +38,14 @@ fn paused() -> bool {
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Levels {
-    pub music: f64,
+    pub media: f64,
     pub game: f64,
 }
 
 impl Default for Levels {
     fn default() -> Self {
         Self {
-            music: 50.0,
+            media: 50.0,
             game: 100.0,
         }
     }
@@ -73,7 +73,7 @@ impl Kept {
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
         kept.paused = true;
-        kept.levels.music = kept.levels.music.clamp(0.0, 100.0);
+        kept.levels.media = kept.levels.media.clamp(0.0, 100.0);
         kept.levels.game = kept.levels.game.clamp(0.0, 100.0);
         kept
     }
@@ -108,7 +108,7 @@ mod tests {
             position_seconds: 612.0,
             paused: false,
             levels: Levels {
-                music: 30.0,
+                media: 30.0,
                 game: 80.0,
             },
         };

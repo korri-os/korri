@@ -5,7 +5,7 @@
 //! unit; the player connects to the path it gets as its first argument.
 //! PipeWire runs as the runtime user, so the player reaches it natively
 //! through `/run/user/<uid>`, with `state.restore-props=false` so
-//! WirePlumber does not restore a volume over the music level.
+//! WirePlumber does not restore a volume over the media level.
 
 use std::{
     os::unix::fs::PermissionsExt,
@@ -144,8 +144,18 @@ pub(super) fn run(program: &Path, arguments: &[String]) -> Result<Vec<u8>, Strin
             bytes
         })
     };
-    let stdout = drain(child.stdout.take().map(|p| Box::new(p) as Box<dyn std::io::Read + Send>));
-    let stderr = drain(child.stderr.take().map(|p| Box::new(p) as Box<dyn std::io::Read + Send>));
+    let stdout = drain(
+        child
+            .stdout
+            .take()
+            .map(|p| Box::new(p) as Box<dyn std::io::Read + Send>),
+    );
+    let stderr = drain(
+        child
+            .stderr
+            .take()
+            .map(|p| Box::new(p) as Box<dyn std::io::Read + Send>),
+    );
     let started = std::time::Instant::now();
     loop {
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {

@@ -65,7 +65,7 @@ fn listening_is_present_with_its_levels_while_nothing_plays_and_no_source_offers
     assert!(empty.now.is_none() && empty.podcasts.is_empty() && empty.up_next.is_empty());
     assert!(empty.continue_listening.is_empty() && empty.open_podcast.is_none());
     assert_eq!(
-        (empty.levels.music.value, empty.levels.game.value),
+        (empty.levels.media.value, empty.levels.game.value),
         (50.0, 100.0)
     );
     let offered = Snapshot {
@@ -77,9 +77,9 @@ fn listening_is_present_with_its_levels_while_nothing_plays_and_no_source_offers
     assert_eq!(model.podcasts[0].episode_count, 3);
     assert_eq!(
         (
-            model.levels.music.value,
-            model.levels.music.max,
-            model.levels.music.step
+            model.levels.media.value,
+            model.levels.media.max,
+            model.levels.media.step
         ),
         (50.0, 100.0, 5.0)
     );
@@ -105,7 +105,7 @@ fn the_snapshot_reads_in_the_treatys_words() {
             }],
         }),
         levels: Levels {
-            music: 30.0,
+            media: 30.0,
             game: 80.0,
         },
     };
@@ -133,7 +133,7 @@ fn the_snapshot_reads_in_the_treatys_words() {
     assert_eq!(opened.id, "p1");
     assert!(episodes[0].played);
     assert_eq!(episodes[0].published_at, Some(1_796_119_200_000.0));
-    assert_eq!(model.levels.music.value, 30.0);
+    assert_eq!(model.levels.media.value, 30.0);
     let loading = Snapshot {
         podcasts: vec![podcast()],
         open_podcast: Some(OpenPodcast::Loading {

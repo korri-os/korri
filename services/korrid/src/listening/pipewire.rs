@@ -72,7 +72,10 @@ impl PipewireMixer {
             // manager socket: setting a node's volume needs write access,
             // which the plain socket does not give (the Thor, 2026-12-09).
             "--property=ProtectHome=tmpfs".into(),
-            format!("--property=BindPaths=/run/user/{}/pipewire-0-manager", self.uid),
+            format!(
+                "--property=BindPaths=/run/user/{}/pipewire-0-manager",
+                self.uid
+            ),
             "--property=RestrictAddressFamilies=AF_UNIX".into(),
             format!("--setenv=XDG_RUNTIME_DIR=/run/user/{}", self.uid),
             "--setenv=PIPEWIRE_REMOTE=pipewire-0-manager".into(),

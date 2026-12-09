@@ -35,7 +35,7 @@ pub enum Request {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Level {
-    Music,
+    Media,
     Game,
 }
 
@@ -143,7 +143,7 @@ struct Live {
     connection: Connection,
     /// The item the player holds as current, once it said `loaded`.
     loaded: Option<String>,
-    /// The music level is on its stream.
+    /// The media level is on its stream.
     leveled: bool,
 }
 
@@ -402,8 +402,8 @@ impl Actor {
         }
         let value = value.clamp(0.0, 100.0);
         match level {
-            Level::Music => {
-                self.kept.levels.music = value;
+            Level::Media => {
+                self.kept.levels.media = value;
                 if self.player.as_ref().is_some_and(|live| live.leveled) {
                     let (mixer, unit) = (self.deps.mixer.clone(), self.deps.player.unit());
                     tokio::spawn(async move { mixer.set_unit(unit, value).await });
@@ -434,7 +434,7 @@ impl Actor {
 
     /// Make `item` the current item of the player: resolve its release's
     /// stream, start the player if none runs, and load it. It plays once it
-    /// is loaded and the music level is on its stream.
+    /// is loaded and the media level is on its stream.
     async fn start_item(&mut self, item: String, position: Option<f64>) {
         let episode = self
             .find(&item)
@@ -547,11 +547,11 @@ impl Actor {
                 if leveled {
                     self.play_when_ready().await;
                 } else if let Some(live) = &self.player {
-                    // A new player's node: the music level goes on it
+                    // A new player's node: the media level goes on it
                     // before the first sound (ADR 0112).
                     let (mixer, unit) = (self.deps.mixer.clone(), self.deps.player.unit());
                     let (level, generation, tx) =
-                        (self.kept.levels.music, live.generation, self.tx.clone());
+                        (self.kept.levels.media, live.generation, self.tx.clone());
                     tokio::spawn(async move {
                         if !mixer.set_unit(unit, level).await {
                             eprintln!("korrid listening: the player's stream did not appear; it plays without its level");

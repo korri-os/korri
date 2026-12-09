@@ -302,7 +302,7 @@ fn ids(items: &[crate::listening::snapshot::Item]) -> Vec<&str> {
 }
 
 #[tokio::test]
-async fn play_replaces_the_queue_sets_the_music_level_first_and_hands_the_next() {
+async fn play_replaces_the_queue_sets_the_media_level_first_and_hands_the_next() {
     let mut bench = bench();
     let mut player = bench.play("e1").await;
     // The level went on the player's stream before Play.
@@ -466,7 +466,7 @@ async fn a_restart_keeps_the_item_and_position_paused_and_resume_plays_from_ther
         position_seconds: 612.0,
         paused: false,
         levels: Levels {
-            music: 30.0,
+            media: 30.0,
             game: 80.0,
         },
     }
@@ -484,7 +484,7 @@ async fn a_restart_keeps_the_item_and_position_paused_and_resume_plays_from_ther
     assert_eq!(
         shown.levels,
         Levels {
-            music: 30.0,
+            media: 30.0,
             game: 80.0
         }
     );
@@ -552,7 +552,7 @@ async fn levels_persist_and_reach_the_mixer() {
     let mut bench = bench();
     let _player = bench.play("e1").await;
     bench.session.perform(Request::SetLevel {
-        level: Level::Music,
+        level: Level::Media,
         value: 70.0,
     });
     bench.session.perform(Request::SetLevel {
@@ -563,7 +563,7 @@ async fn levels_persist_and_reach_the_mixer() {
         .until("levels", |s| {
             s.levels
                 == Levels {
-                    music: 70.0,
+                    media: 70.0,
                     game: 100.0,
                 }
         })
@@ -578,7 +578,7 @@ async fn levels_persist_and_reach_the_mixer() {
     assert_eq!(
         bench.kept().levels,
         Levels {
-            music: 70.0,
+            media: 70.0,
             game: 100.0
         }
     );

@@ -174,7 +174,7 @@ export type SurfaceInstallYieldReason = "game" | "netplay" | "stream" | "sources
  */
 export type SurfaceLaunchSettings = { _tag: "Closed" } | ({ _tag: "Loading" | "Ready" } & SurfaceLaunchSettingsContent) | ({ _tag: "Conflict" | "Error"; message: string } & SurfaceLaunchSettingsContent);
 
-export type SurfaceLevel = "music" | "game";
+export type SurfaceLevel = "media" | "game";
 
 export type SurfaceListeningProblem = "sourceUnreachable" | "streamFailed" | "playerFailed";
 
@@ -910,7 +910,7 @@ export interface SurfaceListeningLevel {
 }
 
 export interface SurfaceListeningLevels {
-	music: SurfaceListeningLevel;
+	media: SurfaceListeningLevel;
 	game: SurfaceListeningLevel;
 }
 

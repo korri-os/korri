@@ -128,7 +128,7 @@ impl Listening {
             SurfaceRequest::OpenPodcast { podcast_id } => Request::OpenPodcast { podcast_id },
             SurfaceRequest::SetLevel { level, value } => Request::SetLevel {
                 level: match level {
-                    SurfaceLevel::Music => Level::Music,
+                    SurfaceLevel::Media => Level::Media,
                     SurfaceLevel::Game => Level::Game,
                 },
                 value,
@@ -185,7 +185,7 @@ pub fn model_of(snapshot: &Snapshot) -> SurfaceListening {
             },
         }),
         levels: SurfaceListeningLevels {
-            music: level(snapshot.levels.music),
+            media: level(snapshot.levels.media),
             game: level(snapshot.levels.game),
         },
     }

@@ -760,7 +760,7 @@ in
         KORRID_GAME_AUDIO_HELPER = "${gameAudio}/bin/korri-game-audio";
         KORRID_GAME_ALSA_CONFIG = "${gameAlsa}";
         # ADR 0113: pw-dump and pw-cli, run as the runtime user to set the
-        # music and game levels (services/korrid/src/listening/pipewire.rs).
+        # media and game levels (services/korrid/src/listening/pipewire.rs).
         KORRID_PIPEWIRE_BIN = "${pkgs.pipewire}/bin";
         KORRID_SYSTEMCTL = "${pkgs.systemd}/bin/systemctl";
         # A lifecycle viewer's unit grants korrid search access to its runtime

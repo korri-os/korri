@@ -1,7 +1,7 @@
 //! Listening (ADR 0106, ADR 0112, ADR 0113): the device's one session of
 //! episodes, the queue's rules, what korrid keeps across a restart, the
 //! player it drives, the sources it reads and reports to, and how korrid
-//! finds the player's stream to set the music level.
+//! finds the player's stream to set the media level.
 
 pub mod device;
 pub mod level;

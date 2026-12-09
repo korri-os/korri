@@ -1,4 +1,4 @@
-//! The two levels on PipeWire (ADR 0106, ADR 0112): the music level on the
+//! The two levels on PipeWire (ADR 0106, ADR 0112): the media level on the
 //! player's stream, set when its node appears and before play; the game
 //! level on the running game's streams. `Mixer` is the seam; the production
 //! one is `pipewire::PipewireMixer`.

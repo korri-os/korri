@@ -110,7 +110,7 @@ pub struct SurfaceListeningEpisode {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SurfaceListeningLevels {
-    pub music: SurfaceListeningLevel,
+    pub media: SurfaceListeningLevel,
     pub game: SurfaceListeningLevel,
 }
 
@@ -129,7 +129,7 @@ pub struct SurfaceListeningLevel {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SurfaceLevel {
-    Music,
+    Media,
     Game,
 }
 
@@ -141,7 +141,7 @@ mod tests {
     // The JSON that typeshare.toml spells for TypeScript.
     #[test]
     fn wire_shapes_match_the_typescript_mappings() {
-        assert_eq!(serde_json::to_value(SurfaceLevel::Music).unwrap(), json!("music"));
+        assert_eq!(serde_json::to_value(SurfaceLevel::Media).unwrap(), json!("media"));
         assert_eq!(
             serde_json::to_value(SurfaceListeningProblem::SourceUnreachable).unwrap(),
             json!("sourceUnreachable")
