@@ -191,7 +191,11 @@ JSON containing its data exports, not the JavaScript completion value.
 `name` must be a non-empty string. Optional identity exports are `title` and
 `description`. Data export names come from the current producers: `providers`,
 `systems`, `groups`, `games`, `families`, `runners`, `artifacts`, `transports`,
-`controls`, and the constrained `discovery` list described below. Native
+`controls`, and the constrained `discovery` list described below; ADR 0113
+adds `listening` (listening sources, `{ <id>: { id?, title } }` like
+`providers`), `players` (`{ <key>: { program } }`, `program` a
+`<program>/<path key>` file key) and `hosts` (DNS names, `@dev` plugins
+only), described under "Listening sources and players" below. Native
 runner fields name package file keys as described below.
 `sessionControls` is an unknown export and fails admission. `services` names
 native units packaged by `plugin.nix`. The Linux host selects those units; the data registry validates the names but does not
@@ -1339,6 +1343,75 @@ list of that authority's ids, as text (`wikidata`, `igdb`, `mobygames`,
 `thegamesdb`, `screenscraper`, `retroachievements`, `no-intro`). korrid
 unions every declaring plugin's lists per authority in plugin id order and
 passes them to art plugins.
+
+### Listening sources and players
+
+ADR 0106, ADR 0112 and ADR 0113 record the decisions. A listening source
+lists podcasts and their episodes and says how to reach a release; a player
+plays what korrid hands it. Neither performs I/O: korrid makes every request
+in the request turns of "Request and response turns" above, keeps the session
+and drives the player (`services/korrid/src/listening/`).
+
+```ts
+export const name = "ossicle"
+export const hosts = ["aka.hummingbird-lake.ts.net"]
+export const listening = { "@dev:ossicle": { title: "Ossicle" } }
+export const programs = { player: { nix: { flake: "..." }, paths: { run: "bin/korri-player" } } }
+export const players = { gst: { program: "player/run" } }
+export const handlers = {
+  "podcasts.list": (input) => { /* ... */ },
+  "episodes.list": (input) => { /* ... */ },
+  "release.resolve-stream": (input) => { /* ... */ },
+  "playback.report": (input) => { /* ... */ },
+}
+```
+
+`listening` keys are source ids (`@<namespace>:<name>`); a record's `id`, when
+given, equals its key, and `title` is not empty. A plugin with a non-empty
+`listening` must carry the four handlers below; evaluation checks that they
+exist. `players` keys are lowercase names; `program` names a file of the
+plugin's own `files`, as a runner's `program` does. korrid plays through the
+first player of the enabled plugins, in plugin id and key order, as a
+transient unit of the runtime user whose first argument is the path of a
+Unix socket korrid owns (the treaty in `contracts/player/`).
+
+`hosts` has the shape and rules of the `plugin.nix` list in "Declared hosts":
+lowercase DNS names of at least two labels, no IP literal, at most 128. Only
+a `@dev` plugin (a plugin folder, `services/korrid/src/dev_plugins.rs`) may
+export it; korrid refuses the declaration in every other namespace until the
+security pass (ADR 0107 point 6).
+
+Every input carries `sourceId` and `responses`; each handler may answer with
+`{ _tag: "HttpRequests", requests }` and is called again with the responses.
+
+| Handler | Input beside `sourceId`, `responses` | Result |
+|---|---|---|
+| `podcasts.list` | none | `[{ id, title, coverUrl?, episodeCount }]` |
+| `episodes.list` | `podcastId` | `[{ id, podcastId, title, publishedAt?, durationSeconds?, position?: { seconds, played, revision }, releases: [{ id, audio: true, format: { known: "<MIME>" } \| "atFetch" }] }]` |
+| `release.resolve-stream` | `releaseId` | `{ url, contentType? }` |
+| `playback.report` | `episodeId`, `seconds`, `played`, `deviceName` | JSON `null` |
+
+Results are strict: an unknown field, an episode of another podcast, a
+`publishedAt` that is not RFC 3339, an `audio: false` release or a stream
+`url` whose host is not one of `hosts` is an invalid output. A thrown error
+reads as an unreachable source. korrid prefers a release with a known format
+(ADR 0106).
+
+Listening turns differ from acquisition turns in three ways, and only for
+listening:
+
+- A POST with a string `body` may name `content-type: application/json`;
+  korrid sends the body with that type (acquisition takes `text/plain` only).
+- A response body may hold up to 4 MiB, the bound of a whole handler input
+  (acquisition: 512 KiB). A handler's own result keeps the budgets of
+  "Interpreter limits" (8,192 nodes, shared with the declaration, and 512 KiB
+  of strings), so a handler maps a large feed down to the fields above.
+  Measured on aka (2026-12-09) with one release and a position per episode:
+  500 episodes pass and 700 exceed the node budget.
+- A `@dev` plugin's turns may reach private and tailnet addresses (10/8,
+  172.16/12, 192.168/16, 100.64/10, fc00::/7), still only through the DNS
+  names in its `hosts`; never loopback, link-local or an IP literal.
+  Acquisition stays public-only.
 
 ### Artwork
 
