@@ -2248,8 +2248,9 @@ impl Root {
             } => self
                 .installs
                 .answer(&install_id, stream, launch_location_id),
-            // Listening (ADR 0113): the surface hub routes these first.
-            request @ (SurfaceRequest::PlayListening { .. }
+            // Listening (ADR 0113): the surface hub sends these to
+            // `listening` itself, also while the overlay is open.
+            SurfaceRequest::PlayListening { .. }
             | SurfaceRequest::PauseListening
             | SurfaceRequest::ResumeListening
             | SurfaceRequest::SeekListening { .. }
@@ -2257,7 +2258,7 @@ impl Root {
             | SurfaceRequest::JumpListening { .. }
             | SurfaceRequest::RemoveFromUpNext { .. }
             | SurfaceRequest::OpenPodcast { .. }
-            | SurfaceRequest::SetLevel { .. }) => self.listening.perform(request),
+            | SurfaceRequest::SetLevel { .. } => {}
         }
     }
 }
