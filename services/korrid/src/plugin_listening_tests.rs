@@ -1,7 +1,8 @@
 use super::super::{load_plugin_source, PluginRegistry};
 
 const HANDLERS: &str = "export const handlers = {'podcasts.list': () => [], 'episodes.list': () => [], 'release.resolve-stream': () => ({url: 'https://a.example/x'}), 'playback.report': () => null};";
-const SOURCE: &str = "export const listening = {'@dev:ossicle': {id: '@dev:ossicle', title: 'Ossicle'}};";
+const SOURCE: &str =
+    "export const listening = {'@dev:ossicle': {id: '@dev:ossicle', title: 'Ossicle'}};";
 
 fn load(namespace: &str, body: &str) -> Result<super::super::Plugin, String> {
     load_plugin_source(namespace, &format!("export const name = 'ossicle'; {body}"))
@@ -56,7 +57,11 @@ fn a_listening_source_needs_its_four_handlers_a_title_and_a_matching_id() {
         "{'@dev:ossicle': {title: 'O', url: 'x'}}",
     ] {
         assert!(
-            load("@dev", &format!("export const listening = {record}; {HANDLERS}")).is_err(),
+            load(
+                "@dev",
+                &format!("export const listening = {record}; {HANDLERS}")
+            )
+            .is_err(),
             "{record}"
         );
     }
@@ -72,9 +77,22 @@ fn a_listening_source_needs_its_four_handlers_a_title_and_a_matching_id() {
 fn hosts_are_admitted_only_for_a_dev_plugin_and_only_as_dns_names() {
     let hosts = "export const hosts = ['ossicle.example.net'];";
     load("@dev", hosts).unwrap();
+    // The proof's MagicDNS name, a tailnet address (ADR 0113 build).
+    load(
+        "@dev",
+        "export const hosts = ['aka.hummingbird-lake.ts.net'];",
+    )
+    .unwrap();
+    assert!(
+        load("@dev", "export const hosts = ['aka'];").is_err(),
+        "two labels at least"
+    );
     for namespace in ["@korri", "@simon"] {
         let error = load(namespace, hosts).unwrap_err();
-        assert!(error.contains("only a @dev plugin may declare hosts"), "{error}");
+        assert!(
+            error.contains("only a @dev plugin may declare hosts"),
+            "{error}"
+        );
     }
     // An empty list says nothing, in any namespace.
     load("@korri", "export const hosts = [];").unwrap();

@@ -1908,7 +1908,13 @@ fn normalize_plugin(
         !(control.owner.kind == SessionControlOwnerKind::Runner
             && dropped_runners.contains(&control.owner.id))
     });
-    let listening = listening::normalize(&id, &declaration.namespace, declaration.listening, &declaration.hosts, declaration.players)?;
+    let listening = listening::normalize(
+        &id,
+        &declaration.namespace,
+        declaration.listening,
+        &declaration.hosts,
+        declaration.players,
+    )?;
     Ok(Plugin {
         listening,
         discovery: declaration.discovery,

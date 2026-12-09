@@ -1015,10 +1015,15 @@ mod tests {
         let packages = packages_in(root.path(), owner);
         assert_eq!(packages[0].hosts, ["ossicle.example.net"]);
         let registry = crate::plugin::PluginRegistry::from_installed(packages).unwrap();
-        assert_eq!(registry.plugin_hosts("@dev:ossicle"), ["ossicle.example.net"]);
+        assert_eq!(
+            registry.plugin_hosts("@dev:ossicle"),
+            ["ossicle.example.net"]
+        );
         let player = registry.listening_player().unwrap();
         assert_eq!(
-            registry.installed_file(&player.id, &player.program).unwrap(),
+            registry
+                .installed_file(&player.id, &player.program)
+                .unwrap(),
             PathBuf::from("/nix/store/abc-player/bin/player")
         );
         let (product, owner) = tree();
@@ -1029,6 +1034,9 @@ mod tests {
             .err()
             .unwrap()
             .to_string();
-        assert!(error.contains("only a @dev plugin may declare hosts"), "{error}");
+        assert!(
+            error.contains("only a @dev plugin may declare hosts"),
+            "{error}"
+        );
     }
 }
