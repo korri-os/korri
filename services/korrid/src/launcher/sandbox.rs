@@ -21,12 +21,21 @@
 //!   is cacheRoot, unless the plan sets or unsets them.
 //! - A save bind mounts one save location at the folder inside the game
 //!   folder where the program expects it.
+//! - A release program (ADR 0100, `@korri:native`) runs in the sandbox by
+//!   default (owner decision 2026-12-08), and its program's folder and
+//!   working folder are overlays ([`overlaid`]): the device is the lower
+//!   layer and every write there lands in the game's layer,
+//!   `{saves}/.layer`, the save location `layer` (`saves/layer.rs`). Its
+//!   save folder stays a writable bind, outside the layer, so the save
+//!   locations of `paths` are snapshotted as before. `/tmp` and the cache
+//!   folders stay writable binds, outside the layer and never synced. The
+//!   layer replaces save binds: a release program has none.
 //!
 //! The binds are bubblewrap's own. Korri's bubblewrap opens the folders above
 //! a bind's target with `O_PATH`, so the game user needs only to pass through
 //! them (`/var/lib/korri` is `--x` for it, issue #660; upstream commit
 //! c336e929, `bubblewrap.nix`).
-use crate::saves::types::SaveLocation;
+use crate::saves::{layer, types::SaveLocation};
 use serde::{Deserialize, Serialize};
 use std::{
     ffi::{OsStr, OsString},
@@ -76,6 +85,9 @@ pub(crate) struct Launch<'a> {
     pub program_cache: Option<&'a str>,
     pub cwd: Option<&'a str>,
     pub save_locations: &'a [SaveLocation],
+    /// A release program's own folder and its working folder, which its
+    /// layer covers.
+    pub layer: Option<[&'a str; 2]>,
 }
 
 impl<'a> Launch<'a> {
@@ -90,6 +102,10 @@ impl<'a> Launch<'a> {
             program_cache: input.paths.as_ref().map(|paths| paths.cache.as_str()),
             cwd: plan.cwd.as_deref(),
             save_locations: &plan.save_locations,
+            layer: input.paths.as_ref().map(|paths| {
+                let program = Path::new(&input.program).parent().and_then(Path::to_str);
+                [program.unwrap_or("/"), paths.cwd.as_str()]
+            }),
         }
     }
 }
@@ -117,6 +133,18 @@ fn normal(path: &str, what: &str) -> Result<(), String> {
 /// kept as written. The unit resolves the view again as the game user, and
 /// a view that differs refuses the launch (`check`).
 fn resolve(path: &str, what: &str) -> Result<PathBuf, String> {
+    let result = real(path, what)?;
+    if reserved(&result) {
+        return Err(format!(
+            "{what} must not be under /nix/store, /proc, /dev or /sys"
+        ));
+    }
+    Ok(result)
+}
+
+/// The path with its seen symlinks resolved, as `resolve` makes it, under
+/// the store too.
+fn real(path: &str, what: &str) -> Result<PathBuf, String> {
     normal(path, what)?;
     let mut result = PathBuf::new();
     let mut seen = true;
@@ -142,12 +170,11 @@ fn resolve(path: &str, what: &str) -> Result<PathBuf, String> {
             Err(error) => return Err(format!("{what}: {error}")),
         }
     }
-    if RESERVED.iter().any(|reserved| result.starts_with(reserved)) {
-        return Err(format!(
-            "{what} must not be under /nix/store, /proc, /dev or /sys"
-        ));
-    }
     Ok(result)
+}
+
+fn reserved(path: &Path) -> bool {
+    RESERVED.iter().any(|reserved| path.starts_with(reserved))
 }
 
 fn text(path: &Path) -> Result<String, String> {
@@ -199,8 +226,20 @@ pub(crate) fn view(launch: &Launch, sandbox: &LaunchSandbox) -> Result<Vec<Strin
     ]
     .map(String::from)
     .to_vec();
+    for folder in overlaid(launch)? {
+        let save_root = Path::new(launch.save_root);
+        let (upper, work) = (
+            layer::upper(save_root, &folder),
+            layer::work(save_root, &folder),
+        );
+        let folder = text(&folder)?;
+        view.extend(["--overlay-src".into(), folder.clone(), "--overlay".into()]);
+        view.extend([text(&upper)?, text(&work)?, folder]);
+    }
     // Outer folders first, so a folder inside another stays bound over it.
     let mut writable = vec![("--bind", saves.clone()), ("--bind-try", cache)];
+    // A release program's working folder is in its layer instead.
+    let game = game.filter(|_| launch.layer.is_none());
     writable.extend(game.clone().map(|game| ("--bind", game)));
     if let Some(cache) = launch.program_cache {
         let cache = resolve(cache, "the program's cache")?;
@@ -235,6 +274,9 @@ pub(crate) fn view(launch: &Launch, sandbox: &LaunchSandbox) -> Result<Vec<Strin
         if !keys.insert(&bind.key) {
             return Err("each save location is bound at most once".into());
         }
+        if launch.layer.is_some() {
+            return Err("a release program has no save binds: its layer holds every write".into());
+        }
         let game = game.as_ref().ok_or(
             "a save bind needs a game folder: the plan's cwd, a folder inside accountRoot and apart from the saves",
         )?;
@@ -259,6 +301,93 @@ pub(crate) fn view(launch: &Launch, sandbox: &LaunchSandbox) -> Result<Vec<Strin
         targets.push(target);
     }
     Ok(view)
+}
+
+/// The folders a release program's layer covers, real paths, none inside
+/// another: its program's folder and its working folder. A folder inside the
+/// saves of any game, inside a cache folder or under the store is left out:
+/// it is writable already, or must stay read-only. A folder that holds the
+/// game's saves cannot be an overlay's lower layer, which overlayfs refuses
+/// to share with its upper layer.
+pub(crate) fn overlaid(launch: &Launch) -> Result<Vec<PathBuf>, String> {
+    let Some(folders) = launch.layer else {
+        return Ok(Vec::new());
+    };
+    let saves = resolve(launch.save_root, "saveRoot")?;
+    let all_saves = saves.parent().unwrap_or(&saves).to_owned();
+    let mut apart = vec![all_saves, resolve(launch.cache_root, "cacheRoot")?];
+    if let Some(cache) = launch.program_cache {
+        apart.push(resolve(cache, "the program's cache")?);
+    }
+    let mut result: Vec<PathBuf> = Vec::new();
+    for folder in folders {
+        let folder = real(folder, "a folder of the layer")?;
+        if reserved(&folder) || apart.iter().any(|other| folder.starts_with(other)) {
+            continue;
+        }
+        if saves.starts_with(&folder) {
+            return Err(format!(
+                "{} holds the game's saves, so Korri cannot put it in the game's layer",
+                folder.display()
+            ));
+        }
+        result.push(folder);
+    }
+    result.sort_by_key(|folder| folder.components().count());
+    let mut outer: Vec<PathBuf> = Vec::new();
+    for folder in result {
+        if !outer.iter().any(|other| folder.starts_with(other)) {
+            outer.push(folder);
+        }
+    }
+    Ok(outer)
+}
+
+/// Refuse an overlaid folder that holds a mount: the overlay would show the
+/// folder below it, which the unit may hide on purpose.
+fn no_mount_inside(folders: &[PathBuf]) -> Result<(), String> {
+    let table = std::fs::read_to_string("/proc/self/mountinfo")
+        .map_err(|error| format!("cannot read the mount table: {error}"))?;
+    for line in table.lines() {
+        let Some(point) = line.split(' ').nth(4) else {
+            continue;
+        };
+        let point = PathBuf::from(unescape(point));
+        if let Some(folder) = folders
+            .iter()
+            .find(|folder| point.starts_with(folder) && &&point != folder)
+        {
+            return Err(format!(
+                "{} holds a mount, so Korri cannot put it in the game's layer",
+                folder.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// A mount point as the kernel writes it: space, tab, newline and backslash
+/// as three octal digits.
+fn unescape(text: &str) -> String {
+    let mut out = Vec::with_capacity(text.len());
+    let bytes = text.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        let octal = bytes
+            .get(index + 1..index + 4)
+            .and_then(|digits| u8::from_str_radix(std::str::from_utf8(digits).ok()?, 8).ok());
+        match (bytes[index], octal) {
+            (b'\\', Some(byte)) => {
+                out.push(byte);
+                index += 4;
+            }
+            (byte, _) => {
+                out.push(byte);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// Replace the view's runtime folder token with a writable bind of `dir`,
@@ -315,30 +444,49 @@ pub(crate) fn apply(
     wrapped: Option<&[String]>,
     package: &Path,
 ) -> Result<Option<super::typed_settings::LaunchWarning>, String> {
-    let Some(sandbox) = plan.sandbox.clone() else {
+    let release = input.paths.is_some();
+    let Some(runner_argv) = wrapped else {
+        let bound: Vec<String> = plan
+            .sandbox
+            .take()
+            .map(|sandbox| sandbox.save_binds.into_iter().map(|b| b.key).collect())
+            .unwrap_or_default();
+        plan.save_locations
+            .retain(|location| !bound.contains(&location.key));
+        let message = match (release, bound.is_empty()) {
+            (true, _) => NO_LAYER,
+            (false, false) => UNBOUND,
+            (false, true) => return Ok(None),
+        };
+        return Ok(Some(super::typed_settings::LaunchWarning {
+            setting: "sandbox".into(),
+            runner_id: input.runner_id.clone(),
+            build: package.display().to_string(),
+            message: message.into(),
+        }));
+    };
+    // A release program runs in the sandbox unless bubblewrap is off.
+    let default = release.then(LaunchSandbox::default);
+    let Some(sandbox) = plan.sandbox.clone().or(default) else {
         return Ok(None);
     };
-    let Some(runner_argv) = wrapped else {
-        let bound: Vec<&str> = sandbox.save_binds.iter().map(|b| b.key.as_str()).collect();
-        plan.save_locations
-            .retain(|location| !bound.contains(&location.key.as_str()));
-        plan.sandbox = None;
-        return Ok(
-            (!bound.is_empty()).then(|| super::typed_settings::LaunchWarning {
-                setting: "sandbox".into(),
-                runner_id: input.runner_id.clone(),
-                build: package.display().to_string(),
-                message: UNBOUND.into(),
-            }),
-        );
-    };
     default_env(plan, &input.save_root, &input.cache_root);
+    if release {
+        if plan.save_locations.iter().any(|l| l.key == layer::KEY) {
+            return Err(format!("the save location key {} is Korri's", layer::KEY));
+        }
+        let location = layer::location(Path::new(&input.save_root));
+        plan.save_locations.push(location);
+    }
+    plan.sandbox = Some(sandbox.clone());
     let view = view(&Launch::of(input, plan), &sandbox)?;
     super::bubblewrap::rewrap(plan, &view, runner_argv)?;
     Ok(None)
 }
 
 const UNBOUND: &str = "bubblewrap is off for this launch, so Korri did not mount its save binds; those save locations are not synced";
+
+const NO_LAYER: &str = "bubblewrap is off for this launch, so Korri did not mount the game's layer; what the game writes beside its program is not synced";
 
 const CHANGED: &str = "the sandbox's folders changed between preparation and launch, or a modifier dropped the game under bubblewrap, so Korri did not start the game";
 
@@ -387,10 +535,22 @@ pub(crate) fn probe(
                 .iter()
                 .any(|bind| bind.key == location.key)
         });
-        let cache = input.paths.iter().map(|paths| &paths.cache);
-        for folder in std::iter::once(&input.save_root)
-            .chain(bound.map(|l| &l.path))
+        let cache = input.paths.iter().map(|paths| PathBuf::from(&paths.cache));
+        // A release program's layer: an upper and a work folder for each
+        // overlaid folder.
+        let overlaid = overlaid(&Launch::of(input, plan))?;
+        no_mount_inside(&overlaid)?;
+        let save_root = Path::new(&input.save_root);
+        let layer = overlaid.iter().flat_map(|folder| {
+            [
+                layer::upper(save_root, folder),
+                layer::work(save_root, folder),
+            ]
+        });
+        for folder in std::iter::once(save_root.to_owned())
+            .chain(bound.map(|l| PathBuf::from(&l.path)))
             .chain(cache)
+            .chain(layer)
         {
             std::fs::create_dir_all(folder)
                 .map_err(|error| format!("cannot make the save folder for the sandbox: {error}"))?;

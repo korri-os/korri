@@ -1,0 +1,177 @@
+//! The layer's deletions survive a snapshot and a restore, byte for byte.
+use super::*;
+use crate::saves::{
+    record::snapshot_id,
+    store::NativeSaveStore,
+    types::{SnapshotLocation, SnapshotRecord},
+    SaveRepository,
+};
+use std::{collections::BTreeMap, os::unix::fs::FileTypeExt};
+
+const PERSON: &str = "f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9";
+
+struct Store {
+    _root: tempfile::TempDir,
+    store: NativeSaveStore,
+    saves: PathBuf,
+}
+
+fn store() -> Store {
+    let root = tempfile::tempdir().unwrap();
+    let saves = crate::saves::account_root(root.path(), PERSON)
+        .unwrap()
+        .join("saves/game");
+    std::fs::create_dir_all(&saves).unwrap();
+    let private = root.path().join("private");
+    std::os::unix::fs::DirBuilderExt::mode(&mut std::fs::DirBuilder::new(), 0o700)
+        .create(&private)
+        .unwrap();
+    Store {
+        store: NativeSaveStore::new(&private),
+        saves,
+        _root: root,
+    }
+}
+
+fn template() -> SnapshotRecord {
+    SnapshotRecord {
+        parents: vec![],
+        game_id: "game".into(),
+        release_id: None,
+        runner_id: "@korri:native/program".into(),
+        device: "22".repeat(32),
+        ended_at: "2026-12-08T00:00:00.000Z".into(),
+        duration_seconds: 60,
+        interrupted: false,
+        locations: vec![],
+    }
+}
+
+/// Every entry under `root`: a file's bytes, a whiteout, or an opaque folder.
+fn tree(root: &Path) -> BTreeMap<String, String> {
+    fn walk(root: &Path, path: &Path, out: &mut BTreeMap<String, String>) {
+        for entry in std::fs::read_dir(path).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.strip_prefix(root).unwrap().display().to_string();
+            let metadata = std::fs::symlink_metadata(&path).unwrap();
+            if metadata.is_dir() {
+                let mut found = Deletions::default();
+                found.folder(root, &path).unwrap();
+                let opaque = if found.is_empty() { "dir" } else { "opaque" };
+                out.insert(name, opaque.into());
+                walk(root, &path, out);
+            } else if metadata.file_type().is_char_device() {
+                assert_eq!(metadata.rdev(), 0);
+                out.insert(name, "whiteout".into());
+            } else {
+                out.insert(
+                    name,
+                    String::from_utf8(std::fs::read(&path).unwrap()).unwrap(),
+                );
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk(root, root, &mut out);
+    out
+}
+
+fn mknod_whiteout(path: &Path) {
+    assert_eq!(
+        unsafe { libc::mknod(c_path(path).unwrap().as_ptr(), libc::S_IFCHR, 0) },
+        0
+    );
+}
+
+fn set_opaque(path: &Path) {
+    let set = unsafe {
+        libc::lsetxattr(
+            c_path(path).unwrap().as_ptr(),
+            OPAQUE.as_ptr(),
+            c"y".as_ptr().cast(),
+            1,
+            0,
+        )
+    };
+    assert_eq!(set, 0, "{}", std::io::Error::last_os_error());
+}
+
+#[test]
+fn whiteouts_and_opaque_folders_survive_a_snapshot_and_a_restore() {
+    let s = store();
+    let location = location(&s.saves);
+    let program = upper(&s.saves, Path::new("/var/lib/korri/programs/game"));
+    std::fs::create_dir_all(program.join("assets/sub")).unwrap();
+    std::fs::write(program.join("ico.o2r"), b"big").unwrap();
+    std::fs::write(program.join("assets/sub/new"), b"after").unwrap();
+    mknod_whiteout(&program.join("deleted"));
+    mknod_whiteout(&program.join("assets/sub/gone"));
+    set_opaque(&program.join("assets"));
+    let before = tree(&s.saves.join(UPPER));
+    let record = s
+        .store
+        .capture(PERSON, std::slice::from_ref(&location), template())
+        .unwrap();
+    let [SnapshotLocation { key, files, .. }] = record.locations.as_slice() else {
+        panic!("one location");
+    };
+    assert_eq!(key, KEY);
+    let paths: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        [
+            MANIFEST,
+            "var/lib/korri/programs/game/assets/sub/new",
+            "var/lib/korri/programs/game/ico.o2r",
+        ]
+    );
+    let id = s.store.put_record(PERSON, &record).unwrap();
+    std::fs::remove_dir_all(s.saves.join(UPPER)).unwrap();
+    s.store
+        .materialize(
+            PERSON,
+            "game",
+            &id,
+            s.saves.to_str().unwrap(),
+            std::slice::from_ref(&location),
+        )
+        .unwrap();
+    assert_eq!(tree(&s.saves.join(UPPER)), before);
+    // The same layer captures to the same snapshot, its objects stored once.
+    let again = s
+        .store
+        .capture(PERSON, std::slice::from_ref(&location), template())
+        .unwrap();
+    assert_eq!(snapshot_id(&again).unwrap(), snapshot_id(&record).unwrap());
+}
+
+#[test]
+fn only_the_layer_may_hold_a_whiteout() {
+    let s = store();
+    let folder = s.saves.join("save");
+    std::fs::create_dir_all(&folder).unwrap();
+    mknod_whiteout(&folder.join("deleted"));
+    let save = SaveLocation {
+        key: "save".into(),
+        kind: SaveKind::Save,
+        path: folder.display().to_string(),
+    };
+    assert!(s
+        .store
+        .capture(PERSON, &[save], template())
+        .unwrap_err()
+        .to_string()
+        .contains("special file"));
+}
+
+#[test]
+fn a_manifest_names_only_paths_inside_the_layer() {
+    for path in ["../out", "/etc/passwd", "", "a/../../b", MANIFEST] {
+        let manifest = serde_json::json!({"whiteouts": [path], "opaque": []}).to_string();
+        assert!(Deletions::read(manifest.as_bytes()).is_err(), "{path}");
+    }
+    let manifest = r#"{"whiteouts":["var/a"],"opaque":["var"]}"#;
+    assert!(Deletions::read(manifest.as_bytes()).is_ok());
+    let unknown = r#"{"whiteouts":[],"opaque":[],"more":[]}"#;
+    assert!(Deletions::read(unknown.as_bytes()).is_err());
+}

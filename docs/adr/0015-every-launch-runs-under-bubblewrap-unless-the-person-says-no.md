@@ -120,3 +120,59 @@ bind's target for reading, and the game user may only pass through
 Korri's bubblewrap carries that commit (`services/korrid/bubblewrap.nix`), so
 korrid needs no capability and makes no mount itself (#662).
 
+
+## Owner decisions, 2026-12-08 (later): the layer for release programs
+
+A release program (ADR 0100, `@korri:native`) runs in the sandbox by
+default. The person turns it off with `bubblewrap: {enabled: false}` at any
+place, as above; the launch then has no layer, and Korri warns that what the
+game writes beside its program is not synced. Plugin games keep the opt-in
+sandbox.
+
+Every write the game makes lands in one per-game layer that Korri
+snapshots, so no entry has to name where a game writes:
+
+- **The layer.** Inside bubblewrap, the program's folder and the working
+  folder are overlays (bubblewrap's `--overlay-src`/`--overlay`, mounted
+  unprivileged with `userxattr`). The device is the read-only lower layer.
+  The upper folders live in the game's save folder at `{saves}/.layer`, one
+  per overlaid folder at its absolute path, with their work folders at the
+  same paths under `{saves}/.layer-work`. They sit there because a save
+  location must be inside the save folder, and overlayfs needs the work
+  folder on the upper folder's filesystem and refuses a lower layer that
+  holds its upper layer. `paths` may not name either folder.
+- **The layer is the save location `layer`, kind `save`.** Korri snapshots
+  and restores it like any other. The save folder itself stays a writable
+  bind outside the layer, so `paths.save`, `states`, `screenshots`,
+  `config` and the default `save` keep their own locations and history.
+- **Excluded:** `/tmp` (the unit's private one) and the game's cache folder
+  (`XDG_CACHE_HOME`, `{cache}`) stay writable binds outside the layer and are
+  never synced. A folder inside any game's saves, inside a cache folder or
+  under `/nix/store` is not overlaid.
+- **The layer replaces save binds.** A release program's plan may not carry
+  `sandbox.saveBinds`.
+- **Deletions.** overlayfs records a deleted file as a whiteout (a character
+  device 0/0) and a folder that was deleted and made again as a folder with
+  `user.overlay.opaque`. Capture writes both into one more file of the
+  `layer` location, `.korri-layer.json`, at the layer's root, where no
+  overlay can write, and restore makes them again. Any other location still
+  refuses a special file.
+- **Big files are stored once.** Capture does not write an object again when
+  the store already holds it, verified by its hash.
+
+Measured on aka (x86_64, Linux 7.2.7, btrfs) on 2026-12-09 with ICO through
+`@korri:native` and only `program:` in its entry: bubblewrap 0.12 mounted the
+overlay without privilege. ICO's launcher writes everything, also the
+872,910,571-byte `ico.o2r` it extracts on first start, to
+`$XDG_DATA_HOME/ico-pc/ico-pc`, which `@korri:native` points at
+`{saves}/save`. So the first snapshot (873,791,783 bytes) held `ico.o2r` once,
+in `save`, and an empty `layer`. The second session's snapshot named the
+same object, and the store did not write it again (same inode). The restore
+before the second session was byte-identical and shared the object's extents
+on btrfs (0 bytes exclusive). `korri play` took 3.3 s with and without the big
+restore; `korri end` to the recorded snapshot took 4.8 to 5.5 s; hashing
+`ico.o2r` takes 0.4 s warm and 0.7 s cold. A launcher that wrote beside the
+program and deleted a shipped file showed the written file and a whiteout in
+the layer, the device folder unchanged, and in the next session the game saw
+its earlier file and not the deleted one. The AYN Thor (Linux 7.3) was not
+reachable and is not tested.

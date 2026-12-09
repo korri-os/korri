@@ -216,6 +216,8 @@ conflict, this section wins.
   Settings that are one file beside the saves (ICO's `config.toml`) cannot
   sync yet; that needs the save store to hold a single file and is a later
   slice.
+  korrid also refuses a path inside `{saves}/.layer` or `{saves}/.layer-work`:
+  they hold the sandbox's layer (ADR 0015, 2026-12-08).
 
   **The game's cache folder is `{account}/caches/<game>`** (chosen
   2026-12-08). It sits beside the game's save folder,

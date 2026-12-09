@@ -419,6 +419,26 @@ korrid replaces the host view after composition (`launcher/sandbox.rs`):
   without a game folder. When bubblewrap is off for the launch, korrid drops
   the save binds and the save locations they carry, and warns that those are
   not synced.
+- A release program (`@korri:native`) runs in the sandbox without asking,
+  unless bubblewrap is off for its place (owner decision 2026-12-08); then
+  it has no layer, and korrid warns that what the game writes beside its
+  program is not synced. Its
+  program's folder and its `paths.cwd` are overlays: the device is the
+  read-only lower layer, and every write there lands in the game's layer,
+  `{saves}/.layer`, one upper folder per overlaid folder at its absolute
+  path (`.layer/var/lib/korri/programs/ico`). The overlays' work folders
+  are beside it in `{saves}/.layer-work` and never synced. korrid adds the
+  save location `layer` (kind `save`) and refuses a plan that names that key
+  itself. The save folder stays a writable bind outside the layer, so the
+  save locations of `paths` and the default `save` are snapshotted as
+  before; `/tmp` and the cache folders stay writable binds outside the layer
+  and are never synced. A folder inside any game's saves, inside a cache
+  folder or under `/nix/store` is not overlaid; a folder that holds the
+  game's saves refuses the launch, and so does one that holds a mount. The
+  layer replaces save binds: a release program's plan may not have any.
+  Deletions in the layer (whiteouts and opaque folders) are carried in the
+  snapshot as one more file of the `layer` location, `.korri-layer.json`,
+  and made again on restore (`saves/layer.rs`).
 
 korrid builds the view when it prepares the launch and again in the game
 unit, and refuses the launch when the two differ. The `sandbox` field is a

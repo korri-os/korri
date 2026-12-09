@@ -56,6 +56,7 @@ fn launch<'a>(roots: &'a Roots, cwd: Option<&'a str>, locations: &'a [SaveLocati
         program_cache: None,
         cwd,
         save_locations: locations,
+        layer: None,
     }
 }
 
@@ -464,4 +465,228 @@ fn a_real_sandbox_writes_only_its_own_folders() {
     assert_eq!(std::fs::read(format!("{}/seen", r.saves)).unwrap(), b"kept");
     assert!(Path::new(&format!("{}/ini", r.game)).exists());
     assert!(!Path::new(&format!("{outside}/x")).exists());
+}
+
+/// A release program's folder in the temporary root, outside the account,
+/// as `/var/lib/korri/programs/<game>` is.
+fn program_folder(r: &Roots) -> String {
+    let folder = format!("{}/programs/game", r.base);
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+fn release_input(r: &Roots, program: &str) -> PluginLaunchInput {
+    let mut input = input(r);
+    input.program = format!("{program}/run");
+    input.paths = Some(crate::config::release_paths::ProgramPaths {
+        cache: format!("{}/caches/game", r.account),
+        logs: vec![],
+        cwd: program.into(),
+    });
+    input
+}
+
+/// ADR 0015, 2026-12-08: the device is the lower layer of a release
+/// program's folders, and the layer under its save folder takes their
+/// writes. `/tmp`, the cache folders and the save folder stay writable
+/// binds, outside the layer.
+#[test]
+fn a_release_programs_folders_are_overlays_on_its_layer() {
+    let r = roots();
+    let program = program_folder(&r);
+    let cache = format!("{}/caches/game", r.account);
+    std::fs::create_dir_all(&cache).unwrap();
+    let mut layered = launch(&r, Some(&program), &[]);
+    layered.program_cache = Some(&cache);
+    layered.layer = Some([&program, &program]);
+    let view = view(&layered, &LaunchSandbox::default()).unwrap();
+    let mut expected = strings(&[
+        "--ro-bind",
+        "/",
+        "/",
+        "--dev-bind",
+        "/dev",
+        "/dev",
+        "--bind",
+        "/proc",
+        "/proc",
+        "--bind",
+        "/tmp",
+        "/tmp",
+        "--overlay-src",
+        &program,
+        "--overlay",
+        &format!("{}/.layer{program}", r.saves),
+        &format!("{}/.layer-work{program}", r.saves),
+        &program,
+    ]);
+    expected.extend(strings(&["--bind-try", &r.cache, &r.cache]));
+    expected.extend(strings(&["--bind", &r.saves, &r.saves]));
+    expected.extend(strings(&["--bind", &cache, &cache]));
+    expected.push(RUNTIME_DIR.into());
+    assert_eq!(view, expected);
+    // The layer replaces save binds.
+    let locations = [location("save", &format!("{}/save", r.saves))];
+    layered.save_locations = &locations;
+    let bound = binds(&[("save", &format!("{program}/save"))]);
+    assert!(view_err(&layered, &bound).contains("no save binds"));
+}
+
+fn view_err(launch: &Launch, sandbox: &LaunchSandbox) -> String {
+    view(launch, sandbox).unwrap_err()
+}
+
+#[test]
+fn the_layer_covers_each_folder_once_and_never_a_save_cache_or_store_folder() {
+    let r = roots();
+    let program = program_folder(&r);
+    let inner = format!("{program}/data");
+    let in_saves = format!("{}/save", r.saves);
+    for folder in [&inner, &in_saves] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    let mut layered = launch(&r, None, &[]);
+    layered.layer = Some([&inner, &program]);
+    assert_eq!(overlaid(&layered).unwrap(), [PathBuf::from(&program)]);
+    // The saves and the cache are writable already; the store stays
+    // read-only.
+    layered.layer = Some([&in_saves, &r.cache]);
+    assert!(overlaid(&layered).unwrap().is_empty());
+    if Path::new("/nix/store").is_dir() {
+        layered.layer = Some(["/nix/store", &in_saves]);
+        assert!(overlaid(&layered).unwrap().is_empty());
+    }
+    // A folder that holds the saves cannot be a lower layer.
+    layered.layer = Some([&program, &r.account]);
+    assert!(overlaid(&layered)
+        .unwrap_err()
+        .contains("holds the game's saves"));
+    // Without a layer nothing is overlaid.
+    assert!(overlaid(&launch(&r, Some(&program), &[]))
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn a_mount_point_is_read_as_the_kernel_escapes_it() {
+    assert_eq!(unescape("/a\\040b\\134c"), "/a b\\c");
+    assert_eq!(unescape("/plain\\0"), "/plain\\0");
+    assert!(no_mount_inside(&[PathBuf::from("/")]).is_err());
+    assert!(no_mount_inside(&[]).is_ok());
+}
+
+#[test]
+fn a_release_program_runs_in_the_sandbox_with_its_layer_unless_bubblewrap_is_off() {
+    let Ok(bwrap) = super::super::bubblewrap::program() else {
+        return;
+    };
+    let r = roots();
+    let program = program_folder(&r);
+    let input = release_input(&r, &program);
+    let runner = vec!["/bin/game".to_string(), "a".into()];
+    let unwrapped = || PluginLaunchOutput {
+        sandbox: None,
+        ..plan(&[])
+    };
+    // bubblewrap off for this place: no sandbox and no layer, with a warning.
+    let mut given = unwrapped();
+    let warning = apply(&mut given, &input, None, Path::new("/p"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(warning.message, NO_LAYER);
+    assert_eq!(given.sandbox, None);
+    assert!(given.save_locations.is_empty());
+    // On, the default: the sandbox, and the layer as the location `layer`.
+    let mut given = unwrapped();
+    super::super::bubblewrap::wrap_with(&mut given, "/k/korrid", bwrap);
+    apply(&mut given, &input, Some(&runner), Path::new("/p")).unwrap();
+    assert_eq!(given.sandbox, Some(LaunchSandbox::default()));
+    assert_eq!(
+        given.save_locations,
+        [location("layer", &format!("{}/.layer", r.saves))]
+    );
+    assert!(given.args.contains(&"--overlay-src".to_string()));
+    assert_eq!(
+        check(true, &input, &given, &runner).unwrap().unwrap(),
+        view(&Launch::of(&input, &given), &LaunchSandbox::default()).unwrap()
+    );
+    // A plan may not name the layer's key itself.
+    let mut given = unwrapped();
+    given.save_locations = vec![location("layer", &format!("{}/mine", r.saves))];
+    super::super::bubblewrap::wrap_with(&mut given, "/k/korrid", bwrap);
+    assert!(apply(&mut given, &input, Some(&runner), Path::new("/p"))
+        .unwrap_err()
+        .contains("is Korri's"));
+}
+
+/// Run Korri's own bubblewrap with a layered view: writes and deletions in
+/// the program's folder land in the layer, the device stays as it was, and
+/// the cache is written in place. Skipped where bubblewrap cannot start.
+#[test]
+fn a_real_layer_takes_every_write_but_the_cache() {
+    let Ok(bwrap) = super::super::bubblewrap::program() else {
+        return;
+    };
+    if super::super::bubblewrap::probe_with(bwrap, &super::super::bubblewrap::mount_view(), None)
+        .is_err()
+    {
+        eprintln!("skipped: bubblewrap cannot start here");
+        return;
+    }
+    let r = roots_in(&std::env::current_dir().unwrap());
+    let program = program_folder(&r);
+    std::fs::write(format!("{program}/shipped"), b"lower").unwrap();
+    std::fs::write(format!("{program}/old"), b"old").unwrap();
+    let cache = format!("{}/caches/game", r.account);
+    std::fs::create_dir_all(&cache).unwrap();
+    let mut layered = launch(&r, Some(&program), &[]);
+    layered.program_cache = Some(&cache);
+    layered.layer = Some([&program, &program]);
+    let view = view(&layered, &LaunchSandbox::default()).unwrap();
+    let saves = Path::new(&r.saves);
+    for folder in overlaid(&layered).unwrap() {
+        std::fs::create_dir_all(crate::saves::layer::upper(saves, &folder)).unwrap();
+        std::fs::create_dir_all(crate::saves::layer::work(saves, &folder)).unwrap();
+    }
+    let script = format!(
+        "set -e; cd '{program}'; echo new > written; echo changed > shipped; rm old; \
+         test \"$(cat shipped)\" = changed; test ! -e old; echo c > '{cache}/c'"
+    );
+    let view: Vec<OsString> = view.iter().map(OsString::from).collect();
+    let output = std::process::Command::new(bwrap)
+        .args(expand(&view, None))
+        .args(["--", "/bin/sh", "-c", &script])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{:?}: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let upper = crate::saves::layer::upper(saves, Path::new(&program));
+    assert_eq!(std::fs::read(upper.join("written")).unwrap(), b"new\n");
+    assert_eq!(std::fs::read(upper.join("shipped")).unwrap(), b"changed\n");
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+    let whiteout = std::fs::symlink_metadata(upper.join("old")).unwrap();
+    assert!(whiteout.file_type().is_char_device() && whiteout.rdev() == 0);
+    let mut names: Vec<_> = std::fs::read_dir(&upper)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["old", "shipped", "written"]);
+    // The device is as it was; the cache took its write in place.
+    assert_eq!(
+        std::fs::read(format!("{program}/shipped")).unwrap(),
+        b"lower"
+    );
+    assert!(Path::new(&format!("{program}/old")).exists());
+    assert!(!Path::new(&format!("{program}/written")).exists());
+    assert_eq!(std::fs::read(format!("{cache}/c")).unwrap(), b"c\n");
+    // overlayfs leaves its work folder without permissions; open it again so
+    // the temporary root can go.
+    let work = crate::saves::layer::work(saves, Path::new(&program)).join("work");
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(work, std::fs::Permissions::from_mode(0o700)).unwrap();
 }

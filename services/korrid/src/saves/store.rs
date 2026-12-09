@@ -100,10 +100,10 @@ fn remember_verified(path: PathBuf, stamp: RecordStamp) {
         memo.insert(path, stamp);
     }
 }
-fn io(e: std::io::Error) -> SaveError {
+pub(super) fn io(e: std::io::Error) -> SaveError {
     SaveError::Storage(e.to_string())
 }
-fn is_stage_name(name: &str) -> bool {
+pub(super) fn is_stage_name(name: &str) -> bool {
     name.starts_with(".save-") && name.ends_with(".tmp")
 }
 fn codec(s: &str) -> String {
@@ -170,7 +170,11 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, SaveError
     }
     serde_json::from_slice(&bytes).map_err(|e| invalid(&e.to_string()))
 }
-fn publish(path: &Path, input: &mut dyn Read, expected: Option<&str>) -> Result<(), SaveError> {
+pub(super) fn publish(
+    path: &Path,
+    input: &mut dyn Read,
+    expected: Option<&str>,
+) -> Result<(), SaveError> {
     if let Ok(m) = fs::symlink_metadata(path) {
         if !m.is_file() || m.file_type().is_symlink() || m.permissions().mode() & 0o077 != 0 {
             return Err(invalid("unsafe save destination"));
@@ -444,82 +448,8 @@ impl NativeSaveStore {
     ) -> Result<SnapshotRecord, SaveError> {
         let _guard = lock()?;
         record.locations.clear();
-        fn walk(
-            store: &NativeSaveStore,
-            root: &Path,
-            path: &Path,
-            files: &mut Vec<SaveFile>,
-        ) -> Result<(), SaveError> {
-            let metadata = match fs::symlink_metadata(path) {
-                Ok(m) => m,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound && path == root => return Ok(()),
-                Err(e) => return Err(io(e)),
-            };
-            if metadata.file_type().is_symlink() {
-                return Err(invalid("symlink in save location"));
-            }
-            if metadata.is_dir() {
-                for entry in fs::read_dir(path).map_err(io)? {
-                    let entry = entry.map_err(io)?;
-                    // An overlapping location can contain another location's
-                    // abandoned old tree. It is never snapshot content.
-                    if entry.file_name().to_str().is_some_and(is_stage_name) {
-                        continue;
-                    }
-                    walk(store, root, &entry.path(), files)?;
-                }
-            } else if metadata.is_file() {
-                let mut file = OpenOptions::new()
-                    .read(true)
-                    .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-                    .open(path)
-                    .map_err(io)?;
-                if !file.metadata().map_err(io)?.is_file() {
-                    return Err(invalid("save is not a regular file"));
-                }
-                let mut sha = Sha256::new();
-                let mut bytes = 0u64;
-                let mut buffer = [0u8; 65536];
-                loop {
-                    let n = file.read(&mut buffer).map_err(io)?;
-                    if n == 0 {
-                        break;
-                    }
-                    sha.update(&buffer[..n]);
-                    bytes += n as u64;
-                }
-                let hash = format!("sha256:{}", hex::encode(sha.finalize()));
-                file.seek(SeekFrom::Start(0)).map_err(io)?;
-                publish(&store.object_path(&hash, true)?, &mut file, Some(&hash))?;
-                let relative = path
-                    .strip_prefix(root)
-                    .map_err(|_| invalid("save escaped location"))?
-                    .to_str()
-                    .ok_or_else(|| invalid("save filename is not UTF-8"))?
-                    .to_owned();
-                files.push(SaveFile {
-                    path: relative,
-                    sha256: hash,
-                    bytes,
-                });
-            } else {
-                return Err(invalid("special file in save location"));
-            }
-            Ok(())
-        }
         for location in locations {
-            let root = Path::new(&location.path);
-            // A persisted declaration is trusted, but its ancestors may have changed.
-            for ancestor in root.ancestors() {
-                if let Ok(m) = fs::symlink_metadata(ancestor) {
-                    if m.file_type().is_symlink() {
-                        return Err(invalid("symlink in save ancestors"));
-                    }
-                }
-            }
-            let mut files = Vec::new();
-            walk(self, root, root, &mut files)?;
-            files.sort_by(|a, b| a.path.cmp(&b.path));
+            let files = super::capture::files(self, location)?;
             record.locations.push(SnapshotLocation {
                 key: location.key.clone(),
                 kind: location.kind.clone(),
@@ -591,7 +521,13 @@ impl NativeSaveStore {
                     .iter()
                     .find(|l| l.key == location.key && l.kind == location.kind)
                 {
+                    let layer = location.key == super::layer::KEY;
                     for expected in &content.files {
+                        if layer && expected.path == super::layer::MANIFEST {
+                            super::layer::Deletions::read(self.verified_object(&expected.sha256)?)?
+                                .restore(&stage, &|path| runtime_directory(path, &users))?;
+                            continue;
+                        }
                         let path = stage.join(&expected.path);
                         runtime_directory(path.parent().unwrap(), &users)?;
                         let mut source = match self.verified_object(&expected.sha256) {
@@ -991,7 +927,7 @@ impl NativeSaveStore {
         publish(&path, &mut bytes.as_slice(), None)?;
         Ok(id)
     }
-    fn object_path(&self, hash: &str, create: bool) -> Result<PathBuf, SaveError> {
+    pub(super) fn object_path(&self, hash: &str, create: bool) -> Result<PathBuf, SaveError> {
         let hex = hash_hex(hash)?;
         if !directory(&self.root, create)? {
             return Err(SaveError::Missing);
@@ -1002,7 +938,7 @@ impl NativeSaveStore {
         }
         Ok(objects.join(hex))
     }
-    fn verified_object(&self, hash: &str) -> Result<File, SaveError> {
+    pub(super) fn verified_object(&self, hash: &str) -> Result<File, SaveError> {
         let path = self.object_path(hash, false)?;
         let mut file = regular(&path)?;
         // An object is named by its hash and never rewritten in place: the

@@ -21,6 +21,9 @@
 //! | logs        | not inside a synced folder        | yes  | writable; never synced         |
 //! | cwd         | anywhere                          | no   | the working folder             |
 //!
+//! No path may be inside `{saves}/.layer` or `{saves}/.layer-work`, the
+//! sandbox's layer (ADR 0015, `saves/layer.rs`).
+//!
 //! The rules hold for both forms. At load korrid checks what it can know
 //! without a device: the form, the token, `..`, and the rules for paths under
 //! `{saves}`, `{cache}` and `{account}`. At launch, and for
@@ -614,6 +617,12 @@ fn check(
             }
             _ => None,
         };
+        // ADR 0015: the sandbox's layer and its work folders are Korri's.
+        let layer = [crate::saves::layer::UPPER, crate::saves::layer::WORK]
+            .iter()
+            .any(|folder| path.starts_with(saves.join(folder)));
+        let refusal =
+            refusal.or(layer.then_some("must not be inside {saves}/.layer or {saves}/.layer-work"));
         if let Some(why) = refusal {
             return Err(format!("paths.{key} `{written}` {why}"));
         }
@@ -799,6 +808,25 @@ mod tests {
         let refused = |value| expand_value("args.append[0]", value, &no_facts).unwrap_err();
         assert!(refused("{display-width}").contains("display size"));
         assert!(refused("{content}").contains("no game file"));
+    }
+
+    /// ADR 0015: the sandbox's layer and its work folders are Korri's.
+    #[test]
+    fn no_path_may_name_the_layer() {
+        for yaml in [
+            "{save: '{saves}/.layer'}",
+            "{states: ['{saves}/.layer/x']}",
+            "{logs: '{saves}/.layer-work'}",
+        ] {
+            let message = paths(yaml).validate("g", Path::new("/p/run")).unwrap_err();
+            assert!(
+                message.contains("must not be inside {saves}/.layer"),
+                "{yaml}: {message}"
+            );
+        }
+        paths("{save: '{saves}/.layers'}")
+            .validate("g", Path::new("/p/run"))
+            .unwrap();
     }
 
     /// The YAML a person writes comes back the same when discovery writes

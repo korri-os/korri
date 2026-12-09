@@ -1,6 +1,8 @@
 //! Session-bound save history. No filesystem path crosses the peer boundary.
 pub mod access;
+mod capture;
 mod history;
+pub mod layer;
 pub mod peer;
 pub mod record;
 pub mod store;

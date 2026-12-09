@@ -39,7 +39,7 @@ services/korrid/src/peer_rpc.rs 2658
 services/korrid/src/plugin.rs 3254
 services/korrid/src/relay.rs 4047
 services/korrid/src/saves/peer/tests.rs 1749
-services/korrid/src/saves/store.rs 1646
+services/korrid/src/saves/store.rs 1582
 services/korrid/src/steam_engine/sessions.rs 1571
 services/korrid/src/surface/launch_model.rs 2657
 services/korrid/src/surface/launch_settings_tests.rs 2550
