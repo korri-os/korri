@@ -330,7 +330,10 @@ fn evaluate_module(
                 | "services" | "config" | "discovery" | "artifacts" | "account"
                 // ADR 0107: a plugin folder's programs (dev_plugins.rs);
                 // plugin-host admission refuses it.
-                | "programs" => {
+                | "programs"
+                // ADR 0113: listening sources, players, and a @dev
+                // plugin's hosts (plugin_listening.rs).
+                | "listening" | "players" | "hosts" => {
                     data.set(name, value).map_err(|error| error.to_string())?;
                 }
                 // Handlers are callable operation code, never declaration data.
@@ -397,6 +400,23 @@ fn evaluate_module(
             handler(&exports, "discovery.discover").map_err(|_| {
                 "discovery provider has no callable discovery.discover handler".to_owned()
             })?;
+        }
+        // A listening source answers the four listening handlers (ADR 0113).
+        if declaration
+            .get("listening")
+            .and_then(serde_json::Value::as_object)
+            .is_some_and(|sources| !sources.is_empty())
+        {
+            for operation in [
+                "podcasts.list",
+                "episodes.list",
+                "release.resolve-stream",
+                "playback.report",
+            ] {
+                handler(&exports, operation).map_err(|_| {
+                    format!("listening source has no callable {operation} handler")
+                })?;
+            }
         }
         // An explicit providers export is an acquisition provider (ADR 0016).
         if let Some(providers) = declaration

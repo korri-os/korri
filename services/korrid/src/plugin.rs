@@ -507,6 +507,8 @@ pub struct Plugin {
     services: Vec<String>,
     /// ADR 0089: the plugin's account sign-in.
     account: Option<crate::plugin_references::AccountDeclaration>,
+    /// ADR 0113: listening sources and players (`plugin_listening.rs`).
+    listening: listening::PluginListening,
 }
 
 impl Plugin {
@@ -1277,6 +1279,13 @@ struct PluginDeclaration {
     /// ADR 0107: a plugin folder's programs (`dev_plugins`).
     #[serde(default)]
     programs: BTreeMap<String, crate::dev_plugins::ProgramDeclaration>,
+    /// ADR 0113 (`plugin_listening.rs`).
+    #[serde(default)]
+    listening: BTreeMap<String, listening::ListeningContribution>,
+    #[serde(default)]
+    hosts: Vec<String>,
+    #[serde(default)]
+    players: BTreeMap<String, listening::PlayerContribution>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1286,6 +1295,9 @@ struct DeclaredGameContribution {
     releases: IndexMap<String, DeclaredRelease>,
 }
 
+#[path = "plugin_listening.rs"]
+mod listening;
+pub use listening::{ListeningSourceRecord, PlayerRecord};
 #[path = "plugin_admission.rs"]
 mod admission;
 pub(crate) use admission::{admit_evaluated, evaluate_package};
@@ -1896,7 +1908,9 @@ fn normalize_plugin(
         !(control.owner.kind == SessionControlOwnerKind::Runner
             && dropped_runners.contains(&control.owner.id))
     });
+    let listening = listening::normalize(&id, &declaration.namespace, declaration.listening, &declaration.hosts, declaration.players)?;
     Ok(Plugin {
+        listening,
         discovery: declaration.discovery,
         acquisition_providers,
         config: declaration.config,

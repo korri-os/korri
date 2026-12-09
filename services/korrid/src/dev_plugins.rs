@@ -327,6 +327,16 @@ fn declared_paths(json: &str) -> Result<BTreeMap<String, BTreeMap<String, String
         .collect())
 }
 
+/// The DNS names the declaration's `hosts` export names (ADR 0113). The
+/// registry admits them only for a `@dev` plugin and checks their shape.
+fn declared_hosts(json: &str) -> Result<Vec<String>, String> {
+    let declaration: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    match declaration.get("hosts") {
+        None => Ok(Vec::new()),
+        Some(hosts) => serde_json::from_value(hosts.clone()).map_err(|e| format!("hosts: {e}")),
+    }
+}
+
 /// Nothing runs a plugin folder's native units or account program yet: such
 /// a plugin stays a plugin host package (ADR 0107, "What is built").
 fn native_free(json: &str) -> Result<(), String> {
@@ -379,6 +389,7 @@ fn package(
     let resolved = programs(&folder.join(PROGRAMS_FILE), owner)?;
     let json = crate::plugin::evaluate_package(&package).map_err(|e| e.to_string())?;
     native_free(&json)?;
+    package.hosts = declared_hosts(&json)?;
     let declared = declared_paths(&json)?;
     if !declared.keys().eq(resolved.keys()) {
         return Err(format!(
@@ -990,5 +1001,34 @@ mod tests {
             write_plugin(root.path(), name, APPIMAGE_SOURCE, &resolved);
         }
         assert!(packages_in(root.path(), owner).is_empty());
+    }
+
+    #[test]
+    fn a_dev_folder_reaches_the_hosts_it_names_and_a_product_folder_is_refused_them() {
+        let source = "export const name = 'ossicle'\n\
+            export const hosts = ['ossicle.example.net']\n\
+            export const programs = { player: { nix: { flake: 'path:/x#player' }, paths: { run: 'bin/player' } } }\n\
+            export const players = { gst: { program: 'player/run' } }";
+        let programs = r#"{"player":{"nix":"/nix/store/abc-player"}}"#;
+        let (root, owner) = tree();
+        write_plugin(root.path(), "ossicle", source, programs);
+        let packages = packages_in(root.path(), owner);
+        assert_eq!(packages[0].hosts, ["ossicle.example.net"]);
+        let registry = crate::plugin::PluginRegistry::from_installed(packages).unwrap();
+        assert_eq!(registry.plugin_hosts("@dev:ossicle"), ["ossicle.example.net"]);
+        let player = registry.listening_player().unwrap();
+        assert_eq!(
+            registry.installed_file(&player.id, &player.program).unwrap(),
+            PathBuf::from("/nix/store/abc-player/bin/player")
+        );
+        let (product, owner) = tree();
+        write_plugin(product.path(), "ossicle", source, programs);
+        fs::write(product.path().join("ossicle/namespace"), "@simonwjackson\n").unwrap();
+        let (packages, _) = scan(product.path(), owner, Namespace::Recorded);
+        let error = crate::plugin::PluginRegistry::from_installed(packages)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(error.contains("only a @dev plugin may declare hosts"), "{error}");
     }
 }

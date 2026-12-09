@@ -125,12 +125,20 @@ struct ArtifactReference {
     unpack: Option<String>,
 }
 
+/// ADR 0113: a player's program is a file of its own package.
+#[derive(Deserialize)]
+struct PlayerReference {
+    program: String,
+}
+
 #[derive(Deserialize)]
 struct References {
     #[serde(default)]
     artifacts: BTreeMap<String, ArtifactReference>,
     #[serde(default)]
     runners: BTreeMap<String, RunnerReference>,
+    #[serde(default)]
+    players: BTreeMap<String, PlayerReference>,
 }
 
 pub fn validate_files(
@@ -165,6 +173,14 @@ pub fn validate_files(
                     "runner {key} requires file {file} in its own package"
                 ));
             }
+        }
+    }
+    for (key, player) in &references.players {
+        if !files.contains_key(&player.program) {
+            return Err(format!(
+                "player {key} requires file {} in its own package",
+                player.program
+            ));
         }
     }
     Ok(())
