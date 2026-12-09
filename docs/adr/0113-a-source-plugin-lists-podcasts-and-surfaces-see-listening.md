@@ -24,8 +24,8 @@ calls it again with the responses.
 - Resolve a release's stream: `url`, `contentType?`.
 - Report playback: input `episodeId`, `seconds`, `played` and korrid's device
   name; the handler returns only requests.
-- The source's base address lives in the plugin's own source (a JSON file
-  it imports), and its `hosts` names that host (changed 2026-12-08 in the
+- The source's base address lives in the plugin's own source (a source file
+  such as `address.ts`), and its `hosts` names that host (changed 2026-12-08 in the
   build: korrid passes no `config` to handlers).
 
 Names (approved 2026-12-08, run `listening-slice-1-finish`):
@@ -84,3 +84,5 @@ position, paused, and both levels. It is state, not configuration.
   localhost or an IP literal. Acquisition stays public-only.
 - Covers stay absent in slice 1: a surface takes only images korrid has
   fetched and measured, and listening does not fetch them yet.
+- A listening turn may send a string body with the provider's
+  `content-type: application/json`; acquisition still sends text only.
