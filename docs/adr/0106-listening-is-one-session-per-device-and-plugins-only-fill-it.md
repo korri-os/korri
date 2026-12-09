@@ -18,8 +18,8 @@ choices; the owner chose them in a grilling round.
   audiobooks (ADR 0093) and plays nothing itself.
 - In the first cut, listening plays only on the device where it started.
   Moving it to another device is a later decision.
-- When a game starts, listening keeps playing at the **music level**. The
-  gameplay overlay gets a Sound group with the game level and the music
+- When a game starts, listening keeps playing at the **media level**. The
+  gameplay overlay gets a Sound group with the game level and the media
   level. A per-game default (for example, "start with music off") waits for
   the settings cascade.
 - A podcast stays its own grouping over its episodes. It is not an artist
@@ -39,7 +39,7 @@ The session's rules (round 2):
   the session. Repeat comes later.
 - After a restart or a long pause, listening keeps its item and position,
   paused. It never starts by itself.
-- Each device has one music level and one game level. Both stay set across
+- Each device has one media level and one game level. Both stay set across
   games and restarts.
 
 The first sources (owner, 2026-12-08): ossicle for podcasts and pyxis for
@@ -86,7 +86,7 @@ Velvet's presentation, chosen in the same rounds:
   list, then all their tracks. Its Play plays all their tracks album by
   album, the newest album first, and replaces what listening plays. Its
   Shuffle plays the same tracks in random order.
-- Outside a game, the music level is a row in the now-playing sheet. The
+- Outside a game, the media level is a row in the now-playing sheet. The
   game level is set only in the gameplay overlay.
 
 ## Considered options
@@ -114,3 +114,12 @@ The queue's rules, whether an album plays as a whole (issue #564), the
 wire types and their schema, a listening pane on a companion display
 while the overlay is closed, and
 moving listening between devices.
+
+## Amendments (owner, 2026-12-09, from the Thor proof)
+
+- The music level is renamed the **media level**: it covers music, podcasts
+  and everything else listening plays.
+- At rest, home's chip shows only the cover and the sounding mark; the
+  title appears when the chip has focus.
+- The gameplay overlay's D2 "Marquee" form is the next slice; slice 1
+  puts the dock and the Sound group in the existing pause panel.

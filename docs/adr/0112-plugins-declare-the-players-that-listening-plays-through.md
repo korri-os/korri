@@ -33,7 +33,7 @@ The player's rules (owner, 2026-12-08, the same round):
   remove and jump stay korrid's.
 - When several players can play a release, korrid picks the first that can.
   A person may set a preferred player for the device.
-- korrid sets the music level on the player's audio stream. A player never
+- korrid sets the media level on the player's audio stream. A player never
   sets its own volume.
 - A player runs as a unit of the runtime user. korrid starts it at the first
   play and stops it when listening is cleared. It runs on while games start
@@ -74,7 +74,7 @@ The player's rules (owner, 2026-12-08, the same round):
     natively, and korrid finds its stream through the player unit's cgroup.
   - WirePlumber restores stream volumes by its own key (`application.id`,
     for example every mpv stream shares one). The player unit sets
-    `state.restore-props=false`, and korrid applies the music level when
+    `state.restore-props=false`, and korrid applies the media level when
     the player's node appears, before playback starts.
   - Node ids are reused after a restart; korrid never treats one as
     identity.

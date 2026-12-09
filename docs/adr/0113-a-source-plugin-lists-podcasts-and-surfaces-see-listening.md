@@ -47,7 +47,7 @@ without listening (changed in review, 2026-12-08: the game level needs no
 source, so the overlay always has its Sound group), in its own module of
 the surface treaty: `now` (with a `problem`),
 `upNext`, `continueListening`, `podcasts`, `openPodcast` (opened by a request,
-as the store's entries are), and `levels` (music and game, each a range). New
+as the store's entries are), and `levels` (media and game, each a range). New
 requests: `PlayListening`, `PauseListening`, `ResumeListening`,
 `SeekListening {seconds}`, `NextListening`, `JumpListening`,
 `RemoveFromUpNext`, `OpenPodcast`, `SetLevel {level, value}`. The gameplay
