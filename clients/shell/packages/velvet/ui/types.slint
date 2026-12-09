@@ -404,6 +404,9 @@ export struct Page {
     code-mark: string,
     code-logo-shown: bool,
     code-logo: image,
+    // A listening page whose rows take no focus (a problem, a note): how tall its words stand
+    // (px), so its head gives way before they are cut (pages/VelvetPodcast.slint); 0 otherwise.
+    words-h: float,
 }
 
 // The home: the pick, the row under it, the lobby under that.

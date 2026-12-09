@@ -286,14 +286,17 @@ export function heardBox(p: Plan): HeardBox {
 }
 
 /**
- * A podcast's head on its page in one window (pages/VelvetPodcast.slint): a column beside the
- * episodes, its words under its cover, on a wide window; over them on a narrow one, its words
- * beside a smaller cover.
+ * A podcast's, an album's or an artist's head on its page in one window
+ * (pages/VelvetPodcast.slint): a column beside the rows, its words under its cover, on a wide
+ * window; over them on a narrow one, its words beside a smaller cover. In the column a head
+ * with a line of who it is by (an album's) has a cover smaller by that line, so the cover
+ * yields room before it gives way.
  */
-export function podcastBox(p: Plan): HeardBox {
+export function podcastBox(p: Plan, by = false): HeardBox {
   if (podcastBeside(p)) {
     const column = Math.round((p.width - 2 * p.padX) * 0.34)
-    return { narrow: true, side: Math.round(Math.min(column, (p.height - 2 * p.padY) * 0.38)), wordsW: column, size: Math.max(TYPE_FLOOR, p.head) }
+    const side = Math.min(column, (p.height - 2 * p.padY) * 0.38 - (by ? p.body * 1.6 : 0))
+    return { narrow: true, side: Math.round(Math.max(0, side)), wordsW: column, size: Math.max(TYPE_FLOOR, p.head) }
   }
   const side = Math.round(Math.min((p.width - 2 * p.padX) * 0.3, p.height * 0.2))
   return { narrow: false, side, wordsW: Math.round(p.width - 2 * p.padX - side - p.padX * 0.6), size: Math.max(TYPE_FLOOR, p.head) }

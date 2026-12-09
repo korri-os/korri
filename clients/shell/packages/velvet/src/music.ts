@@ -241,7 +241,8 @@ function albumById(listening: SurfaceListening | undefined, id: string): Surface
 
 /**
  * An album (`OpenAlbum`): its head and its tracks in album order. While Korri reads them the
- * rows show the house light only; a problem says so in Velvet's words, with Try again.
+ * rows show the house light only; a problem says so in Velvet's words, with Try again: the
+ * sentence alone, which names what failed, so a short window still holds it whole.
  */
 export function albumPage(id: string, model: Model): PanelSpec {
   const listening = model.listening
@@ -256,7 +257,7 @@ export function albumPage(id: string, model: Model): PanelSpec {
   const base = { key: `page:album:${id}`, title, ...(album === undefined ? {} : { sub: album.artist }), side, back: CLOSE }
   if (open?.state === "problem" && open.albumId === id) {
     const again: ButtonSpec = { id: "m:again", label: "Try again", icon: "again", press: send({ _tag: "OpenAlbum", albumId: id }) }
-    return { ...base, rows: [head("t:missing", WORDS.tracksMissing), { id: "t:problem", kind: "problem", label: WORDS.music(open.problem) }], buttons: [again], first: again.id }
+    return { ...base, rows: [{ id: "t:problem", kind: "problem", label: WORDS.music(open.problem) }], buttons: [again], first: again.id }
   }
   if (ready === undefined) return { ...base, rows: [], buttons: [] }
   const numbered = ready.tracks.some(track => track.trackNumber !== undefined)
@@ -290,7 +291,7 @@ export function artistPage(name: string, model: Model): PanelSpec {
   const base = { key: `page:artist:${name}`, title: name, side, back: CLOSE }
   if (open?.state === "problem" && open.artist === name) {
     const again: ButtonSpec = { id: "m:again", label: "Try again", icon: "again", press: send({ _tag: "OpenArtist", artist: name }) }
-    return { ...base, rows: [head("t:missing", WORDS.tracksMissing), { id: "t:problem", kind: "problem", label: WORDS.music(open.problem) }], buttons: [again], first: again.id }
+    return { ...base, rows: [{ id: "t:problem", kind: "problem", label: WORDS.music(open.problem) }], buttons: [again], first: again.id }
   }
   if (ready === undefined) return { ...base, rows: [], buttons: [] }
   if (ready.albums.length === 0 && ready.tracks.length === 0) return { ...base, rows: [note("t:none", "No saved albums by this artist.")], buttons: [] }

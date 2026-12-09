@@ -149,6 +149,7 @@ function pageView(asked: Pictures, panel: PanelSpec, state: State, p: Plan, live
       codeMark: logo === undefined ? side?.mark ?? "" : "",
       codeLogoShown: logo !== undefined,
       codeLogo: logo === undefined ? NO_IMAGE : { $image: logo.url },
+      wordsH: wordsHeight(panel, p),
     },
     rows: panel.rows.map(row => rowView(row, "rows", focus, live)),
     // Down from the rows lands on the first button that can be pressed (a dimmed Next waits
@@ -165,6 +166,17 @@ function pageView(asked: Pictures, panel: PanelSpec, state: State, p: Plan, live
     qr: qr === undefined ? "" : qrPath(qr),
     qrSize: qr === undefined ? 0 : qr.size + 2 * QUIET,
   }
+}
+
+/**
+ * A listening page whose rows take no focus (a problem, a note): how tall its rows stand over
+ * the full width (ui/molecules/VelvetRow.slint: a head, a sentence's lines and its inset), so
+ * its head gives way before they are cut (pages/VelvetPodcast.slint). 0 for any other page.
+ */
+function wordsHeight(panel: PanelSpec, p: Plan): number {
+  if (panel.side?.kind !== "listen" || panel.rows.length === 0 || panel.rows.some(takesFocus)) return 0
+  const width = p.width - 2 * p.padX - p.body * (0.9 * 2 + 1.5)
+  return panel.rows.reduce((sum, row) => sum + (row.kind === "head" ? p.body * 2.5 : breakLines(row.label, p.body * 0.9, width).length * p.body * 0.9 * 1.25 + p.body * 0.7), 0)
 }
 
 /** A long word with no break in groups, so it wraps where a person can keep their place. */
@@ -561,7 +573,7 @@ function whole(state: State, model: Model, size: Size, part: Part) {
   const list = (page === "list" || page === "podcast") && panel !== undefined ? pageView(asked, panel, state, p, live) : undefined
   // What plays: the chip at the Menu pill's left, in the Stage's corner, clear of the Stage's mark (src/listen-view.ts).
   const chip = chipShown ? chipView(asked, state, model, p, live, detail?.detail.mark) : NO_CHIP
-  const heard = page === "listen" && part.heard !== undefined ? heardView(asked, part.heard, model, p) : podcastHead !== undefined && part.sideOff !== true ? heardView(asked, podcastHead, model, p, podcastBox(p)) : NO_HEARD
+  const heard = page === "listen" && part.heard !== undefined ? heardView(asked, part.heard, model, p) : podcastHead !== undefined && part.sideOff !== true ? heardView(asked, podcastHead, model, p, podcastBox(p, podcastHead.kind === "page" && (podcastHead.by ?? "") !== "")) : NO_HEARD
   // Now playing's head: the cover and the names here, unless the Stage shows them (a window each).
   const nowRow = sheet?.key === "sheet:listening" ? sheet.rows.find(row => row.id === TRANSPORT) : undefined
   const sheetFocus = sheet === undefined ? "" : panelFocus(sheet, state.panels[sheet.key]).focus

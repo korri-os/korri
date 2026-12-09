@@ -37,8 +37,6 @@ export interface Words {
   readonly episodesMissing: string
   /** Why library music, an album or a track did not come or stopped: one plain sentence, two at most. */
   readonly music: (problem: SurfaceListeningProblem) => string
-  /** The heading over an album or an artist whose tracks did not come. */
-  readonly tracksMissing: string
   /** The one message where the library's albums (and so its artists) did not come. */
   readonly musicMissing: string
   /** The heading where only the listening history did not come. */

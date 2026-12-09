@@ -83,7 +83,8 @@ export component VelvetRow inherits Rectangle {
     property <length> value-size: Math.max(Tokens.type-floor, root.size * 0.9);
     // What else stands on the label's line: the signal's bars and the mark.
     property <length> trail: (it.signal ? root.size * 0.9 * 1.2 + root.gap : 0px) + (it.mark != "none" && it.mark != "" ? root.size * 0.9 + root.gap : 0px);
-    property <bool> valued: it.kind == "row" && it.value != "" && !root.subbed;
+    // A track (`numbered`) keeps its length on its title's line; its second line is its credit alone.
+    property <bool> valued: it.kind == "row" && it.value != "" && (!root.subbed || it.numbered);
     out property <bool> stacked: valued && label-measure.preferred-width + root.gap + value-measure.preferred-width + root.trail > root.words-w;
     property <length> label-w: root.words-w - root.trail - (valued && !stacked ? value-measure.preferred-width + root.gap : 0px);
     property <length> v-pad: root.size * 0.3;
@@ -380,16 +381,19 @@ export component VelvetRow inherits Rectangle {
     }
     if root.target && !root.coded && root.sub-h > 0: Rectangle {
         x: root.pad + root.lead;
-        y: root.multi ? root.v-pad + root.label-block : root.line - root.size * 0.3;
+        y: root.multi ? root.v-pad + root.label-block + (root.value-under ? under.preferred-height : 0px) : root.line - root.size * 0.3;
         width: root.width - 2 * root.pad - root.lead;
         height: root.size * 1.05;
         opacity: root.it.dim ? 0.45 : 1;
         // Each word whole or not at all (#683): the value first (what is left), then the date.
+        // A track's credit has the line to itself and is cut where it is longer: a cut name
+        // still says whose it is, where no name would say nothing.
         sub-line := Text {
             x: 0;
             y: 0;
-            width: self.preferred-width;
-            visible: self.preferred-width + (sub-value.visible ? sub-value.width + root.size * 0.6 : 0px) <= parent.width;
+            width: root.it.numbered ? parent.width : self.preferred-width;
+            visible: root.it.numbered || self.preferred-width + (sub-value.visible ? sub-value.width + root.size * 0.6 : 0px) <= parent.width;
+            overflow: elide;
             height: parent.height;
             text: root.it.line;
             color: root.quiet;
@@ -401,7 +405,7 @@ export component VelvetRow inherits Rectangle {
             x: parent.width - self.width;
             y: 0;
             width: self.preferred-width;
-            visible: self.preferred-width <= parent.width;
+            visible: !root.it.numbered && self.preferred-width <= parent.width;
             height: parent.height;
             text: root.it.value;
             color: root.quiet;

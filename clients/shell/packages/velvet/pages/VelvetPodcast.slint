@@ -8,9 +8,11 @@
 // While Korri reads the episodes there are no rows: the house light only, as
 // Velvet's loading is. A problem is a row in Exit with Try again.
 //
-// A short window keeps its buttons, and over the rows a focused row's room:
-// the head's cover gives way first, then (over the rows) the whole head; the
-// title is the episodes' own page's, and the rows name each episode.
+// A short window keeps its buttons, and over the rows a focused row's room
+// (where no row takes the focus, the room its words take): the head's cover
+// gives way first, then (over the rows) the whole head, and the page's name
+// stands on the cluster's line; the rows name each item. An album's and an
+// artist's pages (src/music.ts) are this page too.
 
 import { Tokens } from "../ui/tokens.slint";
 import { Page, Row, Pill, Heard, Cluster } from "../ui/types.slint";
@@ -39,7 +41,9 @@ export component VelvetPodcast inherits Rectangle {
     // The buttons stand one under the other in the column (src/update.ts, `panelStacks`).
     property <length> buttons-block: root.buttons.length == 0 ? 0px : root.page.stack ? root.buttons.length * Tokens.screen.button * u * 2.8 - Tokens.screen.button * u * 0.5 : Tokens.screen.button * u * 2.3;
     property <length> buttons-h: root.buttons.length == 0 ? 0px : root.buttons-block + root.body * 0.9;
-    property <length> rows-least: root.beside ? 0px : Math.max(Tokens.screen.row-height * u, root.body * 2.1) + root.body * 1.05;
+    // Over the rows the head leaves a focused row's room; where no row takes the focus (a
+    // problem), the room its words take, so they are never cut while the head stands.
+    property <length> rows-least: root.beside ? 0px : root.page.words-h > 0 ? root.page.words-h * u : Math.max(Tokens.screen.row-height * u, root.body * 2.1) + root.body * 1.05;
     // What the head may reach down to: above its buttons (with their own height, no gap under
     // them) and, over the rows, a focused row's room.
     property <length> foot: root.height - root.pad-y * 0.3 - root.buttons-block - root.rows-least;
@@ -83,7 +87,22 @@ export component VelvetPodcast inherits Rectangle {
         page: root.page;
         activated(target, at, released) => { root.activated(target, at, released); }
     }
-    VelvetCluster {
+    // With no head (a short window over the rows) the page's name stands on the cluster's line,
+    // cut where it is longer: the rows name each item, and this names what they belong to.
+    if root.level == 2 && root.heard.shown: Text {
+        x: root.pad-x;
+        y: root.pad-y * 0.7;
+        width: Math.max(0px, cluster.x - root.pad-x - (cluster.used > 0 ? root.fact : 0px));
+        height: Tokens.screen.small * root.u * 2.3;
+        text: root.page.title;
+        color: Tokens.house-light;
+        font-family: Tokens.display-small;
+        font-weight: Tokens.display-weight;
+        font-size: Math.max(Tokens.type-floor, Tokens.screen.small * root.u * 1.5);
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    cluster := VelvetCluster {
         x: root.width - root.pad-x - self.width;
         y: root.pad-y * 0.7;
         cluster: root.cluster;

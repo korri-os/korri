@@ -129,7 +129,7 @@ describe("an album's page", () => {
     expect(loading.view.listRows).toEqual([])
     expect(loading.view.heard.line1).toBe("NIGHT MARKET TAPES")
     const problem = play(scenario("music-album-problem"))
-    expect(rowLabels(problem)).toEqual(["Tracks didn't load", TOKEN])
+    expect(rowLabels(problem)).toEqual([TOKEN])
     expect(requests(problem, "confirm")).toEqual([{ _tag: "OpenAlbum", albumId: "night-market" }])
   })
 
