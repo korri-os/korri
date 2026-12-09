@@ -759,6 +759,9 @@ in
         KORRID_SYSTEMD_RUN = "${pkgs.systemd}/bin/systemd-run";
         KORRID_GAME_AUDIO_HELPER = "${gameAudio}/bin/korri-game-audio";
         KORRID_GAME_ALSA_CONFIG = "${gameAlsa}";
+        # ADR 0113: pw-dump and pw-cli, run as the runtime user to set the
+        # music and game levels (services/korrid/src/listening/pipewire.rs).
+        KORRID_PIPEWIRE_BIN = "${pkgs.pipewire}/bin";
         KORRID_SYSTEMCTL = "${pkgs.systemd}/bin/systemctl";
         # A lifecycle viewer's unit grants korrid search access to its runtime
         # directory with this (linux_viewer/selection.rs, ADR 0060).
@@ -918,6 +921,17 @@ in
             subject.user == "korrid" &&
             action.lookup("polkit.message") != "${freezerMessage}" &&
             typeof unit == "string" && /^korri-game-audio-[0-9a-f]{32}\.service$/.test(unit)) {
+          return polkit.Result.YES;
+        }
+      });
+      // ADR 0112, ADR 0113: listening's player and its PipeWire helper,
+      // units of the runtime user. No freezer authority.
+      polkit.addRule(function(action, subject) {
+        var unit = action.lookup("unit");
+        if (action.id == "org.freedesktop.systemd1.manage-units" &&
+            subject.user == "korrid" &&
+            action.lookup("polkit.message") != "${freezerMessage}" &&
+            typeof unit == "string" && /^korri-listening-(player|pipewire)\.service$/.test(unit)) {
           return polkit.Result.YES;
         }
       });

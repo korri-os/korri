@@ -302,6 +302,8 @@ assert service.serviceConfig.User != "korri";
 assert lib.hasPrefix "/nix/store/" service.environment.KORRID_GAME_AUDIO_HELPER;
 assert lib.hasSuffix "/bin/korri-game-audio" service.environment.KORRID_GAME_AUDIO_HELPER;
 assert lib.hasInfix "korri-game-audio-" enabled.config.security.polkit.extraConfig;
+assert lib.hasInfix ''/^korri-listening-(player|pipewire)\.service$/'' enabled.config.security.polkit.extraConfig;
+assert lib.hasPrefix "/nix/store/" service.environment.KORRID_PIPEWIRE_BIN;
 assert lib.hasPrefix "/nix/store/" service.environment.KORRID_GAME_ALSA_CONFIG;
 assert lib.hasSuffix "-99-korri-game-pulse.conf" service.environment.KORRID_GAME_ALSA_CONFIG;
 assert
@@ -309,6 +311,7 @@ assert
     "PATH"
     "KORRID_GAME_AUDIO_HELPER"
     "KORRID_GAME_ALSA_CONFIG"
+    "KORRID_PIPEWIRE_BIN"
   ] == {
     HOSTNAME = enabled.config.networking.hostName;
     KORRID_ADDRESS = "127.0.0.1:43117";
