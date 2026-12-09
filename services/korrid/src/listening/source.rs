@@ -3,6 +3,7 @@
 //! wire shapes are the four handlers' results; `Source` is the seam the
 //! session reads through, so tests answer without a plugin.
 
+use super::music::{Album, Albums, HistoryRow, Track, TrackEvent};
 use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 
@@ -94,6 +95,8 @@ pub struct Report {
 #[derive(Clone, Debug, PartialEq)]
 pub enum SourceError {
     Unreachable,
+    CredentialMissing,
+    CredentialUnauthorized,
     /// The plugin threw, or gave an output korrid refuses. The text is for
     /// the log only.
     Failed(String),
@@ -103,6 +106,11 @@ pub enum SourceError {
 pub trait Source: Send + Sync {
     /// The registered source ids, in plugin id order.
     fn sources(&self) -> Vec<String>;
+    fn music_sources(&self) -> Vec<String>;
+    fn albums(&self, source: &str, cursor: Option<String>) -> BoxFuture<'static, Result<Albums, SourceError>>;
+    fn tracks(&self, source: &str, album: &Album) -> BoxFuture<'static, Result<Vec<Track>, SourceError>>;
+    fn history(&self, source: &str) -> BoxFuture<'static, Result<Vec<HistoryRow>, SourceError>>;
+    fn report_track(&self, source: &str, event: TrackEvent) -> BoxFuture<'static, Result<(), SourceError>>;
     fn podcasts(&self, source_id: &str) -> BoxFuture<'static, Result<Vec<Podcast>, SourceError>>;
     fn episodes(
         &self,
@@ -113,7 +121,7 @@ pub trait Source: Send + Sync {
         &self,
         source_id: &str,
         release_id: &str,
-    ) -> BoxFuture<'static, Result<Stream, SourceError>>;
+    ) -> BoxFuture<'static, Result<Resolved, SourceError>>;
     fn report(
         &self,
         source_id: &str,
@@ -121,7 +129,11 @@ pub trait Source: Send + Sync {
     ) -> BoxFuture<'static, Result<(), SourceError>>;
 }
 
-fn text(value: &str, what: &str) -> Result<(), SourceError> {
+/// Admitted stream and its private authorization, derived together from one owner.
+#[derive(Debug)]
+pub struct Resolved {pub stream: Stream, pub authorization: Option<reqwest::header::HeaderValue>}
+
+pub(super) fn text(value: &str, what: &str) -> Result<(), SourceError> {
     let count = value.chars().count();
     if count == 0 || count > MAX_TEXT_CHARS || value.chars().any(char::is_control) {
         return Err(SourceError::Failed(format!(
@@ -131,7 +143,7 @@ fn text(value: &str, what: &str) -> Result<(), SourceError> {
     Ok(())
 }
 
-fn seconds(value: f64, what: &str) -> Result<(), SourceError> {
+pub(super) fn seconds(value: f64, what: &str) -> Result<(), SourceError> {
     if !value.is_finite() || value < 0.0 {
         return Err(SourceError::Failed(format!(
             "{what} must be a non-negative number"
@@ -184,24 +196,7 @@ impl Episode {
         if let Some(position) = &self.position {
             seconds(position.seconds, "position.seconds")?;
         }
-        for release in &self.releases {
-            text(&release.id, "release id")?;
-            if !release.audio {
-                return Err(SourceError::Failed(
-                    "slice 1 takes audio releases only".into(),
-                ));
-            }
-            if let ReleaseFormat::Known(mime) = &release.format {
-                let valid = mime.split_once('/').is_some_and(|(kind, subtype)| {
-                    !kind.is_empty() && !subtype.is_empty() && !mime.contains(char::is_whitespace)
-                });
-                if !valid {
-                    return Err(SourceError::Failed(
-                        "format.known must be a MIME type".into(),
-                    ));
-                }
-            }
-        }
+        self.releases.iter().try_for_each(Release::admit)?;
         Ok(())
     }
 
@@ -238,6 +233,27 @@ impl Episode {
             published_at: self.published_millis(),
             played: self.played(),
         }
+    }
+}
+
+impl Release { pub fn admit(&self) -> Result<(), SourceError> {
+            text(&self.id, "release id")?;
+            if !self.audio {
+                return Err(SourceError::Failed(
+                    "slice 1 takes audio releases only".into(),
+                ));
+            }
+            if let ReleaseFormat::Known(mime) = &self.format {
+                let valid = mime.split_once('/').is_some_and(|(kind, subtype)| {
+                    !kind.is_empty() && !subtype.is_empty() && !mime.contains(char::is_whitespace)
+                });
+                if !valid {
+                    return Err(SourceError::Failed(
+                        "format.known must be a MIME type".into(),
+                    ));
+                }
+            }
+        Ok(())
     }
 }
 

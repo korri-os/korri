@@ -15,9 +15,12 @@ use tokio::{
 pub struct PlayerFailure(pub String);
 
 /// Starts and stops the device's player.
+pub struct StartedPlayer { pub stream:UnixStream, pub player_id:String }
+impl StartedPlayer {pub fn trusted(&self)->bool {matches!(self.player_id.split_once(':').map(|(ns,_)|ns),Some("@korri"|"@dev"))}}
+
 pub trait PlayerHost: Send + Sync {
     /// Start the player, paused, and return its one connection.
-    fn start(&self) -> BoxFuture<'static, Result<UnixStream, PlayerFailure>>;
+    fn start(&self) -> BoxFuture<'static, Result<StartedPlayer, PlayerFailure>>;
     /// Stop the player's unit. Nothing when none runs.
     fn stop(&self) -> BoxFuture<'static, ()>;
     /// The player's unit, whose cgroup names its PipeWire stream (ADR 0112).
@@ -48,7 +51,7 @@ impl Connection {
                     Ok(Some(line)) => match korri_player_treaty::decode::<Event>(&line) {
                         Ok(event) => heard(Heard::Event(event)),
                         // One bad line is the player's fault, not the end.
-                        Err(error) => eprintln!("korrid listening: player sent {error:?}"),
+                        Err(_) => eprintln!("korrid listening: invalid player event"),
                     },
                     Ok(None) | Err(_) => {
                         heard(Heard::Closed);
@@ -80,7 +83,7 @@ pub struct PairedPlayer {
 
 #[cfg(test)]
 impl PlayerHost for PairedPlayer {
-    fn start(&self) -> BoxFuture<'static, Result<UnixStream, PlayerFailure>> {
+    fn start(&self) -> BoxFuture<'static, Result<StartedPlayer, PlayerFailure>> {
         let ends = self.ends.clone();
         let refuse = self.refuse.load(std::sync::atomic::Ordering::SeqCst);
         Box::pin(async move {
@@ -90,7 +93,7 @@ impl PlayerHost for PairedPlayer {
             let (ours, theirs) = UnixStream::pair().map_err(|e| PlayerFailure(e.to_string()))?;
             ends.send(theirs)
                 .map_err(|_| PlayerFailure("no test player".into()))?;
-            Ok(ours)
+            Ok(StartedPlayer{stream:ours,player_id:"@dev:player/player".into()})
         })
     }
 

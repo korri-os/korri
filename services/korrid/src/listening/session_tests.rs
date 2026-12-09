@@ -74,14 +74,14 @@ impl Source for ConfiguredSource {
         &self,
         _: &str,
         release: &str,
-    ) -> BoxFuture<'static, Result<Stream, SourceError>> {
+    ) -> BoxFuture<'static, Result<super::super::source::Resolved, SourceError>> {
         let result = if self.unreachable.load(Ordering::SeqCst) {
             Err(SourceError::Unreachable)
         } else {
-            Ok(Stream {
+            Ok(super::super::source::Resolved {stream:Stream {
                 url: format!("http://ossicle.example.net{release}"),
                 content_type: None,
-            })
+            },authorization:None})
         };
         Box::pin(async move { result })
     }
@@ -240,6 +240,7 @@ impl Bench {
         assert_eq!(
             player.expect().await,
             Command::LoadCurrent {
+                headers: None,
                 id: item.into(),
                 url: format!("http://ossicle.example.net/audio/{item}")
             }
@@ -323,6 +324,7 @@ async fn play_replaces_the_queue_sets_the_media_level_first_and_hands_the_next()
     assert_eq!(
         player.expect().await,
         Command::LoadNext {
+            headers: None,
             id: "e2".into(),
             url: "http://ossicle.example.net/audio/e2".into()
         }

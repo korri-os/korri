@@ -19,6 +19,10 @@ use super::{
     state::Kept,
 };
 
+fn headers(value: Option<reqwest::header::HeaderValue>)->Option<BTreeMap<String,String>> {
+    value.map(|v|BTreeMap::from([("Authorization".into(), v.to_str().expect("admitted ASCII bearer").to_owned())]))
+}
+
 /// What a surface asks of listening (the nine `SurfaceRequest`s).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
@@ -139,6 +143,7 @@ impl Session {
 
 /// The player while its connection lasts.
 struct Live {
+    trusted: bool,
     generation: u64,
     connection: Connection,
     /// The item the player holds as current, once it said `loaded`.
@@ -487,12 +492,18 @@ impl Actor {
         self.seek_on_load = (position > 0.0).then_some(position);
         let load = Command::LoadCurrent {
             id: item,
-            url: stream.url,
+            url: stream.stream.url,
+            headers: headers(stream.authorization),
         };
         // A connection that ended before korrid heard of it: start the
         // player again, once.
         for _ in 0..2 {
             if !self.ensure_player().await {
+                return;
+            }
+            if matches!(&load, Command::LoadCurrent{headers:Some(_),..}) && !self.player.as_ref().is_some_and(|p|p.trusted) {
+                self.send(Command::Pause).await;
+                self.fail(Problem::PlayerFailed);
                 return;
             }
             if let Some(live) = self.player.as_mut() {
@@ -511,14 +522,16 @@ impl Actor {
             return true;
         }
         match self.deps.player.start().await {
-            Ok(stream) => {
+            Ok(started) => {
+                let trusted=started.trusted();
                 self.generation += 1;
                 let generation = self.generation;
                 let tx = self.tx.clone();
-                let connection = Connection::open(stream, move |heard| {
+                let connection = Connection::open(started.stream, move |heard| {
                     let _ = tx.send(Msg::Player { generation, heard });
                 });
                 self.player = Some(Live {
+                    trusted,
                     generation,
                     connection,
                     loaded: None,
@@ -582,8 +595,8 @@ impl Actor {
                 );
                 self.advance().await;
             }
-            Event::Error { id, kind, message } => {
-                eprintln!("korrid listening: player error {kind}: {message}");
+            Event::Error { id, .. } => {
+                eprintln!("korrid listening: player reported an error");
                 if id.is_some() && id == self.kept.queue.handed_next {
                     // The next item failed; the current plays on, and the
                     // next is loaded again as current when this one ends.
@@ -656,10 +669,12 @@ impl Actor {
         else {
             return;
         };
+        if stream.authorization.is_some() && !self.player.as_ref().is_some_and(|p|p.trusted) {return;}
         if self
             .send(Command::LoadNext {
                 id: next.clone(),
-                url: stream.url,
+                url: stream.stream.url,
+            headers: headers(stream.authorization),
             })
             .await
         {

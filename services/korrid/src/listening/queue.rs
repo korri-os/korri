@@ -66,17 +66,9 @@ impl Queue {
     /// so the session skips it.
     pub fn switched(&mut self, id: &str) -> bool {
         self.handed_next = None;
-        match self.up_next.iter().position(|i| i == id) {
-            Some(at) => {
-                self.up_next.drain(..=at);
-                self.now = Some(id.to_owned());
-                true
-            }
-            None => {
-                self.now = Some(id.to_owned());
-                false
-            }
-        }
+        if self.next_to_hand() != Some(id) { return false; }
+        self.now=Some(self.up_next.remove(0));
+        true
     }
 
     /// The current item ended and nothing followed: start the next, or stop.

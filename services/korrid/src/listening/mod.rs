@@ -6,6 +6,7 @@
 pub mod device;
 pub mod level;
 pub mod mixer;
+pub mod music;
 pub mod pipewire;
 pub mod player;
 pub mod plugin_source;

@@ -100,7 +100,7 @@ async fn a_stream_resolves_on_a_declared_host_and_a_report_ends_with_null() {
         .resolve_stream("@dev:ossicle", "/audio/e1")
         .await
         .unwrap();
-    assert_eq!(stream.url, "http://ossicle.test/audio/e1");
+    assert_eq!(stream.stream.url, "http://ossicle.test/audio/e1");
     source
         .report(
             "@dev:ossicle",
@@ -190,7 +190,7 @@ async fn a_listening_turn_takes_a_feed_over_512_kib_and_an_acquisition_turn_stil
     );
     // The same handler on acquisition's engine keeps its 512 KiB cap.
     let (context, plain) =
-        PluginSource::context(&registry, "@dev:ossicle", engine(), engine()).unwrap();
+        PluginSource::context(&registry, &listening.secrets, "@dev:ossicle", engine(), engine()).unwrap();
     let refused = turns::run(
         &plain,
         &context,

@@ -4,6 +4,8 @@
 //! addresses, through those DNS names only (ADR 0113, build details).
 
 use std::sync::Arc;
+use super::{music::*, source::Resolved};
+use crate::plugin_secrets::PluginSecrets;
 
 use futures::future::BoxFuture;
 use serde::Serialize;
@@ -25,12 +27,14 @@ pub struct PluginSource {
     registry: Registry,
     engine: DownloadEngine,
     public: DownloadEngine,
+    secrets: PluginSecrets,
 }
 
 impl PluginSource {
-    pub fn new(registry: Registry) -> Self {
+    pub fn new(registry: Registry, secrets: PluginSecrets) -> Self {
         Self {
             registry,
+            secrets,
             // ADR 0113: listening turns may post JSON; acquisition may not.
             engine: listening_turns(DownloadEngine::for_private_network()),
             public: listening_turns(DownloadEngine::default()),
@@ -44,6 +48,7 @@ impl PluginSource {
             registry,
             engine: engine.clone(),
             public: engine,
+            secrets: PluginSecrets::new("/nonexistent"),
         }
     }
 
@@ -51,6 +56,7 @@ impl PluginSource {
     /// the registry evaluates plugins: it runs off the async threads.
     fn context(
         registry: &Registry,
+        secrets: &PluginSecrets,
         source_id: &str,
         private: DownloadEngine,
         public: DownloadEngine,
@@ -67,7 +73,10 @@ impl PluginSource {
             provider_id: source_id.to_owned(),
             source: Arc::new(source),
             hosts: Arc::new(registry.plugin_hosts(owner).to_vec()),
-            credential: None,
+            credential: registry.plugin_credential_host(owner).map(|host| {
+                if registry.plugin_credential_token_url(owner).is_some() { return Err(SourceError::Failed("listening needs a bearer".into())); }
+                secrets.credential(owner, host).map_err(|_| SourceError::Unreachable)?.map(Arc::new).ok_or(SourceError::CredentialMissing)
+            }).transpose()?,
         };
         Ok((context, if dev { private } else { public }))
     }
@@ -83,6 +92,13 @@ impl PluginSource {
         I: Fn(Vec<PluginHttpResponse>) -> serde_json::Result<String> + Send + Sync + 'static,
         T: serde::de::DeserializeOwned + Send + 'static,
     {
+        self.call_with(source_id, operation, input, move |value, ctx| {admit(&value, &ctx.hosts)?; Ok(value)})
+    }
+
+    fn call_with<I, T, R>(&self, source_id:&str, operation:&'static str, input:I, finish:impl FnOnce(T,&ProviderContext)->Result<R,SourceError> + Send + 'static) -> BoxFuture<'static,Result<R,SourceError>>
+    where I: Fn(Vec<PluginHttpResponse>) -> serde_json::Result<String> + Send + Sync + 'static,
+    T:serde::de::DeserializeOwned + Send + 'static, R:Send+'static {
+        let secrets = self.secrets.clone();
         let (registry, private, public) = (
             self.registry.clone(),
             self.engine.clone(),
@@ -91,18 +107,19 @@ impl PluginSource {
         let source_id = source_id.to_owned();
         Box::pin(async move {
             let (context, engine) = tokio::task::spawn_blocking(move || {
-                Self::context(&registry, &source_id, private, public)
+                Self::context(&registry, &secrets, &source_id, private, public)
             })
             .await
             .map_err(|_| SourceError::Unreachable)??;
             let result = turns::run(&engine, &context, operation, input, turns::decode_turn::<T>)
                 .await
                 .map_err(|error| match error {
+                    ProviderError::Unauthorized => SourceError::CredentialUnauthorized,
+                    ProviderError::Failed(ref why) if why == &format!("plugin {operation} failed: credentialUnauthorized") && offers(&context.source, MUSIC) => SourceError::CredentialUnauthorized,
                     ProviderError::Unreachable(_) => SourceError::Unreachable,
                     other => SourceError::Failed(format!("{operation}: {other:?}")),
                 })?;
-            admit(&result, &context.hosts)?;
-            Ok(result)
+            finish(result, &context)
         })
     }
 }
@@ -163,19 +180,36 @@ struct ReportFields {
     device_name: String,
 }
 
+const PODCAST:&[&str]=&[PODCASTS_LIST, EPISODES_LIST];
+const MUSIC:&[&str]=&["albums.list","tracks.list","history.list"];
+fn offers(source:&crate::script::source::SourceSnapshot, family:&[&str])->bool {
+    family.iter().all(|op|crate::script::has_plugin_operation_snapshot(source,op)==Ok(true))
+}
+impl PluginSource {fn family(&self,family:&[&str])->Vec<String>{
+    let Some(registry)=(self.registry)() else{return Vec::new()};
+    registry.listening_sources().into_iter().filter(|(_,owner)|registry.plugin_source(owner).is_ok_and(|s|offers(&s,family))).map(|(s,_)|s.id.clone()).collect()
+}}
+
 impl Source for PluginSource {
     fn sources(&self) -> Vec<String> {
-        (self.registry)()
-            .map(|registry| {
-                registry
-                    .listening_sources()
-                    .into_iter()
-                    .map(|(source, _)| source.id.clone())
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.family(PODCAST)
     }
-
+    fn music_sources(&self)->Vec<String>{ self.family(MUSIC) }
+    fn albums(&self, id:&str, cursor:Option<String>)->BoxFuture<'static,Result<Albums,SourceError>> {
+        let fields=cursor.map_or_else(|| serde_json::json!({}), |cursor|serde_json::json!({"cursor":cursor}));
+        self.call(id,"albums.list",input(id,fields),|page:&Albums,_| page.albums.iter().try_for_each(Album::admit))
+    }
+    fn tracks(&self,id:&str,album:&Album)->BoxFuture<'static,Result<Vec<Track>,SourceError>> {
+        let fields=serde_json::json!({"albumId":album.id,"artist":album.artist,"title":album.title});
+        let parent=album.id.clone();
+        self.call(id,"tracks.list",input(id,fields),move |rows:&Vec<Track>,_|rows.iter().try_for_each(|t|t.admit(&parent)))
+    }
+    fn history(&self,id:&str)->BoxFuture<'static,Result<Vec<HistoryRow>,SourceError>> {
+        self.call(id,"history.list",input(id,NoFields{}), |rows:&Vec<HistoryRow>,_| rows.iter().try_for_each(|row|{super::source::text(&row.track_id,"trackId")?; if let Some(id)=&row.album_id {super::source::text(id,"albumId")?;} Ok(())}))
+    }
+    fn report_track(&self,id:&str,event:TrackEvent)->BoxFuture<'static,Result<(),SourceError>> {
+        self.call(id,PLAYBACK_REPORT,input(id,event), |_:&(),_|Ok(()))
+    }
     fn podcasts(&self, source_id: &str) -> BoxFuture<'static, Result<Vec<Podcast>, SourceError>> {
         self.call(
             source_id,
@@ -212,8 +246,8 @@ impl Source for PluginSource {
         &self,
         source_id: &str,
         release_id: &str,
-    ) -> BoxFuture<'static, Result<Stream, SourceError>> {
-        self.call(
+    ) -> BoxFuture<'static, Result<Resolved, SourceError>> {
+        self.call_with(
             source_id,
             RELEASE_RESOLVE_STREAM,
             input(
@@ -222,7 +256,12 @@ impl Source for PluginSource {
                     release_id: release_id.to_owned(),
                 },
             ),
-            |stream: &Stream, hosts| stream.admit(hosts),
+            |stream: Stream, ctx| {
+                stream.admit(&ctx.hosts)?;
+                let url=super::source::web_address(&stream.url)?;
+                let authorization=ctx.credential.as_ref().map(|c|c.authorization(&url).ok_or_else(||SourceError::Failed("protected stream outside its credential host".into()))).transpose()?;
+                Ok(Resolved{stream,authorization})
+            },
         )
     }
 
