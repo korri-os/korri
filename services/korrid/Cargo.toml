@@ -56,6 +56,7 @@ korri-settings-treaty = { path = "../../contracts/settings" }
 toml_edit = "0.22"
 korri-input-contract = { path = "../../contracts/input" }
 korri-surface-treaty = { path = "../../contracts/surface" }
+korri-player-treaty = { path = "../../contracts/player" }
 # Tungstenite logs complete messages/close frames at trace/debug. A surface host
 # capability must stay private even when an embedding host enables trace logs.
 # Cost: log-facade debug/trace diagnostics are unavailable across this build.

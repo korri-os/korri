@@ -1,7 +1,11 @@
 use super::*;
 
 fn ep(id: &str, day: Option<f64>, played: bool) -> Episode {
-    Episode { id: id.into(), published_at: day, played }
+    Episode {
+        id: id.into(),
+        published_at: day,
+        played,
+    }
 }
 
 // Newest first, as ossicle returns them.

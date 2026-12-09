@@ -1,0 +1,889 @@
+//! The device's one listening session (ADR 0106, ADR 0112, ADR 0113): what
+//! plays, Up next and the position, held by one task that owns the queue,
+//! the player's connection and the Kept record. Requests, player events,
+//! source answers and clock ticks reach it as messages, in order; after
+//! each it publishes a `Snapshot` and keeps the record on disk.
+
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
+
+use korri_player_treaty::{Command, Event};
+use tokio::sync::{mpsc, watch};
+
+use super::{
+    mixer::Mixer,
+    player::{Connection, Heard, PlayerHost},
+    queue::{self, Queue},
+    report::{Cadence, Clock},
+    snapshot::{self, Snapshot},
+    source::{Episode, Podcast, Report, Source, SourceError},
+    state::Kept,
+};
+
+/// What a surface asks of listening (the nine `SurfaceRequest`s).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Request {
+    Play { item_id: String },
+    Pause,
+    Resume,
+    Seek { seconds: f64 },
+    Next,
+    Jump { item_id: String },
+    Remove { item_id: String },
+    OpenPodcast { podcast_id: String },
+    SetLevel { level: Level, value: f64 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Level {
+    Music,
+    Game,
+}
+
+/// Why the item stopped, as the surface treaty names it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Problem {
+    SourceUnreachable,
+    StreamFailed,
+    PlayerFailed,
+}
+
+/// What the session needs from the device.
+pub struct Deps {
+    pub source: Arc<dyn Source>,
+    pub player: Arc<dyn PlayerHost>,
+    pub mixer: Arc<dyn Mixer>,
+    pub clock: Arc<dyn Clock>,
+    /// korrid's device name, for `playback.report` (ADR 0113).
+    pub device_name: Arc<dyn Fn() -> String + Send + Sync>,
+    /// korrid's state directory, where the Kept record lives.
+    pub state_dir: PathBuf,
+}
+
+enum Msg {
+    Request(Request),
+    Tick,
+    GameChanged,
+    Crawl,
+    Podcasts {
+        source_id: String,
+        result: Result<Vec<Podcast>, SourceError>,
+    },
+    Episodes {
+        source_id: String,
+        podcast_id: String,
+        result: Result<Vec<Episode>, SourceError>,
+    },
+    Player {
+        generation: u64,
+        heard: Heard,
+    },
+    Leveled {
+        generation: u64,
+    },
+}
+
+/// The handle every caller holds. Cloning it shares the one session.
+#[derive(Clone)]
+pub struct Session {
+    tx: mpsc::UnboundedSender<Msg>,
+    snapshot: watch::Receiver<Snapshot>,
+}
+
+impl Session {
+    /// Read the Kept record (always paused) and start the session's task.
+    /// The sources' podcasts and episodes are read at once.
+    pub fn spawn(deps: Deps) -> Session {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let kept = Kept::read(&deps.state_dir);
+        let actor = Actor::new(deps, tx.clone(), kept);
+        let snapshot = actor.out.subscribe();
+        tokio::spawn(actor.run(rx));
+        let _ = tx.send(Msg::Crawl);
+        Session { tx, snapshot }
+    }
+
+    pub fn perform(&self, request: Request) {
+        let _ = self.tx.send(Msg::Request(request));
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        self.snapshot.borrow().clone()
+    }
+
+    pub fn changes(&self) -> watch::Receiver<Snapshot> {
+        self.snapshot.clone()
+    }
+
+    /// The clock moved: a periodic report may be due.
+    pub fn tick(&self) {
+        let _ = self.tx.send(Msg::Tick);
+    }
+
+    /// A game started or ended: the game level goes on its streams.
+    pub fn game_changed(&self) {
+        let _ = self.tx.send(Msg::GameChanged);
+    }
+
+    /// Read the sources' podcasts and episodes again.
+    pub fn refresh(&self) {
+        let _ = self.tx.send(Msg::Crawl);
+    }
+}
+
+/// The player while its connection lasts.
+struct Live {
+    generation: u64,
+    connection: Connection,
+    /// The item the player holds as current, once it said `loaded`.
+    loaded: Option<String>,
+    /// The music level is on its stream.
+    leveled: bool,
+}
+
+/// Which podcast an `OpenPodcast` asked for, and what korrid has of it.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Open {
+    Loading(String),
+    Ready(String),
+    Problem(String, Problem),
+}
+
+pub(super) struct Actor {
+    deps: Deps,
+    tx: mpsc::UnboundedSender<Msg>,
+    out: watch::Sender<Snapshot>,
+    pub(super) kept: Kept,
+    /// Each source's podcasts, in the sources' order.
+    pub(super) podcasts: Vec<(String, Podcast)>,
+    /// (source id, podcast id) -> its episodes, as the source orders them.
+    pub(super) episodes: BTreeMap<(String, String), Vec<Episode>>,
+    pub(super) open: Option<Open>,
+    pub(super) playing: bool,
+    pub(super) problem: Option<Problem>,
+    pub(super) duration: Option<f64>,
+    player: Option<Live>,
+    generation: u64,
+    /// Play as soon as the current item is loaded and leveled.
+    want_play: bool,
+    seek_on_load: Option<f64>,
+    cadence: Cadence,
+}
+
+impl Actor {
+    fn new(deps: Deps, tx: mpsc::UnboundedSender<Msg>, mut kept: Kept) -> Self {
+        // A new player holds nothing: nothing is handed to it yet.
+        kept.queue.handed_next = None;
+        let actor = Self {
+            deps,
+            tx,
+            out: watch::channel(Snapshot::default()).0,
+            kept,
+            podcasts: Vec::new(),
+            episodes: BTreeMap::new(),
+            open: None,
+            playing: false,
+            problem: None,
+            duration: None,
+            player: None,
+            generation: 0,
+            want_play: false,
+            seek_on_load: None,
+            cadence: Cadence::default(),
+        };
+        actor.out.send_replace(snapshot::build(&actor));
+        actor
+    }
+
+    async fn run(mut self, mut rx: mpsc::UnboundedReceiver<Msg>) {
+        while let Some(message) = rx.recv().await {
+            self.handle(message).await;
+            let snapshot = snapshot::build(&self);
+            self.out.send_if_modified(|current| {
+                let changed = *current != snapshot;
+                *current = snapshot;
+                changed
+            });
+        }
+    }
+
+    async fn handle(&mut self, message: Msg) {
+        match message {
+            Msg::Request(request) => self.request(request).await,
+            Msg::Tick => self.tick(),
+            Msg::GameChanged => self.apply_game_level(),
+            Msg::Crawl => self.crawl(),
+            Msg::Podcasts { source_id, result } => self.podcasts_read(source_id, result),
+            Msg::Episodes {
+                source_id,
+                podcast_id,
+                result,
+            } => self.episodes_read(source_id, podcast_id, result),
+            Msg::Player { generation, heard } => {
+                if self.player.as_ref().map(|live| live.generation) == Some(generation) {
+                    match heard {
+                        Heard::Event(event) => self.event(event).await,
+                        Heard::Closed => self.closed(),
+                    }
+                }
+            }
+            Msg::Leveled { generation } => self.leveled(generation).await,
+        }
+    }
+
+    // ------------------------------------------------------------ requests
+
+    async fn request(&mut self, request: Request) {
+        match request {
+            Request::Play { item_id } => self.play(item_id).await,
+            Request::Pause => self.pause().await,
+            Request::Resume => self.resume().await,
+            Request::Seek { seconds } => self.seek(seconds).await,
+            Request::Next => {
+                let Some(next) = self.kept.queue.up_next.first().cloned() else {
+                    if !self.kept.queue.is_empty() {
+                        self.report_current(false);
+                        self.clear().await;
+                    }
+                    return;
+                };
+                self.jump(next).await;
+            }
+            Request::Jump { item_id } => self.jump(item_id).await,
+            Request::Remove { item_id } => {
+                if self.kept.queue.remove(&item_id) {
+                    self.persist();
+                }
+            }
+            Request::OpenPodcast { podcast_id } => self.open_podcast(podcast_id),
+            Request::SetLevel { level, value } => self.set_level(level, value),
+        }
+    }
+
+    /// Replace the queue: this episode, then its podcast's later unplayed
+    /// episodes, forward in time (ADR 0106).
+    async fn play(&mut self, item: String) {
+        let Some((source_id, podcast_id)) = self.home_of(&item) else {
+            eprintln!("korrid listening: no episode {item} is known");
+            return;
+        };
+        let facts: Vec<queue::Episode> = self.episodes[&(source_id, podcast_id)]
+            .iter()
+            .map(Episode::queue_fact)
+            .collect();
+        let Some(queue) = queue::play(&facts, &item) else {
+            return;
+        };
+        self.report_current(false);
+        self.kept.queue = queue;
+        self.start_item(item, None).await;
+    }
+
+    async fn pause(&mut self) {
+        if !self.playing && !self.want_play {
+            return;
+        }
+        self.want_play = false;
+        self.playing = false;
+        self.send(Command::Pause).await;
+        self.kept.paused = true;
+        self.report_current(false);
+        self.persist();
+    }
+
+    async fn resume(&mut self) {
+        let Some(now) = self.kept.queue.now.clone() else {
+            return;
+        };
+        if self.playing {
+            return;
+        }
+        let ready = self.problem.is_none()
+            && self
+                .player
+                .as_ref()
+                .is_some_and(|live| live.loaded.as_deref() == Some(now.as_str()));
+        if ready {
+            self.want_play = true;
+            self.play_when_ready().await;
+        } else {
+            // After a restart, a failure or a lost player: load it again
+            // where it stood.
+            let position = self.kept.position_seconds;
+            self.start_item(now, Some(position)).await;
+        }
+    }
+
+    async fn seek(&mut self, seconds: f64) {
+        let Some(now) = self.kept.queue.now.clone() else {
+            return;
+        };
+        if !seconds.is_finite() {
+            return;
+        }
+        let mut position = seconds.max(0.0);
+        if let Some(duration) = self.duration {
+            position = position.min(duration);
+        }
+        self.set_position(&now, position);
+        let loaded = self
+            .player
+            .as_ref()
+            .is_some_and(|live| live.loaded.as_deref() == Some(now.as_str()));
+        if loaded {
+            self.send(Command::Seek { pos: position }).await;
+        } else if self.player.is_some() {
+            self.seek_on_load = Some(position);
+        }
+        self.report_current(false);
+        self.persist();
+    }
+
+    async fn jump(&mut self, item: String) {
+        if !self.kept.queue.up_next.contains(&item) {
+            return;
+        }
+        self.report_current(false);
+        self.kept.queue.jump(&item);
+        self.start_item(item, None).await;
+    }
+
+    fn open_podcast(&mut self, podcast_id: String) {
+        let Some(source_id) = self
+            .podcasts
+            .iter()
+            .find(|(_, podcast)| podcast.id == podcast_id)
+            .map(|(source, _)| source.clone())
+        else {
+            self.open = Some(Open::Problem(podcast_id, Problem::SourceUnreachable));
+            return;
+        };
+        let cached = self
+            .episodes
+            .contains_key(&(source_id.clone(), podcast_id.clone()));
+        self.open = Some(if cached {
+            Open::Ready(podcast_id.clone())
+        } else {
+            Open::Loading(podcast_id.clone())
+        });
+        self.read_episodes(vec![(source_id, podcast_id)]);
+    }
+
+    fn set_level(&mut self, level: Level, value: f64) {
+        if !value.is_finite() {
+            return;
+        }
+        let value = value.clamp(0.0, 100.0);
+        match level {
+            Level::Music => {
+                self.kept.levels.music = value;
+                if self.player.as_ref().is_some_and(|live| live.leveled) {
+                    let (mixer, unit) = (self.deps.mixer.clone(), self.deps.player.unit());
+                    tokio::spawn(async move { mixer.set_unit(unit, value).await });
+                }
+            }
+            Level::Game => {
+                self.kept.levels.game = value;
+                let mixer = self.deps.mixer.clone();
+                tokio::spawn(async move { mixer.set_game(value).await });
+            }
+        }
+        self.persist();
+    }
+
+    /// A game's streams appear some time after the game starts, so the game
+    /// level goes on them a few times.
+    fn apply_game_level(&self) {
+        let (mixer, level) = (self.deps.mixer.clone(), self.kept.levels.game);
+        tokio::spawn(async move {
+            for delay in [0, 2, 3, 5] {
+                tokio::time::sleep(Duration::from_secs(delay)).await;
+                mixer.set_game(level).await;
+            }
+        });
+    }
+
+    // ------------------------------------------------------------ playing
+
+    /// Make `item` the current item of the player: resolve its release's
+    /// stream, start the player if none runs, and load it. It plays once it
+    /// is loaded and the music level is on its stream.
+    async fn start_item(&mut self, item: String, position: Option<f64>) {
+        let episode = self
+            .find(&item)
+            .map(|(source, episode)| (source.to_owned(), episode.clone()));
+        let (source_id, release_id) = match &episode {
+            Some((source, episode)) => (
+                Some(source.clone()),
+                episode.release().map(|r| r.id.clone()),
+            ),
+            // Only the kept item may play without its episode read yet.
+            None if self.kept.queue.now.as_deref() == Some(item.as_str()) => {
+                (self.kept.source_id.clone(), self.kept.release_id.clone())
+            }
+            None => (None, None),
+        };
+        let position = position.unwrap_or_else(|| {
+            episode
+                .as_ref()
+                .filter(|(_, episode)| !episode.played())
+                .map_or(0.0, |(_, episode)| episode.position_seconds())
+        });
+        self.kept.source_id = source_id.clone();
+        self.kept.release_id = release_id.clone();
+        self.kept.position_seconds = position;
+        self.kept.paused = true;
+        self.duration = episode.as_ref().and_then(|(_, e)| e.duration_seconds);
+        self.problem = None;
+        self.playing = false;
+        self.want_play = true;
+        self.persist();
+        let (Some(source_id), Some(release_id)) = (source_id, release_id) else {
+            self.fail(Problem::StreamFailed);
+            return;
+        };
+        let stream = match self
+            .deps
+            .source
+            .resolve_stream(&source_id, &release_id)
+            .await
+        {
+            Ok(stream) => stream,
+            Err(error) => {
+                eprintln!("korrid listening: {release_id} did not resolve: {error:?}");
+                self.fail(Problem::SourceUnreachable);
+                return;
+            }
+        };
+        self.seek_on_load = (position > 0.0).then_some(position);
+        let load = Command::LoadCurrent {
+            id: item,
+            url: stream.url,
+        };
+        // A connection that ended before korrid heard of it: start the
+        // player again, once.
+        for _ in 0..2 {
+            if !self.ensure_player().await {
+                return;
+            }
+            if let Some(live) = self.player.as_mut() {
+                live.loaded = None;
+            }
+            if self.send(load.clone()).await {
+                return;
+            }
+            self.player = None;
+        }
+        self.fail(Problem::PlayerFailed);
+    }
+
+    async fn ensure_player(&mut self) -> bool {
+        if self.player.is_some() {
+            return true;
+        }
+        match self.deps.player.start().await {
+            Ok(stream) => {
+                self.generation += 1;
+                let generation = self.generation;
+                let tx = self.tx.clone();
+                let connection = Connection::open(stream, move |heard| {
+                    let _ = tx.send(Msg::Player { generation, heard });
+                });
+                self.player = Some(Live {
+                    generation,
+                    connection,
+                    loaded: None,
+                    leveled: false,
+                });
+                true
+            }
+            Err(failure) => {
+                eprintln!("korrid listening: the player did not start: {}", failure.0);
+                self.fail(Problem::PlayerFailed);
+                false
+            }
+        }
+    }
+
+    async fn event(&mut self, event: Event) {
+        let now = self.kept.queue.now.clone();
+        match event {
+            Event::Loaded { id, dur, .. } if Some(&id) == now.as_ref() => {
+                self.duration = dur.or(self.duration);
+                if let Some(live) = self.player.as_mut() {
+                    live.loaded = Some(id);
+                }
+                if let Some(pos) = self.seek_on_load.take() {
+                    self.send(Command::Seek { pos }).await;
+                }
+                let leveled = self.player.as_ref().is_some_and(|live| live.leveled);
+                if leveled {
+                    self.play_when_ready().await;
+                } else if let Some(live) = &self.player {
+                    // A new player's node: the music level goes on it
+                    // before the first sound (ADR 0112).
+                    let (mixer, unit) = (self.deps.mixer.clone(), self.deps.player.unit());
+                    let (level, generation, tx) =
+                        (self.kept.levels.music, live.generation, self.tx.clone());
+                    tokio::spawn(async move {
+                        if !mixer.set_unit(unit, level).await {
+                            eprintln!("korrid listening: the player's stream did not appear; it plays without its level");
+                        }
+                        let _ = tx.send(Msg::Leveled { generation });
+                    });
+                }
+            }
+            Event::Started { id } if Some(&id) == now.as_ref() => self.hand_next().await,
+            Event::Position { id, pos, dur } if Some(&id) == now.as_ref() => {
+                self.duration = dur.or(self.duration);
+                self.set_position(&id, pos);
+            }
+            Event::Switched { from, id, .. } => self.switched(from, id).await,
+            Event::Ended { id } if Some(&id) == now.as_ref() => {
+                self.report(
+                    &id,
+                    self.duration.unwrap_or(self.kept.position_seconds),
+                    true,
+                );
+                self.advance().await;
+            }
+            Event::Error { id, kind, message } => {
+                eprintln!("korrid listening: player error {kind}: {message}");
+                if id.is_some() && id == self.kept.queue.handed_next {
+                    // The next item failed; the current plays on, and the
+                    // next is loaded again as current when this one ends.
+                    self.kept.queue.handed_next = None;
+                } else if id.is_none() || id == now {
+                    let problem = if id.is_some() {
+                        Problem::StreamFailed
+                    } else {
+                        Problem::PlayerFailed
+                    };
+                    self.fail(problem);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    async fn leveled(&mut self, generation: u64) {
+        let Some(live) = self
+            .player
+            .as_mut()
+            .filter(|live| live.generation == generation)
+        else {
+            return;
+        };
+        live.leveled = true;
+        self.play_when_ready().await;
+    }
+
+    /// Play when the session wants it and the player holds the current item.
+    async fn play_when_ready(&mut self) {
+        let now = self.kept.queue.now.clone();
+        let ready = self.want_play
+            && self
+                .player
+                .as_ref()
+                .is_some_and(|live| live.leveled && live.loaded.is_some() && live.loaded == now);
+        if !ready {
+            return;
+        }
+        self.want_play = false;
+        if self.send(Command::Play).await {
+            self.playing = true;
+            self.kept.paused = false;
+            self.cadence.started(self.deps.clock.now());
+            self.persist();
+        }
+    }
+
+    /// Hand the player its next item, once: it cannot be taken back.
+    async fn hand_next(&mut self) {
+        if self.kept.queue.handed_next.is_some() {
+            return;
+        }
+        let Some(next) = self.kept.queue.next_to_hand().map(str::to_owned) else {
+            return;
+        };
+        let Some((source_id, release_id)) = self.find(&next).and_then(|(source, episode)| {
+            episode
+                .release()
+                .map(|release| (source.to_owned(), release.id.clone()))
+        }) else {
+            return;
+        };
+        let Ok(stream) = self
+            .deps
+            .source
+            .resolve_stream(&source_id, &release_id)
+            .await
+        else {
+            return;
+        };
+        if self
+            .send(Command::LoadNext {
+                id: next.clone(),
+                url: stream.url,
+            })
+            .await
+        {
+            self.kept.queue.handed_next = Some(next);
+            self.persist();
+        }
+    }
+
+    async fn switched(&mut self, from: String, id: String) {
+        if self.kept.queue.now.as_deref() == Some(from.as_str()) {
+            self.report(
+                &from,
+                self.duration.unwrap_or(self.kept.position_seconds),
+                true,
+            );
+        }
+        if self.kept.queue.switched(&id) {
+            let episode = self.find(&id).map(|(_, episode)| episode.clone());
+            self.kept.release_id = episode
+                .as_ref()
+                .and_then(|e| e.release().map(|r| r.id.clone()));
+            self.kept.position_seconds = 0.0;
+            self.duration = episode.and_then(|e| e.duration_seconds);
+            if let Some(live) = self.player.as_mut() {
+                live.loaded = Some(id);
+            }
+            self.cadence.started(self.deps.clock.now());
+            self.persist();
+            self.hand_next().await;
+        } else {
+            // Removed after it was handed: skip it (ADR 0112).
+            self.advance().await;
+        }
+    }
+
+    /// The current item is over: the next plays, or listening stops.
+    async fn advance(&mut self) {
+        match self.kept.queue.ended() {
+            Some(next) => self.start_item(next, None).await,
+            None => self.clear().await,
+        }
+    }
+
+    fn closed(&mut self) {
+        let was_playing = self.playing || self.want_play;
+        self.player = None;
+        if was_playing {
+            self.fail(Problem::PlayerFailed);
+        }
+    }
+
+    fn fail(&mut self, problem: Problem) {
+        self.problem = Some(problem);
+        self.playing = false;
+        self.want_play = false;
+        self.kept.paused = true;
+        self.persist();
+    }
+
+    /// Listening is empty: the player stops (ADR 0112).
+    async fn clear(&mut self) {
+        self.send(Command::Quit).await;
+        self.player = None;
+        self.deps.player.stop().await;
+        let levels = self.kept.levels;
+        self.kept = Kept {
+            levels,
+            ..Kept::default()
+        };
+        self.playing = false;
+        self.want_play = false;
+        self.problem = None;
+        self.duration = None;
+        self.persist();
+    }
+
+    async fn send(&mut self, command: Command) -> bool {
+        match self.player.as_mut() {
+            Some(live) => live.connection.send(&command).await,
+            None => false,
+        }
+    }
+
+    // ------------------------------------------------------------ reports
+
+    fn tick(&mut self) {
+        let now = self.deps.clock.now();
+        if self.cadence.due(now, self.playing) {
+            self.report_current(false);
+            self.persist();
+        }
+    }
+
+    fn report_current(&mut self, played: bool) {
+        if let Some(now) = self.kept.queue.now.clone() {
+            self.report(&now, self.kept.position_seconds, played);
+        }
+    }
+
+    /// Tell the source where `episode` stands. The plugin returns the call
+    /// as data; korrid performs it in the background.
+    fn report(&mut self, episode: &str, seconds: f64, played: bool) {
+        if played {
+            self.mark_played(episode);
+        }
+        self.cadence.reported(self.deps.clock.now());
+        let Some(source_id) = self.kept.source_id.clone() else {
+            return;
+        };
+        let report = Report {
+            episode_id: episode.to_owned(),
+            seconds,
+            played,
+            device_name: (self.deps.device_name)(),
+        };
+        let call = self.deps.source.report(&source_id, report);
+        tokio::spawn(async move {
+            if let Err(error) = call.await {
+                eprintln!("korrid listening: playback.report failed: {error:?}");
+            }
+        });
+    }
+
+    // ------------------------------------------------------------ sources
+
+    fn crawl(&self) {
+        let (source, tx) = (self.deps.source.clone(), self.tx.clone());
+        tokio::spawn(async move {
+            let listed = source.clone();
+            let ids = tokio::task::spawn_blocking(move || listed.sources())
+                .await
+                .unwrap_or_default();
+            for source_id in ids {
+                let result = source.podcasts(&source_id).await;
+                let _ = tx.send(Msg::Podcasts { source_id, result });
+            }
+        });
+    }
+
+    fn podcasts_read(&mut self, source_id: String, result: Result<Vec<Podcast>, SourceError>) {
+        let podcasts = match result {
+            Ok(podcasts) => podcasts,
+            Err(error) => {
+                eprintln!("korrid listening: podcasts.list of {source_id} failed: {error:?}");
+                return;
+            }
+        };
+        self.podcasts.retain(|(source, _)| *source != source_id);
+        let asked = podcasts
+            .iter()
+            .map(|podcast| (source_id.clone(), podcast.id.clone()))
+            .collect();
+        self.podcasts.extend(
+            podcasts
+                .into_iter()
+                .map(|podcast| (source_id.clone(), podcast)),
+        );
+        // Every podcast's episodes: Continue listening and the kept item
+        // after a restart come from them.
+        self.read_episodes(asked);
+    }
+
+    fn read_episodes(&self, asked: Vec<(String, String)>) {
+        let (source, tx) = (self.deps.source.clone(), self.tx.clone());
+        tokio::spawn(async move {
+            for (source_id, podcast_id) in asked {
+                let result = source.episodes(&source_id, &podcast_id).await;
+                let _ = tx.send(Msg::Episodes {
+                    source_id,
+                    podcast_id,
+                    result,
+                });
+            }
+        });
+    }
+
+    fn episodes_read(
+        &mut self,
+        source_id: String,
+        podcast_id: String,
+        result: Result<Vec<Episode>, SourceError>,
+    ) {
+        let opened =
+            matches!(&self.open, Some(Open::Loading(id) | Open::Ready(id)) if *id == podcast_id);
+        match result {
+            Ok(episodes) => {
+                self.episodes
+                    .insert((source_id, podcast_id.clone()), episodes);
+                if opened {
+                    self.open = Some(Open::Ready(podcast_id));
+                }
+            }
+            Err(error) => {
+                eprintln!("korrid listening: episodes.list of {podcast_id} failed: {error:?}");
+                if matches!(&self.open, Some(Open::Loading(id)) if *id == podcast_id) {
+                    self.open = Some(Open::Problem(podcast_id, Problem::SourceUnreachable));
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ facts
+
+    /// An episode korrid has read, with its source id.
+    pub(super) fn find(&self, episode: &str) -> Option<(&str, &Episode)> {
+        self.episodes.iter().find_map(|((source, _), episodes)| {
+            episodes
+                .iter()
+                .find(|e| e.id == episode)
+                .map(|e| (source.as_str(), e))
+        })
+    }
+
+    fn home_of(&self, episode: &str) -> Option<(String, String)> {
+        self.episodes
+            .iter()
+            .find(|(_, episodes)| episodes.iter().any(|e| e.id == episode))
+            .map(|(key, _)| key.clone())
+    }
+
+    /// Where `episode` stands, in the record and in the episodes korrid
+    /// read, so Continue listening follows it.
+    fn set_position(&mut self, episode: &str, seconds: f64) {
+        if self.kept.queue.now.as_deref() == Some(episode) {
+            self.kept.position_seconds = seconds;
+        }
+        self.edit_position(episode, |position| position.seconds = seconds);
+    }
+
+    fn mark_played(&mut self, episode: &str) {
+        self.edit_position(episode, |position| position.played = true);
+    }
+
+    fn edit_position(&mut self, episode: &str, edit: impl Fn(&mut super::source::Position)) {
+        for episodes in self.episodes.values_mut() {
+            for e in episodes.iter_mut().filter(|e| e.id == episode) {
+                let position = e.position.get_or_insert(super::source::Position {
+                    seconds: 0.0,
+                    played: false,
+                    revision: 0,
+                });
+                edit(position);
+            }
+        }
+    }
+
+    fn persist(&self) {
+        if let Err(error) = self.kept.write(&self.deps.state_dir) {
+            eprintln!("korrid listening: the record was not kept: {error}");
+        }
+    }
+}
+
+/// The queue the session holds, for the snapshot.
+impl Actor {
+    pub(super) fn queue(&self) -> &Queue {
+        &self.kept.queue
+    }
+}
+
+#[cfg(test)]
+#[path = "session_tests.rs"]
+mod tests;

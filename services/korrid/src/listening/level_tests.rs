@@ -24,9 +24,16 @@ fn dump() -> Value {
 
 fn cgroups(pid: u32) -> Option<String> {
     match pid {
-        41 => Some(format!("0::/user.slice/user-1000.slice/user@1000.service/app.slice/{UNIT}\n")),
-        52 => Some("0::/user.slice/user-1000.slice/user@1000.service/app.slice/spoof.service\n".into()),
-        7 => Some("0::/user.slice/user-1000.slice/user@1000.service/session.slice/pipewire.service\n".into()),
+        41 => Some(format!(
+            "0::/user.slice/user-1000.slice/user@1000.service/app.slice/{UNIT}\n"
+        )),
+        52 => Some(
+            "0::/user.slice/user-1000.slice/user@1000.service/app.slice/spoof.service\n".into(),
+        ),
+        7 => Some(
+            "0::/user.slice/user-1000.slice/user@1000.service/session.slice/pipewire.service\n"
+                .into(),
+        ),
         _ => None,
     }
 }

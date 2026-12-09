@@ -1,0 +1,58 @@
+//! The device's one session (ADR 0106), wired to the production source,
+//! player host and mixer. The first caller starts it; later callers share
+//! it, so several surface hubs see one listening.
+
+use std::{
+    path::PathBuf,
+    sync::{Arc, OnceLock},
+    time::Duration,
+};
+
+use super::{
+    pipewire::PipewireMixer,
+    plugin_source::{PluginSource, Registry},
+    report::MonotonicClock,
+    session::{Deps, Session},
+    systemd_player::SystemdPlayer,
+};
+
+static DEVICE: OnceLock<Session> = OnceLock::new();
+
+/// How often the session's clock is read for a periodic report.
+const TICK: Duration = Duration::from_secs(5);
+
+/// The device's session. `state_dir` holds the Kept record; `device_name`
+/// names this device in reports.
+pub fn session(
+    state_dir: PathBuf,
+    registry: Registry,
+    device_name: Arc<dyn Fn() -> String + Send + Sync>,
+) -> Session {
+    DEVICE
+        .get_or_init(|| {
+            // korrid's runtime directory (systemd's RuntimeDirectory), else
+            // its state directory: a folder only korrid can enter.
+            let socket_dir = std::env::var_os("RUNTIME_DIRECTORY")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| state_dir.clone())
+                .join("listening");
+            let session = Session::spawn(Deps {
+                source: Arc::new(PluginSource::new(registry.clone())),
+                player: Arc::new(SystemdPlayer::for_current_process(registry, socket_dir)),
+                mixer: Arc::new(PipewireMixer::for_current_process()),
+                clock: Arc::new(MonotonicClock::default()),
+                device_name,
+                state_dir,
+            });
+            let ticking = session.clone();
+            tokio::spawn(async move {
+                let mut every = tokio::time::interval(TICK);
+                loop {
+                    every.tick().await;
+                    ticking.tick();
+                }
+            });
+            session
+        })
+        .clone()
+}

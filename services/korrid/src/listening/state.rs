@@ -44,7 +44,10 @@ pub struct Levels {
 
 impl Default for Levels {
     fn default() -> Self {
-        Self { music: 50.0, game: 100.0 }
+        Self {
+            music: 50.0,
+            game: 100.0,
+        }
     }
 }
 
@@ -79,7 +82,10 @@ impl Kept {
     pub fn write(&self, dir: &Path) -> io::Result<()> {
         let path = dir.join(FILE);
         let temporary = dir.join(format!("{FILE}.new"));
-        fs::write(&temporary, serde_json::to_vec_pretty(self).expect("kept serializes"))?;
+        fs::write(
+            &temporary,
+            serde_json::to_vec_pretty(self).expect("kept serializes"),
+        )?;
         fs::rename(temporary, path)
     }
 }
@@ -93,11 +99,18 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let kept = Kept {
             source_id: Some("ossicle".into()),
-            queue: Queue { now: Some("e2".into()), up_next: vec!["e3".into()], handed_next: None },
+            queue: Queue {
+                now: Some("e2".into()),
+                up_next: vec!["e3".into()],
+                handed_next: None,
+            },
             release_id: Some("e2-audio".into()),
             position_seconds: 612.0,
             paused: false,
-            levels: Levels { music: 30.0, game: 80.0 },
+            levels: Levels {
+                music: 30.0,
+                game: 80.0,
+            },
         };
         kept.write(dir.path()).unwrap();
         let back = Kept::read(dir.path());

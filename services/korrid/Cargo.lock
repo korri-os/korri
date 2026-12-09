@@ -2541,6 +2541,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "korri-player-treaty"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "korri-settings-treaty"
 version = "0.0.0"
 dependencies = [
@@ -2596,6 +2604,7 @@ dependencies = [
  "korri-input-contract",
  "korri-input-trace",
  "korri-inputd",
+ "korri-player-treaty",
  "korri-settings-treaty",
  "korri-surface-treaty",
  "korri-viewer-treaty",

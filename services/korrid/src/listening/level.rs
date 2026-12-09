@@ -8,7 +8,11 @@ use serde_json::Value;
 
 /// The node ids of the audio output streams whose client's process runs in
 /// `unit`, read from `pw-dump` output and a cgroup lookup.
-pub fn player_nodes(dump: &Value, unit: &str, cgroup_of: impl Fn(u32) -> Option<String>) -> Vec<u64> {
+pub fn player_nodes(
+    dump: &Value,
+    unit: &str,
+    cgroup_of: impl Fn(u32) -> Option<String>,
+) -> Vec<u64> {
     let Some(objects) = dump.as_array() else {
         return Vec::new();
     };
@@ -28,7 +32,9 @@ pub fn player_nodes(dump: &Value, unit: &str, cgroup_of: impl Fn(u32) -> Option<
             let client = props(node)["client.id"].as_u64()?;
             let pid = u32::try_from(client_pid(client)?).ok()?;
             let cgroup = cgroup_of(pid)?;
-            in_unit(&cgroup, unit).then(|| node["id"].as_u64()).flatten()
+            in_unit(&cgroup, unit)
+                .then(|| node["id"].as_u64())
+                .flatten()
         })
         .collect()
 }

@@ -59,6 +59,7 @@ let
           lib.hasPrefix "contracts/settings/" relative
           || lib.hasPrefix "contracts/input/" relative
           || lib.hasPrefix "contracts/surface/" relative
+          || lib.hasPrefix "contracts/player/" relative
           || lib.hasPrefix "contracts/viewer/" relative;
       in
       toString path == sourceRootString
@@ -72,6 +73,7 @@ let
         "contracts/settings"
         "contracts/input"
         "contracts/surface"
+        "contracts/player"
         "contracts/viewer"
         "contracts/generated"
         # selection.rs compares @korri:viewer's treaty file with this one.

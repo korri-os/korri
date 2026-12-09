@@ -1,0 +1,211 @@
+//! The four handlers run in request turns against a real loopback server,
+//! with the plugin's declared hosts.
+use std::{net::IpAddr, sync::Arc, time::Duration};
+
+use super::*;
+use crate::acquisition::http_fixture::{HttpFixture, Route};
+
+const HOST: &str = "ossicle.test";
+
+fn engine() -> DownloadEngine {
+    let loopback: IpAddr = "127.0.0.1".parse().unwrap();
+    DownloadEngine::for_test(Duration::from_secs(5)).with_name(HOST, loopback)
+}
+
+fn source(handlers: &str) -> (tempfile::TempDir, PluginSource) {
+    let (dir, registry) = registry(handlers);
+    (dir, PluginSource::with_engine(registry, engine()))
+}
+
+/// An installed `@dev` plugin folder with these handlers, and a registry
+/// that holds it.
+fn registry(handlers: &str) -> (tempfile::TempDir, Registry) {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("plugin.ts"),
+        format!(
+            "export const name = 'ossicle';
+             export const hosts = ['{HOST}'];
+             export const listening = {{'@dev:ossicle': {{title: 'Ossicle'}}}};
+             const none = () => null;
+             export const handlers = {{'podcasts.list': none, 'episodes.list': none, 'release.resolve-stream': none, 'playback.report': none, ...{handlers}}};"
+        ),
+    )
+    .unwrap();
+    let package = crate::plugin_installation::EnabledPackage {
+        id: "@dev:ossicle".into(),
+        package: dir.path().to_owned(),
+        files: Default::default(),
+        entry: "plugin.ts".into(),
+        sources: vec!["plugin.ts".into()],
+        requires: Vec::new(),
+        hosts: vec![HOST.into()],
+        credential_host: None,
+        credential_token_url: None,
+    };
+    let registry = crate::plugin::PluginRegistry::from_installed(vec![package]).unwrap();
+    (dir, Arc::new(move || Some(registry.clone())))
+}
+
+#[tokio::test]
+async fn podcasts_and_episodes_come_through_request_turns_with_the_contract_input() {
+    let server = HttpFixture::start([
+        (
+            "/rpc/library",
+            Route::ok(
+                "application/json",
+                r#"[{"id":"p1","title":"Pod","episodeCount":2}]"#,
+            ),
+        ),
+        (
+            "/rpc/episodes?podcast=p1",
+            Route::ok(
+                "application/json",
+                r#"[{"id":"e1","podcastId":"p1","title":"One","releases":[{"id":"/audio/e1","audio":true,"format":{"known":"audio/mpeg"}}]}]"#,
+            ),
+        ),
+    ]);
+    let handlers = format!(
+        "{{'podcasts.list': (input) => input.responses.length === 0
+              ? {{_tag: 'HttpRequests', requests: [{{url: '{library}'}}]}}
+              : JSON.parse(input.responses[0].text).map(p => ({{...p, title: p.title + ' via ' + input.sourceId}})),
+          'episodes.list': (input) => input.responses.length === 0
+              ? {{_tag: 'HttpRequests', requests: [{{url: '{episodes}', query: {{podcast: input.podcastId}}}}]}}
+              : JSON.parse(input.responses[0].text)}}",
+        library = server.url(HOST, "/rpc/library"),
+        episodes = server.url(HOST, "/rpc/episodes"),
+    );
+    let (_dir, source) = source(&handlers);
+    assert_eq!(source.sources(), ["@dev:ossicle"]);
+    let podcasts = source.podcasts("@dev:ossicle").await.unwrap();
+    assert_eq!(podcasts[0].title, "Pod via @dev:ossicle");
+    let episodes = source.episodes("@dev:ossicle", "p1").await.unwrap();
+    assert_eq!(episodes[0].release().unwrap().id, "/audio/e1");
+    // Episodes of another podcast than the one asked for are refused.
+    assert!(source.episodes("@dev:ossicle", "p2").await.is_err());
+}
+
+#[tokio::test]
+async fn a_stream_resolves_on_a_declared_host_and_a_report_ends_with_null() {
+    let server = HttpFixture::start([("/rpc/position", Route::ok("application/json", "{}"))]);
+    let handlers = format!(
+        "{{'release.resolve-stream': (input) => ({{url: 'http://{HOST}' + input.releaseId}}),
+          'playback.report': (input) => input.responses.length === 0
+              ? {{_tag: 'HttpRequests', requests: [{{url: '{position}', method: 'POST', body: JSON.stringify({{id: input.episodeId, seconds: input.seconds, played: input.played, device: input.deviceName}}), headers: {{'content-type': 'application/json'}}}}]}}
+              : null}}",
+        position = server.url(HOST, "/rpc/position"),
+    );
+    let (_dir, source) = source(&handlers);
+    let stream = source
+        .resolve_stream("@dev:ossicle", "/audio/e1")
+        .await
+        .unwrap();
+    assert_eq!(stream.url, "http://ossicle.test/audio/e1");
+    source
+        .report(
+            "@dev:ossicle",
+            Report {
+                episode_id: "e1".into(),
+                seconds: 61.5,
+                played: false,
+                device_name: "thor".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let received = &server.received()[0];
+    // ossicle's POST /rpc takes JSON only: the handler's type goes as given.
+    assert!(
+        received
+            .headers
+            .iter()
+            .any(|h| h.eq_ignore_ascii_case("content-type: application/json")),
+        "{:?}",
+        received.headers
+    );
+    let body = String::from_utf8(received.body.clone()).unwrap();
+    assert_eq!(
+        body,
+        r#"{"id":"e1","seconds":61.5,"played":false,"device":"thor"}"#
+    );
+}
+
+#[tokio::test]
+async fn refused_outputs_and_failures_are_source_errors() {
+    let handlers = "{'release.resolve-stream': () => ({url: 'http://elsewhere.test/a'}),
+        'playback.report': () => ({}),
+        'podcasts.list': () => { throw new Error('ossicle is down'); },
+        'episodes.list': () => ({_tag: 'HttpRequests', requests: [{url: 'http://undeclared.test/x'}]})}";
+    let (_dir, source) = source(handlers);
+    assert!(matches!(
+        source.resolve_stream("@dev:ossicle", "/a").await,
+        Err(SourceError::Failed(_))
+    ));
+    let report = Report {
+        episode_id: "e1".into(),
+        seconds: 0.0,
+        played: true,
+        device_name: "thor".into(),
+    };
+    assert!(
+        source.report("@dev:ossicle", report).await.is_err(),
+        "the result must be null"
+    );
+    assert!(source.podcasts("@dev:ossicle").await.is_err());
+    assert!(source.episodes("@dev:ossicle", "p1").await.is_err());
+    assert!(source.podcasts("@dev:other").await.is_err());
+}
+
+#[tokio::test]
+async fn a_listening_turn_takes_a_feed_over_512_kib_and_an_acquisition_turn_still_refuses_it() {
+    // Like ossicle's `podcast.episodes`: each episode carries text the
+    // handler drops (a description), so the response is large and the
+    // handler's result is not.
+    let description = "x".repeat(1000);
+    let episodes: Vec<String> = (0..600)
+        .map(|n| format!(r#"{{"id":"e{n}","title":"Episode {n}","description":"{description}"}}"#))
+        .collect();
+    let body = format!("[{}]", episodes.join(","));
+    assert!(
+        body.len() > 512 * 1024 && body.len() < 4 * 1024 * 1024,
+        "{}",
+        body.len()
+    );
+    let server = HttpFixture::start([("/rpc/episodes", Route::ok("application/json", body))]);
+    let handlers = format!(
+        "{{'episodes.list': (input) => input.responses.length === 0
+              ? {{_tag: 'HttpRequests', requests: [{{url: '{url}'}}]}}
+              : JSON.parse(input.responses[0].text).map(e => ({{id: e.id, podcastId: input.podcastId, title: e.title, releases: []}}))}}",
+        url = server.url(HOST, "/rpc/episodes"),
+    );
+    let (_dir, registry) = registry(&handlers);
+    let listening = PluginSource::with_engine(registry.clone(), engine());
+    assert_eq!(
+        listening
+            .episodes("@dev:ossicle", "p1")
+            .await
+            .unwrap()
+            .len(),
+        600
+    );
+    // The same handler on acquisition's engine keeps its 512 KiB cap.
+    let (context, plain) =
+        PluginSource::context(&registry, "@dev:ossicle", engine(), engine()).unwrap();
+    let refused = turns::run(
+        &plain,
+        &context,
+        EPISODES_LIST,
+        input(
+            "@dev:ossicle",
+            EpisodesFields {
+                podcast_id: "p1".into(),
+            },
+        ),
+        turns::decode_turn::<Vec<Episode>>,
+    )
+    .await;
+    assert!(
+        matches!(refused, Err(ProviderError::Unreachable(_))),
+        "{refused:?}"
+    );
+}
