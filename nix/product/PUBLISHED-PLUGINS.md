@@ -87,6 +87,16 @@ conflicting local outputs, use a fresh native Nix store under an isolated
 `/nix` mount. Copy only prebuilt tools and sources with native Nix, not plugin
 payloads. Record that initial inventory before acquiring archives. Isolation
 costs another store and upstream closure transfer; it is not a fallback lane.
+
+One exception (owner, 2026-12-09): a builder path that is **unrooted**, holds
+a local build whose NAR differs from the authorized archive, and is needed by
+the image may be deleted together with its unrooted referrers, in one
+`nix-store --delete` that refuses any live path, and the authorized archive
+is then imported. Record every deleted path with its narHash before and the
+authorized narHash after. Nothing rooted is deleted, nothing is re-signed,
+and the result carries only authorized bytes. First used for the Steam engine
+FHS rootfs on yari during the build-c762bd22b60b-modifier-ids rollout
+(7 paths; ~/korri-dev-plugin-logs/rollout-yari-deleted-paths.log).
 Steam's known FHS nondeterminism is tracked in #351. The live bytes remain the
 image pin; a store-path match alone cannot establish its NAR fingerprint.
 
