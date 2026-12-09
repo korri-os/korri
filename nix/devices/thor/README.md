@@ -184,6 +184,19 @@ entries, like the manual procedure. `--dry-run` builds and signs, prints the
 copy, the boot parts and the activation commands, and contacts only the
 builder.
 
+### Soft reboot hang (fixed at boot by the ttyGS0 drop-in)
+
+On systems built before the `serial-getty@ttyGS0` drop-in
+(`nix/product/usb-gadget.nix`), `systemctl reboot` can hang PID 1 for good.
+korri-ssh stops first, so port 2222 refuses and ping still answers. The
+cause: the getty's systemd-executor holds the `/dev/console` lock while it
+blocks writing to the unconnected USB serial port. To check, look for a
+`FLOCK` line in `/proc/locks` held by the `(agetty)` PID of
+`serial-getty@ttyGS0`. Until the Thor has booted a fixed system, do not run
+`systemctl reboot` and do not stop `getty@tty1`. Install with `--boot`, then
+reboot without PID 1:
+`sync; echo s > /proc/sysrq-trigger; echo u > /proc/sysrq-trigger; echo b > /proc/sysrq-trigger`.
+
 Measured from zao on 2026-12-06, `--dry-run`, one changed commit (13 paths
 rebuilt):
 

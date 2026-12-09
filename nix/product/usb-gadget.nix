@@ -90,6 +90,34 @@ in
       SUBSYSTEM=="tty", KERNEL=="ttyGS0", TAG+="systemd", ENV{SYSTEMD_WANTS}+="serial-getty@ttyGS0.service"
     '';
 
+    # No TTY reset on the ACM console. With TTYReset=yes, systemd 261 takes
+    # the BSD lock on /dev/console and then writes ANSI reset sequences to
+    # ttyGS0. Until a USB host opens the port, the gadget tty has no write
+    # room, so the write blocks forever while the executor holds the lock.
+    # The next unit that resets a TTY then blocks too: serial-getty@ttyMSM0
+    # and systemd-vconsole-setup (#681), and PID 1 itself when it stops
+    # getty@tty1. On the Thor, `systemctl reboot` hung that way three times
+    # on 2026-12-08: korri-ssh had already stopped, PID 1 never finished, and
+    # only a power-button hold recovered it. Seen on the Thor:
+    # /proc/locks has the serial-getty@ttyGS0 systemd-executor holding the
+    # /dev/console lock, with its stack in n_tty_write.
+    # agetty sets up the line itself, so the reset is not needed.
+    # The drop-in keeps the packaged agetty and autologin. A switch must not
+    # restart the instance: on a running system the stuck executor can be
+    # the lock holder. The setting takes effect at the next boot.
+    systemd.services."serial-getty@ttyGS0" = {
+      overrideStrategy = "asDropin";
+      restartIfChanged = false;
+      serviceConfig.TTYReset = false;
+    };
+
+    assertions = [
+      {
+        assertion = lib.hasInfix "TTYReset=false" config.systemd.units."serial-getty@ttyGS0.service".text;
+        message = "serial-getty@ttyGS0 must set TTYReset=false: a reset blocks on an unconnected gadget tty while systemd holds the /dev/console lock, which hangs PID 1 at shutdown.";
+      }
+    ];
+
     # The device side of the link. NetworkManager must leave it alone.
     networking.networkmanager.unmanaged = [ "usb0" ];
 
