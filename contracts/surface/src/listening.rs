@@ -24,6 +24,15 @@ pub struct SurfaceListening {
     /// The podcast an `OpenPodcast` asked for. Absent until one is asked for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_podcast: Option<SurfaceOpenPodcast>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub albums: Option<SurfaceAlbumShelf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recently_played: Option<SurfaceAlbumShelf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_album: Option<SurfaceOpenAlbum>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_artist: Option<SurfaceOpenArtist>,
+    pub artists: Vec<String>,
     pub levels: SurfaceListeningLevels,
 }
 
@@ -46,6 +55,8 @@ pub struct SurfaceListeningNow {
 pub struct SurfaceListeningItem {
     /// Opaque: hand it back unchanged in a request.
     pub item_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub album_id: Option<String>,
     pub title: String,
     /// The podcast's title.
     pub by: String,
@@ -64,6 +75,8 @@ pub struct SurfaceListeningItem {
 pub enum SurfaceListeningProblem {
     /// The source did not answer.
     SourceUnreachable,
+    CredentialMissing,
+    CredentialUnauthorized,
     /// The item's stream could not be played.
     StreamFailed,
     /// The player stopped or could not start.
@@ -133,6 +146,57 @@ pub enum SurfaceLevel {
     Game,
 }
 
+#[typeshare]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SurfaceListeningAlbum {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub year: Option<i32>,
+    pub track_count: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<SurfaceMedia>,
+}
+
+#[typeshare]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SurfaceListeningTrack {
+    pub item: SurfaceListeningItem,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track_number: Option<u32>,
+    pub playable: bool,
+}
+
+#[typeshare(serialized_as = "SurfaceAlbumShelfWire")]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum SurfaceAlbumShelf {
+    Loading,
+    Ready { albums: Vec<SurfaceListeningAlbum> },
+    Problem { problem: SurfaceListeningProblem },
+}
+
+#[typeshare(serialized_as = "SurfaceOpenAlbumWire")]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum SurfaceOpenAlbum {
+    Loading { album_id: String },
+    Ready { album: SurfaceListeningAlbum, tracks: Vec<SurfaceListeningTrack> },
+    Problem { album_id: String, problem: SurfaceListeningProblem },
+}
+
+#[typeshare(serialized_as = "SurfaceOpenArtistWire")]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum SurfaceOpenArtist {
+    Loading { artist: String },
+    Ready { artist: String, albums: Vec<SurfaceListeningAlbum>, tracks: Vec<SurfaceListeningTrack> },
+    Problem { artist: String, problem: SurfaceListeningProblem },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,7 +219,7 @@ mod tests {
             json!({"_tag": "SetLevel", "level": "game", "value": 40.0})
         );
         assert_eq!(
-            serde_json::to_value(SurfaceRequest::PlayListening { item_id: "e".into() }).unwrap(),
+            serde_json::to_value(SurfaceRequest::PlayListening { item_id: "e".into(), album_id: None }).unwrap(),
             json!({"_tag": "PlayListening", "itemId": "e"})
         );
     }

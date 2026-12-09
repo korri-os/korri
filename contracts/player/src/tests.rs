@@ -5,7 +5,7 @@ use super::*;
 fn spike_commands_decode() {
     assert_eq!(
         decode::<Command>(r#"{"cmd":"load_current","url":"http://a/1","id":"e1"}"#),
-        Ok(Command::LoadCurrent { id: "e1".into(), url: "http://a/1".into() })
+        Ok(Command::LoadCurrent { id: "e1".into(), url: "http://a/1".into(), headers: None })
     );
     assert_eq!(decode::<Command>(r#"{"cmd":"seek","pos":30}"#), Ok(Command::Seek { pos: 30.0 }));
     assert_eq!(decode::<Command>(r#"{"cmd":"quit"}"#), Ok(Command::Quit));
@@ -46,4 +46,16 @@ fn encode_is_one_line() {
 fn a_long_line_is_refused_before_parsing() {
     let long = "x".repeat(MAX_MESSAGE_BYTES + 1);
     assert_eq!(decode::<Command>(&long), Err(DecodeError::TooLong));
+}
+
+#[test]
+fn each_load_round_trips_with_or_without_private_headers() {
+    for cmd in ["load_current", "load_next"] {
+        for fields in [r#","headers":{"Authorization":"Bearer private"}"#, ""] {
+            let line = format!(r#"{{"cmd":"{cmd}","id":"e1","url":"https://audio.test/1"{fields}}}"#);
+            let command: Command = decode(&line).unwrap();
+            assert_eq!(encode(&command).trim(), line);
+            assert!(!format!("{command:?}").contains("private"));
+        }
+    }
 }
