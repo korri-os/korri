@@ -198,3 +198,15 @@ describe("the house menu as an aside", () => {
     expect(stage(run).detail.menu.held).toBe(true)
   })
 })
+
+describe("on main's type floor", () => {
+  test("a game's More: the strip gives way before a card leaves the window; the head then names the game where it is out of sight", () => {
+    expect(play(scenario("detail-actions"), 1280, 720).view.sheet.hero).toBe(true)
+    expect(play(scenario("detail-actions"), 640, 480).view.sheet).toMatchObject({ hero: false, title: "More" })
+    expect(play(scenario("detail-actions"), 320, 240).view.sheet).toMatchObject({ hero: false, form: "whole" })
+  })
+  test("the head never stands under the type floor (VelvetSheet: head-size)", () => {
+    const sheet = Bun.file(new URL("../ui/organisms/VelvetSheet.slint", import.meta.url).pathname)
+    return sheet.text().then(text => expect(text).toMatch(/property <length> head-size: Math\.max\(Tokens\.type-floor, /))
+  })
+})

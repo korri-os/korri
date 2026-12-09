@@ -163,3 +163,32 @@ describe("its keys", () => {
     expect(run.press("confirm")).toEqual([{ _tag: "InvokeGameplayControl", controlId: "overlay:resume" }])
   })
 })
+
+describe("the art gives way before a card does (space and readouts yield before controls)", () => {
+  test("the strip stands while Korri's cards stand whole under it, and gives way where they would not", () => {
+    expect(play(scenario("overlay"), 1920, 1080).view.sheet.hero).toBe(true)
+    expect(play(scenario("overlay"), 1078, 939).view.sheet.hero).toBe(true)
+    for (const [w, h] of [[640, 480], [320, 240]] as const) {
+      const sheet = play(scenario("overlay"), w, h).view.sheet
+      expect(sheet.hero, `${w}x${h}`).toBe(false)
+      // Then no picture names the game: the head does.
+      expect(sheet.title, `${w}x${h}`).toBe("Ember Road")
+    }
+  })
+
+  test("the poster stands where the cards beside it keep the width their words need, and gives way where they would not", () => {
+    const thor = play(scenario("overlay-filled"), 1078, 939).view.sheet
+    expect(thor).toMatchObject({ form: "fill", posterShown: true, title: PAUSED })
+    const narrow = play(scenario("overlay-filled"), 480, 800)
+    expect(narrow.view.sheet).toMatchObject({ form: "fill", posterShown: false, title: "Ember Road" })
+    // Every control is still a card in either window.
+    expect(rowsOf(narrow).map(row => row.label)).toEqual(rowsOf(play(scenario("overlay-filled"), 1078, 939)).map(row => row.label))
+  })
+
+  test("the stream's readings stand at the list's end, each one a stop the focus reaches", () => {
+    const run = play(scenario("overlay-stream"), 320, 240)
+    const facts = rowsOf(run).filter(row => row.focusId.startsWith("c:fact:"))
+    expect(facts.map(row => row.label)).toEqual(["Latency", "Stream", "Frames dropped"])
+    expect(rowsOf(run).at(-1)!.focusId).toBe("c:fact:dropped")
+  })
+})

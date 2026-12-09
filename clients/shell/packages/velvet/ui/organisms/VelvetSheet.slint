@@ -44,7 +44,8 @@ export component VelvetSheet inherits Rectangle {
     property <length> pad-y: Math.max(Tokens.sheet-pad-least, Tokens.screen.pad-y * u * 0.8);
     // A filled window keeps the window's own pads: the aside is the page there.
     property <length> pad-x: root.filled ? Tokens.screen.pad-x * u : Math.max(Tokens.type-least, Tokens.screen.pad-x * u * 0.3);
-    property <length> head-size: root.filled ? Tokens.screen.head * u * 0.8 : Tokens.screen.body * u;
+    // At the type floor at least (src/plan.ts, TYPE_FLOOR).
+    property <length> head-size: Math.max(Tokens.type-floor, root.filled ? Tokens.screen.head * u * 0.8 : Tokens.screen.body * u);
     // It comes in from the edge it stands on, as the prototype's: 6 % of its size, fading up.
     // `in` turns true a frame after the sheet exists; set in `init`, it landed before the first
     // frame and the sheet opened in one. The first frame keeps the rows inside the window (the
@@ -74,11 +75,11 @@ export component VelvetSheet inherits Rectangle {
     property <length> poster-y: Math.max(root.pad-y, (root.rows-end - root.poster-h) / 2);
     property <length> side-x: root.poster-w > 0 ? root.pad-x + root.poster-w + root.pad-x * 0.6 : 0px;
     property <length> cards-w: root.w - root.side-x;
+    // Between the head and the cluster.
+    property <length> head-gap: Tokens.screen.small * root.u * 1.2;
     // The rows end above the hints' caps (CAP_H at the row's type, its most) by the side inset;
     // without a strip, at the foot's pad. The same whether the hints show or not, so the rows
     // stay where they are when a curtain takes the focus.
-    // Between the head and the cluster.
-    property <length> head-gap: Tokens.screen.small * root.u * 1.2;
     property <length> rows-end: root.foot > 0 ? root.line-y - Tokens.screen.small * root.u * 1.75 / 2 - root.pad-x : root.h - root.pad-y;
     panel := Rectangle {
         x: root.width - root.w + (root.in || !root.beside ? 0px : root.shift);
@@ -196,7 +197,9 @@ export component VelvetSheet inherits Rectangle {
             cards: true;
             icons: root.sheet.icons;
             height: Math.max(0px, root.rows-end - self.y);
-            room: self.height;
+            // The most the rows may have: the head at its highest (the poster's line is lower
+            // only while every card fits). Not their own height, which follows their content.
+            room: Math.max(0px, root.rows-end - (root.sheet.hero ? root.hero-h + root.head-size * 0.3 : root.pad-y) - root.head-h - root.head-size * 0.5);
             rows: root.rows;
             inert: root.inert;
             ground: root.filled ? Tokens.house-down : Tokens.house-tier;

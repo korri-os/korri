@@ -21,8 +21,8 @@ import type { SurfaceModel as Model } from "../../../../../contracts/generated/s
 import { gameCard, marqueeOf, NO_IMAGE, NO_MARQUEE, NO_TILE, stageOf, type MarqueeView, type Pictures, type TileView } from "./art"
 import { clusterOf, NO_CLUSTER, type ClusterView } from "./cluster"
 import { luminance, mix, rgb } from "./colour"
-import { asideOf, ASIDE_BOTTOM_SHARE, type AsideForm, type Plan } from "./plan"
-import type { Game, SheetKind, State } from "./types"
+import { asideOf, ASIDE_BOTTOM_SHARE, TYPE_FLOOR, type AsideForm, type Plan } from "./plan"
+import type { Game, RowSpec, SheetKind, State } from "./types"
 
 /** The pane that draws an aside's subject: none for the house menu. */
 export function subjectPane(kind: SheetKind): "stage" | "floor" | undefined {
@@ -83,40 +83,79 @@ export const heroHeight = (w: number, h: number): number => Math.round(Math.min(
 export const posterWidth = (w: number, h: number): number => Math.round(Math.min(w * 0.34, h * 0.62 * (2 / 3)))
 
 /**
- * The aside of `kind` in a window with the plan `p`. `title`: the panel's own; the whole
- * form names the subject, because the subject is out of sight there. `clustered`: the
- * window shows the device's cluster.
+ * The height an aside's cards take (ui/molecules/VelvetRow.slint in VelvetRows), px, with no
+ * note under them: the rows up to the last of the lead tier where there is one (the overlay's
+ * own controls), else every row. A guess of the view's own sum, close enough to say whether
+ * they stand whole under the hero strip.
  */
-export function asideView(asked: Pictures, kind: SheetKind, title: string, icons: boolean, state: State, model: Model, p: Plan, pane: "stage" | "floor" | undefined, clustered: boolean, sideW: number): AsideView {
+export function cardsHeight(rows: readonly RowSpec[], p: Plan): number {
+  const last = rows.map(row => row.tier).lastIndexOf("lead")
+  const counted = last >= 0 ? rows.slice(0, last + 1) : rows
+  const height = (row: RowSpec): number => {
+    const size = row.tier === "lead" ? p.body * 1.12 : row.tier === "minor" ? Math.max(TYPE_FLOOR, p.body * 0.9) : p.body
+    switch (row.kind) {
+      case "head":
+        return size * (row.tier === "minor" ? 1.9 : 2.5)
+      case "rule":
+        return size * 2.2
+      case "space":
+        return size * 0.55
+      default:
+        return row.tier === "lead" ? size * 2.6 : row.tier === "minor" ? Math.max(p.rowHeight * 0.9, size * 2.3) : Math.max(p.rowHeight, size * 2.5)
+    }
+  }
+  return counted.reduce((sum, row) => sum + height(row), 0) + Math.max(0, counted.length - 1) * p.body * 0.35
+}
+
+/** What an aside holds: its rows, and its width beside its subject (src/view.ts, sheetWidth). */
+export interface AsideRows {
+  readonly rows: readonly RowSpec[]
+  readonly sideW: number
+}
+
+/**
+ * The aside of `kind` in a window with the plan `p`. `title`: the panel's own; where the
+ * subject is out of sight (the whole form) and no picture names it, the head names it.
+ * `clustered`: the window shows the device's cluster.
+ */
+export function asideView(asked: Pictures, kind: SheetKind, title: string, held: AsideRows, state: State, model: Model, p: Plan, pane: "stage" | "floor" | undefined, clustered: boolean): AsideView {
   const form = asideOf(p.width, p.height, holdsSubject(kind, pane))
   const game = kind === "actions" ? state.detail?.game : undefined
-  const head = kind === "actions" ? (form === "whole" && game !== undefined ? game.title : "More") : title
-  return gameAside(asked, form, game, head, icons, clustered && form !== "fill" ? clusterOf(model) : NO_CLUSTER, model, p, sideW)
+  const head = (named: boolean): string => kind !== "actions" ? title : form === "whole" && game !== undefined && !named ? game.title : "More"
+  return gameAside(asked, form, game, head, held, clustered && form !== "fill" ? clusterOf(model) : NO_CLUSTER, model, p)
 }
 
 /**
  * An aside about `game` (none: about no game) in the form `form`, in a window with the plan
  * `p`: the hero strip beside the subject, the poster where it fills a window of its own, and
  * neither in the bottom form. A game's More and the gameplay overlay (src/overlay.ts) are
- * both this.
+ * both this. `title`: the head, told whether a picture names the game.
+ *
+ * The pictures give way before a card does (space and readouts yield before controls): the
+ * hero strip where the cards (`cardsHeight`) would not stand whole under it, the poster where
+ * the cards beside it would be narrower than their words need (`sideW`).
  */
-export function gameAside(asked: Pictures, form: AsideForm, game: Game | undefined, title: string, icons: boolean, cluster: ClusterView, model: Model, p: Plan, sideW: number): AsideView {
-  const base = { shown: true as const, form, title, width: sideW, share: ASIDE_BOTTOM_SHARE, cluster, icons }
-  const quiet = { ...base, hero: false, heroH: 0, artShown: false, art: NO_IMAGE, light: 0, mark: NO_MARQUEE, posterShown: false, posterW: 0, poster: NO_TILE }
+export function gameAside(asked: Pictures, form: AsideForm, game: Game | undefined, title: (named: boolean) => string, held: AsideRows, cluster: ClusterView, model: Model, p: Plan): AsideView {
+  const icons = held.rows.some(row => row.icon !== undefined)
+  const base = { shown: true as const, form, width: held.sideW, share: ASIDE_BOTTOM_SHARE, cluster, icons }
+  const quiet = { ...base, title: title(false), hero: false, heroH: 0, artShown: false, art: NO_IMAGE, light: 0, mark: NO_MARQUEE, posterShown: false, posterW: 0, poster: NO_TILE }
   if (game === undefined) return quiet
   if (form === "fill") {
     const w = posterWidth(p.width, p.height)
-    return { ...quiet, posterShown: true, posterW: w, poster: { ...gameCard(asked, game, Math.round(w * 1.5)), shown: true, focusId: "", focused: false } }
+    if (p.width - 2.6 * p.padX - w < held.sideW) return quiet
+    return { ...quiet, title: title(true), posterShown: true, posterW: w, poster: { ...gameCard(asked, game, Math.round(w * 1.5)), shown: true, focusId: "", focused: false } }
   }
   if (form === "bottom") return quiet
   // The strip: the Stage's own picture of the game, cut to the strip as the Stage cuts it.
-  const w = form === "side" ? Math.min(p.width, sideW) : p.width
+  const w = form === "side" ? Math.min(p.width, held.sideW) : p.width
   const h = heroHeight(w, p.height)
+  // Under it the head (VelvetSheet: 2.3 of its size) and the cards, above the foot's pad.
+  if (p.height - p.padY - h - Math.max(TYPE_FLOOR, p.body) * 2.3 < cardsHeight(held.rows, p)) return quiet
   const lit = stageOf(asked, game, 0, false, false, w, h)
   const pictured = lit.artShown && !lit.key.startsWith("plate:")
   const inset = Math.max(8, p.padX * 0.3)
   const mark = marqueeOf(asked, game, { width: Math.round(w * 0.62), logoH: Math.round(h * 0.42), title: Math.round(h * 0.3), fact: p.detailFact, mark: true, badge: false }, model.publishedAt, [])
-  return { ...quiet, hero: true, heroH: h, artShown: pictured, art: pictured ? lit.art : NO_IMAGE, light: lit.light, mark: { ...mark, logoW: Math.min(mark.logoW, w - 2 * inset) } }
+  return { ...quiet, title: title(true), hero: true, heroH: h, artShown: pictured, art: pictured ? lit.art : NO_IMAGE, light: lit.light, mark: { ...mark, logoW: Math.min(mark.logoW, w - 2 * inset) } }
 }
 
 /** Whether an aside of `form` stands in the same window as its subject: that page steps back. */

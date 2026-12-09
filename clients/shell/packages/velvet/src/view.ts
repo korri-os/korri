@@ -74,10 +74,12 @@ const NONE: readonly never[] = []
  */
 function sheetWidth(panel: PanelSpec, p: Plan): number {
   const pad = Math.max(TYPE_LEAST_PX, p.padX * 0.3)
+  // An aside's cards keep a column for icons when one of them has one (ui/molecules/VelvetRow.slint).
+  const icons = panel.rows.some(row => row.icon !== undefined) ? 1.7 : 0
   const need = panel.rows.reduce((most, row) => {
     if (row.kind !== "row" && row.kind !== "head") return most
     const words = textWidth(row.label, true) + (row.value === undefined || row.value === "" ? 0 : textWidth(row.value) + 0.8)
-    return Math.max(most, words * p.body + p.body * (0.9 * 2 + (row.mark === undefined ? 0.4 : 1.8)))
+    return Math.max(most, words * p.body + p.body * (0.9 * 2 + icons + (row.mark === undefined ? 0.4 : 1.8)))
   }, 0)
   return Math.round(Math.min(p.width, Math.max(p.sheetW, need + 2 * pad)))
 }
@@ -473,7 +475,7 @@ function whole(state: State, model: Model, size: Size, part: Part) {
   // The aside this window draws, in the form its window and its subject choose (src/aside.ts).
   const sheet = state.sheet === undefined || part.layersOff === true ? undefined : sheetPanel(state.sheet.kind, state, model)
   const clustered = part.floor !== true
-  const aside = sheet === undefined || state.sheet === undefined ? undefined : asideView(asked, state.sheet.kind, sheet.title, sheet.rows.some(row => row.icon !== undefined), state, model, p, part.pane, clustered, sheetWidth(sheet, p))
+  const aside = sheet === undefined || state.sheet === undefined ? undefined : asideView(asked, state.sheet.kind, sheet.title, { rows: sheet.rows, sideW: sheetWidth(sheet, p) }, state, model, p, part.pane, clustered)
   // One window holds the Stage over home's row (ADR 0086): home's detail is drawn there, with the row.
   // An aside that fills the window is all it draws over the stage light.
   const page = part.blank === true || aside?.form === "fill" ? "none" : !library ? "list" : what === "detail" ? (part.stage !== true && homeStage(state) ? "home" : "detail") : what === "set" ? "set" : lists.pick === undefined ? "empty" : part.stage === true ? "detail" : "home"
@@ -590,7 +592,7 @@ export function overlayView(state: State, model: Model) {
   const focus = panel === undefined ? "" : panelFocus(panel, state.panels[panel.key]).focus
   const keyboard = keyboardView(state, p, top === "keyboard")
   const curtain = curtainView(asked, state, model, p, windowOf(p, state.size.noHints === true))
-  const aside = overlay === undefined || panel === undefined ? undefined : overlayAside(asked, overlay, model, p, panel.rows.some(row => row.icon !== undefined), sheetWidth(panel, p))
+  const aside = overlay === undefined || panel === undefined ? undefined : overlayAside(asked, overlay, model, p, { rows: panel.rows, sideW: sheetWidth(panel, p) })
   // While the aside holds the focus, its foot says what its buttons do: Choose and Close.
   const hintRow = hintsOf(hintsFor(model.buttonLabels, SHEET_ACTIONS))
   return {

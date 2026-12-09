@@ -22,7 +22,7 @@ import type {
   SurfaceModel as Model,
 } from "../../../../../contracts/generated/surface"
 import { imageSize, NO_IMAGE, stageOf, take, type Pictures, type StageView } from "./art"
-import { gameAside, greyed, recedes, type AsideView } from "./aside"
+import { gameAside, greyed, recedes, type AsideRows, type AsideView } from "./aside"
 import { clusterOf } from "./cluster"
 import { asideOf, type Plan } from "./plan"
 import { question } from "./settings"
@@ -135,29 +135,28 @@ export interface OverlayAside {
 }
 
 /**
- * The overlay's aside and what stands behind it, in a window with the plan `p`. `icons`: one
- * of its rows carries an icon (none does today: Korri publishes no icon for its controls).
- * `sideW`: its width beside the game, px (src/view.ts, sheetWidth).
+ * The overlay's aside and what stands behind it, in a window with the plan `p`, holding
+ * `held` (its rows, its width beside the game).
  */
-export function overlayAside(asked: Pictures, overlay: Presentation, model: Model, p: Plan, icons: boolean, sideW: number): OverlayAside {
+export function overlayAside(asked: Pictures, overlay: Presentation, model: Model, p: Plan, held: AsideRows): OverlayAside {
   const form = asideOf(p.width, p.height, overlay.overGame)
   const game = overlay.game
-  // The art names the game in every form but the bottom one; where nothing does, the head does.
-  const named = game !== undefined && form !== "bottom"
-  const title = named ? PAUSED : overlay.title ?? game?.title ?? PAUSED
+  // Where a picture (the strip's logo, the poster) names the game, the head says what the
+  // window is; where none does, the head names the game.
+  const title = (named: boolean): string => named && game !== undefined ? PAUSED : overlay.title ?? game?.title ?? PAUSED
   // Filling a window of its own: the game's light, under a veil; the poster is the picture.
   if (form === "fill") {
     const stage = stageOf(asked, game, OVERLAY_FILL_VEIL, false, true)
-    return { sheet: gameAside(asked, form, game, title, icons, clusterOf(model), model, p, sideW), ground: { stage, recedes: false } }
+    return { sheet: gameAside(asked, form, game, title, held, clusterOf(model), model, p), ground: { stage, recedes: false } }
   }
   // Over the game: the still first, as it fills the window; the strip's picture after it.
   const lit = stageOf(asked, game, 0, false, true)
   const frame = overlay.pausedFrame
   const size = imageSize(p.width, p.height)
-  const held = frame !== undefined && take(asked, frame.url, frame.width, frame.height, size)
-  const stage: StageView = held
+  const still = frame !== undefined && take(asked, frame.url, frame.width, frame.height, size)
+  const stage: StageView = still
     ? { key: frame.url, light: greyed(lit.light), artShown: true, art: { $image: frame.url, ...(size === undefined ? {} : { size }) }, fill: true, veil: 0, drift: false }
     : { ...lit, key: `grey:${lit.key}`, light: greyed(lit.light), artShown: false, art: NO_IMAGE }
-  const sheet = gameAside(asked, form, game, title, icons, clusterOf(model), model, p, sideW)
+  const sheet = gameAside(asked, form, game, title, held, clusterOf(model), model, p)
   return { sheet, ground: { stage, recedes: recedes(form) } }
 }

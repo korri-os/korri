@@ -256,11 +256,16 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   heads the aside as on a game's More (`gameAside`): a strip of its picture
   cut by the Stage's rule with its logo beside the game, its poster where it
   fills; the head says "Paused" where the art names the game, and the game's
-  name where nothing does (the bottom sheet, no game yet). The cards are
+  name where nothing does (the bottom sheet, no game yet, art that gave way).
+  The art gives way before a card does: the strip where Korri's cards would
+  not stand whole under it (`cardsHeight`), the poster where the cards beside
+  it would be narrower than their words need at the type floor. The cards are
   Korri's controls (`overlayPanel`): its own large, End apart at their foot,
-  red, its consequence under it when focused, and still asking its question
-  first; then the stream's readings as facts (`overlayFacts`); then a rule
-  and each plugin group, compact. Korri publishes no icon for its controls,
+  red, its consequence under it when focused (a note that gives way in a
+  short window; the question keeps it), and still asking its question
+  first; then a rule and each plugin group, compact; then a rule and the
+  stream's readings as facts (`overlayFacts`), each a stop the focus
+  reaches, so the list scrolls them into sight in any window. Korri publishes no icon for its controls,
   so the cards carry none: a role on `SurfaceGameplayControl` would let
   Velvet pick one (Row's `icon` is the slot). The focus opens on Resume;
   Choose and Close stand at its foot; Back or Menu closes it; a press beside
