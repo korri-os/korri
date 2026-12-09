@@ -40,6 +40,8 @@ export component VelvetTile inherits Rectangle {
     // How far the name line may run from the card's left edge: the card's width unless the
     // row keeps more room beside the focused tile (VelvetBrowse).
     in property <length> name-w: root.width;
+    // A system's tile: the widest count on its shelf (VelvetBadge's `widest`).
+    in property <string> count-widest;
     // `focused` counts only on a tile that is a target now (see VelvetRow); `lit` is a set's
     // own flag for its pictures, sent with every one.
     // An animated place is written out from the tile itself, never through a property
@@ -198,8 +200,13 @@ export component VelvetTile inherits Rectangle {
             x: parent.height * 0.035;
             y: parent.height * 0.035;
             text: root.tile.count;
+            widest: root.count-widest;
             size: Math.max(Tokens.type-floor, Math.clamp(root.height * 0.05, Tokens.tile-type-least, Tokens.tile-type-most * Tokens.screen.kt));
-            most: parent.width - 2 * self.x;
+            // Whole in the tile at rest or not at all (VelvetBadge): the focus's growth never
+            // brings it in or takes it away, and its shelf shows every count or none. The
+            // system's card names it, and the lobby's readout gives the count of the system
+            // the focus is on.
+            most: root.width - 2 * self.x;
         }
         // A tile on a row that is not the focused one steps back under a veil.
         Rectangle {
@@ -216,6 +223,8 @@ export component VelvetTile inherits Rectangle {
         y: card.y + (root.tile.badge-top ? Math.max(Tokens.inset-least, card.height * 0.03) : card.height - self.height - Math.max(Tokens.inset-least, card.height * 0.03));
         text: root.tile.badge;
         size: Math.max(Tokens.type-floor, Math.clamp(root.height * 0.055, Tokens.tile-type-least, Tokens.tile-type-most * Tokens.screen.kt));
+        // Whole inside the card or not at all (VelvetBadge): at the type floor a small tile
+        // has no room for it, and it never lies over the tile's edge (#683).
         most: card.width - 2 * Math.max(Tokens.inset-least, card.height * 0.03);
         // Hidden is not drawn: at opacity 0 the renderer still draws it into a layer (#484).
         visible: self.opacity > 0;

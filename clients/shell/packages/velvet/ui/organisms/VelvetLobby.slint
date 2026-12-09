@@ -107,6 +107,7 @@ export component VelvetLobby inherits Rectangle {
                 width: root.tile-w;
                 height: root.tile-h;
                 tile: tile;
+                count-widest: self.on.widest;
                 inert: root.inert;
                 slides: true;
                 animate x { duration: Tokens.t-scroll; easing: cubic-bezier(0.16, 1, 0.3, 1); }

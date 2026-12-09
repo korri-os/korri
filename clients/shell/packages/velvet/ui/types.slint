@@ -203,6 +203,8 @@ export struct Shelf {
     label: string,
     at: int,
     count: int,
+    // The widest of its tiles' counts: a count badge stands only where this one would too.
+    widest: string,
 }
 
 // A row of a list page, a sheet or the gameplay overlay.

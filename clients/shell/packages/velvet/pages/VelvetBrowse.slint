@@ -221,9 +221,11 @@ export component VelvetBrowse inherits Rectangle {
                         ink: Tokens.house-light;
                         strong: true;
                     }
-                    VelvetWords {
+                    // Gone, not empty, when it gives way: an empty fact kept the gap before it
+                    // and cut the name to "Game …" (#683).
+                    if root.now-fact-shown: VelvetWords {
                         horizontal-stretch: 0;
-                        text: root.now-fact-shown ? root.home.now-fact : "";
+                        text: root.home.now-fact;
                     }
                 }
                 VelvetLobby {

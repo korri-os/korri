@@ -31,6 +31,7 @@
  */
 import type { SurfaceModel as Model } from "../../../../../contracts/generated/surface"
 import { blankTile, gameTile, navTile, NO_IMAGE, NO_TILE, setTile, systemTile, type Pictures, type Standing, type TileView } from "./art"
+import { textWidth } from "./fit"
 import { gridMove, lineMove } from "./focus"
 import { hereButtons, installsLater } from "./installs"
 import { homeOf, shelvesOf, type ShelfItem, type ShelfSpec } from "./lists"
@@ -224,6 +225,21 @@ function shelfTile(asked: Pictures, item: ShelfItem, region: string, id: string,
   }
 }
 
+/**
+ * The widest of a shelf's system counts ("12 games"), "" when it has none. A count badge
+ * stands only where this one would stand whole too (ui/molecules/VelvetTile.slint), so a
+ * shelf shows every count or none: "1 game" beside a GBA with no count read as nothing (#683).
+ */
+export function widestCount(shelf: ShelfSpec): string {
+  let widest = ""
+  for (const item of shelf.items) {
+    if (item.kind !== "system") continue
+    const words = gamesWords(item.count)
+    if (textWidth(words, true) > textWidth(widest, true)) widest = words
+  }
+  return widest
+}
+
 // Where a shelf's tiles stand: one object a shelf and state, so a tile kept from the last view is found the same.
 const standings = new Map<number, Standing>()
 function standingOf(shelf: number, rests: boolean): Standing {
@@ -313,7 +329,7 @@ export function homeView(asked: Pictures, state: State, model: Model, plan: Plan
     }
   }
   if (depth >= 2) fillRow()
-  const heads = shelves.map(shelf => ({ key: shelf.key, label: shelf.label, at: state.scrolled?.[shelfRegion(shelf.key)] ?? columnOf(state, shelf), count: shelf.items.length }))
+  const heads = shelves.map(shelf => ({ key: shelf.key, label: shelf.label, at: state.scrolled?.[shelfRegion(shelf.key)] ?? columnOf(state, shelf), count: shelf.items.length, widest: widestCount(shelf) }))
   const rowAt = Math.max(0, Math.min(state.rowAt, Math.max(0, row.length - 1)))
   return {
     home: {

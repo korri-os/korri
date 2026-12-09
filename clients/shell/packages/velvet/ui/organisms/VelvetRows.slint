@@ -98,19 +98,27 @@ export component VelvetRows inherits Rectangle {
     property <bool> below: root.list-h + flick.content-y > root.height + 1px;
     property <bool> filled: root.focus-code && root.focus-h >= root.height - 1px;
     property <length> beside-x: root.code-side + root.size * 1.5;
-    Rectangle {
+    // A fade is decoration: it never lies over the focused row's plate (#683). Where the row
+    // stands within a fade's depth of an edge, that fade covers only the gap between them (the
+    // cut row there still says more is there).
+    property <length> fade: root.size * 1.4;
+    property <length> focus-top: root.focus-y + flick.content-y;
+    property <length> focus-foot: root.focus-top + root.focus-h;
+    property <length> fade-above: root.focus-foot > 0 && root.focus-top < root.fade ? Math.max(0px, root.focus-top) : root.fade;
+    property <length> fade-below: root.focus-top < root.height && root.focus-foot > root.height - root.fade ? Math.max(0px, root.height - root.focus-foot) : root.fade;
+    fade-above := Rectangle {
         x: 0;
         y: 0;
         width: root.width;
-        height: root.size * 1.4;
+        height: root.fade-above;
         background: @linear-gradient(180deg, root.ground 0%, root.ground.with-alpha(0) 100%);
         opacity: root.above && !root.focus-code ? 1 : 0;
     }
-    Rectangle {
+    fade-below := Rectangle {
         x: 0;
         y: root.height - self.height;
         width: root.width;
-        height: root.size * 1.4;
+        height: root.fade-below;
         background: @linear-gradient(0deg, root.ground 0%, root.ground.with-alpha(0) 100%);
         opacity: root.below && !root.focus-code ? 1 : 0;
     }

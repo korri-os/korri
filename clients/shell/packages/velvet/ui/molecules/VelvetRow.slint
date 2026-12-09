@@ -50,10 +50,35 @@ export component VelvetRow inherits Rectangle {
     // would not stand whole in the list's window (VelvetRows hands it down). A dim card keeps
     // its reason while it fits.
     in property <length> room: size * 1000;
-    property <bool> noted: it.note != "" && (lit || it.kind == "range" || (card && it.dim)) && line + note.preferred-height + size * 0.35 <= room;
+    property <bool> noted: it.note != "" && (lit || it.kind == "range" || (card && it.dim)) && body-h + note.preferred-height + (multi ? under-gap + v-pad : size * 0.35) <= room;
     property <length> line: it.tier == "lead" ? size * 2.6 : it.tier == "minor" ? Math.max(Tokens.screen.row-height * Tokens.unit * 0.9, size * 2.3) : card ? Math.max(Tokens.screen.row-height * Tokens.unit, size * 2.5) : Math.max(Tokens.screen.row-height * Tokens.unit, size * 2.1);
     // The words' edge: after the icon column, where the list has one.
     property <length> lead: root.card && root.icons ? root.size * 1.7 : 0px;
+    // A word shows whole or gives way (#683: "20.1 M…" and "Frames dro…" said nothing). Where
+    // the value does not stand whole beside its label, it goes on its own lines under the
+    // label, and a label that does not stand whole on its line wraps between words; the row
+    // grows and the list scrolls. Lines over each other stand closer than a one-line row's
+    // (space yields first). Where the row would then not stand whole in the list's window,
+    // the value, a readout, gives way (the row opens to it), and a label too long for the
+    // window is cut, as before. Measured in the strong face the focus draws, so a row keeps
+    // one shape focused or not.
+    property <length> words-w: root.width - 2 * root.pad - root.lead;
+    property <length> gap: root.size * 0.6;
+    property <length> value-size: Math.max(Tokens.type-floor, root.size * 0.9);
+    // What else stands on the label's line: the signal's bars and the mark.
+    property <length> trail: (it.signal ? root.size * 0.9 * 1.2 + root.gap : 0px) + (it.mark != "none" && it.mark != "" ? root.size * 0.9 + root.gap : 0px);
+    property <bool> valued: it.kind == "row" && it.value != "";
+    out property <bool> stacked: valued && label-measure.preferred-width + root.gap + value-measure.preferred-width + root.trail > root.words-w;
+    property <length> label-w: root.words-w - root.trail - (valued && !stacked ? value-measure.preferred-width + root.gap : 0px);
+    property <length> v-pad: root.size * 0.3;
+    out property <bool> label-wraps: it.kind == "row" && label-measure.preferred-width > root.label-w && label-wrapped.preferred-height + 2 * root.v-pad <= root.room;
+    property <length> label-block: root.label-wraps ? label-wrapped.preferred-height : label-measure.preferred-height;
+    out property <bool> value-under: root.stacked && label-block + under.preferred-height + 2 * root.v-pad <= root.room;
+    // Lines over each other: the label's, then the value's.
+    property <bool> multi: root.label-wraps || root.value-under;
+    // The row's height before a note: its line, or its lines over each other.
+    property <length> body-h: root.multi ? root.v-pad + root.label-block + (root.value-under ? under.preferred-height : 0px) : root.line;
+    property <length> under-gap: root.size * 0.1;
     property <color> ink: lit ? Tokens.ink : it.danger ? Tokens.exit : Tokens.house-light;
     property <color> quiet: lit ? Tokens.ink-quiet : Tokens.usher;
     // The words' inset inside the plate. A page whose pad is narrower hands its pad down
@@ -68,6 +93,7 @@ export component VelvetRow inherits Rectangle {
         : it.kind == "note" || it.kind == "problem" ? words.preferred-height + size * 0.7
         : it.kind == "meter" ? size * 2.6
         : it.kind == "code" ? code-side
+        : multi ? Math.max(line, body-h + (noted ? under-gap + note.preferred-height : 0px) + v-pad)
         : line + (noted ? note.preferred-height + size * (card ? 0.6 : 0.35) : 0px);
     accessible-role: button;
     accessible-label: it.label;
@@ -186,9 +212,9 @@ export component VelvetRow inherits Rectangle {
     // The label's line stands at the row's head; a focused row's note goes under it. (With no
     // `y` it stood in the middle of the row and the note's line ran into the label.)
     if root.target && !root.coded: Rectangle {
-        y: 0;
+        y: root.multi ? root.v-pad : 0px;
         width: root.width;
-        height: root.line;
+        height: root.multi ? root.label-block : root.line;
         opacity: root.it.dim ? 0.45 : 1;
         if root.lead > 0 && root.it.icon != "": VelvetIcon {
             x: root.pad;
@@ -205,14 +231,15 @@ export component VelvetRow inherits Rectangle {
             // The label keeps its words while the row holds them: the value, a readout, gives way first.
             Text {
                 horizontal-stretch: 1;
-                min-width: Math.min(self.preferred-width, Math.max(0px, root.width - 2 * root.pad - root.lead - root.size * 2.4));
+                min-width: root.it.kind == "row" ? Math.min(self.preferred-width, root.label-w) : Math.min(self.preferred-width, Math.max(0px, root.width - 2 * root.pad - root.lead - root.size * 2.4));
                 text: root.it.label;
                 color: root.ink;
                 font-family: Tokens.text;
                 font-weight: root.lit ? Tokens.strong-weight : Tokens.text-weight;
                 font-size: root.size;
                 vertical-alignment: center;
-                overflow: elide;
+                wrap: root.label-wraps ? word-wrap : no-wrap;
+                overflow: root.label-wraps ? clip : elide;
             }
             if root.it.signal: VerticalLayout {
                 alignment: center;
@@ -222,9 +249,8 @@ export component VelvetRow inherits Rectangle {
                     size: root.size * 0.9;
                 }
             }
-            if root.it.kind == "row" && root.it.value != "": Text {
+            if root.valued && !root.stacked: Text {
                 horizontal-stretch: 0;
-                max-width: root.width * 0.5;
                 text: root.it.value;
                 color: root.quiet;
                 font-family: Tokens.text;
@@ -284,9 +310,47 @@ export component VelvetRow inherits Rectangle {
             }
         }
     }
+    // The value under its label, where it does not stand whole beside it.
+    under := Text {
+        x: root.pad + root.lead;
+        y: root.v-pad + root.label-block;
+        width: root.words-w;
+        visible: root.target && root.value-under;
+        opacity: root.it.dim ? 0.45 : 1;
+        text: root.it.value;
+        color: root.quiet;
+        font-family: Tokens.text;
+        font-weight: Tokens.text-weight;
+        font-size: root.value-size;
+        wrap: word-wrap;
+    }
+    // The words as they would stand on one line, and the label wrapped in its room.
+    label-measure := Text {
+        visible: false;
+        text: root.it.label;
+        font-family: Tokens.text;
+        font-weight: Tokens.strong-weight;
+        font-size: root.size;
+    }
+    label-wrapped := Text {
+        visible: false;
+        width: Math.max(0px, root.label-w);
+        text: root.it.label;
+        font-family: Tokens.text;
+        font-weight: Tokens.strong-weight;
+        font-size: root.size;
+        wrap: word-wrap;
+    }
+    value-measure := Text {
+        visible: false;
+        text: root.it.value;
+        font-family: Tokens.text;
+        font-weight: Tokens.text-weight;
+        font-size: root.value-size;
+    }
     note := Text {
         x: root.pad + root.lead;
-        y: root.line - root.size * (root.card ? 0.45 : 0.25);
+        y: root.multi ? root.body-h + root.under-gap : root.line - root.size * (root.card ? 0.45 : 0.25);
         width: root.width - 2 * root.pad - root.lead;
         visible: root.target && root.noted;
         text: root.it.note;
