@@ -589,7 +589,7 @@ impl Actor {
         }
         match self.deps.player.start().await {
             Ok(started) => {
-                let trusted = started.trusted();
+                let trusted = started.trusted;
                 self.generation += 1;
                 let generation = self.generation;
                 let tx = self.tx.clone();

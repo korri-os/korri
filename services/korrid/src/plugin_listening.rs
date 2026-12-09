@@ -1,9 +1,9 @@
 //! Listening's plugin exports (ADR 0113, ADR 0112): `listening` (the
 //! sources, declared like `providers`), `players` (`{ <id>: { program } }`,
 //! `program` a `<program>/<path key>` reference resolved through the
-//! package's files as a runner's is) and `hosts` (the DNS names a `@dev`
+//! package's files as a runner's is) and `hosts` (the DNS names an owner-placed
 //! plugin may reach, in `plugin.nix`'s shape; refused in every other
-//! namespace until the security pass, ADR 0107 point 6).
+//! package arriving through the plugin host until the security pass, ADR 0107 point 6).
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
@@ -47,11 +47,13 @@ pub struct ListeningSourceRecord {
 pub struct PlayerRecord {
     pub id: String,
     pub program: String,
+    pub trusted: bool,
 }
 
 /// What one plugin contributes to listening, in key order.
 #[derive(Clone, Debug, Default)]
 pub(super) struct PluginListening {
+    owner_placed: bool,
     sources: Vec<ListeningSourceRecord>,
     players: Vec<PlayerRecord>,
 }
@@ -61,25 +63,19 @@ pub(super) fn normalize(
     listening: BTreeMap<String, ListeningContribution>,
     hosts: &[String],
     credential_host: Option<&str>,
+    owner_placed: bool,
     players: BTreeMap<String, PlayerContribution>,
 ) -> Result<PluginListening, PluginError> {
-    if !hosts.is_empty() && !super::dev::is_dev(plugin_id) {
-        return Err(invalid_contribution(
-            "hosts",
-            plugin_id,
-            "only a @dev plugin may declare hosts",
-        ));
-    }
     validate_hosts(hosts).map_err(|reason| invalid_contribution("hosts", plugin_id, reason))?;
     if credential_host.is_some_and(|host| {
-        !super::dev::is_dev(plugin_id)
+        !owner_placed
             || !hosts.iter().any(|h| h == host)
             || !matches!(url::Host::parse(host),Ok(url::Host::Domain(domain)) if domain==host)
     }) {
         return Err(invalid_contribution(
             "credentialHost",
             plugin_id,
-            "must name one declared @dev host",
+            "must name one declared owner-placed host",
         ));
     }
     let mut sources = Vec::new();
@@ -122,11 +118,13 @@ pub(super) fn normalize(
             ));
         }
         records.push(PlayerRecord {
+            trusted: owner_placed || plugin_id.starts_with("@korri:"),
             id: plugin_record_id(plugin_id, &key),
             program: player.program,
         });
     }
     Ok(PluginListening {
+        owner_placed,
         sources,
         players: records,
     })
@@ -160,6 +158,11 @@ pub(crate) fn validate_hosts(hosts: &[String]) -> Result<(), &'static str> {
 }
 
 impl PluginRegistry {
+    pub fn owner_placed(&self, id: &str) -> bool {
+        self.plugins
+            .get(id)
+            .is_some_and(|p| p.listening.owner_placed)
+    }
     /// Every enabled plugin's listening sources, in plugin id order, each
     /// with its owning plugin id. A source id a second plugin repeats is
     /// left out: the first plugin keeps it.

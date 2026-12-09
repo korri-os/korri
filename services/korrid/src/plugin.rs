@@ -833,7 +833,7 @@ impl PluginRegistry {
         let mut installed = BTreeMap::new();
         for package in packages {
             let json = evaluate_package(&package)?;
-            let plugin = admit_evaluated(&package, &json)?;
+            let plugin = admit_evaluated(&package, &json, false)?;
             if installed.insert(package.id.clone(), package).is_some() {
                 return Err(PluginError::DuplicatePluginId(plugin.id));
             }
@@ -1332,16 +1332,18 @@ pub(crate) fn decode_plugin_declaration_on(
     declaration_json: &str,
     platform: &str,
 ) -> Result<Plugin, PluginError> {
-    let value: serde_json::Value = serde_json::from_str(declaration_json)?;
-    script::reject_derived_ids(&value).map_err(PluginError::Evaluation)?;
-    let mut declaration: PluginDeclaration = serde_json::from_value(value)?;
-    declaration.namespace = namespace.to_owned();
-    normalize_plugin(declaration, platform)
+    admission::decode(
+        namespace,
+        declaration_json,
+        platform,
+        namespace == dev::NAMESPACE,
+    )
 }
 
 fn normalize_plugin(
     mut declaration: PluginDeclaration,
     platform: &str,
+    owner_placed: bool,
 ) -> Result<Plugin, PluginError> {
     let id = format!("{}:{}", declaration.namespace, declaration.name);
     if !is_provider_id(&id) {
@@ -1921,6 +1923,7 @@ fn normalize_plugin(
         declaration.listening,
         &declaration.hosts,
         declaration.credential_host.as_deref(),
+        owner_placed,
         declaration.players,
     )?;
     Ok(Plugin {

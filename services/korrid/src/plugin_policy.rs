@@ -37,13 +37,14 @@ pub fn installed_registry() -> Result<PluginRegistry, PluginError> {
     Ok(registry)
 }
 
-fn registry_from(
+pub(crate) fn registry_from(
     snapshot: Result<Vec<crate::plugin_installation::EnabledPackage>, String>,
     folders: Vec<crate::plugin_installation::EnabledPackage>,
     dev: Vec<crate::plugin_installation::EnabledPackage>,
 ) -> Result<(PluginRegistry, Vec<String>), PluginError> {
+    let folder_ids = folders.iter().map(|p| p.id.clone()).collect();
     let (installed, mut lines) = with_folders(snapshot.map_err(PluginError::Evaluation)?, folders);
-    let (registry, more) = with_dev_plugins(installed, dev)?;
+    let (registry, more) = with_folder_sources(installed, dev, &folder_ids)?;
     lines.extend(more);
     Ok((registry, lines))
 }
@@ -81,11 +82,12 @@ fn with_folders(
 /// plugin never leaves out an installed plugin: a dev plugin in a clash with
 /// an installed one is left out, and when that is not enough the installed
 /// plugins load alone, exactly as without a dev folder.
-fn with_dev_plugins(
+fn with_folder_sources(
     installed: Vec<crate::plugin_installation::EnabledPackage>,
     dev: Vec<crate::plugin_installation::EnabledPackage>,
+    folders: &std::collections::BTreeSet<String>,
 ) -> Result<(PluginRegistry, Vec<String>), PluginError> {
-    let installed = admission::candidates(installed)?;
+    let installed = admission::candidates(installed, |id| folders.contains(id))?;
     let installed: Vec<&admission::Candidate> = installed.iter().collect();
     let (alone, alone_left_out) = admission::registry(&installed)?;
     let mut lines: Vec<String> = alone_left_out
@@ -95,7 +97,7 @@ fn with_dev_plugins(
     if dev.is_empty() {
         return Ok((alone, lines));
     }
-    let dev = match admission::candidates(dev) {
+    let dev = match admission::candidates(dev, |_| true) {
         Ok(dev) => dev,
         Err(error) => {
             lines.push(format!("korrid dev plugins: left out: {error}"));
@@ -163,6 +165,14 @@ fn log_changes(lines: Vec<String>) {
         }
         *last = lines;
     }
+}
+
+#[cfg(test)]
+fn with_dev_plugins(
+    installed: Vec<crate::plugin_installation::EnabledPackage>,
+    dev: Vec<crate::plugin_installation::EnabledPackage>,
+) -> Result<(PluginRegistry, Vec<String>), PluginError> {
+    with_folder_sources(installed, dev, &Default::default())
 }
 
 #[cfg(test)]

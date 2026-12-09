@@ -1,6 +1,6 @@
 //! The production `Source`: each listening handler runs in request turns
 //! (ADR 0016, `acquisition::turns::run`) with the owning plugin's declared
-//! hosts. Listening turns of a `@dev` plugin may reach private and tailnet
+//! hosts. Listening turns of an owner-placed plugin may reach private and tailnet
 //! addresses, through those DNS names only (ADR 0113, build details).
 
 use super::{music::*, source::Resolved};
@@ -68,7 +68,7 @@ impl PluginSource {
         let source = registry
             .plugin_source(owner)
             .map_err(|error| SourceError::Failed(error.to_string()))?;
-        let dev = crate::plugin::dev::is_dev(owner);
+        let owner_placed = registry.owner_placed(owner);
         let context = ProviderContext {
             provider_id: source_id.to_owned(),
             source: Arc::new(source),
@@ -87,7 +87,7 @@ impl PluginSource {
                 })
                 .transpose()?,
         };
-        Ok((context, if dev { private } else { public }))
+        Ok((context, if owner_placed { private } else { public }))
     }
 
     fn call<I, T>(

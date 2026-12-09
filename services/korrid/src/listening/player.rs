@@ -17,15 +17,7 @@ pub struct PlayerFailure(pub String);
 /// Starts and stops the device's player.
 pub struct StartedPlayer {
     pub stream: UnixStream,
-    pub player_id: String,
-}
-impl StartedPlayer {
-    pub fn trusted(&self) -> bool {
-        matches!(
-            self.player_id.split_once(':').map(|(ns, _)| ns),
-            Some("@korri" | "@dev")
-        )
-    }
+    pub trusted: bool,
 }
 
 pub trait PlayerHost: Send + Sync {
@@ -107,7 +99,7 @@ impl PlayerHost for PairedPlayer {
                 .map_err(|_| PlayerFailure("no test player".into()))?;
             Ok(StartedPlayer {
                 stream: ours,
-                player_id,
+                trusted: player_id.starts_with("@dev:") || player_id.starts_with("@korri:"),
             })
         })
     }

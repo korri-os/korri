@@ -65,3 +65,5 @@ field's producer:
   PlayNext, AddToQueue, PlayAlbum, PlayArtist, ShuffleAlbum, ShuffleArtist,
   with PlayListening gaining an optional `albumId`. Covers stay absent.
 - **D.** The kept record does not change. A queue holds one source.
+
+**Amended 2026-12-09:** a persistent owner-installed folder has the same host, credential and player trust as a temporary dev folder; outside these folders only a signed `@korri` player is trusted with protected loads.

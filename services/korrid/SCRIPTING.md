@@ -1378,9 +1378,10 @@ Unix socket korrid owns (the treaty in `contracts/player/`).
 
 `hosts` has the shape and rules of the `plugin.nix` list in "Declared hosts":
 lowercase DNS names of at least two labels, no IP literal, at most 128. Only
-a `@dev` plugin (a plugin folder, `services/korrid/src/dev_plugins.rs`) may
-export it; korrid refuses the declaration in every other namespace until the
-security pass (ADR 0107 point 6).
+an owner-placed folder may export it. This includes temporary `@dev` and
+persistent `korri-plugin-dev --install NAMESPACE` folders. The route, not
+the publisher name, grants this permission until the security pass (ADR 0107
+point 6). Listening source keys do not change with the install route.
 
 Every input carries `sourceId` and `responses`; each handler may answer with
 `{ _tag: "HttpRequests", requests }` and is called again with the responses.
@@ -1411,12 +1412,13 @@ and `context: "queue"`. It returns requests and finally JSON `null`.
 No report on preload, pause/resume, seek or periodic position. After a
 successful report korrid reads history again. The episode branch is unchanged.
 
-A dev plugin may export `credentialHost`, one exact DNS name from its
-`hosts`. Packaged plugins still declare credentials through manifest admission,
+An owner-placed plugin may export `credentialHost`, one exact DNS name from its
+`hosts`. Signed plugin-host packages still declare credentials through manifest admission,
 not this JS export. On the listening device use
 `korri plugins credential set @dev:pyxis` (private prompt) or
 `--credential-stdin` from a private input. Use an owner-issued API token
 with `library:read`, `account:read`, `listen:read` and `listen:write`.
+For a persistent folder use its installed plugin ID, not the listening source key.
 If no token is set, korrid does not call a protected handler. The problem
 is `credentialMissing`. HTTP 401 on a request that carried the bearer is
 `credentialUnauthorized`. A music handler also throws
@@ -1429,7 +1431,7 @@ The plugin never supplies `Authorization`. korrid adds it only to HTTPS on
 the credential host. For a protected stream, return the admitted HTTPS URL,
 never headers or a token in the URL. korrid gives only the bearer to the
 player, per item, on the private load socket. Only a player declared by
-`@korri` or the owner's `@dev` plugins is trusted, based on the plugin that
+a signed `@korri` package or an owner-placed plugin (temporary or persistent) is trusted, based on the plugin that
 started that socket. Any other player receives no protected load. It fails
 as `playerFailed`. Players must refuse redirects on protected fetches,
 including next-item probes and range requests. Do not log load lines.
@@ -1451,7 +1453,7 @@ listening:
   of strings), so a handler maps a large feed down to the fields above.
   Measured on aka (2026-12-09) with one release and a position per episode:
   500 episodes pass and 700 exceed the node budget.
-- A `@dev` plugin's turns may reach private and tailnet addresses (10/8,
+- An owner-placed plugin's turns may reach private and tailnet addresses (10/8,
   172.16/12, 192.168/16, 100.64/10, fc00::/7), still only through the DNS
   names in its `hosts`; never loopback, link-local or an IP literal.
   Acquisition stays public-only.

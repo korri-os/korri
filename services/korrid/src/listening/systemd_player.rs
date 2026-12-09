@@ -59,7 +59,7 @@ impl SystemdPlayer {
 
     /// The declared player's program: an absolute store path of its own
     /// package's files.
-    fn program(&self) -> Result<(PathBuf, String), PlayerFailure> {
+    fn program(&self) -> Result<(PathBuf, bool), PlayerFailure> {
         let registry = (self.registry)().ok_or_else(|| PlayerFailure("no plugins".into()))?;
         let player = registry
             .listening_player()
@@ -77,7 +77,7 @@ impl SystemdPlayer {
                 program.display()
             )));
         }
-        Ok((program, player.id.clone()))
+        Ok((program, player.trusted))
     }
 
     /// `systemd-run` arguments for the player unit.
@@ -191,7 +191,7 @@ impl PlayerHost for SystemdPlayer {
             self.socket_dir.clone(),
         );
         Box::pin(async move {
-            let (arguments, player_id) = arguments?;
+            let (arguments, trusted) = arguments?;
             std::fs::create_dir_all(&dir).map_err(|e| PlayerFailure(e.to_string()))?;
             std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
                 .map_err(|e| PlayerFailure(e.to_string()))?;
@@ -215,7 +215,7 @@ impl PlayerHost for SystemdPlayer {
             drop(listener);
             let _ = std::fs::remove_file(&socket);
             match accepted {
-                Ok(Ok((stream, _))) => Ok(StartedPlayer { stream, player_id }),
+                Ok(Ok((stream, _))) => Ok(StartedPlayer { stream, trusted }),
                 Ok(Err(error)) => Err(PlayerFailure(error.to_string())),
                 Err(_) => Err(PlayerFailure("the player did not connect".into())),
             }

@@ -42,6 +42,8 @@ Names (approved 2026-12-08, run `listening-slice-1-finish`):
   resolved through the package's files
   as a runner's `program` does.
 
+- **Amended 2026-12-09:** owner-placed folders, including `korri-plugin-dev --install NAMESPACE`, may export `hosts` and `credentialHost`; their listening keys stay as written, and signed plugin-host packages still declare hosts only in their manifests.
+
 **C. What a surface sees.** `SurfaceModel.listening`, absent only in hosts
 without listening (changed in review, 2026-12-08: the game level needs no
 source, so the overlay always has its Sound group), in its own module of

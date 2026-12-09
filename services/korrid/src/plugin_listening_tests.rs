@@ -90,12 +90,12 @@ fn hosts_are_admitted_only_for_a_dev_plugin_and_only_as_dns_names() {
     for namespace in ["@korri", "@simon"] {
         let error = load(namespace, hosts).unwrap_err();
         assert!(
-            error.contains("only a @dev plugin may declare hosts"),
+            error.contains("only an owner-placed folder may declare hosts"),
             "{error}"
         );
     }
-    // An empty list says nothing, in any namespace.
-    load("@korri", "export const hosts = [];").unwrap();
+    // A package declares hosts through its manifest, never through JS.
+    assert!(load("@korri", "export const hosts = [];").is_err());
     for bad in [
         "['localhost']",
         "['10.0.0.2']",

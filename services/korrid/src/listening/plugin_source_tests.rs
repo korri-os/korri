@@ -31,7 +31,6 @@ fn fixture_registry(
         dir.path().join("plugin.ts"),
         format!(
             "export const name = 'ossicle';
-             export const hosts = ['{HOST}'];
              export const listening = {{'@dev:ossicle': {{title: 'Ossicle'}}}};
              const none = () => null;
              export const handlers = {{'podcasts.list': none, 'episodes.list': none, 'release.resolve-stream': none, 'playback.report': none, ...{handlers}}};"

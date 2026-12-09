@@ -276,7 +276,7 @@ pub fn check_declaration(
             );
         }
     }
-    crate::plugin::admit_evaluated(&package, &json).map_err(|e| e.to_string())?;
+    crate::plugin::admit_evaluated(&package, &json, true).map_err(|e| e.to_string())?;
     Ok(package.id)
 }
 
@@ -311,7 +311,7 @@ fn declared_paths(json: &str) -> Result<BTreeMap<String, BTreeMap<String, String
 }
 
 /// The DNS names the declaration's `hosts` export names (ADR 0113). The
-/// registry admits them only for a `@dev` plugin and checks their shape.
+/// registry admits them only for an owner-placed folder and checks their shape.
 fn declared_hosts(json: &str) -> Result<(Vec<String>, Option<String>), String> {
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]

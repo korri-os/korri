@@ -33,7 +33,10 @@ impl Candidate {
 /// Evaluates and admits each package on its own. A failure here belongs to
 /// that package. Two packages with one id is a broken snapshot, not a broken
 /// plugin, and refuses the whole list.
-pub fn candidates(packages: Vec<EnabledPackage>) -> Result<Vec<Candidate>, PluginError> {
+pub fn candidates(
+    packages: Vec<EnabledPackage>,
+    owner_placed: impl Fn(&str) -> bool,
+) -> Result<Vec<Candidate>, PluginError> {
     let mut ids = BTreeSet::new();
     for package in &packages {
         if !ids.insert(package.id.clone()) {
@@ -44,7 +47,7 @@ pub fn candidates(packages: Vec<EnabledPackage>) -> Result<Vec<Candidate>, Plugi
         .into_iter()
         .map(|package| {
             let plugin = evaluate_package(&package)
-                .and_then(|json| admit_evaluated(&package, &json))
+                .and_then(|json| admit_evaluated(&package, &json, owner_placed(&package.id)))
                 .map_err(|error| error.to_string());
             Candidate { package, plugin }
         })
