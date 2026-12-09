@@ -96,10 +96,25 @@ The player's rules (owner, 2026-12-08, the same round):
   at least one player plugin.
 - It depends on how ADR 0107 names programs, which is still proposed.
 
+## The player protocol (owner, 2026-12-08)
+
+Chosen as proposed in `docs/briefs/2026-12-08-listening-slice-1-contract.md`
+(proposal A), every message taken from the player spike:
+
+- A crate of its own, `contracts/player/`. Line-delimited JSON over a Unix
+  socket that korrid owns.
+- korrid to the player: `load_current {id, url}`, `load_next {id, url}`,
+  `play`, `pause`, `seek {pos}` (seconds), `quit`.
+- The player to korrid: `loaded {id, dur?, seekable}`, `started {id}`,
+  `position {id, pos, dur?}`, `switched {from, id, gapless}`, `ended {id}`,
+  `error {id?, kind, message}`, `buffering {percent}`. korrid tells a
+  failure of the next item from one of the current item by its `id`.
+- Not in it yet: request headers on `load_*` (pyxis needs them; ossicle
+  does not), and request ids.
+
 ## Not decided here
 
-The protocol's messages and how a player declares what it can play: both
-come from the first real player (`@korri`'s) and ADR 0093's release needs,
-under the schema guard in `AGENTS.md`. How korrid finds the player's stream
+How a player declares what it can play: it comes from ADR 0093's release
+needs, under the schema guard in `AGENTS.md`. How korrid finds the player's stream
 in PipeWire is now grounded (above); WirePlumber's role ducking is
 untested. How Android plays under another app.

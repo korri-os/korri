@@ -1,0 +1,58 @@
+---
+status: accepted
+---
+
+# A source plugin lists podcasts, and surfaces see listening
+
+**Owner decisions, 2026-12-08**, choosing proposals B, C and D of
+`docs/briefs/2026-12-08-listening-slice-1-contract.md` as written. The brief
+cites the producer of every field. ADR 0106 decides the behaviour; ADR 0112
+decides players and their protocol.
+
+## Decision
+
+**B. The source export in `plugin.ts`.** A source is declared like a
+provider (`id`, `title`). Its handlers follow the request turns of ADR 0016:
+a handler returns the HTTP requests it needs, and korrid performs them and
+calls it again with the responses.
+
+- List podcasts: `id`, `title`, `coverUrl?`, `episodeCount`.
+- List a podcast's episodes: `id`, `podcastId`, `title`, `publishedAt?`,
+  `durationSeconds?`, `position? {seconds, played, revision}`, `releases`.
+- A release: `id`, `audio: true`, and `format`, either a known MIME type or
+  known only at fetch (ADR 0106).
+- Resolve a release's stream: `url`, `contentType?`.
+- Report playback: input `episodeId`, `seconds`, `played` and korrid's device
+  name; the handler returns only requests.
+- The source's base address is a plugin `config` entry.
+
+**C. What a surface sees.** `SurfaceModel.listening`, absent when listening is
+empty, in its own module of the surface treaty: `now` (with a `problem`),
+`upNext`, `continueListening`, `podcasts`, `openPodcast` (opened by a request,
+as the store's entries are), and `levels` (music and game, each a range). New
+requests: `PlayListening`, `PauseListening`, `ResumeListening`,
+`SeekListening {seconds}`, `NextListening`, `JumpListening`,
+`RemoveFromUpNext`, `OpenPodcast`, `SetLevel {level, value}`. The gameplay
+overlay's presentation does not change; its dock and Sound group read
+`listening`.
+
+**D. What korrid keeps.** One record per device in korrid's state directory:
+the source plugin, the queue's episode ids, the current release and its
+position, paused, and both levels. It is state, not configuration.
+
+## Considered options
+
+- Podcasts and episodes as stored library items now (ADR 0093). Deferred:
+  slice 1 reads them when a page opens.
+- Listing through `claims.search`. Rejected: claims are offers to acquire.
+- Levels as overlay controls plus a setting, or as settings rows. Rejected:
+  two paths for one value, and settings ids are opaque to a surface.
+- The levels in `device.yaml`. Rejected for the same reason.
+
+## Costs
+
+- Every page that shows podcasts waits on the source.
+- The state record is new schema with no earlier producer; it may change
+  when library items for media arrive.
+- Proposal B fits ossicle. Pyxis will add albums, artists, tracks and
+  request headers.
