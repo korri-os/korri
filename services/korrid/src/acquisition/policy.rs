@@ -23,6 +23,27 @@ impl AddressPolicy {
         public_address(ip) || (matches!(self, Self::PrivateNetwork) && private_address(ip))
     }
 
+    /// The resolved addresses a request may use. Public: every one must be
+    /// allowed. PrivateNetwork: a link-local address is dropped, because an
+    /// mDNS `.local` name always carries one (the Thor, 2026-12-09); any
+    /// loopback or unspecified address still refuses the whole name.
+    pub(super) fn admit(
+        self,
+        addresses: Vec<std::net::SocketAddr>,
+    ) -> Result<Vec<std::net::SocketAddr>, Failure> {
+        let kept: Vec<_> = match self {
+            Self::PrivateNetwork => addresses
+                .into_iter()
+                .filter(|address| !link_local(address.ip()))
+                .collect(),
+            _ => addresses,
+        };
+        if kept.is_empty() || kept.iter().any(|address| !self.allows(address.ip())) {
+            return Err(Failure::UnsafeUrl);
+        }
+        Ok(kept)
+    }
+
     /// An artwork image comes over HTTPS. Tests reach a loopback server
     /// over plain HTTP.
     pub(super) fn requires_https(self) -> bool {
@@ -58,6 +79,13 @@ pub(super) fn public_address(ip: IpAddr) -> bool {
 
 /// A private or tailnet address: 10/8, 172.16/12, 192.168/16, 100.64/10,
 /// and IPv6 unique local fc00::/7.
+fn link_local(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => ip.is_link_local(),
+        IpAddr::V6(ip) => ip.segments()[0] & 0xffc0 == 0xfe80,
+    }
+}
+
 fn private_address(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => {
@@ -173,6 +201,16 @@ pub(super) fn basename(value: &str) -> Result<String, Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_local_name_drops_its_link_local_address_only_for_listening() {
+        let at = |ip: &str| std::net::SocketAddr::new(ip.parse().unwrap(), 4388);
+        let mdns = vec![at("fe80::7b13:5d2c:4a31:154d"), at("192.168.1.236")];
+        assert_eq!(AddressPolicy::PrivateNetwork.admit(mdns.clone()).unwrap(), vec![at("192.168.1.236")]);
+        assert!(AddressPolicy::Public.admit(mdns).is_err());
+        assert!(AddressPolicy::PrivateNetwork.admit(vec![at("fe80::1")]).is_err());
+        assert!(AddressPolicy::PrivateNetwork.admit(vec![at("192.168.1.236"), at("127.0.0.1")]).is_err());
+    }
 
     #[test]
     fn listening_reaches_private_and_tailnet_addresses_but_never_loopback() {

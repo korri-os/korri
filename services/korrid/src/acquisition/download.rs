@@ -488,11 +488,7 @@ impl DownloadEngine {
         if addresses.is_empty() {
             return Err(Failure::Network);
         }
-        for address in &addresses {
-            if !self.addresses.allows(address.ip()) {
-                return Err(Failure::UnsafeUrl);
-            }
-        }
+        let addresses = self.addresses.admit(addresses)?;
         Client::builder()
             .user_agent(USER_AGENT)
             .redirect(Policy::none())
