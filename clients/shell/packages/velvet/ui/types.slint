@@ -364,6 +364,9 @@ export struct Sheet {
     // The poster's width, px (src/aside.ts: posterWidth).
     poster-w: float,
     poster: Tile,
+    // Its rows up to the last in the lead tier (the overlay's own controls), how many; 0: none.
+    // Beside the poster that group stands centred against it, the rest under it (src/aside.ts).
+    leads: int,
 }
 
 // A list page: settings, Wi-Fi, the store, saves, a runner, first boot.
@@ -507,8 +510,6 @@ export struct Dock {
     by: string,
     share: float,
     playing: bool,
-    // "Play music" alone: its key's width, px (src/listen-view.ts, dockView).
-    pill-w: float,
 }
 
 // The detail: the hero is the stage, the mark over it, Play focused.

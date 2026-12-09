@@ -6,7 +6,9 @@
  * never learns how many displays there are.
  *
  *   overGame  form                 behind it
- *   false     fill                 the game's light, as the Floor's: the poster stands lit beside the cards
+ *   false     fill                 D2 "Marquee": the poster lit at the left, the game's colour washing
+ *                                  the window from it, Korri's cards centred against it, the hints
+ *                                  and the device's cluster along the foot; no head
  *   true      side, bottom, whole  the paused frame (Korri's still), greyed, then dimmed;
  *                                  with no still, the game's light greyed: the window has no
  *                                  alpha on Linux, so nothing of the game shows through it
@@ -17,8 +19,8 @@
  * src/pages.ts, which shows it while Korri publishes the overlay.
  *
  * Listening (ADR 0106, issue #688): the Sound group's Game and Media levels as cards after
- * Korri's, and listening's dock at the aside's foot (across the whole foot where it fills its
- * window); on a window too short for the dock there, its keys are the list's last rows. While
+ * Korri's, and listening's dock at the aside's foot; where the aside fills its window, or the
+ * window is too short for the dock, its keys are the list's last rows, under the Sound group. While
  * a person explores listening here, the poster slot shows the focused cover (src/view.ts).
  */
 import type {
@@ -113,8 +115,11 @@ function dockHeight(model: Model, p: Plan): number {
 export function dockFits(state: State, model: Model): boolean {
   if (model.presentation.kind !== "gameplay-overlay") return false
   const p = plan(state.size.width, state.size.height)
-  // A sheet up from the foot has room for its cards alone: the dock joins them there.
-  if (asideOf(p.width, p.height, model.presentation.overGame) === "bottom") return false
+  // A sheet up from the foot has room for its cards alone: the dock joins them there. Filling a
+  // window of its own (D2 "Marquee"), the dock's keys follow the Sound group in the cards'
+  // column, so nothing stands alone under the poster (owner, 2026-12-09).
+  const form = asideOf(p.width, p.height, model.presentation.overGame)
+  if (form === "bottom" || form === "fill") return false
   const h = p.height
   return h - p.padY * 1.6 - Math.max(TYPE_FLOOR, p.body) * 2.3 - dockHeight(model, p) - p.fact * 0.6 >= 2 * p.body * 1.12 * 2.6 + p.body * 0.35
 }
@@ -192,7 +197,10 @@ export function overlayAside(asked: Pictures, overlay: Presentation, model: Mode
   const game = overlay.game
   // Where a picture (the strip's logo, the poster) names the game, the head says what the
   // window is; where none does, the head names the game. Exploring listening, it names the page.
-  const title = (named: boolean): string => explored !== undefined ? explored.title : named && game !== undefined ? PAUSED : overlay.title ?? game?.title ?? PAUSED
+  // Beside the poster in a window of its own there is no head (D2 "Marquee", owner 2026-12-09):
+  // the poster names the game, and the window is the overlay.
+  const title = (named: boolean): string =>
+    explored !== undefined ? explored.title : named && game !== undefined ? (form === "fill" ? "" : PAUSED) : overlay.title ?? game?.title ?? PAUSED
   // Filling a window of its own: the game's light, under a veil; the poster is the picture,
   // and while a person explores listening, the focused item's cover (ADR 0106).
   if (form === "fill") {

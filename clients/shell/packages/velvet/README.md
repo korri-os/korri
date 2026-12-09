@@ -251,8 +251,13 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   is the game, and the aside's rule (`asideOf`) picks its form from the
   window's size and `overGame` alone. Velvet never learns how many displays
   there are. Not over the game (the Thor's bottom display) it fills the
-  window: the game's light under the Floor's veil, the poster lit beside the
-  cards. Over the game it is a side sheet (a bottom sheet in a narrow window,
+  window as D2 "Marquee" (owner, 2026-12-09): the poster lit at the left, a
+  third of the width; the game's colour washing the window from it (its
+  picture's colour, or its no-art card's); no head; Korri's own cards centred
+  against the poster, and the rest (plugin groups, the Sound group, listening's
+  keys, the stream's readings) under them in the same column, scrolled into
+  sight; one line along the foot, the hints at the left and the device's
+  cluster at the right, which gives way to them. Over the game it is a side sheet (a bottom sheet in a narrow window,
   the whole window in a tiny one) on Korri's still of the paused frame
   (`pausedFrame`), cut to fill; with no still, on the game's light. The
   window has no alpha on Linux, so nothing of the game shows through. The
@@ -353,12 +358,12 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   with its progress and what is left; while Korri reads them, no rows; a problem in
   Velvet's words with Try again. The gameplay overlay's aside (D2, issue #688) gains the
   Sound group's Game and Media cards after Korri's (the media level, owner 2026-12-09) and
-  listening's dock at its foot, over the hints, across the cards' column or, where the aside
-  fills its window, across the whole foot (play or pause, next; on a window too short for it,
-  its keys are the list's last rows). With nothing in listening the dock is "Play music",
+  listening's dock at its foot, over the hints, across the cards' column (play or pause, next;
+  where the aside fills its window or the window is too short for it, its keys are the list's
+  last rows). With nothing in listening the dock is "Play music",
   which opens the podcasts in the overlay's own window (`OverlayState.explore`) and says so
-  (where the aside fills its window, the key alone stands under the poster while the poster's
-  column holds it, and the cards keep the foot's height: `DockView.pillW`, `VelvetSheet`)
+  (where the aside fills its window, the dock's keys are rows of the cards' column instead,
+  under the Sound group: what plays as a head, then play or pause and next, or "Play music")
   where no source offers any; there the aside's head names the page, and where the aside
   fills its window the poster slot shows the focused podcast's cover. korrid publishes
   `listening` whenever the host has it, the levels alone when nothing plays: then the overlay

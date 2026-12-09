@@ -163,12 +163,15 @@ describe("listening in the overlay's aside (D2, issue #688)", () => {
     expect((view.dockKeys as any[]).map(key => key.label)).toEqual(["Pause", "Next"])
   })
 
-  test("filling a window of its own: the game's poster beside the cards, the dock across the foot", () => {
-    const view = play(scenario("listen-overlay-filled")).view
+  test("filling a window of its own: the game's poster beside the cards; what plays, play or pause and next follow the Sound group in their column", () => {
+    const run = play(scenario("listen-overlay-filled"))
+    const view = run.view
     expect(view.sheet.form).toBe("fill")
     expect(view.sheet.posterShown).toBe(true)
     expect(view.sheet.poster.kind).toBe("game")
-    expect(view.dock.shown).toBe(true)
+    expect(view.dock.shown).toBe(false)
+    const labels = (view.rows as { label: string }[]).map(row => row.label)
+    expect(labels.slice(-3)).toEqual(["The sound chip that sang", "Pause", "Next"])
   })
 
   test("exploring listening there, the poster slot shows the focused cover, and the head names the page", () => {

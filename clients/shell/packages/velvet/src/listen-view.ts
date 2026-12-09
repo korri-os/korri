@@ -13,8 +13,7 @@ import type { SurfaceListeningItem, SurfaceListeningPodcast, SurfaceMedia, Surfa
 import { factLines, fieldOf, imageSize, NO_FACTS, NO_IMAGE, take, type FactView, type FactsView, type Image, type MarqueeView, type Pictures, type StageView, type TileView } from "./art"
 import { stageLight } from "./colour"
 import { capsWidth, fitCaps, fitCapsOnce, textWidth } from "./fit"
-import { dockRow, episodesWords, keyAt, leftOf, lengthOf, nowOf, nowShort, onChip, podcastBeside, problemWords, shareOf, clock, type ListenItem } from "./listening"
-import { pillsWidth } from "./pills"
+import { episodesWords, keyAt, leftOf, lengthOf, nowOf, nowShort, onChip, podcastBeside, problemWords, shareOf, clock, type ListenItem } from "./listening"
 import { TILE_RATIO, TYPE_FLOOR, type Plan } from "./plan"
 import { NO_POSTER } from "./poster"
 import type { RowSpec, State } from "./types"
@@ -299,26 +298,19 @@ export interface DockView {
   readonly by: string
   readonly share: number
   readonly playing: boolean
-  /**
-   * "Play music" alone: its key's width, px (VelvetPill's words, icon and ends). Where the
-   * aside fills its window, the key stands under the poster while the poster's column holds it
-   * (ui/organisms/VelvetSheet.slint), so it never stands alone in the empty half of the foot.
-   */
-  readonly pillW: number
 }
 
-export const NO_DOCK: DockView = { shown: false, empty: false, coverShown: false, cover: NO_IMAGE, tint: 0, title: "", by: "", share: 0, playing: false, pillW: 0 }
+export const NO_DOCK: DockView = { shown: false, empty: false, coverShown: false, cover: NO_IMAGE, tint: 0, title: "", by: "", share: 0, playing: false }
 
 export function dockView(asked: Pictures, model: Model, p: Plan): DockView {
   if (model.listening === undefined) return NO_DOCK
   const now = model.listening.now
-  // The key's measured width and half a size of slack: VelvetPill draws its icon a little wider than the measure.
-  if (now === undefined) return { ...NO_DOCK, shown: true, empty: true, pillW: Math.ceil(pillsWidth(dockRow(model)?.keys ?? [], p.button) + p.button * 0.45) }
+  if (now === undefined) return { ...NO_DOCK, shown: true, empty: true }
   const item = now.item
   const cover = coverImage(asked, item.cover, p.body * 1.9)
   return {
     shown: true, empty: false, coverShown: cover !== undefined, cover: cover ?? NO_IMAGE, tint: fieldOf(item.cover?.color, item.by),
-    title: item.title, by: item.by, share: shareOf(item), playing: now.playing && now.problem === undefined, pillW: 0,
+    title: item.title, by: item.by, share: shareOf(item), playing: now.playing && now.problem === undefined,
   }
 }
 

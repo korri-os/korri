@@ -75,6 +75,13 @@ export interface AsideView {
   readonly posterShown: boolean
   readonly posterW: number
   readonly poster: TileView
+  /**
+   * How many rows there are up to the last in the lead tier (the overlay's own controls); 0 for none. Beside
+   * the poster (D2 "Marquee") that group stands centred against the poster and the rest follow
+   * under it in the same column, scrolled when they do not fit (ui/organisms/VelvetSheet.slint).
+   * Only a trailing "keys" row is left out of the rows the view sends, so the count holds there.
+   */
+  readonly leads: number
 }
 
 /** The hero strip's height for an aside `w` wide in a window `h` high, px: a wide cut, never more than a quarter of the window. */
@@ -138,13 +145,15 @@ export function asideView(asked: Pictures, kind: SheetKind, title: string, held:
  */
 export function gameAside(asked: Pictures, form: AsideForm, game: Game | undefined, title: (named: boolean) => string, held: AsideRows, cluster: ClusterView, model: Model, p: Plan): AsideView {
   const icons = held.rows.some(row => row.icon !== undefined)
-  const base = { shown: true as const, form, width: held.sideW, share: ASIDE_BOTTOM_SHARE, cluster, icons }
+  const base = { shown: true as const, form, width: held.sideW, share: ASIDE_BOTTOM_SHARE, cluster, icons, leads: held.rows.map(row => row.tier).lastIndexOf("lead") + 1 }
   const quiet = { ...base, title: title(false), hero: false, heroH: 0, artShown: false, art: NO_IMAGE, light: 0, mark: NO_MARQUEE, posterShown: false, posterW: 0, poster: NO_TILE }
   if (game === undefined) return quiet
   if (form === "fill") {
     const w = posterWidth(p.width, p.height)
     if (p.width - 2.6 * p.padX - w < held.sideW) return quiet
-    return { ...quiet, title: title(true), posterShown: true, posterW: w, poster: { ...gameCard(asked, game, Math.round(w * 1.5)), shown: true, focusId: "", focused: false } }
+    // The game's colour washes the window from the poster (its picture's colour, or its no-art card's).
+    const light = stageOf(asked, game, 0, false, true).light
+    return { ...quiet, title: title(true), light, posterShown: true, posterW: w, poster: { ...gameCard(asked, game, Math.round(w * 1.5)), shown: true, focusId: "", focused: false } }
   }
   if (form === "bottom") return quiet
   // The strip: the Stage's own picture of the game, cut to the strip as the Stage cuts it.

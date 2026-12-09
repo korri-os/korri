@@ -73,10 +73,14 @@ describe("the game's art heads it", () => {
     expect(sheet.mark.logoShown).toBe(true)
   })
 
-  test("filling a window of its own: the poster lit beside the cards", () => {
-    const sheet = play(scenario("overlay-filled"), 1240, 1080).view.sheet
-    expect(sheet).toMatchObject({ hero: false, posterShown: true, title: PAUSED })
+  test("filling a window of its own (D2 Marquee): the poster lit beside the cards, no head, the game's colour from the poster, Korri's controls the lead group", () => {
+    const view = play(scenario("overlay-filled"), 1240, 1080).view
+    const sheet = view.sheet
+    expect(sheet).toMatchObject({ hero: false, posterShown: true, title: "" })
     expect(sheet.poster.shown).toBe(true)
+    expect(sheet.light).toBe(view.stage.light)
+    // The last of Korri's own controls (End) closes the group centred against the poster.
+    expect(rowsOf(play(scenario("overlay-filled"), 1240, 1080))[sheet.leads - 1]?.label).toBe("End")
   })
 
   test("filling a window, a game with no picture: the poster slot holds its no-art card (the library tile's pattern, colour and title)", () => {
@@ -84,19 +88,20 @@ describe("the game's art heads it", () => {
       const run = play(scenario("overlay-filled-no-poster"), width, height)
       const game = (run.model as any).presentation.game
       const sheet = run.view.sheet
-      expect(sheet, `${width}x${height}`).toMatchObject({ form: "fill", posterShown: true, title: PAUSED })
+      expect(sheet, `${width}x${height}`).toMatchObject({ form: "fill", posterShown: true, title: "" })
       expect(sheet.poster).toMatchObject({ shown: true, kind: "game", artKind: "none", label: game.title })
       expect(sheet.poster.poster).toEqual(posterFor(game.title, game.systemId).view)
     }
   })
 
-  test("\"Play music\" alone carries its key's width, so it can stand under the poster on the Thor's display", () => {
-    const view = play(scenario("overlay-filled-no-poster"), 1078, 939).view
-    expect(view.dock).toMatchObject({ shown: true, empty: true })
-    expect(view.dock.pillW).toBeGreaterThan(0)
-    expect(view.dock.pillW).toBeLessThanOrEqual(view.sheet.posterW)
-    // Something playing: the dock is no lone key, and keeps the whole foot.
-    expect(play(scenario("listen-overlay-filled"), 1078, 939).view.dock).toMatchObject({ empty: false, pillW: 0 })
+  test("filling a window, the Sound group and \"Play music\" follow Korri's controls in the cards' column; nothing stands under the poster", () => {
+    const run = play(scenario("overlay-filled-no-poster"), 1078, 939)
+    const labels = rowsOf(run).map(row => row.label)
+    expect(run.view.dock.shown).toBe(false)
+    expect(labels.indexOf("Play music")).toBeGreaterThan(labels.indexOf("Media"))
+    expect(labels.indexOf("Media")).toBeGreaterThan(labels.indexOf("End"))
+    // Over the game on one screen the dock keeps its place at the side sheet's foot.
+    expect(play(scenario("listen-overlay"), 1920, 1080).view.dock.shown).toBe(true)
   })
 
   test("a bottom sheet has no art: its head names the game", () => {
@@ -199,7 +204,7 @@ describe("the art gives way before a card does (space and readouts yield before 
 
   test("the poster stands where the cards beside it keep the width their words need, and gives way where they would not", () => {
     const thor = play(scenario("overlay-filled"), 1078, 939).view.sheet
-    expect(thor).toMatchObject({ form: "fill", posterShown: true, title: PAUSED })
+    expect(thor).toMatchObject({ form: "fill", posterShown: true, title: "" })
     const narrow = play(scenario("overlay-filled"), 480, 800)
     expect(narrow.view.sheet).toMatchObject({ form: "fill", posterShown: false, title: "Ember Road" })
     // Every control is still a card in either window.

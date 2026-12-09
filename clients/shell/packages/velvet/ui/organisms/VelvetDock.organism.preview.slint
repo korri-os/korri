@@ -14,5 +14,5 @@ export component Focused inherits VelvetPreview {
 }
 
 export component Empty inherits VelvetPreview {
-    VelvetDock { x: Tokens.screen.pad-x * Tokens.unit; y: parent.height - self.height - Tokens.screen.pad-y * Tokens.unit; width: Math.min(parent.width - 2 * self.x, Tokens.screen.sheet-w * Tokens.unit * 1.3); dock: { shown: true, empty: true, pill-w: 298 }; keys: [{ shown: true, label: "Play music", icon: "music", focus-id: "l:dock:0", focused: true }]; }
+    VelvetDock { x: Tokens.screen.pad-x * Tokens.unit; y: parent.height - self.height - Tokens.screen.pad-y * Tokens.unit; width: Math.min(parent.width - 2 * self.x, Tokens.screen.sheet-w * Tokens.unit * 1.3); dock: { shown: true, empty: true }; keys: [{ shown: true, label: "Play music", icon: "music", focus-id: "l:dock:0", focused: true }]; }
 }

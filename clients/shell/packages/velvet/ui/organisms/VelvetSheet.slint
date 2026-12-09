@@ -8,7 +8,13 @@
 //   bottom  up from the foot, `share` of the window, its hairline along its top
 //   whole   the whole window
 //   fill    the window is the aside (a window that does not draw its subject):
-//           no ground of its own, the stage light shows through
+//           no ground of its own, the stage light shows through. With the game's
+//           poster it is D2 "Marquee" (owner, 2026-12-09, the Thor's companion
+//           display): the poster at the left, the game's colour washing the window
+//           from it, the head (if any) and the lead cards centred against the
+//           poster with the rest under them in the same column (scrolled when they
+//           do not fit), and one line along the foot: the hints at the left, the
+//           device's cluster at the right
 //
 // A head line says what it is, with the device's cluster at its right (the
 // window draws none of its own under an aside). While it holds the focus, the
@@ -17,12 +23,9 @@
 //
 // Listening (src/listening.ts): Now playing has a head under the head line,
 // over its rows: what plays, its progress and the transport (VelvetNowHead).
-// The gameplay overlay has listening's dock at its foot, over the hints (ADR
-// 0106): across the cards' column, and across the whole foot where the aside
-// fills its window (the poster's column too); the rows end above it. "Play
-// music" alone stands under the poster instead, in the poster's column, while
-// that column holds it: the cards keep their height, and the key never stands
-// alone in the empty half of the foot.
+// The gameplay overlay has listening's dock at its foot, over the hints, across
+// the cards' column (ADR 0106); the rows end above it. Where the aside fills its
+// window the dock's keys are rows of the list instead (src/overlay.ts, dockFits).
 
 import { Tokens } from "../tokens.slint";
 import { Sheet, Row, Hint, Now, Pill, Dock } from "../types.slint";
@@ -80,37 +83,40 @@ export component VelvetSheet inherits Rectangle {
     property <length> hero-h: root.sheet.hero ? root.sheet.hero-h * root.u : 0px;
     // Beside the poster the head stands on the poster's top line, as D2 draws it, while the
     // cards under it fit there; a longer list starts higher, at the pad, and scrolls.
+    // Beside the poster (D2 "Marquee") the head and the lead cards are one block, centred
+    // against the poster while they fit above the foot.
     property <length> head-y: root.sheet.hero ? root.hero-h + root.head-size * 0.3
-        : root.poster-w > 0 ? Math.max(root.pad-y, Math.min(root.poster-y, root.rows-end - listing.content - root.head-h - root.head-size * 0.5))
+        : root.marquee ? root.block-y
         : root.pad-y;
     property <length> head-h: root.head-size * 1.5;
     // Now playing's head stands between the head line and the rows.
     property <length> now-h: root.now.shown ? now-head.block + Tokens.screen.fact * root.u * 0.8 : 0px;
-    property <length> rows-y: root.head-y + root.head-h + root.head-size * 0.5 + root.now-h;
+    property <length> rows-y: root.marquee ? root.block-y + root.head-room : root.head-y + root.head-h + root.head-size * 0.5 + root.now-h;
+    // D2 "Marquee": the window filled beside the game's poster.
+    property <bool> marquee: root.filled && root.poster-w > 0;
+    property <length> head-room: root.sheet.title != "" ? root.head-h + root.head-size * 0.5 : 0px;
+    property <length> block-h: root.head-room + listing.lead-h;
+    property <length> block-y: Math.max(root.pad-y, Math.min(root.poster-y + (root.poster-h - root.block-h) / 2, root.rows-end - root.block-h));
     // Filling a window of its own: the poster at the left, the head and the cards beside it.
     property <length> poster-w: root.sheet.poster-shown ? root.sheet.poster-w * root.u : 0px;
     property <length> poster-h: root.poster-w * 1.5;
-    // Under the poster "Play music" stands with it as one group, centred in the column's height.
-    property <length> poster-y: root.under-poster ? Math.max(root.pad-y, (root.rows-foot - root.poster-h - root.under-gap - dock-row.block) / 2)
-        : Math.max(root.pad-y, (root.rows-end - root.poster-h) / 2);
-    property <length> side-x: root.poster-w > 0 ? root.pad-x + root.poster-w + root.pad-x * 0.6 : 0px;
+    property <length> poster-y: Math.max(root.pad-y, (root.rows-end - root.poster-h) / 2);
+    // From the window's edge to the cards' column: the poster and the gap after it (D2: three quarters of a pad).
+    property <length> side-x: root.poster-w > 0 ? root.poster-w + root.pad-x * 0.75 : 0px;
     property <length> cards-w: root.w - root.side-x;
     // Between the head and the cluster.
     property <length> head-gap: Tokens.screen.small * root.u * 1.2;
     // The rows end above the hints' caps (CAP_H at the row's type, its most) by the side inset;
     // without a strip, at the foot's pad. The same whether the hints show or not, so the rows
     // stay where they are when a curtain takes the focus.
-    property <length> rows-foot: root.foot > 0 ? root.line-y - Tokens.screen.small * root.u * 1.75 / 2 - root.pad-x : root.h - root.pad-y;
-    property <length> rows-end: root.rows-foot - root.dock-h;
+    property <length> rows-end: (root.foot > 0 ? root.line-y - Tokens.screen.small * root.u * 1.75 / 2 - root.pad-x : root.h - root.pad-y) - root.dock-h;
     // The overlay's dock over the hints: the rows end above it.
-    property <length> dock-h: root.dock.shown && !root.under-poster ? dock-row.block + Tokens.screen.fact * root.u * 0.6 : 0px;
-    property <length> dock-x: root.filled ? root.pad-x : root.side-x + root.pad-x;
-    // "Play music" alone (src/listen-view.ts, dockView) under the poster: while the key is no
-    // wider than the poster and the poster, the gap and the key stand above the foot.
-    property <length> under-gap: root.pad-x * 0.6;
-    property <bool> under-poster: root.filled && root.poster-w > 0 && root.dock.shown && root.dock.empty
-        && root.dock.pill-w * root.u <= root.poster-w
-        && root.pad-y + root.poster-h + root.under-gap + dock-row.block <= root.rows-foot;
+    property <length> dock-h: root.dock.shown ? dock-row.block + Tokens.screen.fact * root.u * 0.6 : 0px;
+    property <length> dock-x: root.side-x + root.pad-x;
+    // The foot's line beside the poster: the hints at the left, the cluster at the right. The
+    // hints keep their words; the cluster has what they leave (its percent, then its clock go).
+    property <length> foot-y: root.foot > 0 ? root.line-y : root.h - root.pad-y - Tokens.screen.small * root.u * 1.15;
+    property <length> hints-w: root.hints-shown && root.foot > 0 && root.hints.length > 0 ? root.hints[root.hints.length - 1].words-from * Tokens.screen.small * root.u : 0px;
     panel := Rectangle {
         x: root.width - root.w + (root.in || !root.beside ? 0px : root.shift);
         y: root.height - root.h + (root.in || !root.rising ? 0px : root.shift);
@@ -188,6 +194,18 @@ export component VelvetSheet inherits Rectangle {
                 }
             }
         }
+        // The game's colour washes the window from the poster (the mockup's glow): one radial
+        // pool, a third into the poster and a little above its middle, three quarters of the
+        // window's height wide, fading to nothing at its edge. On whole pixels.
+        if root.marquee: Rectangle {
+            property <length> r: Math.round(root.h * 0.75 / 1px) * 1px;
+            property <color> glow: Tokens.tint(root.sheet.light);
+            x: Math.round((root.pad-x + root.poster-h / 3) / 1px) * 1px - self.r;
+            y: Math.round((root.poster-y + root.poster-h * 0.45) / 1px) * 1px - self.r;
+            width: self.r * 2;
+            height: self.r * 2;
+            background: @radial-gradient(circle, self.glow.with-alpha(0.3) 0%, self.glow.with-alpha(0.19) 25%, self.glow.with-alpha(0.1) 50%, self.glow.with-alpha(0.03) 75%, self.glow.with-alpha(0) 100%);
+        }
         // The poster stands lit beside the cards: the game the aside is about.
         if root.sheet.poster-shown: VelvetTile {
             x: root.pad-x;
@@ -202,15 +220,16 @@ export component VelvetSheet inherits Rectangle {
         // what the head leaves and gives up its percent, then its clock (VelvetCluster).
         cluster := VelvetCluster {
             x: parent.width - root.pad-x - self.width;
-            y: root.head-y + (root.head-h - self.height) / 2;
+            y: root.marquee ? root.foot-y - self.height / 2 : root.head-y + (root.head-h - self.height) / 2;
             cluster: root.sheet.cluster;
-            room: Math.max(0px, parent.width - title.x - title.preferred-width - root.pad-x - root.head-gap);
+            room: root.marquee ? Math.max(0px, parent.width - 2 * root.pad-x - root.hints-w - (root.hints-w > 0 ? root.head-gap : 0px))
+                : Math.max(0px, parent.width - title.x - title.preferred-width - root.pad-x - root.head-gap);
         }
         title := Text {
             // On the rows' words' edge (VelvetRow's pad).
             x: root.side-x + root.pad-x + Tokens.screen.body * root.u * (root.sheet.icons ? 2.6 : 0.9);
             y: root.head-y;
-            width: parent.width - self.x - root.pad-x - (cluster.used > 0 ? cluster.used + root.head-gap : 0px);
+            width: parent.width - self.x - root.pad-x - (cluster.used > 0 && !root.marquee ? cluster.used + root.head-gap : 0px);
             height: root.head-h;
             text: root.sheet.title;
             color: Tokens.house-light;
@@ -231,6 +250,8 @@ export component VelvetSheet inherits Rectangle {
             // only while every card fits). Not their own height, which follows their content.
             room: Math.max(0px, root.rows-end - (root.sheet.hero ? root.hero-h + root.head-size * 0.3 : root.pad-y) - root.head-h - root.head-size * 0.5 - root.now-h);
             rows: root.rows;
+            leads: root.marquee ? root.sheet.leads : 0;
+            fades: !root.marquee;
             inert: root.inert;
             ground: root.filled ? Tokens.house-down : Tokens.house-tier;
             activated(target, at, released) => { root.activated(target, at, released); }
@@ -251,9 +272,9 @@ export component VelvetSheet inherits Rectangle {
             activated(target, at, released) => { root.activated(target, at, released); }
         }
         dock-row := VelvetDock {
-            x: root.under-poster ? root.pad-x : root.dock-x;
-            y: root.under-poster ? root.poster-y + root.poster-h + root.under-gap : root.rows-end + Tokens.screen.fact * root.u * 0.6;
-            width: root.under-poster ? root.poster-w : root.w - root.dock-x - root.pad-x;
+            x: root.dock-x;
+            y: root.rows-end + Tokens.screen.fact * root.u * 0.6;
+            width: root.w - root.dock-x - root.pad-x;
             visible: root.dock.shown;
             dock: root.dock;
             keys: root.dock-keys;
@@ -262,9 +283,9 @@ export component VelvetSheet inherits Rectangle {
         }
         // Only in a strip: a window too low for one shows no hints (src/hints.ts: HINTS_MIN_H).
         if root.hints-shown && root.foot > 0: VelvetHints {
-            x: root.side-x + root.pad-x;
+            x: root.marquee ? root.pad-x : root.side-x + root.pad-x;
             y: root.line-y - self.height / 2;
-            room: root.cards-w - 2 * root.pad-x;
+            room: root.marquee ? root.w - 2 * root.pad-x - cluster.used - (cluster.used > 0 ? root.head-gap : 0px) : root.cards-w - 2 * root.pad-x;
             lead: true;
             hints: root.hints;
             least-w: root.hints-least-w;

@@ -24,6 +24,9 @@ export component VelvetRows inherits Rectangle {
     in property <length> room: root.size * 1000;
     // The fade at a cut edge is drawn in this colour (what stands behind the list).
     in property <color> ground: Tokens.house-down;
+    // No fades where what stands behind is no one colour (an aside beside a poster, its window
+    // washed by the game's colour): there the cut row alone says more is there.
+    in property <bool> fades: true;
     in property <string> qr;
     in property <int> qr-size;
     in property <length> code-side;
@@ -38,6 +41,11 @@ export component VelvetRows inherits Rectangle {
     property <length> scroll: list-h <= self.height ? 0 : Math.clamp(focus-y + focus-h / 2 - self.height / 2, 0, list-h - self.height);
     property <bool> touching: Tokens.touching;
     out property <length> content: list-h;
+    // The first `leads` rows' height: the last of them reports where it ends (an aside beside a
+    // poster centres that group against it). 0: none, and `lead-h` is the content's.
+    in property <int> leads;
+    in-out property <length> lead-end;
+    out property <length> lead-h: root.leads <= 0 ? root.list-h : root.lead-end;
     function follow() {
         flick.content-y = -scroll;
     }
@@ -61,7 +69,7 @@ export component VelvetRows inherits Rectangle {
             width: root.width;
             height: self.preferred-height;
             spacing: Math.max(Tokens.thin, root.size * (root.cards ? 0.35 : 0.12));
-            for r in root.rows: VelvetRow {
+            for r[index] in root.rows: VelvetRow {
                 it: r;
                 // The overlay's tiers: its session's controls larger, a plugin's smaller.
                 size: r.tier == "lead" ? root.size * 1.12 : r.tier == "minor" ? Math.max(Tokens.type-floor, root.size * 0.9) : root.size;
@@ -82,10 +90,17 @@ export component VelvetRows inherits Rectangle {
                         root.focus-code = self.coded;
                     }
                 }
-                init => { self.keep(); }
+                property <bool> leads-last: index == root.leads - 1;
+                function end() {
+                    if (self.leads-last) {
+                        root.lead-end = self.y + self.height;
+                    }
+                }
+                init => { self.keep(); self.end(); }
                 changed holds => { self.keep(); }
-                changed y => { self.keep(); }
-                changed height => { self.keep(); }
+                changed leads-last => { self.end(); }
+                changed y => { self.keep(); self.end(); }
+                changed height => { self.keep(); self.end(); }
                 activated(target, at, released) => { root.activated(target, at, released); }
             }
         }
@@ -112,7 +127,7 @@ export component VelvetRows inherits Rectangle {
         width: root.width;
         height: root.fade-above;
         background: @linear-gradient(180deg, root.ground 0%, root.ground.with-alpha(0) 100%);
-        opacity: root.above && !root.focus-code ? 1 : 0;
+        opacity: root.fades && root.above && !root.focus-code ? 1 : 0;
     }
     fade-below := Rectangle {
         x: 0;
@@ -120,7 +135,7 @@ export component VelvetRows inherits Rectangle {
         width: root.width;
         height: root.fade-below;
         background: @linear-gradient(0deg, root.ground 0%, root.ground.with-alpha(0) 100%);
-        opacity: root.below && !root.focus-code ? 1 : 0;
+        opacity: root.fades && root.below && !root.focus-code ? 1 : 0;
     }
     if root.filled && root.above: Text {
         x: root.beside-x;
