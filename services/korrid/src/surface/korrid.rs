@@ -76,6 +76,8 @@ pub struct Korrid {
     pub(crate) plugin_accounts: Option<Arc<dyn super::account_sign_ins::PluginAccountAccess>>,
     /// ADR 0092 (#553): the install manager and install sources.
     pub(crate) installs: Option<Arc<dyn super::installs::InstallsAccess>>,
+    /// ADR 0113: the device's listening session.
+    pub(crate) listening: Option<Arc<dyn super::listening::ListeningAccess>>,
     /// ADR 0108: what this device's built-in pad prints on each button.
     pub(crate) button_labels: Option<korri_surface_treaty::SurfaceButtonLabels>,
 }
@@ -168,6 +170,7 @@ impl Korrid {
             idle_power: None,
             plugin_accounts: None,
             installs: None,
+            listening: None,
             button_labels: None,
         }
     }
@@ -185,6 +188,14 @@ impl Korrid {
         access: Arc<dyn super::installs::InstallsAccess>,
     ) -> Self {
         self.installs = Some(access);
+        self
+    }
+
+    pub(crate) fn with_listening(
+        mut self,
+        access: Arc<dyn super::listening::ListeningAccess>,
+    ) -> Self {
+        self.listening = Some(access);
         self
     }
 

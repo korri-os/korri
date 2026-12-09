@@ -27,6 +27,7 @@ pub mod launch_model;
 pub mod launch_settings;
 pub mod launch_steps;
 pub mod launchables;
+pub mod listening;
 pub mod model;
 pub mod network_onboarding;
 mod one_launch;
@@ -345,6 +346,7 @@ impl SurfaceHub {
             model.clock_label = Some(root.clock());
             model.published_at = root.published_at();
             model.button_labels = self.korrid.button_labels.clone();
+            model.listening = root.listening.model();
             return Ok(model);
         }
         let host_revision = self.host_revision.load(Ordering::SeqCst);
@@ -454,6 +456,8 @@ impl SurfaceHub {
             SurfaceRequest::RememberPreference { key, value } => {
                 self.preferences.remember(surface_id, &key, &value)?;
             }
+            // Listening answers also while the gameplay overlay is open.
+            other if listening::owns(&other) => self.root().listening.perform(other),
             other => self.root().perform(other),
         }
         Ok(())

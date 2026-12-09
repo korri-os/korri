@@ -409,6 +409,8 @@ pub struct Root {
     pub shared: Arc<SharedPlayController>,
     /// ADR 0092 (#553): play here and the list of installs.
     pub installs: Arc<super::installs::Installs>,
+    /// ADR 0113: the device's listening.
+    pub listening: Arc<super::listening::Listening>,
     plugin_facts: Arc<std::sync::Mutex<PluginFacts>>,
     last_library: std::sync::Mutex<Option<String>>,
     last_live_ids: std::sync::Mutex<Option<Vec<String>>>,
@@ -734,6 +736,10 @@ impl Root {
             // then the editor.
             let launch = LaunchSettings::new(korrid.clone(), notify.clone());
             Self {
+                listening: super::listening::Listening::new(
+                    korrid.listening.clone(),
+                    notify.clone(),
+                ),
                 shared,
                 installs,
                 launch,
@@ -1155,6 +1161,7 @@ impl Root {
         }
         self.shared.start();
         self.installs.start();
+        self.listening.start(self.korrid.session_changes.clone());
         let launch = Arc::clone(&self.launch);
         tokio::spawn(async move { launch.refresh_device().await });
         // The overlay opens as soon as korrid's Home intent lands (the
@@ -1429,7 +1436,7 @@ impl Root {
                 .collect(),
             installs: self.installs.list(&state),
             button_labels: None,
-            listening: None,
+            listening: self.listening.model(),
         };
         Facts { base, games, state }
     }
@@ -2241,9 +2248,8 @@ impl Root {
             } => self
                 .installs
                 .answer(&install_id, stream, launch_location_id),
-            // Listening (ADR 0113). The model publishes no `listening` until
-            // the session is wired to the root, so no surface can send these yet.
-            SurfaceRequest::PlayListening { .. }
+            // Listening (ADR 0113): the surface hub routes these first.
+            request @ (SurfaceRequest::PlayListening { .. }
             | SurfaceRequest::PauseListening
             | SurfaceRequest::ResumeListening
             | SurfaceRequest::SeekListening { .. }
@@ -2251,7 +2257,7 @@ impl Root {
             | SurfaceRequest::JumpListening { .. }
             | SurfaceRequest::RemoveFromUpNext { .. }
             | SurfaceRequest::OpenPodcast { .. }
-            | SurfaceRequest::SetLevel { .. } => {}
+            | SurfaceRequest::SetLevel { .. }) => self.listening.perform(request),
         }
     }
 }
