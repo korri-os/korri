@@ -1,0 +1,140 @@
+//! The music side of the session. Reads happen outside the actor; only its
+//! latest catalog revision can change a page or start a pending collection.
+use super::*;
+use super::super::music_report::heard_now;
+use crate::listening::{library::{Catalog, Collection, Read}, music::{Album, Track, HistoryRow, TrackEvent}};
+use std::collections::{BTreeSet,VecDeque};
+use rand::seq::SliceRandom;
+
+#[derive(Clone,Debug,PartialEq)]
+pub enum MusicRequest { Open(Collection), Play{collection:Collection, from:Option<String>, shuffle:bool}, More{item:String, next:bool} }
+#[derive(Default)]
+pub(super) struct Music {
+    pub catalog:Catalog, epoch:u64, pub(super) pending:Option<MusicRequest>,
+    // Occurrence metadata only. Queue order and identity belong to Kept. After
+    // restart, recover links only when album membership is unambiguous.
+    pub planned:VecDeque<Track>, pub audible:Option<(String,TrackEvent)>,
+}
+pub(super) enum Update {
+    Sources(Vec<String>), Albums(String,Result<Vec<Album>,SourceError>),
+    Tracks(String,String,Result<Vec<Track>,SourceError>), History(String,u64,Result<Vec<HistoryRow>,SourceError>), Reported(String),
+}
+async fn albums(source:&dyn Source,id:&str)->Result<Vec<Album>,SourceError> {
+    let mut cursors=BTreeSet::new(); let mut cursor=None; let mut all=Vec::new(); let mut ids=BTreeSet::new();
+    loop {let page=source.albums(id,cursor).await?;
+        if page.albums.iter().any(|a|!ids.insert(a.id.clone())) {return Err(SourceError::Failed("duplicate album".into()));}
+        all.extend(page.albums); cursor=page.cursor;
+        match &cursor { None=>return Ok(all),Some(key) if cursors.insert(key.clone())=>(),_=>return Err(SourceError::Failed("repeated album cursor".into())) }
+    }
+}
+impl Actor {
+    pub(super) fn queue_track(&self,index:usize,id:&str)->Option<(&Track,Option<&str>)> {
+        let lib=self.music.catalog.libraries.get(self.kept.source_id.as_deref()?)?;
+        if let Some(t)=self.music.planned.get(index).filter(|t|t.id==id){
+            let t=lib.tracks.get(&t.album_id).and_then(|r| if let Read::Ready(rows)=r{rows.iter().find(|x|x.id==id)}else{None}).unwrap_or(t);
+            return Some((t,Some(&t.album_id)));
+        }
+        let mut found=lib.matching(id); let first=found.next()?;
+        let complete=matches!(&lib.albums,Read::Ready(rows) if rows.iter().all(|a|matches!(lib.tracks.get(&a.id),Some(Read::Ready(_)))));
+        Some((first,(complete && found.all(|t|t.album_id==first.album_id)).then_some(first.album_id.as_str())))
+    }
+    pub(super) fn music_crawl(&mut self) {
+        self.music.epoch+=1;
+        let (epoch,source,tx)=(self.music.epoch,self.deps.source.clone(),self.tx.clone());
+        tokio::spawn(async move {if let Ok(ids)=tokio::task::spawn_blocking(move||source.music_sources()).await {let _=tx.send(Msg::Music(epoch,Update::Sources(ids)));}});
+    }
+    fn history_read(&mut self,id:String){
+        let Some(lib)=self.music.catalog.libraries.get_mut(&id) else{return};
+        lib.history_revision+=1;
+        let (epoch,rev,source,tx)=(self.music.epoch,lib.history_revision,self.deps.source.clone(),self.tx.clone());
+        tokio::spawn(async move {let rows=source.history(&id).await;let _=tx.send(Msg::Music(epoch,Update::History(id,rev,rows)));});
+    }
+    pub(super) async fn music_answer(&mut self,epoch:u64,update:Update){
+        if let Update::Reported(id)=update { self.history_read(id);return; }
+        if epoch!=self.music.epoch{return;}
+        let libs=&mut self.music.catalog.libraries;
+        match update {
+            Update::Sources(ids)=>{
+                libs.retain(|id,_|ids.contains(id));
+                for id in ids {self.music.catalog.libraries.insert(id.clone(),Default::default());
+                    let (source,tx)=(self.deps.source.clone(),self.tx.clone()); let key=id.clone();
+                    tokio::spawn(async move{let rows=albums(source.as_ref(),&key).await;let _=tx.send(Msg::Music(epoch,Update::Albums(key,rows)));});
+                }
+            },
+            Update::Albums(id,rows)=>{let ok=rows.is_ok();if let Some(l)=libs.get_mut(&id){l.albums=rows.into();} if ok{self.history_read(id);} },
+            Update::Tracks(id,album,rows)=>{if let Some(l)=libs.get_mut(&id){l.tracks.insert(album,rows.into());}},
+            Update::History(id,rev,rows)=>{if let Some(l)=libs.get_mut(&id).filter(|l|l.history_revision==rev){l.history=rows.into();}},
+            Update::Reported(_)=>unreachable!(),
+        }
+        self.need_tracks(); self.play_pending().await;
+    }
+    fn need_tracks(&mut self) {
+        let c=&self.music.catalog;
+        let collections=c.album.clone().map(Collection::Album).into_iter().chain(c.artist.clone().map(Collection::Artist)).chain(self.music.pending.iter().filter_map(|r|match r{MusicRequest::Play{collection,..}=>Some(collection.clone()),_=>None}));
+        let mut needed:BTreeSet<(String,String)>=BTreeSet::new();
+        for key in collections {if let Ok((id,albums))=c.select(&key){needed.extend(albums.into_iter().map(|a|(id.to_owned(),a.id.clone())));}}
+        let mut asks=Vec::new();
+        for (id,lib) in &mut self.music.catalog.libraries {
+            let Read::Ready(albums)=&lib.albums else{continue};
+            let restore=self.kept.source_id.as_ref()==Some(id) && self.music.planned.len()!=1+self.kept.queue.up_next.len();
+            for a in albums {if !lib.tracks.contains_key(&a.id) && (restore || lib.needs_membership() || needed.contains(&(id.clone(),a.id.clone()))) {
+                asks.push((id.clone(),a.clone())); lib.tracks.insert(a.id.clone(),Read::Loading);
+            }}
+        }
+        if asks.is_empty(){return;}
+        let (epoch,source,tx)=(self.music.epoch,self.deps.source.clone(),self.tx.clone());
+        tokio::spawn(async move{for (id,a) in asks{let rows=source.tracks(&id,&a).await; if tx.send(Msg::Music(epoch,Update::Tracks(id,a.id,rows))).is_err(){return;}}});
+    }
+    pub(super) async fn music_request(&mut self,request:MusicRequest){
+        match request {
+            MusicRequest::Open(Collection::Album(id))=>self.music.catalog.album=Some(id),
+            MusicRequest::Open(Collection::Artist(id))=>self.music.catalog.artist=Some(id),
+            MusicRequest::More{item,next}=>{self.more(&item,next).await;return;},
+            play=>self.music.pending=Some(play),
+        } self.need_tracks();self.play_pending().await;
+    }
+    async fn play_pending(&mut self){
+        let Some(MusicRequest::Play{collection,from,shuffle})=&self.music.pending else{return};
+        let (id,_,tracks)=match self.music.catalog.collection(collection){Ok(rows)=>rows,Err(None)=>return,Err(Some(_))=>{self.music.pending=None;return;}};
+        let start=match from {Some(id)=>tracks.iter().position(|t|t.id==*id && !t.releases.is_empty()),None=>Some(0)};
+        let mut tracks:Vec<_>=start.into_iter().flat_map(|i|tracks[i..].iter()).filter(|t|!t.releases.is_empty()).map(|t|(*t).clone()).collect();
+        if *shuffle{tracks.shuffle(&mut rand::rng());} let source=id.to_owned(); self.music.pending=None;
+        let Some(first)=tracks.first().map(|t|t.id.clone()) else{return};
+        self.leave_current(); self.kept.source_id=Some(source);self.kept.release_id=None;
+        self.kept.queue=Queue{now:Some(first.clone()),up_next:tracks.iter().skip(1).map(|t|t.id.clone()).collect(),handed_next:None};self.music.planned=tracks.into();
+        self.start_item(first,None).await;
+    }
+    async fn more(&mut self,item:&str,next:bool){
+        let active=self.kept.source_id.as_deref();
+        let mut matches=self.music.catalog.libraries.iter().filter(|(id,_)|active.is_none_or(|a|a==*id)).flat_map(|(id,lib)|lib.matching(item).filter(|t|!t.releases.is_empty()).map(move|t|(id,t)));
+        let Some((source,t))=matches.next() else{return};if matches.any(|(s,_)|s!=source){return;}
+        let t=t.clone(); let q=&mut self.kept.queue;
+        if q.is_empty(){self.kept.source_id=Some(source.clone());self.kept.release_id=Some(t.releases[0].id.clone());self.kept.position_seconds=0.;self.duration=t.duration_seconds;q.now=Some(t.id.clone());self.kept.paused=true;self.music.planned=VecDeque::from([t]);}
+        else {
+            if !next && q.up_next.contains(&t.id){return;}
+            let planned=self.music.planned.len()==q.up_next.len()+1;
+            if next {for i in (0..q.up_next.len()).rev(){if q.up_next[i]==item {q.up_next.remove(i);if planned{self.music.planned.remove(i+1);}}} q.up_next.insert(0,t.id.clone());if planned{self.music.planned.insert(1,t);}}
+            else {q.up_next.push(t.id.clone());if planned{self.music.planned.push_back(t);}}
+        } self.persist(); if self.playing{self.hand_next().await;}
+    }
+}
+
+impl Actor {
+    pub(super) fn first_heard(&mut self,id:&str){
+        if self.music.audible.is_some(){return;}
+        let Some((_,album))=self.queue_track(0,id) else{return};
+        let event=heard_now(id,album); if let Some(source)=self.kept.source_id.clone(){self.music.audible=Some((source,event));}
+    }
+    pub(super) fn finish_heard(&mut self,completed:bool){
+        let Some((id,mut event))=self.music.audible.take() else{return};
+        let (source,name,tx)=(self.deps.source.clone(),self.deps.device_name.clone(),self.tx.clone());
+        tokio::spawn(async move{
+            event.device_id=tokio::task::spawn_blocking(move||name()).await.unwrap_or_default();if event.device_id.is_empty(){return;}
+            event.completed=completed;
+            let result=source.report_track(&id,event.clone()).await;
+            let ok=match result { Ok(())=>true, Err(SourceError::Unreachable)=>source.report_track(&id,event).await.is_ok(), Err(_)=>false };
+            if ok {let _=tx.send(Msg::Music(0,Update::Reported(id)));}
+        });
+    }
+    pub(super) fn leave_current(&mut self){self.finish_heard(false);self.report_current(false);}
+}

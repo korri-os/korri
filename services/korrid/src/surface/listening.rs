@@ -15,7 +15,8 @@ use tokio::sync::watch;
 
 use super::{korrid::Changes, Notify};
 use crate::listening::{
-    session::{Level, Problem, Request, Session},
+    session::{Level, Problem, Request, Session,MusicRequest},
+    library::Collection,
     snapshot::{self, Snapshot},
 };
 
@@ -67,6 +68,14 @@ pub fn owns(request: &SurfaceRequest) -> bool {
             | SurfaceRequest::NextListening
             | SurfaceRequest::JumpListening { .. }
             | SurfaceRequest::RemoveFromUpNext { .. }
+            | SurfaceRequest::OpenAlbum { .. }
+            | SurfaceRequest::OpenArtist { .. }
+            | SurfaceRequest::PlayNext { .. }
+            | SurfaceRequest::AddToQueue { .. }
+            | SurfaceRequest::PlayAlbum { .. }
+            | SurfaceRequest::ShuffleAlbum { .. }
+            | SurfaceRequest::PlayArtist { .. }
+            | SurfaceRequest::ShuffleArtist { .. }
             | SurfaceRequest::OpenPodcast { .. }
             | SurfaceRequest::SetLevel { .. }
     )
@@ -118,7 +127,16 @@ impl Listening {
             return;
         };
         let request = match request {
-            SurfaceRequest::PlayListening { item_id } => Request::Play { item_id },
+            SurfaceRequest::OpenAlbum { album_id }=>Request::Music(MusicRequest::Open(Collection::Album(album_id))),
+            SurfaceRequest::OpenArtist { artist }=>Request::Music(MusicRequest::Open(Collection::Artist(artist))),
+            SurfaceRequest::PlayNext { item_id }=>Request::Music(MusicRequest::More{item:item_id,next:true}),
+            SurfaceRequest::AddToQueue { item_id }=>Request::Music(MusicRequest::More{item:item_id,next:false}),
+            SurfaceRequest::PlayAlbum { album_id }=>Request::Music(MusicRequest::Play{collection:Collection::Album(album_id),from:None,shuffle:false}),
+            SurfaceRequest::ShuffleAlbum { album_id }=>Request::Music(MusicRequest::Play{collection:Collection::Album(album_id),from:None,shuffle:true}),
+            SurfaceRequest::PlayArtist { artist }=>Request::Music(MusicRequest::Play{collection:Collection::Artist(artist),from:None,shuffle:false}),
+            SurfaceRequest::ShuffleArtist { artist }=>Request::Music(MusicRequest::Play{collection:Collection::Artist(artist),from:None,shuffle:true}),
+            SurfaceRequest::PlayListening {item_id,album_id:Some(album)}=>Request::Music(MusicRequest::Play{collection:Collection::Album(album),from:Some(item_id),shuffle:false}),
+            SurfaceRequest::PlayListening { item_id,album_id:None } => Request::Play { item_id },
             SurfaceRequest::PauseListening => Request::Pause,
             SurfaceRequest::ResumeListening => Request::Resume,
             SurfaceRequest::SeekListening { seconds } => Request::Seek { seconds },
@@ -150,6 +168,11 @@ pub fn model_of(snapshot: &Snapshot) -> SurfaceListening {
         step: LEVEL_STEP,
     };
     SurfaceListening {
+        albums: snapshot.music.albums.clone(),
+        recently_played: snapshot.music.recently_played.clone(),
+        artists: snapshot.music.artists.clone(),
+        open_album: snapshot.music.open_album.clone(),
+        open_artist: snapshot.music.open_artist.clone(),
         now: snapshot.now.as_ref().map(|now| SurfaceListeningNow {
             item: item(&now.item),
             playing: now.playing,
@@ -194,6 +217,7 @@ pub fn model_of(snapshot: &Snapshot) -> SurfaceListening {
 fn item(item: &snapshot::Item) -> SurfaceListeningItem {
     SurfaceListeningItem {
         item_id: item.episode_id.clone(),
+        album_id:item.album_id.clone(),
         title: item.title.clone(),
         by: item.by.clone(),
         cover: None,
@@ -213,11 +237,15 @@ fn podcast(facts: &snapshot::PodcastFacts) -> SurfaceListeningPodcast {
 
 fn problem(problem: Problem) -> SurfaceListeningProblem {
     match problem {
+        Problem::CredentialMissing=>SurfaceListeningProblem::CredentialMissing,
+        Problem::CredentialUnauthorized=>SurfaceListeningProblem::CredentialUnauthorized,
         Problem::SourceUnreachable => SurfaceListeningProblem::SourceUnreachable,
         Problem::StreamFailed => SurfaceListeningProblem::StreamFailed,
         Problem::PlayerFailed => SurfaceListeningProblem::PlayerFailed,
     }
 }
+
+impl From<Problem> for SurfaceListeningProblem {fn from(p:Problem)->Self{problem(p)}}
 
 #[cfg(test)]
 #[path = "listening_tests.rs"]

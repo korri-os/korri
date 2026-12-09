@@ -23,6 +23,7 @@ use tokio::{
 use super::*;
 use crate::listening::{
     mixer::RecordingMixer,
+    music::{Album,Albums,Track,HistoryRow,TrackEvent},
     player::PairedPlayer,
     report::ManualClock,
     source::{Podcast, Stream},
@@ -35,6 +36,8 @@ const SOURCE: &str = "@dev:ossicle";
 /// every report; `unreachable` makes every stream fail.
 #[derive(Clone, Default)]
 struct ConfiguredSource {
+    albums:Vec<(Album,Vec<Track>)>,
+    events:Arc<Mutex<Vec<TrackEvent>>>,
     podcasts: Vec<Podcast>,
     episodes: BTreeMap<String, Vec<Episode>>,
     reports: Arc<Mutex<Vec<Report>>>,
@@ -49,6 +52,11 @@ impl Source for ConfiguredSource {
     fn sources(&self) -> Vec<String> {
         vec![SOURCE.into()]
     }
+    fn music_sources(&self)->Vec<String>{if self.albums.is_empty(){vec![]}else{vec!["@dev:pyxis".into()]}}
+    fn albums(&self, _: &str,cursor:Option<String>)->BoxFuture<'static,Result<Albums,SourceError>>{let i:usize=cursor.map_or(0,|s|s.parse().unwrap()); let albums=vec![self.albums[i].0.clone()];let cursor=(i+1<self.albums.len()).then(||(i+1).to_string());Box::pin(async move{Ok(Albums{albums,cursor})})}
+    fn tracks(&self,_:&str,album:&Album)->BoxFuture<'static,Result<Vec<Track>,SourceError>>{let rows=self.albums.iter().find(|(a,_)|a==album).unwrap().1.clone();Box::pin(async move{Ok(rows)})}
+    fn history(&self,_:&str)->BoxFuture<'static,Result<Vec<HistoryRow>,SourceError>>{let rows=self.events.lock().unwrap().iter().rev().map(|e|HistoryRow{track_id:e.track_id.clone(),album_id:e.album_id.clone()}).collect();Box::pin(async move{Ok(rows)})}
+    fn report_track(&self,_:&str,event:TrackEvent)->BoxFuture<'static,Result<(),SourceError>>{self.events.lock().unwrap().push(event);Box::pin(async{Ok(())})}
     fn podcasts(&self, _: &str) -> BoxFuture<'static, Result<Vec<Podcast>, SourceError>> {
         self.reads.fetch_add(1, Ordering::SeqCst);
         let podcasts = if self.down.load(Ordering::SeqCst) {

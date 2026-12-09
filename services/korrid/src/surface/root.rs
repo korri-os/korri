@@ -2069,7 +2069,15 @@ impl Root {
             | SurfaceRequest::JumpListening { .. }
             | SurfaceRequest::RemoveFromUpNext { .. }
             | SurfaceRequest::OpenPodcast { .. }
-            | SurfaceRequest::SetLevel { .. } => {}
+            | SurfaceRequest::SetLevel { .. }
+            | SurfaceRequest::OpenAlbum { .. }
+            | SurfaceRequest::OpenArtist { .. }
+            | SurfaceRequest::PlayNext { .. }
+            | SurfaceRequest::AddToQueue { .. }
+            | SurfaceRequest::PlayAlbum { .. }
+            | SurfaceRequest::ShuffleAlbum { .. }
+            | SurfaceRequest::PlayArtist { .. }
+            | SurfaceRequest::ShuffleArtist { .. } => {}
         }
     }
 }

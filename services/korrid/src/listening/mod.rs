@@ -5,8 +5,10 @@
 
 pub mod device;
 pub mod level;
+pub mod library;
 pub mod mixer;
 pub mod music;
+mod music_report;
 pub mod pipewire;
 pub mod player;
 pub mod plugin_source;
