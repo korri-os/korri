@@ -62,9 +62,7 @@ impl PluginSource {
         let source = registry
             .plugin_source(owner)
             .map_err(|error| SourceError::Failed(error.to_string()))?;
-        let dev = owner
-            .split_once(':')
-            .is_some_and(|(namespace, _)| namespace == crate::dev_plugins::NAMESPACE);
+        let dev = crate::plugin::dev::is_dev(owner);
         let context = ProviderContext {
             provider_id: source_id.to_owned(),
             source: Arc::new(source),

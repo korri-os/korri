@@ -41,7 +41,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const NAMESPACE: &str = "@dev";
+pub use crate::plugin::dev::NAMESPACE;
 pub const DIRECTORY: &str = "/run/korrid-dev/plugins";
 /// The product root. Not under `/var/lib/korri-plugin-host`: that host's
 /// recovery refuses entries it does not own in its state root.
@@ -119,25 +119,8 @@ impl ProgramDeclaration {
     }
 }
 
-fn is_segment(value: &str) -> bool {
-    value.len() <= 64
-        && value
-            .bytes()
-            .next()
-            .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
-}
-
-/// A key of a plugin's own `files`: a `plugin.nix` file key, or a plugin
-/// folder's `<program>/<path key>` (ADR 0107).
-pub fn is_file_key(value: &str) -> bool {
-    match value.split_once('/') {
-        Some((program, key)) => is_segment(program) && is_segment(key),
-        None => is_segment(value),
-    }
-}
+pub use crate::plugin::dev::is_file_key;
+use crate::plugin::dev::is_segment;
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -562,7 +545,7 @@ mod tests {
     use super::*;
     use std::os::unix::fs::{symlink, PermissionsExt};
 
-    fn tree() -> (tempfile::TempDir, u32) {
+    pub(super) fn tree() -> (tempfile::TempDir, u32) {
         let root = tempfile::Builder::new()
             .prefix("dev-plugins-")
             .tempdir_in(std::env::current_dir().unwrap())
@@ -571,7 +554,7 @@ mod tests {
         (root, unsafe { libc::geteuid() })
     }
 
-    fn write_plugin(root: &Path, name: &str, source: &str, programs: &str) {
+    pub(super) fn write_plugin(root: &Path, name: &str, source: &str, programs: &str) {
         let source_dir = root.join(name).join(SOURCE_FOLDER);
         fs::create_dir_all(source_dir.join("lib")).unwrap();
         for dir in [root.join(name), source_dir.clone(), source_dir.join("lib")] {
@@ -1002,41 +985,8 @@ mod tests {
         }
         assert!(packages_in(root.path(), owner).is_empty());
     }
-
-    #[test]
-    fn a_dev_folder_reaches_the_hosts_it_names_and_a_product_folder_is_refused_them() {
-        let source = "export const name = 'ossicle'\n\
-            export const hosts = ['ossicle.example.net']\n\
-            export const programs = { player: { nix: { flake: 'path:/x#player' }, paths: { run: 'bin/player' } } }\n\
-            export const players = { gst: { program: 'player/run' } }";
-        let programs = r#"{"player":{"nix":"/nix/store/abc-player"}}"#;
-        let (root, owner) = tree();
-        write_plugin(root.path(), "ossicle", source, programs);
-        let packages = packages_in(root.path(), owner);
-        assert_eq!(packages[0].hosts, ["ossicle.example.net"]);
-        let registry = crate::plugin::PluginRegistry::from_installed(packages).unwrap();
-        assert_eq!(
-            registry.plugin_hosts("@dev:ossicle"),
-            ["ossicle.example.net"]
-        );
-        let player = registry.listening_player().unwrap();
-        assert_eq!(
-            registry
-                .installed_file(&player.id, &player.program)
-                .unwrap(),
-            PathBuf::from("/nix/store/abc-player/bin/player")
-        );
-        let (product, owner) = tree();
-        write_plugin(product.path(), "ossicle", source, programs);
-        fs::write(product.path().join("ossicle/namespace"), "@simonwjackson\n").unwrap();
-        let (packages, _) = scan(product.path(), owner, Namespace::Recorded);
-        let error = crate::plugin::PluginRegistry::from_installed(packages)
-            .err()
-            .unwrap()
-            .to_string();
-        assert!(
-            error.contains("only a @dev plugin may declare hosts"),
-            "{error}"
-        );
-    }
 }
+
+#[cfg(test)]
+#[path = "dev_plugins_listening_tests.rs"]
+mod listening_tests;

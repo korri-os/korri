@@ -1295,6 +1295,8 @@ struct DeclaredGameContribution {
     releases: IndexMap<String, DeclaredRelease>,
 }
 
+#[path = "plugin_dev.rs"]
+pub mod dev;
 #[path = "plugin_listening.rs"]
 mod listening;
 pub use listening::{ListeningSourceRecord, PlayerRecord};
@@ -1486,7 +1488,7 @@ fn normalize_plugin(
         if modifier
             .display_change
             .as_ref()
-            .is_some_and(|key| !crate::dev_plugins::is_file_key(key))
+            .is_some_and(|key| !dev::is_file_key(key))
         {
             return Err(invalid_contribution(
                 "modifier",
@@ -1511,7 +1513,7 @@ fn normalize_plugin(
         if artifact
             .unpack
             .as_ref()
-            .is_some_and(|key| !crate::dev_plugins::is_file_key(key))
+            .is_some_and(|key| !dev::is_file_key(key))
         {
             return Err(invalid("unpack must be a bare file key"));
         }
@@ -1910,7 +1912,6 @@ fn normalize_plugin(
     });
     let listening = listening::normalize(
         &id,
-        &declaration.namespace,
         declaration.listening,
         &declaration.hosts,
         declaration.players,

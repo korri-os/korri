@@ -13,8 +13,6 @@ use super::{
     plugin_record_id, PluginError, PluginRegistry,
 };
 
-/// The namespace whose plugins may name their own hosts.
-const DEV_NAMESPACE: &str = crate::dev_plugins::NAMESPACE;
 /// `plugin-host/src/package.rs` MAX_HOSTS. korrid does not link the plugin
 /// host, so the bound is repeated here, as `dev_plugins` repeats its others.
 const MAX_HOSTS: usize = 128;
@@ -60,12 +58,11 @@ pub(super) struct PluginListening {
 
 pub(super) fn normalize(
     plugin_id: &str,
-    namespace: &str,
     listening: BTreeMap<String, ListeningContribution>,
     hosts: &[String],
     players: BTreeMap<String, PlayerContribution>,
 ) -> Result<PluginListening, PluginError> {
-    if !hosts.is_empty() && namespace != DEV_NAMESPACE {
+    if !hosts.is_empty() && !super::dev::is_dev(plugin_id) {
         return Err(invalid_contribution(
             "hosts",
             plugin_id,
@@ -105,7 +102,7 @@ pub(super) fn normalize(
         if key.len() > 64 || !is_provider_segment(&key) {
             return Err(invalid_contribution("player", &key, "invalid player key"));
         }
-        if !player.program.contains('/') || !crate::dev_plugins::is_file_key(&player.program) {
+        if !player.program.contains('/') || !super::dev::is_file_key(&player.program) {
             return Err(invalid_contribution(
                 "player",
                 &key,
