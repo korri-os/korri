@@ -1,6 +1,9 @@
-# Harvested unchanged from legacy:product/systems/nixos/modules/korri-input.nix
+# Harvested from legacy:product/systems/nixos/modules/korri-input.nix
 # (korriBacklightStep, 8ebddeb90). Steps every backlight under
-# /sys/class/backlight by a percentage of its max_brightness, never below 1.
+# /sys/class/backlight to one shared level, a percentage of each panel's
+# max_brightness, never below 1. The shared level starts from the brightest
+# panel, so panels with different scales (the Thor: 255 and 4096) and
+# different past levels come to the same percentage on the first press.
 { pkgs }:
 pkgs.writeShellApplication {
   name = "korri-backlight-step";
@@ -30,6 +33,11 @@ pkgs.writeShellApplication {
     backlight_root="''${KORRI_BACKLIGHT_ROOT:-/sys/class/backlight}"
     adjusted=0
     found=0
+    devices=()
+    levels=()
+    maxima=()
+    # The shared level, in permille of max_brightness: the brightest panel's.
+    level=-1
 
     for device in "$backlight_root"/*; do
       [ -d "$device" ] || continue
@@ -57,17 +65,36 @@ pkgs.writeShellApplication {
         continue
       fi
 
-      delta=$(((max * amount + 99) / 100))
-      if [ "$delta" -lt 1 ]; then
-        delta=1
+      devices+=("$device")
+      levels+=("$current")
+      maxima+=("$max")
+      permille=$(((current * 1000 + max / 2) / max))
+      if [ "$permille" -gt "$level" ]; then
+        level="$permille"
       fi
+    done
 
+    if [ "$level" -ge 0 ]; then
       if [ "$sign" = "+" ]; then
-        next=$((current + delta))
+        level=$((level + amount * 10))
       else
-        next=$((current - delta))
+        level=$((level - amount * 10))
       fi
+      if [ "$level" -lt 0 ]; then
+        level=0
+      fi
+      if [ "$level" -gt 1000 ]; then
+        level=1000
+      fi
+    fi
 
+    for index in "''${!devices[@]}"; do
+      device="''${devices[$index]}"
+      current="''${levels[$index]}"
+      max="''${maxima[$index]}"
+      device_name="$(basename "$device")"
+
+      next=$(((max * level + 500) / 1000))
       if [ "$next" -lt 1 ]; then
         next=1
       fi
@@ -75,7 +102,7 @@ pkgs.writeShellApplication {
         next="$max"
       fi
 
-      if printf '%s\n' "$next" >"$brightness_file"; then
+      if printf '%s\n' "$next" >"$device/brightness"; then
         adjusted=$((adjusted + 1))
         echo "korri-backlight-step: $device_name $current -> $next / $max" >&2
       else

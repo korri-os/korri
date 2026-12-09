@@ -273,6 +273,7 @@
               configurations = self.nixosConfigurations;
             };
             korri-display-idle = import ./nix/product/display-idle-check.nix { inherit pkgs; };
+            korri-backlight-step = import ./nix/product/backlight-step-check.nix { inherit pkgs; };
             korri-product-image-plugins = import ./nix/product/image-plugins-check.nix {
               inherit pkgs;
               devices = {
