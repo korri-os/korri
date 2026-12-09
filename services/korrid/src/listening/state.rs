@@ -102,7 +102,7 @@ mod tests {
             queue: Queue {
                 now: Some("e2".into()),
                 up_next: vec!["e3".into()],
-                handed_next: None,
+                handed_next: Some("e3".into()),
             },
             release_id: Some("e2-audio".into()),
             position_seconds: 612.0,
@@ -115,7 +115,12 @@ mod tests {
         kept.write(dir.path()).unwrap();
         let back = Kept::read(dir.path());
         assert!(back.paused);
-        assert_eq!(back.queue, kept.queue);
+        // What was handed to a player is not kept (ADR 0113 D).
+        let record = fs::read_to_string(dir.path().join(FILE)).unwrap();
+        assert!(!record.contains("handed"), "{record}");
+        assert_eq!(back.queue.handed_next, None);
+        assert_eq!(back.queue.now, kept.queue.now);
+        assert_eq!(back.queue.up_next, kept.queue.up_next);
         assert_eq!(back.position_seconds, 612.0);
         assert_eq!(back.levels, kept.levels);
     }

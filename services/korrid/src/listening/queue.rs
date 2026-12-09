@@ -22,7 +22,8 @@ pub struct Queue {
     pub up_next: Vec<String>,
     /// The item handed to the player as its next, which cannot be taken back
     /// (ADR 0112). Removing it from `up_next` makes korrid skip it on switch.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Not kept (ADR 0113 D): a player started anew holds nothing handed.
+    #[serde(skip)]
     pub handed_next: Option<String>,
 }
 
