@@ -41,8 +41,6 @@ CACHE_POLICY_INPUTS = {
     "nix/cache/github-cache-test-api.py",
     "nix/cache/github-cache.test.py",
     "nix/cache/pages-cache.test.py",
-    "nix/cache/plugin-read-failure.py",
-    "nix/cache/plugin-read-failure.test.py",
 }
 # Exact producer files read by clients/cli/tests/parity.py.
 PARITY_INPUTS = {

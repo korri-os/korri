@@ -194,8 +194,7 @@ class WorkflowContractTest(unittest.TestCase):
         self.assertIn("pkgs.jq", task)
         self.assertIn('fetch-image-plugins.sh" --inputd', task)
         self.assertNotIn("korri-published-plugins-check", task)
-        for helper in (".github/workflows/fetch-image-plugins.sh", "nix/cache/plugin-read-failure.py"):
-            self.assertEqual(ci.affected([helper]), {"policy", "cache"})
+        self.assertEqual(ci.affected([".github/workflows/fetch-image-plugins.sh"]), {"policy", "cache"})
 
     def test_explicit_full_schedule_and_ci_full_label_control_the_same_profile(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/korri-checks.yml").read_text())
@@ -213,7 +212,6 @@ class WorkflowContractTest(unittest.TestCase):
         tasks = (ROOT / "nix/tasks.nix").read_text()
         cache = tasks.split("    korri-nix-cache-check = {", 1)[1].split("\n    };", 1)[0]
         self.assertIn('python3 "$KORRI_ROOT/nix/cache/prepare.test.py"', cache)
-        self.assertIn('python3 "$KORRI_ROOT/nix/cache/plugin-read-failure.test.py"', cache)
         fixture = (ROOT / "nix/cache/prepare.test.py").read_text()
         self.assertIn("def test_plugin_reads_use_real_signed_receiving_stores", fixture)
         self.assertIn(".github/workflows/test_fetch_image_plugins.py", fixture)
