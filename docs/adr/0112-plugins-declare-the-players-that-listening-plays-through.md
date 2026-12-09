@@ -65,8 +65,10 @@ The player's rules (owner, 2026-12-08, the same round):
   not the runtime user's): a third process found one program's stream and
   set its volume while a second program, connected like a game through the
   pulse socket, kept its own. Verified:
-  - A native PipeWire client's node carries `pipewire.sec.pid`, set by the
-    kernel; its cgroup names the unit. A pulse client's node shows the
+  - A native PipeWire client's node carries `client.id`; that client object
+    carries `pipewire.sec.pid`, set by the kernel, and its cgroup names the
+    unit (corrected by the player spike, 2026-12-08: the node itself does
+    not carry the PID). A pulse client's node shows the
     daemon's PID instead, and a property set through the environment can be
     claimed by any program of the user. So a player connects to PipeWire
     natively, and korrid finds its stream through the player unit's cgroup.
@@ -76,6 +78,15 @@ The player's rules (owner, 2026-12-08, the same round):
     the player's node appears, before playback starts.
   - Node ids are reused after a restart; korrid never treats one as
     identity.
+- Player spike on aka, 2026-12-08 (code outside the repository,
+  `~/code/sandbox/korri-mockups/player-spike/`): GStreamer `playbin3`
+  feeding the player's own PipeWire stream played FLAC and AAC with no gap
+  at the seam, and the controller set the level before the first sound.
+  `pipewiresink` blocked volume changes while paused. The messages it
+  needed (load current, load next, play, pause, seek; loaded, started,
+  position, switched, ended, error, buffering, each carrying the item) are
+  the evidence the treaty starts from. Open from it: MP3 gapless, Opus over
+  HTTP for short files, and a bad next item stopping the current one.
 
 ## Costs
 
