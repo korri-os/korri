@@ -199,6 +199,7 @@ fn android_session_status(session: android_local::LocalSession) -> SessionStatus
                 android_local::Phase::Playing => "running".into(),
                 android_local::Phase::Left => "frozen".into(),
             }),
+            reattaching: None,
         }),
         overlay: None,
     }
@@ -825,7 +826,7 @@ pub struct PendingLaunch {
 }
 
 #[typeshare]
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ActiveSession {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -851,6 +852,11 @@ pub struct ActiveSession {
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phase: Option<String>,
+    /// korri#670: korrid restarted under this live launch, reattached to it,
+    /// and has not yet put it back in front of the shell that restarted with
+    /// it. Absent once it has, and for every launch this korrid started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reattaching: Option<bool>,
 }
 
 #[typeshare]
@@ -2599,6 +2605,7 @@ fn session_status_outcome(
                     game_id: active.game_id,
                     title: active.title,
                     phase: active.phase,
+                    reattaching: None,
                 }),
                 pending_launches: None,
                 observation_failure: None,
@@ -2661,98 +2668,31 @@ fn host_session_status_outcome(
     result: Result<host::control::HostSessionStatus, RpcFailure>,
 ) -> SessionStatusOutcome {
     use host::control::HostSessionStatus;
+    // A live exact launch: its phase, and only what the host status knows.
+    let live = |launch_id, game_id, phase: &str| {
+        SessionStatusOutcome::Ok(SessionStatus {
+            netplay: None,
+            stream_play_launch_id: None,
+            stream_play_ended: None,
+            active: Some(ActiveSession {
+                launch_id,
+                game_id,
+                phase: Some(phase.into()),
+                ..ActiveSession::default()
+            }),
+            pending_launches: None,
+            observation_failure: None,
+            overlay: None,
+        })
+    };
     match result {
-        Ok(HostSessionStatus::Running { launch_id, game_id }) => {
-            SessionStatusOutcome::Ok(SessionStatus {
-                netplay: None,
-                stream_play_launch_id: None,
-                stream_play_ended: None,
-                active: Some(ActiveSession {
-                    netplay: None,
-                    person_public_key: None,
-                    stream_players: Vec::new(),
-                    launch_id,
-                    host: None,
-                    game_id,
-                    title: None,
-                    phase: Some("running".into()),
-                    steps: None,
-                    initial_handoff: None,
-                    focus_ownership: None,
-                }),
-                pending_launches: None,
-                observation_failure: None,
-                overlay: None,
-            })
-        }
-        Ok(HostSessionStatus::Frozen { launch_id, game_id }) => {
-            SessionStatusOutcome::Ok(SessionStatus {
-                netplay: None,
-                stream_play_launch_id: None,
-                stream_play_ended: None,
-                active: Some(ActiveSession {
-                    netplay: None,
-                    person_public_key: None,
-                    stream_players: Vec::new(),
-                    launch_id,
-                    host: None,
-                    game_id,
-                    title: None,
-                    phase: Some("frozen".into()),
-                    steps: None,
-                    initial_handoff: None,
-                    focus_ownership: None,
-                }),
-                pending_launches: None,
-                observation_failure: None,
-                overlay: None,
-            })
-        }
+        Ok(HostSessionStatus::Running { launch_id, game_id }) => live(launch_id, game_id, "running"),
+        Ok(HostSessionStatus::Frozen { launch_id, game_id }) => live(launch_id, game_id, "frozen"),
         Ok(HostSessionStatus::FocusFailed { launch_id, game_id }) => {
-            SessionStatusOutcome::Ok(SessionStatus {
-                netplay: None,
-                stream_play_launch_id: None,
-                stream_play_ended: None,
-                active: Some(ActiveSession {
-                    netplay: None,
-                    person_public_key: None,
-                    stream_players: Vec::new(),
-                    launch_id,
-                    host: None,
-                    game_id,
-                    title: None,
-                    phase: Some("focus-failed".into()),
-                    steps: None,
-                    initial_handoff: None,
-                    focus_ownership: None,
-                }),
-                pending_launches: None,
-                observation_failure: None,
-                overlay: None,
-            })
+            live(launch_id, game_id, "focus-failed")
         }
         Ok(HostSessionStatus::Stopping { launch_id, game_id }) => {
-            SessionStatusOutcome::Ok(SessionStatus {
-                netplay: None,
-                stream_play_launch_id: None,
-                stream_play_ended: None,
-                active: Some(ActiveSession {
-                    netplay: None,
-                    person_public_key: None,
-                    stream_players: Vec::new(),
-                    launch_id,
-                    host: None,
-                    game_id,
-                    title: None,
-                    phase: Some("stopping".into()),
-                    steps: None,
-                    initial_handoff: None,
-                    focus_ownership: None,
-                }),
-                pending_launches: None,
-                observation_failure: None,
-                overlay: None,
-            })
+            live(launch_id, game_id, "stopping")
         }
         Ok(HostSessionStatus::Failed {
             launch_id,
@@ -8258,6 +8198,7 @@ mod tests {
                     steps: None,
                     initial_handoff: None,
                     focus_ownership: None,
+                    reattaching: None,
                 }),
                 pending_launches: None,
                 observation_failure: None,
@@ -8289,6 +8230,7 @@ mod tests {
             game_id: Some(launch_id.into()),
             title: None,
             phase: Some("frozen".into()),
+            reattaching: None,
         };
 
         let replaced_intent = overlay_intent::OverlayIntent::default();
@@ -8431,6 +8373,7 @@ mod tests {
                     steps: None,
                     initial_handoff: None,
                     focus_ownership: None,
+                    reattaching: None,
                 }),
                 pending_launches: None,
                 observation_failure: None,
@@ -8461,6 +8404,7 @@ mod tests {
                     steps: None,
                     initial_handoff: None,
                     focus_ownership: None,
+                    reattaching: None,
                 }),
                 pending_launches: None,
                 observation_failure: None,
@@ -8540,6 +8484,7 @@ mod tests {
                 game_id: Some("one".into()),
                 title: None,
                 phase: Some(phase.into()),
+                reattaching: None,
             };
             let outcome = correlate_overlay_status(
                 &intent,
@@ -8610,6 +8555,7 @@ mod tests {
                 game_id: None,
                 title: None,
                 phase: None,
+                reattaching: None,
             })
             .unwrap(),
             serde_json::json!({ "launchId": "l1" })

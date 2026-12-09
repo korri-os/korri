@@ -105,17 +105,9 @@ fn active(failure: Option<RpcFailure>) -> RpcResponse {
         stream_play_launch_id: None,
         stream_play_ended: None,
         active: Some(ActiveSession {
-            person_public_key: None,
-            stream_players: vec![],
             launch_id: "observed-launch".into(),
-            host: None,
             game_id: Some("game".into()),
-            title: None,
-            phase: None,
-            steps: None,
-            initial_handoff: None,
-            focus_ownership: None,
-            netplay: None,
+            ..ActiveSession::default()
         }),
         overlay: None,
         pending_launches: None,

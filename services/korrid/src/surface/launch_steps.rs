@@ -60,6 +60,7 @@ pub fn between_stages(
         actions,
         decline_action_id,
         game_id: Some(game_id.into()),
+        reconnecting: None,
     }
 }
 

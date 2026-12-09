@@ -191,6 +191,7 @@ fn model_for(launch_id: &str, title: Option<String>) -> SurfaceModel {
             actions: None,
             decline_action_id: None,
             game_id: None,
+            reconnecting: None,
         },
         save_history: None,
         runner_choice: None,

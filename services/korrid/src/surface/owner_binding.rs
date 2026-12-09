@@ -89,6 +89,7 @@ pub fn owner_binding_status(
             actions: None,
             decline_action_id: None,
             game_id: None,
+            reconnecting: None,
         });
     }
     let problem = matches!(

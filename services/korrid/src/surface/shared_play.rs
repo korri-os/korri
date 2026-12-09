@@ -200,6 +200,7 @@ pub fn netplay_status_from(
                 .map(|action| action.id.clone()),
             actions,
             game_id: game_id.clone(),
+            reconnecting: None,
         }
     };
     Some(match &observation.phase {
@@ -566,6 +567,7 @@ pub fn shared_play_status(model: &SharedPlay) -> Option<SurfaceStatus> {
             .map(|action| action.id.clone()),
         actions,
         game_id: None,
+        reconnecting: None,
     };
     match model {
         SharedPlay::Unread { .. } | SharedPlay::Idle => None,

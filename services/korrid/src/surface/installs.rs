@@ -565,6 +565,7 @@ impl Installs {
             actions: cancel.then(|| vec![SurfaceAction::new(CANCEL_PLUGIN, "Cancel", true)]),
             decline_action_id: cancel.then(|| CANCEL_PLUGIN.into()),
             game_id: Some(flow.release.game_id.clone()),
+            reconnecting: None,
         };
         Some(match &flow.phase {
             PluginPhase::Finding => busy(format!("Finding {}", flow.title), true),

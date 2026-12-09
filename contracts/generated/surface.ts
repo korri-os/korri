@@ -310,7 +310,10 @@ export type SurfaceStarterPack = { _tag: "Offered"; actions: SurfaceAction[] } |
  * `actions` are supplied by the host for this work, such as real
  * cancellation; the surface never infers cancellation from a label.
  * `gameId` names the game this work belongs to, when it belongs to
- * exactly one.
+ * exactly one. `reconnecting` is present while Korri reattaches to a game
+ * that kept running while Korri restarted, before it puts that game back
+ * in front. It usually ends within a moment, so a surface may wait
+ * briefly before it shows this `Busy`.
  * - `Confirm`: Korri needs the user's say-so before it does something, such
  * as a large download. The surface renders exactly the host's actions and
  * reports the chosen one through `RunAction`. `declineActionId` is the id
@@ -339,7 +342,7 @@ export type SurfaceStarterPack = { _tag: "Offered"; actions: SurfaceAction[] } |
  * carries Korri's English. `gameId` and `gameTitle` name the game the
  * failure belongs to, when it belongs to exactly one.
  */
-export type SurfaceStatus = { _tag: "Browsing" } | { _tag: "Busy"; kicker: string; detail?: string; failure?: SurfaceFailure; progress?: SurfaceProgress; steps?: SurfaceSteps; actions?: SurfaceAction[]; declineActionId?: string; gameId?: string } | { _tag: "Confirm"; kicker: string; detail?: string; actions: SurfaceAction[]; declineActionId?: string; gameId?: string } | { _tag: "ChooseSave"; gameId: string; kicker: string; detail?: string; actions: SurfaceAction[]; declineActionId?: string; sides: SurfaceSaveSide[] } | { _tag: "SaveCheck"; gameId: string; inUse: SurfaceSaveInUse[]; warnings: SurfaceSaveWarning[]; actions: SurfaceAction[]; declineActionId?: string } | { _tag: "Running"; kicker: string; gameId?: string } | { _tag: "Paused"; kicker: string; detail?: string; actions: SurfaceAction[]; declineActionId?: string; gameId?: string } | { _tag: "Ended"; end: SurfaceSessionEnd; gameId?: string; gameTitle?: string } | { _tag: "Problem"; attempt: SurfaceAttempt; failure: SurfaceFailure; canRetry: boolean; gameId?: string; gameTitle?: string };
+export type SurfaceStatus = { _tag: "Browsing" } | { _tag: "Busy"; kicker: string; detail?: string; failure?: SurfaceFailure; progress?: SurfaceProgress; steps?: SurfaceSteps; actions?: SurfaceAction[]; declineActionId?: string; gameId?: string; reconnecting?: true } | { _tag: "Confirm"; kicker: string; detail?: string; actions: SurfaceAction[]; declineActionId?: string; gameId?: string } | { _tag: "ChooseSave"; gameId: string; kicker: string; detail?: string; actions: SurfaceAction[]; declineActionId?: string; sides: SurfaceSaveSide[] } | { _tag: "SaveCheck"; gameId: string; inUse: SurfaceSaveInUse[]; warnings: SurfaceSaveWarning[]; actions: SurfaceAction[]; declineActionId?: string } | { _tag: "Running"; kicker: string; gameId?: string } | { _tag: "Paused"; kicker: string; detail?: string; actions: SurfaceAction[]; declineActionId?: string; gameId?: string } | { _tag: "Ended"; end: SurfaceSessionEnd; gameId?: string; gameTitle?: string } | { _tag: "Problem"; attempt: SurfaceAttempt; failure: SurfaceFailure; canRetry: boolean; gameId?: string; gameTitle?: string };
 
 export type SurfaceStoreDetails = { _tag: "Closed" } | { _tag: "Loading"; entry: SurfaceStoreEntry } | { _tag: "Problem"; entry: SurfaceStoreEntry; message: string; actions: SurfaceAction[] } | { _tag: "Ready"; entry: SurfaceStoreEntry; description?: string; get: SurfaceStoreGet };
 

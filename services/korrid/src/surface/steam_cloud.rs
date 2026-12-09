@@ -251,6 +251,7 @@ mod tests {
             actions: Some(vec![SurfaceAction::new(CANCEL_LAUNCH, "Cancel", enabled)]),
             decline_action_id: Some(CANCEL_LAUNCH.into()),
             game_id: Some("game:sonic".into()),
+            reconnecting: None,
         };
         let korrid = Korrid::new(Arc::new(|_| {
             Box::pin(async { Err(super::super::korrid::Refusal::Unreachable("test".into())) })

@@ -21,6 +21,7 @@ impl HostSessionControl {
         }
         let Some(compositor) = self.compositor.as_ref() else {
             pending.take();
+            self.session_changes.send_replace(());
             return;
         };
         if !self
@@ -28,6 +29,7 @@ impl HostSessionControl {
             .is_ok_and(|displays| displays.len() > 1)
         {
             pending.take();
+            self.session_changes.send_replace(());
             return;
         }
         let Ok(shell_pids) = self.shell_pids() else {
@@ -47,11 +49,26 @@ impl HostSessionControl {
             .and_then(|pids| self.ensure_display_placement(launch_id, true, &pids, &shell_pids));
         if matches!(result, Ok(Some(_))) {
             pending.take();
+            // The surface's "Reconnecting" phase ends with it.
+            self.session_changes.send_replace(());
         }
         eprintln!(
             "korrid: RecoverSession presented launch {launch_id} again in {} ms: {result:?}",
             started.elapsed().as_millis()
         );
+    }
+
+    /// The status's `reattaching` fact: `launch_id` is the launch this
+    /// korrid reattached to and has not yet put back in front. Read under
+    /// the status lock, so it matches the status it describes.
+    pub(crate) fn describe_reattaching(&self, active: &mut crate::ActiveSession) {
+        active.reattaching = (self
+            .reattached_unplaced
+            .lock()
+            .expect("reattached mutex poisoned")
+            .as_deref()
+            == Some(active.launch_id.as_str()))
+        .then_some(true);
     }
 
     /// The reattached launch still waits for the restarted shell's window.

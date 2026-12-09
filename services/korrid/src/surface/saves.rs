@@ -324,6 +324,7 @@ impl Inner {
                 (!actions.is_empty()).then_some(actions)
             },
             game_id: game_id.clone(),
+            reconnecting: None,
         };
         let busy = |kicker: &str, actions: Vec<SurfaceAction>, back: bool| {
             busy_with(kicker.into(), None, actions, back)

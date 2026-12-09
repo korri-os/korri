@@ -528,6 +528,7 @@ fn busy(kicker: String, detail: Option<String>, game_id: Option<String>) -> Surf
         actions: None,
         decline_action_id: None,
         game_id,
+        reconnecting: None,
     }
 }
 
@@ -639,6 +640,7 @@ pub fn status_from(state: &LaunchablesState) -> SurfaceStatus {
             ),
             decline_action_id: None,
             game_id: None,
+            reconnecting: None,
         },
         Phase::Starting {
             title,
@@ -674,6 +676,7 @@ pub fn status_from(state: &LaunchablesState) -> SurfaceStatus {
             decline_action_id: (!*cancelling || *cancel_retry_available == Some(true))
                 .then(|| "cancel-launch".into()),
             game_id,
+            reconnecting: None,
         },
         Phase::Stopping { .. } => busy(
             "Ending session…".into(),
@@ -689,6 +692,9 @@ pub fn status_from(state: &LaunchablesState) -> SurfaceStatus {
         Phase::Ready => {
             if let Some(shared) = stream_status_from(state) {
                 return shared;
+            }
+            if let Some(reconnecting) = super::reconnecting::status(loaded) {
+                return reconnecting;
             }
             if let Some(failure) = loaded
                 .session_problem()

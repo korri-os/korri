@@ -142,3 +142,32 @@ fn restart_ends_a_game_unit_without_a_journal_and_keeps_the_journaled_one() {
     );
 }
 
+
+/// korri#670: the status says `reattaching` for the launch korrid
+/// reattached to until it is back in front of the restarted shell; then
+/// the fact goes and the surface hears of the change.
+#[test]
+fn status_says_reattaching_until_the_game_is_back_in_front() {
+    let root = tempfile::tempdir().unwrap();
+    let backend = Arc::new(DeterministicBackend::default());
+    let control = HostSessionControl::new(root.path(), backend);
+    let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let described = |control: &HostSessionControl, launch_id: &str| {
+        let mut active: crate::ActiveSession =
+            serde_json::from_value(serde_json::json!({ "launchId": launch_id })).unwrap();
+        control.describe_reattaching(&mut active);
+        active.reattaching
+    };
+    *control.reattached_unplaced.lock().unwrap() = Some(id.into());
+    assert_eq!(described(&control, id), Some(true));
+    assert_eq!(described(&control, "another-launch"), None);
+    let mut changes = control.session_changes();
+    changes.borrow_and_update();
+    // No compositor: nothing can cover the game, so it is in front already.
+    control.present_reattached_game(&ActiveState::Running {
+        launch_id: id.into(),
+        game_id: Some("gba/wario".into()),
+    });
+    assert!(changes.has_changed().unwrap());
+    assert_eq!(described(&control, id), None);
+}

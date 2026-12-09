@@ -256,6 +256,12 @@ export interface ActiveSession {
 	gameId?: string;
 	title?: string;
 	phase?: string;
+	/**
+	 * korri#670: korrid restarted under this live launch, reattached to it,
+	 * and has not yet put it back in front of the shell that restarted with
+	 * it. Absent once it has, and for every launch this korrid started.
+	 */
+	reattaching?: boolean;
 }
 
 export enum AndroidLaunchData {

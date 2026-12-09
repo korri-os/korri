@@ -35,6 +35,7 @@ pub mod owner_binding;
 pub mod placement;
 pub mod plugins;
 pub mod preferences;
+pub mod reconnecting;
 pub mod root;
 pub mod runner;
 pub mod saves;

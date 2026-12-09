@@ -166,6 +166,7 @@ pub fn acquiring_status(
                 .map(|action| action.id.clone()),
             actions,
             game_id: Some(game_id.into()),
+            reconnecting: None,
         }
     };
     for artifact in artifacts {
@@ -295,6 +296,7 @@ impl AcquisitionGate {
             actions: None,
             decline_action_id: None,
             game_id: Some(launch.game.surface_id.clone()),
+            reconnecting: None,
         };
         Some(match phase {
             Phase::Idle => return None,
@@ -310,6 +312,7 @@ impl AcquisitionGate {
                     decline_action_id: Some(cancel.id.clone()),
                     actions: Some(vec![cancel]),
                     game_id: Some(launch.game.surface_id.clone()),
+                    reconnecting: None,
                 }
             }
             Phase::Confirming(launch, artifacts) => SurfaceStatus::Confirm {

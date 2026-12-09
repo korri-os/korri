@@ -1325,17 +1325,11 @@ impl LaunchablesState {
         match self {
             LaunchablesState::Loaded(mut loaded) => {
                 let active = ActiveSession {
-                    netplay: None,
-                    person_public_key: None,
-                    stream_players: Vec::new(),
-                    steps: None,
-                    initial_handoff: None,
-                    focus_ownership: None,
                     launch_id: session.launch_id.clone(),
                     host: game.host.clone(),
                     game_id: Some(session.game_id.clone()),
                     title: Some(game.title.clone()),
-                    phase: None,
+                    ..ActiveSession::default()
                 };
                 let mut entries = without_sessions(&loaded.content.entries);
                 let mut entry = session_entry(&active, &mut entries, &loaded.content.entries);

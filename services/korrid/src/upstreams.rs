@@ -2636,17 +2636,12 @@ mod tests {
                     stream_play_launch_id: None,
                     stream_play_ended: None,
                     active: phase.map(|phase| ActiveSession {
-                        netplay: None,
-                        person_public_key: None,
-                        stream_players: Vec::new(),
                         steps: steps.clone(),
                         initial_handoff: steps.as_ref().map(|_| crate::InitialHandoff::Waiting),
-                        focus_ownership: None,
                         launch_id: state.launch_id.clone(),
-                        host: None,
                         game_id: Some("game".into()),
-                        title: None,
                         phase: Some(phase),
+                        ..ActiveSession::default()
                     }),
                     pending_launches: None,
                     observation_failure: None,
