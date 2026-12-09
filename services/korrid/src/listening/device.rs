@@ -18,6 +18,24 @@ use super::{
 
 static DEVICE: OnceLock<Session> = OnceLock::new();
 
+/// The device's session for korrid's state: plugins as acquisition reads
+/// them, and the device name as stream play reads it.
+pub(crate) fn for_state(state: &crate::AppState) -> Session {
+    let (plugins, named) = (state.clone(), state.clone());
+    session(
+        state.private_state_root().to_path_buf(),
+        Arc::new(move || {
+            plugins
+                .acquisition_context()
+                .ok()
+                .map(|(_, registry)| registry)
+        }),
+        Arc::new(move || {
+            crate::stream_play::registration::caller_label(&named).unwrap_or_default()
+        }),
+    )
+}
+
 /// How often the session's clock is read for a periodic report.
 const TICK: Duration = Duration::from_secs(5);
 

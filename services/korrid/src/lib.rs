@@ -6420,7 +6420,7 @@ fn surface_hub_for(
             .with_installs(Arc::new(InstallFacts {
                 state: surface_host.clone(),
             }))
-            .with_listening(Arc::new(listening_session(surface_host)))
+            .with_listening(Arc::new(listening::device::for_state(surface_host)))
             .with_save_changes(match &surface_host.mode {
                 ServerMode::Host(host) => match host.save_status_changes() {
                     Ok(changes) => Some(changes),
@@ -6445,34 +6445,6 @@ fn surface_hub_for(
         surface_host.private_state_root().to_path_buf(),
         surface_host.overlay_intent.subscribe(),
         controllers,
-    )
-}
-
-/// ADR 0113: the device's listening session, reading plugins and the
-/// device name as acquisition does.
-fn listening_session(state: &AppState) -> listening::session::Session {
-    let (registry, named) = (state.clone(), state.clone());
-    listening::device::session(
-        state.private_state_root().to_path_buf(),
-        Arc::new(move || {
-            registry
-                .acquisition_context()
-                .ok()
-                .map(|(_, registry)| registry)
-        }),
-        Arc::new(move || {
-            let root = named
-                .acquisition_context()
-                .ok()
-                .map(|(root, _)| root.to_path_buf());
-            root.and_then(|root| {
-                let snapshot = config::snapshot::ConfigSnapshotCoordinator::new(&root)
-                    .reload()
-                    .snapshot;
-                federation::coordinator::device_label(&snapshot, std::env::var("HOSTNAME").ok())
-            })
-            .unwrap_or_default()
-        }),
     )
 }
 

@@ -733,15 +733,23 @@ impl Actor {
         let Some(source_id) = self.kept.source_id.clone() else {
             return;
         };
-        let report = Report {
-            episode_id: episode.to_owned(),
-            seconds,
-            played,
-            device_name: (self.deps.device_name)(),
-        };
-        let call = self.deps.source.report(&source_id, report);
+        let (source, name, episode_id) = (
+            self.deps.source.clone(),
+            self.deps.device_name.clone(),
+            episode.to_owned(),
+        );
         tokio::spawn(async move {
-            if let Err(error) = call.await {
+            // Reading the device name reads korrid's config: off the async threads.
+            let device_name = tokio::task::spawn_blocking(move || name())
+                .await
+                .unwrap_or_default();
+            let report = Report {
+                episode_id,
+                seconds,
+                played,
+                device_name,
+            };
+            if let Err(error) = source.report(&source_id, report).await {
                 eprintln!("korrid listening: playback.report failed: {error:?}");
             }
         });
