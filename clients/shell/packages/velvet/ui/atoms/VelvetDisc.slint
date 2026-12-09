@@ -13,6 +13,8 @@ export component VelvetDisc inherits Rectangle {
     // What the disc lies on: the ring that rounds the picture is drawn in it.
     in property <color> ground: Tokens.house-down;
     in property <length> size: Tokens.screen.small * Tokens.unit * 1.6;
+    // The picture and its ring on whole pixels (the parent places the disc on one too): on a
+    // fraction of a pixel the picture's edge column shows past the ring.
     width: root.size;
     height: root.size;
     Rectangle {
@@ -31,13 +33,14 @@ export component VelvetDisc inherits Rectangle {
         source: root.picture;
         image-fit: cover;
     }
-    // The ring: clear inside the disc, the ground outside it (a circle's radius is 70.7 % of the
-    // gradient's, which reaches the square's corners).
+    // The ring: clear inside the disc, the ground outside it. A circle's radius is 70.7 % of the
+    // gradient's, which reaches the square's corners; the ring starts a little inside it, so the
+    // picture's own edge never shows where the circle meets the square's sides.
     if root.cover-shown: Rectangle {
         x: 0;
         y: 0;
         width: root.size;
         height: root.size;
-        background: @radial-gradient(circle, Tokens.clear 0%, Tokens.clear 69%, root.ground 71%, root.ground 100%);
+        background: @radial-gradient(circle, Tokens.clear 0%, Tokens.clear 67%, root.ground 69%, root.ground 100%);
     }
 }

@@ -287,8 +287,9 @@ export component VelvetBrowse inherits Rectangle {
     }
     // What plays (ADR 0106): at the cluster's left while the Stage is in view; it goes with the Menu pill.
     chip := VelvetChip {
-        x: (cluster.used > 0 ? cluster.x : menu-pill.x) - Tokens.screen.small * root.u * 1.1 - self.width;
-        y: root.pad-y * 0.7;
+        // On whole pixels: its round cover's ring meets the picture exactly (VelvetDisc).
+        x: Math.floor(((cluster.used > 0 ? cluster.x : menu-pill.x) - Tokens.screen.small * root.u * 1.1 - self.width) / 1px) * 1px;
+        y: Math.round(root.pad-y * 0.7 / 1px) * 1px;
         visible: root.menu-shown;
         chip: root.detail.chip;
         room: Math.max(0px, (cluster.used > 0 ? cluster.x : menu-pill.x) - Tokens.screen.small * root.u * 1.1 - Math.max(root.pad-x, root.detail.chip.left * root.u));

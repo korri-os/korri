@@ -33,7 +33,16 @@ export component VelvetChip inherits Rectangle {
     property <length> fixed: root.pad + root.disc + root.gap + root.mark + root.gap + root.size * 0.8;
     property <length> title-w: title-measure.preferred-width;
     property <length> by-w: by-measure.preferred-width;
-    out property <length> compact: !chip.shown ? 0px : root.pad + root.disc + root.gap + root.mark + root.pad;
+    // At rest the pill holds the cover and the mark alone, with one inset on both ends (owner,
+    // 2026-12-09): the mark's ink, not its box, ends `pad` from the right edge, as the cover
+    // starts `pad` from the left. The sounding mark's bars fill the middle 0.72 of their box
+    // (VelvetSound); the pause glyph stands centred in that same band.
+    property <length> ink: root.mark * 0.72;
+    property <length> ink-in: root.mark * 0.14;
+    out property <length> compact: !chip.shown ? 0px : root.pad + root.disc + root.gap + root.ink + root.pad;
+    // Where the mark's box stands: its ink right after the cover's gap at rest; with the title,
+    // as before (the focused chip keeps its own padding).
+    property <length> mark-x: root.pad + root.disc + root.gap - (root.titled ? 0px : root.ink-in);
     out property <length> least: root.compact;
     property <bool> titled: root.lit && root.room >= root.fixed + root.size * 2;
     property <bool> by-shown: root.fixed + root.title-w + root.gap + root.by-w <= root.room;
@@ -83,27 +92,30 @@ export component VelvetChip inherits Rectangle {
         width: parent.width;
         height: parent.height;
         border-radius: self.height / 2;
-        background: root.lit ? Tokens.house-light : Tokens.velvet-94;
+        // Opaque, one tier over House down (as an aside is): the ring that rounds the cover is the
+        // same colour, so no corner of the square picture shows through it.
+        background: root.lit ? Tokens.house-light : Tokens.house-tier;
         border-width: root.lit ? 0px : Tokens.hair * 1.5;
         border-color: Tokens.light-20;
         VelvetDisc {
-            x: root.pad;
-            y: (parent.height - self.height) / 2;
-            size: root.disc;
+            // On whole pixels, so its ring meets the picture's edges exactly (VelvetDisc).
+            x: Math.round(root.pad / 1px) * 1px;
+            y: Math.round((parent.height - self.height) / 2 / 1px) * 1px;
+            size: Math.round(root.disc / 1px) * 1px;
             picture: root.chip.cover;
             cover-shown: root.chip.cover-shown;
             tint: root.chip.tint;
-            ground: root.lit ? Tokens.house-light : Tokens.velvet-94;
+            ground: root.lit ? Tokens.house-light : Tokens.house-tier;
         }
         if root.chip.playing: VelvetSound {
-            x: root.pad + root.disc + root.gap;
+            x: root.mark-x;
             y: (parent.height - self.height) / 2;
             size: root.mark;
             playing: true;
             ink: root.lit ? Tokens.ink : Tokens.house-light;
         }
         if !root.chip.playing: VelvetIcon {
-            x: root.pad + root.disc + root.gap;
+            x: root.mark-x;
             y: (parent.height - self.height) / 2;
             name: "pause";
             size: root.mark;

@@ -87,7 +87,7 @@ export function chipView(asked: Pictures, state: State, model: Model, p: Plan, l
 }
 
 /** The chip's least width in the cluster's type, without its words (ui/molecules/VelvetChip.slint, `compact`). */
-const CHIP_COMPACT = 3.65
+const CHIP_COMPACT = 3.4
 /** The Menu pill's width in its type (VelvetPill: its words, its icon and its ends) and alone with its icon (`bare`). */
 const menuWidth = (bare: boolean): number => (bare ? 0.95 + 1.4 : textWidth("Menu", true) + 1.45 + 2.6)
 
