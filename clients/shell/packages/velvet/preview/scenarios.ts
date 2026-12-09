@@ -536,6 +536,7 @@ const scenarios: Scenario[] = [
   { name: "overlay-asking", models: [session(korri.overlay.plain, true, true)], steps: ["down", "down", "confirm"] },
   // Listening (ADR 0106, ADR 0113): home's chip and Now playing.
   { name: "listen-home", models: [listen()], steps: [] },
+  { name: "listen-home-paused", models: [listen({ now: { item: now, playing: false } })], steps: [] },
   { name: "listen-chip", models: [listen()], steps: ["up"] },
   { name: "listen-chip-paused", models: [listen({ now: { item: now, playing: false } })], steps: ["up"] },
   { name: "listen-chip-long", models: [listen({ now: { item: continueListening[2], playing: true } })], steps: ["up"] },

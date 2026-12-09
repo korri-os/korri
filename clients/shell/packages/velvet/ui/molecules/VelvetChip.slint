@@ -33,16 +33,20 @@ export component VelvetChip inherits Rectangle {
     property <length> fixed: root.pad + root.disc + root.gap + root.mark + root.gap + root.size * 0.8;
     property <length> title-w: title-measure.preferred-width;
     property <length> by-w: by-measure.preferred-width;
-    // At rest the pill holds the cover and the mark alone, with one inset on both ends (owner,
-    // 2026-12-09): the mark's ink, not its box, ends `pad` from the right edge, as the cover
-    // starts `pad` from the left. The sounding mark's bars fill the middle 0.72 of their box
-    // (VelvetSound); the pause glyph stands centred in that same band.
-    property <length> ink: root.mark * 0.72;
-    property <length> ink-in: root.mark * 0.14;
-    out property <length> compact: !chip.shown ? 0px : root.pad + root.disc + root.gap + root.ink + root.pad;
-    // Where the mark's box stands: its ink right after the cover's gap at rest; with the title,
-    // as before (the focused chip keeps its own padding).
-    property <length> mark-x: root.pad + root.disc + root.gap - (root.titled ? 0px : root.ink-in);
+    // At rest the pill holds the cover and the mark alone (owner, 2026-12-09, on the Thor): the
+    // space from the mark's ink to the pill's right end is the gap between the cover and the
+    // mark. The round cover fills the height and needs only `pad` on the left; the right end,
+    // a half circle, needs the mark-sized gap to read balanced. The width is the sounding
+    // mark's (its bars fill the middle 0.72 of their box, VelvetSound), so it never changes
+    // between playing and paused; the narrower pause glyph (0.525 of its box, from 0.2375)
+    // stands with equal space on both its sides.
+    out property <length> compact: !chip.shown ? 0px : root.pad + root.disc + root.gap + root.mark * 0.72 + root.gap;
+    property <float> ink-from: root.chip.playing ? 0.14 : 0.2375;
+    property <float> ink-share: root.chip.playing ? 0.72 : 0.525;
+    // Where the mark's box stands: its ink in the middle of what the cover leaves at rest; with
+    // the title, as before (the focused chip keeps its own padding).
+    property <length> mark-x: root.titled ? root.pad + root.disc + root.gap
+        : root.pad + root.disc + (root.compact - root.pad - root.disc - root.mark * root.ink-share) / 2 - root.mark * root.ink-from;
     out property <length> least: root.compact;
     property <bool> titled: root.lit && root.room >= root.fixed + root.size * 2;
     property <bool> by-shown: root.fixed + root.title-w + root.gap + root.by-w <= root.room;
