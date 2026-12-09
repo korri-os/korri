@@ -174,6 +174,10 @@ export type SurfaceInstallYieldReason = "game" | "netplay" | "stream" | "sources
  */
 export type SurfaceLaunchSettings = { _tag: "Closed" } | ({ _tag: "Loading" | "Ready" } & SurfaceLaunchSettingsContent) | ({ _tag: "Conflict" | "Error"; message: string } & SurfaceLaunchSettingsContent);
 
+export type SurfaceLevel = SurfaceLevelWire;
+
+export type SurfaceListeningProblem = SurfaceListeningProblemWire;
+
 /**
  * What a stored image of a game is, in three broad kinds (ADR 0091).
  * `logo` is the game's title as an image with a transparent background.
@@ -198,6 +202,8 @@ export type SurfaceMessage = { _tag: "Pressed"; button: SurfaceButton } | { _tag
  * `strengthPercent` is NetworkManager `AccessPoint.Strength`, 0 to 100.
  */
 export type SurfaceNetworkConnection = { _tag: "Offline" } | { _tag: "Wired" } | { _tag: "Wifi"; ssid: string; strengthPercent?: number };
+
+export type SurfaceOpenPodcast = SurfaceOpenPodcastWire;
 
 /**
  * Whether a preference follows the person (`shared`) or stays on the device
@@ -865,6 +871,74 @@ export interface SurfaceLaunchSettingsContent {
 	actions: SurfaceAction[];
 }
 
+/** One episode as listening shows it. */
+export interface SurfaceListeningItem {
+	/** Opaque: hand it back unchanged in a request. */
+	itemId: string;
+	title: string;
+	/** The podcast's title. */
+	by: string;
+	cover?: SurfaceMedia;
+	/** Where the episode stands, in seconds. Zero when not started. */
+	positionSeconds: number;
+	/** Absent when the source does not know it yet. */
+	durationSeconds?: number;
+}
+
+export interface SurfaceListeningNow {
+	item: SurfaceListeningItem;
+	/** Whether sound plays now. False while paused or waiting to start. */
+	playing: boolean;
+	/** Why the item stopped. A surface words it itself, from the code. */
+	problem?: SurfaceListeningProblem;
+}
+
+export interface SurfaceListeningPodcast {
+	/** Opaque: hand it back unchanged in `OpenPodcast`. */
+	id: string;
+	title: string;
+	cover?: SurfaceMedia;
+	episodeCount: number;
+}
+
+/** A level as a range, as `SurfaceGameplayControlInteraction::Range` is. */
+export interface SurfaceListeningLevel {
+	value: number;
+	min: number;
+	max: number;
+	step: number;
+}
+
+export interface SurfaceListeningLevels {
+	music: SurfaceListeningLevel;
+	game: SurfaceListeningLevel;
+}
+
+/**
+ * The device's one listening session. Absent from the model when it is
+ * empty and no source offers podcasts.
+ */
+export interface SurfaceListening {
+	/** The item that plays or is paused. Absent when listening is empty. */
+	now?: SurfaceListeningNow;
+	/** What plays after `now`, in order. */
+	upNext: SurfaceListeningItem[];
+	/** Episodes started and not played to the end, the latest first. */
+	continueListening: SurfaceListeningItem[];
+	/** The podcasts the sources offer, in the sources' order. */
+	podcasts: SurfaceListeningPodcast[];
+	/** The podcast an `OpenPodcast` asked for. Absent until one is asked for. */
+	openPodcast?: SurfaceOpenPodcast;
+	levels: SurfaceListeningLevels;
+}
+
+export interface SurfaceListeningEpisode {
+	item: SurfaceListeningItem;
+	played: boolean;
+	/** UTC epoch milliseconds. Absent when the source has no date. */
+	publishedAt?: number;
+}
+
 /**
  * One window of a surface that declared panes (ADR 0086), and the panes it
  * holds, in the declared order. Window 0 is the shell's `Surface` window;
@@ -992,6 +1066,11 @@ export interface SurfaceModel {
 	 * Absent when Korri knows no label.
 	 */
 	buttonLabels?: SurfaceButtonLabels;
+	/**
+	 * This device's listening (ADR 0106, ADR 0113). Absent in hosts without
+	 * it, and while it is empty and no source offers podcasts.
+	 */
+	listening?: SurfaceListening;
 }
 
 /**

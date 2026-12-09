@@ -1149,6 +1149,8 @@ pub enum SurfaceStatus {
 
 mod gameplay_overlay;
 pub use gameplay_overlay::*;
+mod listening;
+pub use listening::*;
 
 // ---------------------------------------------------------------------------
 // Runner choice
@@ -1876,6 +1878,10 @@ pub struct SurfaceModel {
     /// Absent when Korri knows no label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub button_labels: Option<SurfaceButtonLabels>,
+    /// This device's listening (ADR 0106, ADR 0113). Absent in hosts without
+    /// it, and while it is empty and no source offers podcasts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listening: Option<SurfaceListening>,
 }
 
 // ---------------------------------------------------------------------------
@@ -2080,6 +2086,21 @@ pub enum SurfaceRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         launch_location_id: Option<String>,
     },
+    /// Play this episode, replacing what listening plays: the episode, then
+    /// the podcast's later unplayed episodes (ADR 0106).
+    PlayListening { item_id: String },
+    PauseListening,
+    ResumeListening,
+    /// An absolute position in `listening.now`, in seconds.
+    SeekListening { seconds: f64 },
+    /// Skip to the first item of `listening.upNext`.
+    NextListening,
+    /// Play this item of `listening.upNext` now; those before it are dropped.
+    JumpListening { item_id: String },
+    RemoveFromUpNext { item_id: String },
+    /// Read one podcast's episodes. They arrive in `listening.openPodcast`.
+    OpenPodcast { podcast_id: String },
+    SetLevel { level: SurfaceLevel, value: f64 },
 }
 
 impl SurfaceRequest {
@@ -2113,6 +2134,15 @@ impl SurfaceRequest {
             Self::MoveInstall { .. } => "MoveInstall",
             Self::CancelInstall { .. } => "CancelInstall",
             Self::AnswerStreamMeanwhile { .. } => "AnswerStreamMeanwhile",
+            Self::PlayListening { .. } => "PlayListening",
+            Self::PauseListening => "PauseListening",
+            Self::ResumeListening => "ResumeListening",
+            Self::SeekListening { .. } => "SeekListening",
+            Self::NextListening => "NextListening",
+            Self::JumpListening { .. } => "JumpListening",
+            Self::RemoveFromUpNext { .. } => "RemoveFromUpNext",
+            Self::OpenPodcast { .. } => "OpenPodcast",
+            Self::SetLevel { .. } => "SetLevel",
         }
     }
 }

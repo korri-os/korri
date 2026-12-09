@@ -25,6 +25,7 @@ mod launch_handoff_tests;
 pub mod launch_settings;
 pub(crate) mod launch_timeline;
 pub mod library_paths;
+pub mod listening;
 pub mod ludusavi;
 
 use axum::{

@@ -1,0 +1,132 @@
+//! Listening (ADR 0106, ADR 0113): what plays on this device, what comes
+//! next, the podcasts a source offers, and the two levels. Re-exported from
+//! the crate root; split out of `lib.rs` only to keep files small.
+
+use super::*;
+
+/// The device's one listening session. Absent from the model when it is
+/// empty and no source offers podcasts.
+#[typeshare]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SurfaceListening {
+    /// The item that plays or is paused. Absent when listening is empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub now: Option<SurfaceListeningNow>,
+    /// What plays after `now`, in order.
+    pub up_next: Vec<SurfaceListeningItem>,
+    /// Episodes started and not played to the end, the latest first.
+    pub continue_listening: Vec<SurfaceListeningItem>,
+    /// The podcasts the sources offer, in the sources' order.
+    pub podcasts: Vec<SurfaceListeningPodcast>,
+    /// The podcast an `OpenPodcast` asked for. Absent until one is asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_podcast: Option<SurfaceOpenPodcast>,
+    pub levels: SurfaceListeningLevels,
+}
+
+#[typeshare]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SurfaceListeningNow {
+    pub item: SurfaceListeningItem,
+    /// Whether sound plays now. False while paused or waiting to start.
+    pub playing: bool,
+    /// Why the item stopped. A surface words it itself, from the code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<SurfaceListeningProblem>,
+}
+
+/// One episode as listening shows it.
+#[typeshare]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SurfaceListeningItem {
+    /// Opaque: hand it back unchanged in a request.
+    pub item_id: String,
+    pub title: String,
+    /// The podcast's title.
+    pub by: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<SurfaceMedia>,
+    /// Where the episode stands, in seconds. Zero when not started.
+    pub position_seconds: f64,
+    /// Absent when the source does not know it yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_seconds: Option<f64>,
+}
+
+#[typeshare(serialized_as = "SurfaceListeningProblemWire")]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SurfaceListeningProblem {
+    /// The source did not answer.
+    SourceUnreachable,
+    /// The item's stream could not be played.
+    StreamFailed,
+    /// The player stopped or could not start.
+    PlayerFailed,
+}
+
+#[typeshare]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SurfaceListeningPodcast {
+    /// Opaque: hand it back unchanged in `OpenPodcast`.
+    pub id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<SurfaceMedia>,
+    pub episode_count: u32,
+}
+
+#[typeshare(serialized_as = "SurfaceOpenPodcastWire")]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum SurfaceOpenPodcast {
+    Loading { podcast_id: String },
+    Ready {
+        podcast: SurfaceListeningPodcast,
+        /// Newest first, as the source orders them.
+        episodes: Vec<SurfaceListeningEpisode>,
+    },
+    Problem { podcast_id: String, problem: SurfaceListeningProblem },
+}
+
+#[typeshare]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SurfaceListeningEpisode {
+    pub item: SurfaceListeningItem,
+    pub played: bool,
+    /// UTC epoch milliseconds. Absent when the source has no date.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub published_at: Option<f64>,
+}
+
+#[typeshare]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SurfaceListeningLevels {
+    pub music: SurfaceListeningLevel,
+    pub game: SurfaceListeningLevel,
+}
+
+/// A level as a range, as `SurfaceGameplayControlInteraction::Range` is.
+#[typeshare]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SurfaceListeningLevel {
+    pub value: f64,
+    pub min: f64,
+    pub max: f64,
+    pub step: f64,
+}
+
+#[typeshare(serialized_as = "SurfaceLevelWire")]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SurfaceLevel {
+    Music,
+    Game,
+}

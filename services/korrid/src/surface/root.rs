@@ -1429,6 +1429,7 @@ impl Root {
                 .collect(),
             installs: self.installs.list(&state),
             button_labels: None,
+            listening: None,
         };
         Facts { base, games, state }
     }
@@ -2240,6 +2241,17 @@ impl Root {
             } => self
                 .installs
                 .answer(&install_id, stream, launch_location_id),
+            // Listening (ADR 0113). The model publishes no `listening` until
+            // the session is wired to the root, so no surface can send these yet.
+            SurfaceRequest::PlayListening { .. }
+            | SurfaceRequest::PauseListening
+            | SurfaceRequest::ResumeListening
+            | SurfaceRequest::SeekListening { .. }
+            | SurfaceRequest::NextListening
+            | SurfaceRequest::JumpListening { .. }
+            | SurfaceRequest::RemoveFromUpNext { .. }
+            | SurfaceRequest::OpenPodcast { .. }
+            | SurfaceRequest::SetLevel { .. } => {}
         }
     }
 }
