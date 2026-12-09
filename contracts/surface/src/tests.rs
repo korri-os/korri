@@ -296,7 +296,7 @@ fn ported_types_keep_their_json() {
         json!({"_tag": "Closed"})
     );
     let overlay: SurfacePresentation =
-        serde_json::from_value(json!({"kind": "gameplay-overlay", "controls": [], "groups": []}))
+        serde_json::from_value(json!({"kind": "gameplay-overlay", "controls": [], "groups": [], "overGame": true}))
             .unwrap();
     assert!(matches!(overlay, SurfacePresentation::GameplayOverlay(_)));
     assert_eq!(

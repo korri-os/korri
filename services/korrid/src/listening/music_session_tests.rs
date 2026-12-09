@@ -218,3 +218,38 @@ async fn more_on_empty_stages_paused_and_an_untrusted_player_never_receives_the_
     })
     .await;
 }
+
+#[tokio::test]
+async fn history_joins_only_saved_albums_and_requires_unique_membership_when_no_album_was_reported()
+{
+    let source = library();
+    for (track, album) in [
+        ("n", Some("new")),
+        ("e1", None),
+        ("c", Some("first")),
+        ("muted", None),
+        ("gone", Some("removed")),
+    ] {
+        source
+            .events
+            .lock()
+            .unwrap()
+            .push(crate::listening::music_report::heard_now(track, album));
+    }
+    let b = bench_in(tempfile::tempdir().unwrap(), source);
+    let model = b
+        .until("joined history", |s| {
+            matches!(
+                s.music.recently_played,
+                Some(SurfaceAlbumShelf::Ready { .. })
+            )
+        })
+        .await;
+    let Some(SurfaceAlbumShelf::Ready { albums }) = model.music.recently_played else {
+        panic!()
+    };
+    assert_eq!(
+        albums.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+        ["first", "new"]
+    );
+}

@@ -175,6 +175,14 @@ impl Actor {
                 _ => None,
             }));
         let mut needed: BTreeSet<(String, String)> = BTreeSet::new();
+        if let Some(source) = &self.kept.source_id {
+            needed.extend(
+                self.music
+                    .planned
+                    .iter()
+                    .map(|t| (source.clone(), t.album_id.clone())),
+            );
+        }
         for key in collections {
             if let Ok((id, albums)) = c.select(&key) {
                 needed.extend(albums.into_iter().map(|a| (id.to_owned(), a.id.clone())));
@@ -342,13 +350,14 @@ impl Actor {
         if self.music.audible.is_some() {
             return;
         }
-        let Some((_, album)) = self.queue_track(0, id) else {
+        let Some(source) = self.kept.source_id.as_deref() else {
             return;
         };
-        let event = heard_now(id, album);
-        if let Some(source) = self.kept.source_id.clone() {
-            self.music.audible = Some((source, event));
+        if !self.music.catalog.libraries.contains_key(source) {
+            return;
         }
+        let album = self.queue_track(0, id).and_then(|(_, album)| album);
+        self.music.audible = Some((source.to_owned(), heard_now(id, album)));
     }
     pub(super) fn finish_heard(&mut self, completed: bool) {
         let Some((id, mut event)) = self.music.audible.take() else {

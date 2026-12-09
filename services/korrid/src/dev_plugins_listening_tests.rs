@@ -5,6 +5,7 @@ use super::*;
 #[test]
 fn a_dev_folder_reaches_the_hosts_it_names_and_a_product_folder_is_refused_them() {
     let source = "export const name = 'ossicle'\n\
+        export const credentialHost = 'ossicle.example.net'\n\
         export const hosts = ['ossicle.example.net']\n\
         export const programs = { player: { nix: { flake: 'path:/x#player' }, paths: { run: 'bin/player' } } }\n\
         export const players = { gst: { program: 'player/run' } }";
@@ -17,6 +18,10 @@ fn a_dev_folder_reaches_the_hosts_it_names_and_a_product_folder_is_refused_them(
     assert_eq!(
         registry.plugin_hosts("@dev:ossicle"),
         ["ossicle.example.net"]
+    );
+    assert_eq!(
+        registry.plugin_credential_host("@dev:ossicle"),
+        Some("ossicle.example.net")
     );
     let player = registry.listening_player().unwrap();
     assert_eq!(

@@ -259,11 +259,19 @@ impl Source for PluginSource {
         let fields =
             serde_json::json!({"albumId":album.id,"artist":album.artist,"title":album.title});
         let parent = album.id.clone();
+        let count = album.track_count;
         self.call(
             id,
             "tracks.list",
             input(id, fields),
-            move |rows: &Vec<Track>, _| rows.iter().try_for_each(|t| t.admit(&parent)),
+            move |rows: &Vec<Track>, _| {
+                if rows.len() != count as usize {
+                    return Err(SourceError::Failed(
+                        "track list no longer matches album".into(),
+                    ));
+                }
+                rows.iter().try_for_each(|t| t.admit(&parent))
+            },
         )
     }
     fn history(&self, id: &str) -> BoxFuture<'static, Result<Vec<HistoryRow>, SourceError>> {

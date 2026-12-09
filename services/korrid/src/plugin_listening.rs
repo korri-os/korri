@@ -71,9 +71,11 @@ pub(super) fn normalize(
         ));
     }
     validate_hosts(hosts).map_err(|reason| invalid_contribution("hosts", plugin_id, reason))?;
-    if credential_host
-        .is_some_and(|host| !super::dev::is_dev(plugin_id) || !hosts.iter().any(|h| h == host))
-    {
+    if credential_host.is_some_and(|host| {
+        !super::dev::is_dev(plugin_id)
+            || !hosts.iter().any(|h| h == host)
+            || !matches!(url::Host::parse(host),Ok(url::Host::Domain(domain)) if domain==host)
+    }) {
         return Err(invalid_contribution(
             "credentialHost",
             plugin_id,

@@ -508,10 +508,10 @@ impl Actor {
                 episode.release().map(|r| r.id.clone()),
             ),
             // Only the kept item may play without its episode read yet.
-            None if self.kept.queue.now.as_deref() == Some(item.as_str()) => {
+            None if position.is_some() && self.kept.queue.now.as_deref() == Some(item.as_str()) => {
                 (self.kept.source_id.clone(), self.kept.release_id.clone())
             }
-            None => (None, None),
+            None => (self.kept.source_id.clone(), None),
         };
         let position = position.unwrap_or_else(|| {
             episode
@@ -652,7 +652,8 @@ impl Actor {
             // Only the handed next can take over: a late switch after a
             // Jump or a Play (which take back nothing handed) is stale.
             Event::Switched { from, id, .. }
-                if Some(&id) == self.kept.queue.handed_next.as_ref() =>
+                if Some(&id) == self.kept.queue.handed_next.as_ref()
+                    && Some(&from) == now.as_ref() =>
             {
                 self.switched(from, id).await
             }

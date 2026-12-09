@@ -81,6 +81,11 @@ impl Track {
         if let Some(d) = self.duration_seconds {
             seconds(d, "durationSeconds")?;
         }
+        if self.releases.len() > 1 || self.releases.iter().any(|r| r.id != self.id) {
+            return Err(SourceError::Failed(
+                "a library track offers only its own stream".into(),
+            ));
+        }
         self.releases.iter().try_for_each(Release::admit)
     }
 }
