@@ -38,3 +38,30 @@ The music export's names and shapes in `plugin.ts`, the treaty's header
 field, and the surface fields for albums, artists and tracks. Each is chosen
 by the owner from pyxis's contract before it is built (`AGENTS.md` schema
 guard).
+
+## Schema (owner, 2026-12-09)
+
+Chosen as proposed in `docs/briefs/2026-12-09-listening-slice-2-contract.md`
+(proposals A to D, and section 7's recommendations), which cites every
+field's producer:
+
+- **A.** The `listening` export carries music sources too; korrid tells a
+  source by the handler family it offers. Music handlers: `albums.list`
+  (paged), `tracks.list`, `release.resolve-stream`, `history.list`, and
+  `playback.report` with a track branch that appends pyxis listen events.
+  A release id is the track id; `playableFormat` known gives a MIME,
+  `atFetch` stays at fetch, `unrecorded` and `unavailable` give no playable
+  release. An artist is the exact album credit; their albums run newest
+  year first, unknown years last.
+- **B.** `load_current` and `load_next` gain an optional `headers` map. A
+  `@dev` plugin may declare `credentialHost`, one of its `hosts`; the owner
+  sets the secret with `korri plugins credential set`. korrid adds the
+  bearer to the plugin's requests and gives only the trusted player the
+  stream's `Authorization`; no redirect carries it.
+- **C.** `albums` and `recentlyPlayed` shelf reads, `artists` as strings,
+  `openAlbum` and `openArtist`, track rows with `playable`, an optional
+  `albumId` on items, problem codes `credentialMissing` and
+  `credentialUnauthorized`, and the requests OpenAlbum, OpenArtist,
+  PlayNext, AddToQueue, PlayAlbum, PlayArtist, ShuffleAlbum, ShuffleArtist,
+  with PlayListening gaining an optional `albumId`. Covers stay absent.
+- **D.** The kept record does not change. A queue holds one source.
