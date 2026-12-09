@@ -19,7 +19,13 @@
 // `tier` (the overlay's): "lead" rows are large and roomy, "minor" ones compact, and a
 // minor head sits close above its rows.
 //
-// A dim row is something Korri cannot do now; its note says why.
+// A dim row is something Korri cannot do now; its note says why. A played
+// episode is dim too, with its tick, and still plays again on Confirm.
+//
+// A row's `line` is a quiet second line under its label at rest (an episode's
+// date), and a row with a `share` draws its progress beside that line (a
+// started episode). Such a row's value stands at the right of its second line,
+// so its label has the whole first line ("2D ago ▬▬▬ 47 min left").
 
 import { Tokens } from "../tokens.slint";
 import { Row, Page } from "../types.slint";
@@ -50,7 +56,11 @@ export component VelvetRow inherits Rectangle {
     // would not stand whole in the list's window (VelvetRows hands it down). A dim card keeps
     // its reason while it fits.
     in property <length> room: size * 1000;
-    property <bool> noted: it.note != "" && (lit || it.kind == "range" || (card && it.dim)) && body-h + note.preferred-height + (multi ? under-gap + v-pad : size * 0.35) <= room;
+    // Listening's second line at rest (an episode's date, its progress, its value at the right):
+    // such a row keeps its value on that line, so its label has the first line whole.
+    property <bool> subbed: it.kind == "row" && (it.line != "" || it.share > 0);
+    property <length> sub-h: root.subbed ? size * 1.05 : 0px;
+    property <bool> noted: it.note != "" && (lit || it.kind == "range" || (card && it.dim)) && body-h + sub-h + note.preferred-height + (multi ? under-gap + v-pad : size * 0.35) <= room;
     property <length> line: it.tier == "lead" ? size * 2.6 : it.tier == "minor" ? Math.max(Tokens.screen.row-height * Tokens.unit * 0.9, size * 2.3) : card ? Math.max(Tokens.screen.row-height * Tokens.unit, size * 2.5) : Math.max(Tokens.screen.row-height * Tokens.unit, size * 2.1);
     // The words' edge: after the icon column, where the list has one.
     property <length> lead: root.card && root.icons ? root.size * 1.7 : 0px;
@@ -67,7 +77,7 @@ export component VelvetRow inherits Rectangle {
     property <length> value-size: Math.max(Tokens.type-floor, root.size * 0.9);
     // What else stands on the label's line: the signal's bars and the mark.
     property <length> trail: (it.signal ? root.size * 0.9 * 1.2 + root.gap : 0px) + (it.mark != "none" && it.mark != "" ? root.size * 0.9 + root.gap : 0px);
-    property <bool> valued: it.kind == "row" && it.value != "";
+    property <bool> valued: it.kind == "row" && it.value != "" && !root.subbed;
     out property <bool> stacked: valued && label-measure.preferred-width + root.gap + value-measure.preferred-width + root.trail > root.words-w;
     property <length> label-w: root.words-w - root.trail - (valued && !stacked ? value-measure.preferred-width + root.gap : 0px);
     property <length> v-pad: root.size * 0.3;
@@ -93,8 +103,8 @@ export component VelvetRow inherits Rectangle {
         : it.kind == "note" || it.kind == "problem" ? words.preferred-height + size * 0.7
         : it.kind == "meter" ? size * 2.6
         : it.kind == "code" ? code-side
-        : multi ? Math.max(line, body-h + (noted ? under-gap + note.preferred-height : 0px) + v-pad)
-        : line + (noted ? note.preferred-height + size * (card ? 0.6 : 0.35) : 0px);
+        : multi ? Math.max(line, body-h + sub-h + (noted ? under-gap + note.preferred-height : 0px) + v-pad)
+        : line + sub-h + (noted ? note.preferred-height + size * (card ? 0.6 : 0.35) : 0px);
     accessible-role: button;
     accessible-label: it.label;
     accessible-item-selectable: target && !inert;
@@ -302,9 +312,9 @@ export component VelvetRow inherits Rectangle {
                 alignment: center;
                 horizontal-stretch: 0;
                 VelvetIcon {
-                    name: root.it.mark == "check" ? "check" : root.it.mark == "more" ? "more" : root.it.mark == "lock" ? "lock" : root.it.mark == "busy" ? "watch" : root.it.mark == "step" ? "sliders" : root.it.mark == "on" ? "check" : root.it.mark == "off" ? "stop" : "";
+                    name: root.it.mark == "check" ? "check" : root.it.mark == "more" ? "more" : root.it.mark == "lock" ? "lock" : root.it.mark == "busy" ? "watch" : root.it.mark == "step" ? "sliders" : root.it.mark == "on" ? "check" : root.it.mark == "off" ? "stop" : root.it.mark == "sound" ? "sound" : "";
                     size: root.size * 0.9;
-                    ink: root.it.mark == "check" || root.it.mark == "on" ? root.ink : root.quiet;
+                    ink: root.it.mark == "check" || root.it.mark == "on" || root.it.mark == "sound" ? root.ink : root.quiet;
                     opacity: root.it.mark == "off" ? 0.4 : 1;
                 }
             }
@@ -348,9 +358,58 @@ export component VelvetRow inherits Rectangle {
         font-weight: Tokens.text-weight;
         font-size: root.value-size;
     }
+    if root.target && !root.coded && root.sub-h > 0: Rectangle {
+        x: root.pad + root.lead;
+        y: root.multi ? root.v-pad + root.label-block : root.line - root.size * 0.3;
+        width: root.width - 2 * root.pad - root.lead;
+        height: root.size * 1.05;
+        opacity: root.it.dim ? 0.45 : 1;
+        // Each word whole or not at all (#683): the value first (what is left), then the date.
+        sub-line := Text {
+            x: 0;
+            y: 0;
+            width: self.preferred-width;
+            visible: self.preferred-width + (sub-value.visible ? sub-value.width + root.size * 0.6 : 0px) <= parent.width;
+            height: parent.height;
+            text: root.it.line;
+            color: root.quiet;
+            font-family: Tokens.text;
+            font-size: Math.max(Tokens.type-floor, root.size * 0.8);
+            vertical-alignment: center;
+        }
+        sub-value := Text {
+            x: parent.width - self.width;
+            y: 0;
+            width: self.preferred-width;
+            visible: self.preferred-width <= parent.width;
+            height: parent.height;
+            text: root.it.value;
+            color: root.quiet;
+            font-family: Tokens.text;
+            font-size: Math.max(Tokens.type-floor, root.size * 0.8);
+            vertical-alignment: center;
+            horizontal-alignment: right;
+        }
+        if root.it.share > 0: Rectangle {
+            x: root.it.line == "" || !sub-line.visible ? 0px : sub-line.width + root.size * 0.6;
+            y: (parent.height - self.height) / 2;
+            width: Math.max(0px, Math.min(parent.width * 0.3, (sub-value.visible ? sub-value.x - root.size * 0.6 : parent.width) - self.x));
+            height: Math.max(Tokens.thin, root.size * 0.14);
+            border-radius: self.height / 2;
+            background: root.lit ? Tokens.ink-quiet : Tokens.light-20;
+            Rectangle {
+                x: 0;
+                y: 0;
+                width: parent.width * Math.clamp(root.it.share, 0, 1);
+                height: parent.height;
+                border-radius: parent.border-radius;
+                background: root.ink;
+            }
+        }
+    }
     note := Text {
         x: root.pad + root.lead;
-        y: root.multi ? root.body-h + root.under-gap : root.line - root.size * (root.card ? 0.45 : 0.25);
+        y: root.multi ? root.body-h + root.sub-h + root.under-gap : root.line + root.sub-h - root.size * (root.card ? 0.45 : 0.25);
         width: root.width - 2 * root.pad - root.lead;
         visible: root.target && root.noted;
         text: root.it.note;

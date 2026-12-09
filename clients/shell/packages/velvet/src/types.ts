@@ -17,6 +17,7 @@ import type {
   SurfaceGame,
   SurfaceGameplayControlValue,
   SurfaceIdentityDisposition,
+  SurfaceLevel,
   SurfaceMedia,
   SurfaceQrCode,
   SurfaceRequest,
@@ -158,6 +159,10 @@ export type Act =
   | { readonly t: "moving"; readonly controlId: string; readonly value: number }
   /** A control that closes the overlay was invoked: presses wait for Korri. */
   | { readonly t: "leaving" }
+  /** A listening level moves ahead of Korri (src/listening.ts). */
+  | { readonly t: "level"; readonly level: SurfaceLevel; readonly value: number }
+  /** A row of keys (`RowSpec.keys`): the focus goes to its key `at`. */
+  | { readonly t: "key"; readonly rowId: string; readonly at: number }
   /** Close every page and sheet: back to the library. */
   | { readonly t: "home" }
   | { readonly t: "seq"; readonly acts: readonly Act[] }
@@ -171,13 +176,13 @@ export const seq = (...acts: Act[]): Act => ({ t: "seq", acts })
 export interface RowSpec {
   readonly id: string
   /** "code": the page's QR code as a row of its own, where the window is too small to hold it beside or over the rows. */
-  readonly kind: "row" | "head" | "note" | "problem" | "range" | "meter" | "rule" | "space" | "code"
+  readonly kind: "row" | "head" | "note" | "problem" | "range" | "meter" | "rule" | "space" | "code" | "keys"
   readonly label: string
   /** A tier of the overlay's list: "lead" (the session's own, large), "minor" (a plugin's, compact). */
   readonly tier?: "lead" | "minor"
   readonly value?: string
   readonly note?: string
-  readonly mark?: "check" | "more" | "step" | "busy" | "lock" | "on" | "off"
+  readonly mark?: "check" | "more" | "step" | "busy" | "lock" | "on" | "off" | "sound"
   readonly bars?: number
   readonly dim?: boolean
   readonly danger?: boolean
@@ -192,6 +197,27 @@ export interface RowSpec {
   readonly slide?: (at: number, released: boolean) => Act
   /** Takes focus though Confirm does nothing (a fact worth reading whole). */
   readonly rests?: boolean
+  /** A quiet second line under the label, at rest too (an episode's date and length). */
+  readonly line?: string
+  /** What the options button does on this row (an Up next item: remove it). */
+  readonly options?: Act
+  /**
+   * "keys": one focus stop of buttons side by side, drawn by its own part and not as a row
+   * (the now-playing transport, the overlay's listening dock). Left and right move among
+   * them; Confirm presses the focused one. `keyFirst`: where the focus lands on it first.
+   */
+  readonly keys?: readonly KeySpec[]
+  readonly keyFirst?: number
+}
+
+/** One button of a row of keys. `word`: words drawn in place of an icon ("+30"). */
+export interface KeySpec {
+  readonly id: string
+  readonly label: string
+  readonly icon?: string
+  readonly word?: string
+  readonly dim?: boolean
+  readonly press: Act
 }
 
 export interface ButtonSpec {
@@ -206,7 +232,8 @@ export interface ButtonSpec {
 }
 
 export interface PanelSide {
-  readonly kind: "text" | "tile" | "qr"
+  /** "listen": a podcast's head (src/listening.ts): its cover, its title and its lines. */
+  readonly kind: "text" | "tile" | "qr" | "listen"
   readonly title?: string
   readonly lines?: readonly string[]
   readonly game?: Game
@@ -215,6 +242,8 @@ export interface PanelSide {
   /** The code's badge: the service's logo, else this letter. */
   readonly mark?: string
   readonly logo?: SurfaceMedia
+  /** A podcast's cover (kind "listen"). */
+  readonly cover?: SurfaceMedia
 }
 
 export interface PanelSpec {
@@ -255,8 +284,12 @@ export type PageRef =
   | { readonly p: "identity" }
   | { readonly p: "account"; readonly id: string }
   | { readonly p: "installs" }
+  /** Listening (src/listening.ts): the podcasts the sources offer, and one podcast's episodes. */
+  | { readonly p: "podcasts" }
+  | { readonly p: "podcast"; readonly id: string }
 
-export type SheetKind = "menu" | "sort" | "actions" | "install"
+/** "listening": what plays now (src/listening.ts). */
+export type SheetKind = "menu" | "sort" | "actions" | "install" | "listening"
 
 // ---- The keyboard ----
 
@@ -322,6 +355,18 @@ export interface OverlayState {
   readonly moving: Readonly<Record<string, number>>
   /** A control that closes the overlay was invoked: presses wait for Korri. */
   readonly leaving: boolean
+  /** Listening explored one level deeper in the overlay's own window: the podcasts, a podcast. */
+  readonly explore: readonly PageRef[]
+}
+
+/** Where the person is in listening (src/listening.ts). */
+export interface ListenState {
+  /** Home's corner holds the focus on the listening chip (with `onMenu`, the corner's focus). */
+  readonly chip: boolean
+  /** The focused key of each row of keys, by the row's id. */
+  readonly keys: Readonly<Record<string, number>>
+  /** A level ahead of Korri, shown while it moves. */
+  readonly moving: Readonly<Partial<Record<SurfaceLevel, number>>>
 }
 
 /** A window's pages: its size less the hints' strip; `noHints` when it is too low for one (src/hints.ts). */
@@ -368,6 +413,7 @@ export interface State {
   readonly onboarding: { readonly step: number; readonly started: boolean; readonly finishing: boolean }
   readonly identity: IdentityFlow
   readonly overlay: OverlayState
+  readonly listen: ListenState
   /** The last Wi-Fi attempt seen, so a fresh rejected key reopens the keyboard once. */
   readonly attempt: SurfaceWifiAttempt
   /** The game Korri last heard has focus (FocusGame). */

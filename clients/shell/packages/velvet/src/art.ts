@@ -240,7 +240,8 @@ export const NO_IMAGE: Image = { $image: "data:image/png;base64,iVBORw0KGgoAAAAN
  */
 export interface TileView {
   readonly shown: boolean
-  readonly kind?: "game" | "nav" | "system"
+  /** "listen": an episode or a podcast on a lobby shelf (src/listen-view.ts). */
+  readonly kind?: "game" | "nav" | "system" | "listen"
   readonly artKind?: "none" | "poster" | "cover" | "logo"
   readonly art?: Image
   readonly field?: number
@@ -270,6 +271,8 @@ export interface TileView {
   readonly marked?: boolean
   /** On a row that is not the focused one: it steps back under a veil. */
   readonly rests?: boolean
+  /** How far through an episode is, 0 to 1 (a listen tile's bar). */
+  readonly share?: number
 }
 
 /** A place with nothing in it. */
@@ -279,7 +282,7 @@ export const NO_TILE: TileView = { shown: false, focusId: "" }
 const BLANK: TileView = { shown: true, kind: "game", artKind: "none", art: NO_IMAGE, poster: NO_POSTER, label: "" }
 
 /** A field for a card that composes a picture: the picture's hue (the title's gel without one), deep. */
-function fieldOf(colour: string | undefined, title: string): number {
+export function fieldOf(colour: string | undefined, title: string): number {
   const parsed = parseHex(colour)
   if (parsed !== undefined) {
     const [h, s, l] = toHsl(parsed)

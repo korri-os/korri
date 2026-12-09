@@ -7,6 +7,10 @@
 //   a way in   "All games", "See all", "A to Z": a quiet place with a grid
 //              mark, its words and its count.
 //   a system   the system's own card, its count at the head.
+//   listening  an episode or a podcast (src/listen-view.ts): its square cover
+//              over its field, the title under it; with no cover, the field
+//              and a music mark where the cover would stand. An episode's
+//              progress is a bar at the card's foot.
 //
 // Focus: the tile grows from its foot (Tokens.focus-scale) and takes the
 // edge; its neighbours never move. The game the Stage shows while the focus
@@ -77,7 +81,7 @@ export component VelvetTile inherits Rectangle {
         // picture, its drawing and its veil to it (the shell's renderer, vendor/README.md).
         border-radius: Tokens.card-radius(root.height);
         background: root.tile.kind == "nav" ? Tokens.light-05 : Tokens.house-down;
-        if root.tile.kind != "nav": VelvetPoster {
+        if root.tile.kind != "nav" && root.tile.kind != "listen": VelvetPoster {
             width: parent.width;
             height: parent.height;
             poster: root.tile.poster;
@@ -114,6 +118,51 @@ export component VelvetTile inherits Rectangle {
                 size: root.tile.cap-size * parent.width / Tokens.card-w;
             }
         }
+        // Listening: the field at once (a source may send no cover), the cover over it when it comes.
+        if root.tile.kind == "listen": Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: Tokens.tint(root.tile.field);
+            if listen-cover.source.width <= 1: VelvetIcon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.width - self.height) / 2;
+                name: "music";
+                size: parent.width * 0.3;
+                ink: Tokens.house-light;
+                opacity: 0.7;
+            }
+            listen-cover := Image {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.width;
+                source: root.tile.art;
+                image-fit: cover;
+            }
+            VelvetCaps {
+                x: parent.width * 0.08;
+                y: parent.width + (parent.height - parent.width - self.block) / 2;
+                width: parent.width * 0.86;
+                lines: root.tile.cap-lines;
+                size: root.tile.cap-size * parent.width / Tokens.card-w;
+            }
+            if root.tile.share > 0: Rectangle {
+                x: parent.width * 0.08;
+                y: parent.height - parent.width * 0.08 - self.height;
+                width: parent.width * 0.84;
+                height: Math.max(Tokens.thin, parent.width * 0.025);
+                border-radius: self.height / 2;
+                background: Tokens.light-20;
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: parent.width * Math.clamp(root.tile.share, 0, 1);
+                    height: parent.height;
+                    border-radius: parent.border-radius;
+                    background: Tokens.house-light;
+                }
+            }
+        }
         // A logo alone: on a field.
         if root.tile.kind == "game" && root.tile.art-kind == "logo": Rectangle {
             width: parent.width;
@@ -131,7 +180,7 @@ export component VelvetTile inherits Rectangle {
             }
         }
         // The light on the card's head.
-        if root.tile.kind != "nav": Rectangle {
+        if root.tile.kind != "nav" && root.tile.kind != "listen": Rectangle {
             x: 0;
             y: 0;
             width: parent.width;

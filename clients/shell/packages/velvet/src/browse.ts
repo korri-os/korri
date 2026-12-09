@@ -35,6 +35,8 @@ import { textWidth } from "./fit"
 import { gridMove, lineMove } from "./focus"
 import { hereButtons, installsLater } from "./installs"
 import { homeOf, shelvesOf, type ShelfItem, type ShelfSpec } from "./lists"
+import { cornerPress, listenAct, listenNow, toCorner, type ListenItem } from "./listening"
+import { listenTile } from "./listen-view"
 import { sortWords } from "./pages"
 import { onForget } from "./memo"
 import { cinemaOf, plan, shelfSlots, TILE_RATIO, type Cinema, type Plan } from "./plan"
@@ -108,6 +110,15 @@ export function stageCinema(state: State, model: Model, p: Plan): Cinema {
   return cinemaOf(p, split(model) || !homeStage(state) || p.stageH <= 0 ? p.height : p.stageH)
 }
 
+/** The listening item the lobby's focus is on (src/listening.ts), if it is on one. */
+export function lobbyListen(state: State, model: Model): ListenItem | undefined {
+  if (state.depth < 2 || state.set !== undefined || state.detail !== undefined || state.onMenu) return undefined
+  const shelves = shelvesOf(state.lists, model, lobbySlots(state, model))
+  const shelf = shelves[shelfAt(state, shelves)]
+  const item = shelf?.items[columnOf(state, shelf)]
+  return item?.kind === "listen" || item?.kind === "podcast" ? item : undefined
+}
+
 /** The game focus is on in the library, if it is on a game. */
 export function focusedGame(state: State, model: Model): Game | undefined {
   if (state.detail !== undefined) return state.detail.game
@@ -142,11 +153,7 @@ export function pressHome(state: State, button: Direction | "confirm" | "back", 
   const home = homeOf(state.lists, model.publishedAt)
   const row = rowItems(state, model)
   const shelves = shelvesOf(state.lists, model, lobbySlots(state, model))
-  if (state.onMenu) {
-    if (button === "down" || button === "back") return stay({ ...state, onMenu: false })
-    if (button === "confirm") return { state, act: { t: "sheet", sheet: "menu" } }
-    return stay(state)
-  }
+  if (state.onMenu) return cornerPress(state, button, model)
   if (home.pick === undefined) return stay(state)
   // The Stage's detail is on its way (settle opens it once the row has its first game).
   if (state.depth === 0) return toStage(state, model)
@@ -182,6 +189,7 @@ export function pressHome(state: State, button: Direction | "confirm" | "back", 
     case "confirm": {
       const item = shelf.items[column]
       if (item === undefined) return stay(state)
+      if (item.kind === "listen" || item.kind === "podcast") return { state, act: listenAct(item) }
       return item.kind === "game" ? { state, act: { t: "detail", game: item.game } } : { state, act: { t: "set", set: item.set } }
     }
   }
@@ -189,7 +197,7 @@ export function pressHome(state: State, button: Direction | "confirm" | "back", 
 
 /** A finger on a tile of the home or the lobby: it takes focus; on a game that had it already, it opens. */
 export function tapHome(state: State, target: string, model: Model): Step | undefined {
-  if (target === "menu") return { state: { ...state, onMenu: true }, act: { t: "sheet", sheet: "menu" } }
+  if (target === "menu") return { state: { ...state, onMenu: true, listen: { ...state.listen, chip: false } }, act: { t: "sheet", sheet: "menu" } }
   if (target.startsWith("row:")) {
     const at = Number(target.slice(4))
     const item = rowItems(state, model)[at]
@@ -207,7 +215,7 @@ export function tapHome(state: State, target: string, model: Model): Step | unde
     if (shelf === undefined || item === undefined) return undefined
     const had = !state.onMenu && state.depth === 2 && state.shelf === key && columnOf(state, shelf) === at
     const next: State = { ...state, onMenu: false, depth: 2, shelf: key, columns: { ...state.columns, [key]: at } }
-    return item.kind === "game" && !had ? stay(next) : pressHome(next, "confirm", model)
+    return (item.kind === "game" || item.kind === "listen" || item.kind === "podcast") && !had ? stay(next) : pressHome(next, "confirm", model)
   }
   return undefined
 }
@@ -222,6 +230,9 @@ function shelfTile(asked: Pictures, item: ShelfItem, region: string, id: string,
       return navTile(item.label, item.count === undefined ? "" : String(item.count), region, id, focused, at, standing)
     case "system":
       return systemTile(item.systemId, item.system, gamesWords(item.count), region, id, focused, at, standing)
+    case "listen":
+    case "podcast":
+      return listenTile(asked, item, region, id, focused, at, standing.shelf ?? 0, standing.rests === true, drawn, marked)
   }
 }
 
@@ -267,6 +278,7 @@ function nowOf(state: State, model: Model, shelves: readonly ShelfSpec[], plan: 
   if (item === undefined) return { title: "", fact: "" }
   if (item.kind === "game") return { title: item.game.title, fact: ago(item.game.lastPlayedAt, model.publishedAt) }
   if (item.kind === "system") return { title: item.system, fact: gamesWords(item.count) }
+  if (item.kind === "listen" || item.kind === "podcast") return listenNow(item)
   return { title: item.set.title, fact: item.count === undefined ? "" : gamesWords(item.count) }
 }
 
@@ -655,11 +667,8 @@ export function pressDetail(state: State, button: Direction | "confirm" | "back"
   const game = detailGame(state, model)
   if (state.detail === undefined || game === undefined) return stay(closeDetail(state))
   const home = homeStage(state)
-  if (home && state.onMenu) {
-    if (button === "down" || button === "back") return stay({ ...state, onMenu: false })
-    if (button === "confirm") return { state, act: { t: "sheet", sheet: "menu" } }
-    return stay(state)
-  }
+  // Home's corner: the listening chip and the Menu pill (src/listening.ts).
+  if (home && state.onMenu) return cornerPress(state, button, model)
   if (button === "back") return stay(closeDetail(state))
   const buttons = detailButtons(game, model, plan, stageCinema(state, model, plan).height)
   const at = Math.max(0, Math.min(state.detail.at, buttons.length - 1))
@@ -668,9 +677,9 @@ export function pressDetail(state: State, button: Direction | "confirm" | "back"
   const along = stacked ? (button === "up" ? -1 : button === "down" ? 1 : 0) : button === "left" ? -1 : button === "right" ? 1 : 0
   const next = along === 0 ? undefined : lineMove(at, buttons.length, along)
   if (next !== undefined) return stay({ ...state, detail: { ...state.detail, at: next } })
-  // Past the buttons: up to home's Menu pill; down back to the Floor, to the tile the detail
-  // came from (owner, 2026-12-06: Down leaves the Stage as Back does).
-  if (home && button === "up") return stay({ ...state, onMenu: true })
+  // Past the buttons: up to home's corner (the listening chip, else the Menu pill); down back
+  // to the Floor, to the tile the detail came from (owner, 2026-12-06: Down leaves the Stage as Back does).
+  if (home && button === "up") return stay(toCorner(state, model))
   if (button === "down") return stay(closeDetail(state))
   return stay(state)
 }

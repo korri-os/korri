@@ -1,0 +1,71 @@
+// VelvetRound: a round button of a row of keys (Now playing's transport, the
+// overlay's dock). Its mark (play, pause, next) or its few words ("−15",
+// "+30") in the middle. At rest a disc of thinned light; focused, the one
+// filled thing on the stage, House light with an ink mark and a soft ring.
+// Dim: Korri cannot do it now (Next with nothing after).
+
+import { Tokens } from "../tokens.slint";
+import { Pill } from "../types.slint";
+import { VelvetTap } from "VelvetTap.slint";
+import { VelvetIcon } from "VelvetIcon.slint";
+
+export component VelvetRound inherits Rectangle {
+    callback activated(target: string, at: float, released: bool);
+    in property <Pill> pill;
+    in property <length> size: Tokens.screen.button * Tokens.unit * 2.3;
+    in property <bool> inert;
+    // `focused` counts only on a key that is a target now (see VelvetRow).
+    property <bool> lit: pill.shown && pill.focus-id != "" && pill.focused && !inert;
+    width: root.size;
+    height: root.size;
+    opacity: pill.dim ? 0.45 : 1;
+    accessible-role: button;
+    accessible-label: pill.label;
+    accessible-item-selectable: pill.shown && pill.focus-id != "" && !inert;
+    accessible-item-selected: pill.shown && pill.focus-id != "" && pill.focused;
+    Rectangle {
+        x: -root.size * 0.1;
+        y: -root.size * 0.1;
+        width: root.size * 1.2;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Tokens.light-20;
+        opacity: (root.pill.shown && root.pill.focus-id != "" && root.pill.focused) && !root.inert ? 1 : 0;
+    }
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.size;
+        height: root.size;
+        border-radius: root.size / 2;
+        background: root.lit ? Tokens.house-light : Tokens.light-10;
+        border-width: root.lit ? 0px : Tokens.hair * 1.5;
+        border-color: Tokens.light-20;
+    }
+    if root.pill.icon != "": VelvetIcon {
+        x: (root.size - self.width) / 2;
+        y: (root.size - self.height) / 2;
+        name: root.pill.icon;
+        size: root.size * 0.42;
+        ink: root.lit ? Tokens.ink : Tokens.house-light;
+    }
+    if root.pill.icon == "": Text {
+        x: 0;
+        y: 0;
+        width: root.size;
+        height: root.size;
+        text: root.pill.label;
+        color: root.lit ? Tokens.ink : Tokens.house-light;
+        font-family: Tokens.text;
+        font-weight: Tokens.strong-weight;
+        font-size: Math.max(Tokens.type-floor, root.size * 0.3);
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    VelvetTap {
+        width: parent.width;
+        height: parent.height;
+        target: root.pill.shown && !root.inert ? root.pill.focus-id : "";
+        activated(target, at, released) => { root.activated(target, at, released); }
+    }
+}

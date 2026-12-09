@@ -1,0 +1,92 @@
+// VelvetPodcast: one podcast (src/listening.ts, `podcastPage`): its head
+// (cover, title, how many episodes) with Resume, and its episodes newest
+// first. A wide window stands the head in a column beside the episodes; a
+// narrow one stands it over them, its words beside a smaller cover. With a
+// window each (ADR 0086) the Stage shows the head and this page is the
+// Floor's: Resume over the episodes.
+//
+// While Korri reads the episodes there are no rows: the house light only, as
+// Velvet's loading is. A problem is a row in Exit with Try again.
+//
+// A short window keeps its buttons, and over the rows a focused row's room:
+// the head's cover gives way first, then (over the rows) the whole head; the
+// title is the episodes' own page's, and the rows name each episode.
+
+import { Tokens } from "../ui/tokens.slint";
+import { Page, Row, Pill, Heard, Cluster } from "../ui/types.slint";
+import { VelvetButtons } from "../ui/molecules/VelvetButtons.slint";
+import { VelvetListen } from "../ui/organisms/VelvetListen.slint";
+import { VelvetRows } from "../ui/organisms/VelvetRows.slint";
+import { VelvetCluster } from "../ui/organisms/VelvetCluster.slint";
+
+export component VelvetPodcast inherits Rectangle {
+    callback activated(target: string, at: float, released: bool);
+    in property <Page> page;
+    in property <Heard> heard;
+    in property <Cluster> cluster;
+    in property <[Row]> rows;
+    in property <[Pill]> buttons;
+    in property <bool> inert;
+    property <length> u: Tokens.unit;
+    property <length> pad-x: Tokens.screen.pad-x * u;
+    property <length> pad-y: Tokens.screen.pad-y * u;
+    property <length> body: Tokens.screen.body * u;
+    property <length> fact: Tokens.screen.fact * u;
+    // The head beside the rows (its words under its cover), else over them.
+    property <bool> beside: root.heard.shown && root.heard.narrow;
+    property <length> top: root.cluster.shown ? root.pad-y * 0.7 + Tokens.screen.small * u * 2.3 + root.fact * 0.6 : root.pad-y;
+    property <length> column: root.heard.words-w * u;
+    // The buttons stand one under the other in the column (src/update.ts, `panelStacks`).
+    property <length> buttons-block: root.buttons.length == 0 ? 0px : root.page.stack ? root.buttons.length * Tokens.screen.button * u * 2.8 - Tokens.screen.button * u * 0.5 : Tokens.screen.button * u * 2.3;
+    property <length> buttons-h: root.buttons.length == 0 ? 0px : root.buttons-block + root.body * 0.9;
+    property <length> rows-least: root.beside ? 0px : Math.max(Tokens.screen.row-height * u, root.body * 2.1) + root.body * 1.05;
+    // What the head may reach down to: above its buttons (with their own height, no gap under
+    // them) and, over the rows, a focused row's room.
+    property <length> foot: root.height - root.pad-y * 0.3 - root.buttons-block - root.rows-least;
+    // 0: the head whole; 1: without its cover; 2: no head (over the rows only).
+    property <int> level: !root.heard.shown ? 2 : root.top + head.full-block + root.fact <= root.foot ? 0 : root.beside || root.top + head.bare-block + root.fact <= root.foot ? 1 : 2;
+    property <length> head-h: root.level == 2 ? 0px : head.block + root.fact;
+    property <length> inset: Math.min(root.body * 0.9, root.pad-x);
+    property <length> rows-x: root.beside ? root.pad-x + root.column + root.pad-x * 0.8 : root.pad-x;
+    property <length> rows-y: root.beside ? root.top : root.top + root.head-h + root.buttons-h;
+    property <bool> in;
+    init => { in = true; }
+    opacity: in ? 1 : 0;
+    animate opacity { duration: Tokens.t-level; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    head := VelvetListen {
+        x: root.pad-x;
+        y: root.top;
+        width: root.beside ? root.column : root.width - 2 * root.pad-x;
+        visible: root.level < 2;
+        heard: root.heard;
+        bare: root.level == 1;
+        inert: true;
+    }
+    VelvetButtons {
+        x: root.pad-x;
+        y: root.top + root.head-h;
+        width: root.beside ? root.column : root.width - 2 * root.pad-x;
+        pills: root.buttons;
+        stack: root.page.stack;
+        inert: root.inert;
+        activated(target, at, released) => { root.activated(target, at, released); }
+    }
+    VelvetRows {
+        x: root.rows-x - root.inset;
+        y: root.rows-y;
+        width: root.width - root.rows-x - root.pad-x + root.inset;
+        height: Math.max(0px, root.height - root.rows-y - root.pad-y);
+        most-inset: root.inset;
+        room: self.height;
+        rows: root.rows;
+        inert: root.inert;
+        page: root.page;
+        activated(target, at, released) => { root.activated(target, at, released); }
+    }
+    VelvetCluster {
+        x: root.width - root.pad-x - self.width;
+        y: root.pad-y * 0.7;
+        cluster: root.cluster;
+        room: (root.width - 2 * root.pad-x) * 0.5;
+    }
+}

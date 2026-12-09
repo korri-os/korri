@@ -121,6 +121,8 @@ export struct Tile {
     shelf: int,
     // On a row that is not the focused one.
     rests: bool,
+    // "listen" only: how far through its episode is, 0 to 1 (its bar at the foot).
+    share: float,
 }
 
 // One fact of the focused game: a small drawn mark and its words.
@@ -217,14 +219,14 @@ export struct Row {
     value: string,
     // Under the label: Korri's description, a source, why it is dim.
     note: string,
-    // "none", "check", "more", "step", "busy", "lock", "on", "off".
+    // "none", "check", "more", "step", "busy", "lock", "on", "off", "sound" (it plays now).
     mark: string,
     // A network's strength: whether the row shows it, and its bars, 0 to 4.
     signal: bool,
     bars: int,
     dim: bool,
     danger: bool,
-    // A range's place along its track, 0 to 1.
+    // A range's place along its track, 0 to 1; on a row, a started episode's progress.
     share: float,
     // The overlay's tiers: "lead" (large), "minor" (compact), or "".
     tier: string,
@@ -232,6 +234,8 @@ export struct Row {
     icon: string,
     // It opened the aside in front: a half-strength mark, as Back returns here.
     held: bool,
+    // A quiet second line under the label, at rest too (an episode's date).
+    line: string,
 }
 
 // A key of the keyboard.
@@ -426,6 +430,85 @@ export struct Set {
     words: string,
 }
 
+// Listening's chip in home's corner (src/listen-view.ts): a round cover, the sounding
+// mark (the pause glyph when nothing sounds), the title, then what it is from.
+export struct Chip {
+    shown: bool,
+    title: string,
+    by: string,
+    cover-shown: bool,
+    cover: image,
+    tint: int,
+    playing: bool,
+    // Where it may start, px: clear of the Stage's mark on its line.
+    left: float,
+    // It opened Now playing, in front: a half-strength mark.
+    held: bool,
+    focus-id: string,
+    focused: bool,
+}
+
+// Now playing's head (src/listen-view.ts): the cover beside the title and what it is from
+// (`named`: one window; a window each leaves them to the Stage), the failure in Exit, the
+// progress with its times. The logic fits the title to `title-w` beside a `cover-side` cover.
+export struct Now {
+    shown: bool,
+    named: bool,
+    cover-shown: bool,
+    cover: image,
+    tint: int,
+    cover-side: float,
+    title-w: float,
+    lines: int,
+    line1: string,
+    line2: string,
+    line3: string,
+    size: float,
+    // The title as it is written: its one line where the names have gone.
+    title: string,
+    by: string,
+    problem: string,
+    // The sheet is too short for a line of names: the title and the failure are the first of its rows.
+    in-rows: bool,
+    share: float,
+    at: string,
+    left: string,
+}
+
+// A listening item whole (src/listen-view.ts): the cover large, its words beside it or under
+// it (`narrow`), the title fitted to `words-w`, its facts, and Resume for an episode.
+export struct Heard {
+    shown: bool,
+    narrow: bool,
+    side: float,
+    words-w: float,
+    cover-shown: bool,
+    cover: image,
+    tint: int,
+    lines: int,
+    line1: string,
+    line2: string,
+    line3: string,
+    size: float,
+    by: string,
+    facts: Facts,
+    button: Pill,
+}
+
+// The overlay's listening dock (src/listen-view.ts): what plays and its progress; `empty`:
+// nothing is in listening, and the dock is one key, "Play music".
+export struct Dock {
+    shown: bool,
+    empty: bool,
+    cover-shown: bool,
+    cover: image,
+    tint: int,
+    title: string,
+    by: string,
+    share: float,
+    playing: bool,
+}
+
 // The detail: the hero is the stage, the mark over it, Play focused.
 export struct Detail {
     shown: bool,
@@ -446,6 +529,11 @@ export struct Detail {
     top: float,
     // Home's Menu pill, beside the cluster; not shown elsewhere.
     menu: Pill,
+    // What plays, at the Menu pill's left (home's corner only).
+    chip: Chip,
+    // Home's corner on a short line: the mark gives way to it, the Menu pill keeps its icon alone.
+    mark-hidden: bool,
+    menu-bare: bool,
 }
 
 // The empty library, and the library that is loading or could not be read.

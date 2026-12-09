@@ -7,7 +7,7 @@
  * size in bytes, counts. A label Korri leaves out, or sends empty, reads as
  * "that device" (or the sentence's own words for it), never as a gap.
  */
-import type { SurfaceAttempt, SurfaceFailure, SurfaceSaveWarning, SurfaceSessionEnd } from "../../../../../../contracts/generated/surface"
+import type { SurfaceAttempt, SurfaceFailure, SurfaceListeningProblem, SurfaceSaveWarning, SurfaceSessionEnd } from "../../../../../../contracts/generated/surface"
 import { agoInWords, bytes } from "../phrases"
 import type { Words } from "./language"
 
@@ -208,6 +208,16 @@ function inUse(since: number, publishedAt: number | undefined): string {
   return `It's been open there since ${agoInWords(since, publishedAt)}. ${keep}`
 }
 
+/** Why listening stopped, or a podcast's episodes did not come (ADR 0113): what happened, then what to do. */
+function listening(problem: SurfaceListeningProblem): string {
+  switch (problem) {
+    case "sourceUnreachable": return "The podcast's source didn't answer. Try again in a moment."
+    case "streamFailed": return "This episode wouldn't play. Try it again, or play another."
+    case "playerFailed": return "The player stopped. Press play to start it again."
+    default: return unreached(problem, UNEXPECTED)
+  }
+}
+
 export const en: Words = {
   attempt,
   failure,
@@ -217,4 +227,6 @@ export const en: Words = {
   mayNotLoad: "Save may not load",
   inUse,
   warning,
+  listening,
+  episodesMissing: "Episodes didn't load",
 }

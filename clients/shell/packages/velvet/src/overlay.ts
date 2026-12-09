@@ -15,6 +15,11 @@
  * over it), as a game's More does (src/aside.ts, `gameAside`). Its rows are Korri's controls
  * as cards (`overlayPanel`); the focus opens on the first, Resume. A page family of
  * src/pages.ts, which shows it while Korri publishes the overlay.
+ *
+ * Listening (ADR 0106, issue #688): the Sound group's Game and Media levels as cards after
+ * Korri's, and listening's dock at the aside's foot (across the whole foot where it fills its
+ * window); on a window too short for the dock there, its keys are the list's last rows. While
+ * a person explores listening here, the poster slot shows the focused cover (src/view.ts).
  */
 import type {
   SurfaceGameplayControl,
@@ -22,9 +27,12 @@ import type {
   SurfaceModel as Model,
 } from "../../../../../contracts/generated/surface"
 import { imageSize, NO_IMAGE, stageOf, take, type Pictures, type StageView } from "./art"
-import { gameAside, greyed, recedes, type AsideRows, type AsideView } from "./aside"
+import { gameAside, greyed, posterWidth, recedes, type AsideRows, type AsideView } from "./aside"
+import { listenTile } from "./listen-view"
+import type { ListenItem } from "./listening"
 import { clusterOf } from "./cluster"
-import { asideOf, type Plan } from "./plan"
+import { asideOf, plan, TYPE_FLOOR, type Plan } from "./plan"
+import { dockRow, dockRows, soundRows } from "./listening"
 import { question } from "./settings"
 import { NONE, send, seq, type Act, type GameplayValue, type PanelSpec, type RowSpec, type State } from "./types"
 
@@ -91,7 +99,27 @@ export function overlayFacts(overlay: Presentation): RowSpec[] {
   ]
 }
 
-export function overlayPanel(overlay: Presentation, state: State): PanelSpec {
+/** The dock's height at the aside's foot (ui/organisms/VelvetDock.slint), px; 0 without listening. */
+function dockHeight(model: Model, p: Plan): number {
+  if (model.listening === undefined) return 0
+  return model.listening.now === undefined ? p.button * 2.3 : p.fact * 1.5 + p.button * 1.9 + 2 * p.body * 0.45
+}
+
+/**
+ * Whether listening's dock stands at the aside's foot: while it leaves the cards under the
+ * aside's head two of the session's own (a lead card is 2.6 of its size, 1.12 bodies). Else
+ * its keys are the list's last rows, and scroll with them.
+ */
+export function dockFits(state: State, model: Model): boolean {
+  if (model.presentation.kind !== "gameplay-overlay") return false
+  const p = plan(state.size.width, state.size.height)
+  // A sheet up from the foot has room for its cards alone: the dock joins them there.
+  if (asideOf(p.width, p.height, model.presentation.overGame) === "bottom") return false
+  const h = p.height
+  return h - p.padY * 1.6 - Math.max(TYPE_FLOOR, p.body) * 2.3 - dockHeight(model, p) - p.fact * 0.6 >= 2 * p.body * 1.12 * 2.6 + p.body * 0.35
+}
+
+export function overlayPanel(overlay: Presentation, state: State, model: Model): PanelSpec {
   // Korri's own controls as large cards, the one that cannot be undone apart at their foot,
   // red, its consequence under it when focused; a rule and each of the plugin's groups,
   // compact, under its label; then a rule and what only the overlay shows (the stream's
@@ -106,11 +134,32 @@ export function overlayPanel(overlay: Presentation, state: State): PanelSpec {
   rows.push(...ending.map(lead))
   if (overlay.groups.length > 0 && rows.length > 0) rows.push({ id: "c:rule", kind: "rule", label: "" })
   for (const group of overlay.groups) rows.push({ ...head(`c:head:${group.id}`, group.label), tier: "minor" }, ...group.controls.map(minor))
+  // Listening (ADR 0106): the Sound group's Game and Media levels.
+  const sound = soundRows(state, model)
+  if (sound.length > 0 && rows.length > 0) rows.push({ id: "c:sound", kind: "rule", label: "" })
+  rows.push(...sound)
   const facts = overlayFacts(overlay)
   if (facts.length > 0 && rows.length > 0) rows.push({ id: "c:facts", kind: "rule", label: "" })
   rows.push(...facts)
+  // Listening's dock, at the aside's foot (its own part draws it there), or as the list's
+  // last rows where the window is too short for it there.
+  const dock = dockRow(model)
+  if (dock !== undefined) rows.push(...(dockFits(state, model) ? [dock] : dockRows(model)))
   const leave = send({ _tag: "DismissGameplayOverlay" })
   return { key: "overlay", title: overlay.title ?? "Paused", rows, buttons: [], back: leave, menu: leave }
+}
+
+/** Listening explored in the overlay's window: the page's title, and the item whose cover the poster slot shows. */
+export interface Explored {
+  readonly title: string
+  readonly item?: ListenItem
+}
+
+/** The poster slot with a listening item's cover in it (a square cover over its field, its title under it). */
+function coverSlot(asked: Pictures, sheet: AsideView, item: ListenItem, held: AsideRows, p: Plan): AsideView {
+  const w = posterWidth(p.width, p.height)
+  if (p.width - 2.6 * p.padX - w < held.sideW) return sheet
+  return { ...sheet, posterShown: true, posterW: w, poster: listenTile(asked, item, "", "", false, 0, 0, false, Math.round(w * 1.5), false) }
 }
 
 /** The game's light behind a filled window: as the Floor's under the Stage (src/view.ts, FLOOR_VEIL). */
@@ -138,16 +187,18 @@ export interface OverlayAside {
  * The overlay's aside and what stands behind it, in a window with the plan `p`, holding
  * `held` (its rows, its width beside the game).
  */
-export function overlayAside(asked: Pictures, overlay: Presentation, model: Model, p: Plan, held: AsideRows): OverlayAside {
+export function overlayAside(asked: Pictures, overlay: Presentation, model: Model, p: Plan, held: AsideRows, explored?: Explored): OverlayAside {
   const form = asideOf(p.width, p.height, overlay.overGame)
   const game = overlay.game
   // Where a picture (the strip's logo, the poster) names the game, the head says what the
-  // window is; where none does, the head names the game.
-  const title = (named: boolean): string => named && game !== undefined ? PAUSED : overlay.title ?? game?.title ?? PAUSED
-  // Filling a window of its own: the game's light, under a veil; the poster is the picture.
+  // window is; where none does, the head names the game. Exploring listening, it names the page.
+  const title = (named: boolean): string => explored !== undefined ? explored.title : named && game !== undefined ? PAUSED : overlay.title ?? game?.title ?? PAUSED
+  // Filling a window of its own: the game's light, under a veil; the poster is the picture,
+  // and while a person explores listening, the focused item's cover (ADR 0106).
   if (form === "fill") {
     const stage = stageOf(asked, game, OVERLAY_FILL_VEIL, false, true)
-    return { sheet: gameAside(asked, form, game, title, held, clusterOf(model), model, p), ground: { stage, recedes: false } }
+    const sheet = gameAside(asked, form, game, title, held, clusterOf(model), model, p)
+    return { sheet: explored?.item === undefined ? sheet : coverSlot(asked, sheet, explored.item, held, p), ground: { stage, recedes: false } }
   }
   // Over the game: the still first, as it fills the window; the strip's picture after it.
   const lit = stageOf(asked, game, 0, false, true)

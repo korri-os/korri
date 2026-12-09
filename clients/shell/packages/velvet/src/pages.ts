@@ -29,10 +29,11 @@ import { NONE, send, seq, type Act, type ButtonSpec, type Entry, type PageRef, t
 import { bytes, caps, duration, saved } from "./phrases"
 import { accountContent, drawable, entryById, offered, QUIET, stateLine, stateWord, waitingEntry, type AccountContent } from "./account"
 import { breakLines, capsWidth, DISPLAY_LINE, fitCaps, textWidth, type Fit } from "./fit"
-import { overlayPanel } from "./overlay"
+import { dockFits, overlayPanel } from "./overlay"
 import { codeSlot, CODE_MODULE_PX, plan, type Plan } from "./plan"
 import { installSheet, installsLater, installsPage, laterRow, OPEN_INSTALLS } from "./installs"
 import { INSTALLS } from "./phrases"
+import { dockRow, dockRows, nowSheet, podcastPage, podcastsPage } from "./listening"
 
 const run = (actionId: string): Act => send({ _tag: "RunAction", actionId })
 const head = (id: string, label: string): RowSpec => ({ id, kind: "head", label })
@@ -126,6 +127,7 @@ function actionsSheet(state: State, model: Model): PanelSpec {
 }
 
 export function sheetPanel(kind: SheetKind, state: State, model: Model): PanelSpec {
+  if (kind === "listening") return nowSheet(state, model)
   return kind === "menu" ? menuSheet(model) : kind === "sort" ? sortSheet(state, model) : kind === "install" ? installSheet(state.sheet?.installId, model) : actionsSheet(state, model)
 }
 
@@ -376,6 +378,20 @@ function buttonsJoin(panel: PanelSpec, state: State, model: Model): PanelSpec {
   return { ...rest, rows, buttons: [] }
 }
 
+/**
+ * A listening page in the overlay's panel: its buttons are rows of its list (the panel has no
+ * buttons), and the dock stays at the panel's foot on every page of it (ADR 0106).
+ */
+function exploredPanel(panel: PanelSpec, state: State, model: Model): PanelSpec {
+  const buttons = panel.buttons.map((button): RowSpec => ({ id: button.id, kind: "row", label: button.label, ...(button.dim === true ? { dim: true } : {}), press: button.press }))
+  // With nothing in listening the dock is "Play music", which these pages already are.
+  const dock = model.listening?.now === undefined ? undefined : dockRow(model)
+  const docked = dock === undefined ? [] : dockFits(state, model) ? [dock] : dockRows(model)
+  // A podcast's head buttons (Resume, Newest) lead its episodes; a page's own (Back) follow its words.
+  const head = panel.side?.kind === "listen"
+  return { ...panel, rows: [...(head ? buttons : []), ...panel.rows, ...(head ? [] : buttons), ...docked], buttons: [] }
+}
+
 export function pagePanel(page: PageRef, state: State, model: Model): PanelSpec {
   switch (page.p) {
     case "settings":
@@ -396,6 +412,10 @@ export function pagePanel(page: PageRef, state: State, model: Model): PanelSpec 
       return accountPage(page.id, state, model, CLOSE)
     case "installs":
       return installsPage(model)
+    case "podcasts":
+      return podcastsPage(model)
+    case "podcast":
+      return podcastPage(page.id, model)
   }
 }
 
@@ -624,9 +644,12 @@ export function screenPanel(state: State, model: Model): PanelSpec | undefined {
   if (lastPanel !== undefined && lastPanel.state === state && lastPanel.model === model) return lastPanel.panel
   let panel: PanelSpec | undefined
   switch (shown(state, model)) {
-    case "overlay":
-      panel = model.presentation.kind === "gameplay-overlay" ? overlayPanel(model.presentation, state) : undefined
+    case "overlay": {
+      // Listening explored in the overlay's own window (src/listening.ts), else Korri's controls.
+      const explored = state.overlay.explore[state.overlay.explore.length - 1]
+      panel = model.presentation.kind !== "gameplay-overlay" ? undefined : explored !== undefined ? exploredPanel(pagePanel(explored, state, model), state, model) : overlayPanel(model.presentation, state, model)
       break
+    }
     case "setup":
       panel = onboardingPanel(state, model)
       break

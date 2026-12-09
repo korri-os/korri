@@ -1,0 +1,38 @@
+// VelvetKeys: a row of round keys, centred: Now playing's transport (back
+// 15 s, play or pause, on 30 s) and the overlay's dock (play or pause, next).
+// A mark beside play and pause (next) is a size smaller; words ("−15") take
+// the whole size, so they stand inside it at the type floor. One focus stop:
+// left and right move along it (src/listening.ts).
+
+import { Tokens } from "../tokens.slint";
+import { Pill } from "../types.slint";
+import { VelvetRound } from "../atoms/VelvetRound.slint";
+
+export component VelvetKeys inherits Rectangle {
+    callback activated(target: string, at: float, released: bool);
+    in property <[Pill]> keys;
+    // The larger key's side; the others are three quarters of it.
+    in property <length> size: Tokens.screen.button * Tokens.unit * 2.4;
+    in property <bool> inert;
+    // From the left edge (the dock) rather than centred (the transport).
+    in property <bool> left;
+    out property <length> natural: keys-row.preferred-width;
+    height: root.size;
+    keys-row := HorizontalLayout {
+        x: root.left ? 0px : (root.width - self.preferred-width) / 2;
+        y: 0;
+        width: self.preferred-width;
+        height: root.size;
+        spacing: root.size * 0.35;
+        alignment: center;
+        for key in root.keys: VerticalLayout {
+            alignment: center;
+            VelvetRound {
+                pill: key;
+                size: key.icon == "" || key.icon == "play" || key.icon == "pause" ? root.size : root.size * 0.75;
+                inert: root.inert;
+                activated(target, at, released) => { root.activated(target, at, released); }
+            }
+        }
+    }
+}

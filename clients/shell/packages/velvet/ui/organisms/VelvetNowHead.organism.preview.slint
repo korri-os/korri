@@ -1,0 +1,22 @@
+// VelvetNowHead's preview states, with data from Velvet's scenarios.
+// Written by preview/previews.ts; do not edit by hand.
+
+import { Tokens } from "../tokens.slint";
+import { VelvetPreview } from "../preview-frame.slint";
+import { VelvetNowHead } from "VelvetNowHead.slint";
+
+export component Named inherits VelvetPreview {
+    VelvetNowHead { x: Tokens.screen.pad-x * Tokens.unit; y: Tokens.screen.pad-y * Tokens.unit; width: Math.min(parent.width - 2 * self.x, 486 * Tokens.unit); now: { shown: true, named: true, cover-shown: true, cover: @image-url("../../preview/art/cover-ember.png"), tint: 4597792, cover-side: 147, title-w: 216.8, lines: 2, line1: "THE SOUND", line2: "CHIP THAT SANG", size: 34, title: "The sound chip that sang", by: "Cartridge Club", share: 0.373, at: "28:22", left: "-47:38" }; keys: [{ shown: true, label: "−15", focus-id: "l:transport:0" }, { shown: true, label: "Pause", icon: "pause", focus-id: "l:transport:1", focused: true }, { shown: true, label: "+30", focus-id: "l:transport:2" }]; room: parent.height; rows-least: 0px;  }
+}
+
+export component Problem inherits VelvetPreview {
+    VelvetNowHead { x: Tokens.screen.pad-x * Tokens.unit; y: Tokens.screen.pad-y * Tokens.unit; width: Math.min(parent.width - 2 * self.x, 486 * Tokens.unit); now: { shown: true, named: true, cover-shown: true, cover: @image-url("../../preview/art/cover-ember.png"), tint: 4597792, cover-side: 147, title-w: 216.8, lines: 2, line1: "THE SOUND", line2: "CHIP THAT SANG", size: 34, title: "The sound chip that sang", by: "Cartridge Club", problem: "This episode wouldn't play. Try it again, or play another.", share: 0.373, at: "28:22", left: "-47:38" }; keys: [{ shown: true, label: "−15", focus-id: "l:transport:0" }, { shown: true, label: "Pause", icon: "pause", focus-id: "l:transport:1", focused: true }, { shown: true, label: "+30", focus-id: "l:transport:2" }]; room: parent.height; rows-least: 0px;  }
+}
+
+export component NoCover inherits VelvetPreview {
+    VelvetNowHead { x: Tokens.screen.pad-x * Tokens.unit; y: Tokens.screen.pad-y * Tokens.unit; width: Math.min(parent.width - 2 * self.x, 486 * Tokens.unit); now: { shown: true, named: true, tint: 2630212, cover-side: 147, title-w: 387.6, lines: 3, line1: "A LONG TITLE FOR AN EPISODE", line2: "ABOUT THE SAVE FILES THAT", line3: "OUTLIVED THEIR CONSOLES", size: 34, title: "A long title for an episode about the save files that outlived their consoles", by: "The Long Save", share: 0.642, at: "1:01:00", left: "-34:00" }; keys: [{ shown: true, label: "−15", focus-id: "l:transport:0" }, { shown: true, label: "Pause", icon: "pause", focus-id: "l:transport:1", focused: true }, { shown: true, label: "+30", focus-id: "l:transport:2" }]; room: parent.height; rows-least: 0px;  }
+}
+
+export component Floor inherits VelvetPreview {
+    VelvetNowHead { x: Tokens.screen.pad-x * Tokens.unit; y: Tokens.screen.pad-y * Tokens.unit; width: Math.min(parent.width - 2 * self.x, 486 * Tokens.unit); now: { shown: true, cover-shown: true, cover: @image-url("../../preview/art/cover-ember.png"), tint: 4597792, cover-side: 147, title-w: 216.8, lines: 2, line1: "THE SOUND", line2: "CHIP THAT SANG", size: 34, title: "The sound chip that sang", by: "Cartridge Club", share: 0.373, at: "28:22", left: "-47:38" }; keys: [{ shown: true, label: "−15", focus-id: "l:transport:0" }, { shown: true, label: "Pause", icon: "pause", focus-id: "l:transport:1", focused: true }, { shown: true, label: "+30", focus-id: "l:transport:2" }]; room: parent.height; rows-least: 0px;  }
+}

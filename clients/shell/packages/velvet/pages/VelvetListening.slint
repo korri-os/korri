@@ -1,0 +1,37 @@
+// VelvetListening: the Stage's own window shows a listening item whole
+// (ADR 0086, ADR 0106): what plays while Now playing is open on the Floor, the
+// episode or podcast the lobby's focus is on, a podcast's head while its
+// episodes are on the Floor. Lit by its cover's colour (VelvetStage); the
+// cluster at the top right. The focus is on the Floor: nothing here takes it.
+
+import { Tokens } from "../ui/tokens.slint";
+import { Heard, Cluster } from "../ui/types.slint";
+import { VelvetListen } from "../ui/organisms/VelvetListen.slint";
+import { VelvetCluster } from "../ui/organisms/VelvetCluster.slint";
+
+export component VelvetListening inherits Rectangle {
+    callback activated(target: string, at: float, released: bool);
+    in property <Heard> heard;
+    in property <Cluster> cluster;
+    in property <bool> inert;
+    property <length> u: Tokens.unit;
+    property <length> pad-x: Tokens.screen.pad-x * u;
+    property <length> pad-y: Tokens.screen.pad-y * u;
+    // Under the cluster's line, and in the middle of what is left (a narrow window: from the top).
+    property <length> top: root.pad-y * 0.7 + Tokens.screen.small * u * 2.3 + root.pad-y * 0.5;
+    VelvetListen {
+        x: root.pad-x;
+        y: root.heard.narrow ? root.top : Math.max(root.top, (root.height - self.block) / 2);
+        width: root.width - 2 * root.pad-x;
+        heard: root.heard;
+        centred: true;
+        inert: root.inert;
+        activated(target, at, released) => { root.activated(target, at, released); }
+    }
+    VelvetCluster {
+        x: root.width - root.pad-x - self.width;
+        y: root.pad-y * 0.7;
+        cluster: root.cluster;
+        room: (root.width - 2 * root.pad-x) * 0.5;
+    }
+}

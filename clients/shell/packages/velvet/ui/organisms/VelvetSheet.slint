@@ -14,14 +14,22 @@
 // window draws none of its own under an aside). While it holds the focus, the
 // button hints stand at its foot and say what its buttons do (src/hints.ts:
 // SHEET_ACTIONS). Its rows end above that line, so a hint never lies over a row.
+//
+// Listening (src/listening.ts): Now playing has a head under the head line,
+// over its rows: what plays, its progress and the transport (VelvetNowHead).
+// The gameplay overlay has listening's dock at its foot, over the hints (ADR
+// 0106): across the cards' column, and across the whole foot where the aside
+// fills its window (the poster's column too); the rows end above it.
 
 import { Tokens } from "../tokens.slint";
-import { Sheet, Row, Hint } from "../types.slint";
+import { Sheet, Row, Hint, Now, Pill, Dock } from "../types.slint";
 import { VelvetRows } from "VelvetRows.slint";
 import { VelvetHints } from "VelvetHints.slint";
 import { VelvetCluster } from "VelvetCluster.slint";
 import { VelvetCaps } from "../atoms/VelvetCaps.slint";
 import { VelvetTile } from "../molecules/VelvetTile.slint";
+import { VelvetNowHead } from "VelvetNowHead.slint";
+import { VelvetDock } from "VelvetDock.slint";
 
 export component VelvetSheet inherits Rectangle {
     callback activated(target: string, at: float, released: bool);
@@ -34,6 +42,11 @@ export component VelvetSheet inherits Rectangle {
     in property <bool> hints-shown;
     in property <[Hint]> hints;
     in property <float> hints-least-w;
+    // Now playing's head and its transport's keys; the overlay's listening dock and its keys.
+    in property <Now> now;
+    in property <[Pill]> keys;
+    in property <Dock> dock;
+    in property <[Pill]> dock-keys;
     property <length> u: Tokens.unit;
     property <bool> beside: root.sheet.form == "side";
     property <bool> rising: root.sheet.form == "bottom";
@@ -68,7 +81,9 @@ export component VelvetSheet inherits Rectangle {
         : root.poster-w > 0 ? Math.max(root.pad-y, Math.min(root.poster-y, root.rows-end - listing.content - root.head-h - root.head-size * 0.5))
         : root.pad-y;
     property <length> head-h: root.head-size * 1.5;
-    property <length> rows-y: root.head-y + root.head-h + root.head-size * 0.5;
+    // Now playing's head stands between the head line and the rows.
+    property <length> now-h: root.now.shown ? now-head.block + Tokens.screen.fact * root.u * 0.8 : 0px;
+    property <length> rows-y: root.head-y + root.head-h + root.head-size * 0.5 + root.now-h;
     // Filling a window of its own: the poster at the left, the head and the cards beside it.
     property <length> poster-w: root.sheet.poster-shown ? root.sheet.poster-w * root.u : 0px;
     property <length> poster-h: root.poster-w * 1.5;
@@ -80,7 +95,10 @@ export component VelvetSheet inherits Rectangle {
     // The rows end above the hints' caps (CAP_H at the row's type, its most) by the side inset;
     // without a strip, at the foot's pad. The same whether the hints show or not, so the rows
     // stay where they are when a curtain takes the focus.
-    property <length> rows-end: root.foot > 0 ? root.line-y - Tokens.screen.small * root.u * 1.75 / 2 - root.pad-x : root.h - root.pad-y;
+    property <length> rows-end: (root.foot > 0 ? root.line-y - Tokens.screen.small * root.u * 1.75 / 2 - root.pad-x : root.h - root.pad-y) - root.dock-h;
+    // The overlay's dock over the hints: the rows end above it.
+    property <length> dock-h: root.dock.shown ? dock-row.block + Tokens.screen.fact * root.u * 0.6 : 0px;
+    property <length> dock-x: root.filled ? root.pad-x : root.side-x + root.pad-x;
     panel := Rectangle {
         x: root.width - root.w + (root.in || !root.beside ? 0px : root.shift);
         y: root.height - root.h + (root.in || !root.rising ? 0px : root.shift);
@@ -199,10 +217,35 @@ export component VelvetSheet inherits Rectangle {
             height: Math.max(0px, root.rows-end - self.y);
             // The most the rows may have: the head at its highest (the poster's line is lower
             // only while every card fits). Not their own height, which follows their content.
-            room: Math.max(0px, root.rows-end - (root.sheet.hero ? root.hero-h + root.head-size * 0.3 : root.pad-y) - root.head-h - root.head-size * 0.5);
+            room: Math.max(0px, root.rows-end - (root.sheet.hero ? root.hero-h + root.head-size * 0.3 : root.pad-y) - root.head-h - root.head-size * 0.5 - root.now-h);
             rows: root.rows;
             inert: root.inert;
             ground: root.filled ? Tokens.house-down : Tokens.house-tier;
+            activated(target, at, released) => { root.activated(target, at, released); }
+        }
+        now-head := VelvetNowHead {
+            x: root.side-x + root.pad-x + Tokens.screen.body * root.u * 0.9;
+            y: root.head-y + root.head-h + root.head-size * 0.3;
+            width: root.cards-w - 2 * root.pad-x - Tokens.screen.body * root.u * 1.8;
+            visible: root.now.shown;
+            now: root.now;
+            keys: root.keys;
+            inert: root.inert;
+            // From the head at the pad (Now playing has no strip and no poster): never from its
+            // own place, which follows the rows' content where a poster stands.
+            room: root.rows-end - root.pad-y - root.head-h - root.head-size * 0.3;
+            // A focused row and a half: the head yields before a focused row is cut.
+            rows-least: Math.max(Tokens.screen.row-height * root.u, Tokens.screen.body * root.u * 2.5) * 1.6 + Tokens.screen.fact * root.u * 0.8;
+            activated(target, at, released) => { root.activated(target, at, released); }
+        }
+        dock-row := VelvetDock {
+            x: root.dock-x;
+            y: root.rows-end + Tokens.screen.fact * root.u * 0.6;
+            width: root.w - root.dock-x - root.pad-x;
+            visible: root.dock.shown;
+            dock: root.dock;
+            keys: root.dock-keys;
+            inert: root.inert;
             activated(target, at, released) => { root.activated(target, at, released); }
         }
         // Only in a strip: a window too low for one shows no hints (src/hints.ts: HINTS_MIN_H).

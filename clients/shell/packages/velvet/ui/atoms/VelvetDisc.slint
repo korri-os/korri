@@ -1,0 +1,43 @@
+// VelvetDisc: a round cover. The renderer does not clip a picture to a
+// radius (README, "Limits"), so the picture stands square and a ring of the
+// ground it lies on covers its corners. Without a picture: a disc of the
+// item's field colour.
+
+import { Tokens } from "../tokens.slint";
+
+export component VelvetDisc inherits Rectangle {
+    in property <image> picture;
+    in property <bool> cover-shown;
+    // The item's field, 0xRRGGBB (src/art.ts, `fieldOf`).
+    in property <int> tint;
+    // What the disc lies on: the ring that rounds the picture is drawn in it.
+    in property <color> ground: Tokens.house-down;
+    in property <length> size: Tokens.screen.small * Tokens.unit * 1.6;
+    width: root.size;
+    height: root.size;
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.size;
+        height: root.size;
+        border-radius: root.size / 2;
+        background: Tokens.tint(root.tint);
+    }
+    if root.cover-shown: Image {
+        x: 0;
+        y: 0;
+        width: root.size;
+        height: root.size;
+        source: root.picture;
+        image-fit: cover;
+    }
+    // The ring: clear inside the disc, the ground outside it (a circle's radius is 70.7 % of the
+    // gradient's, which reaches the square's corners).
+    if root.cover-shown: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.size;
+        height: root.size;
+        background: @radial-gradient(circle, Tokens.clear 0%, Tokens.clear 69%, root.ground 71%, root.ground 100%);
+    }
+}

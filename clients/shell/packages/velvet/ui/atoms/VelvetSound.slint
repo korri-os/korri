@@ -1,0 +1,26 @@
+// VelvetSound: the sounding mark. Three bars that rise and fall while
+// listening plays, so a glance tells playing from paused (the chip's pause
+// glyph stands in its place then). With motion reduced the bars stand still
+// at three heights, the `sound` mark of VelvetIcon.
+
+import { Tokens } from "../tokens.slint";
+
+export component VelvetSound inherits Rectangle {
+    in property <bool> playing;
+    in property <color> ink: Tokens.house-light;
+    in property <length> size: Tokens.screen.small * Tokens.unit;
+    // The bars' travel: one beat every 0.9 s while it plays (VelvetBar's travel works the same way).
+    property <float> beat: root.playing && !Tokens.still ? Math.mod(animation-tick() / 0.9s, 1) : 0;
+    width: root.size;
+    height: root.size;
+    for n in 3: Rectangle {
+        // Each bar its own phase; still, the mark's three heights (0.34, 0.66, 0.5).
+        property <float> rise: root.playing && !Tokens.still ? 0.3 + 0.7 * Math.abs(Math.sin((root.beat + n * 0.31) * 360deg)) : (n == 0 ? 0.34 : n == 1 ? 0.66 : 0.5);
+        x: root.size * (0.14 + n * 0.28);
+        y: root.size * 0.88 - self.height;
+        width: root.size * 0.16;
+        height: root.size * 0.76 * self.rise;
+        border-radius: self.width * 0.3;
+        background: root.ink;
+    }
+}

@@ -24,6 +24,7 @@ import { VelvetHead } from "../ui/atoms/VelvetHead.slint";
 import { VelvetTile } from "../ui/molecules/VelvetTile.slint";
 import { VelvetLobby } from "../ui/organisms/VelvetLobby.slint";
 import { VelvetCluster } from "../ui/organisms/VelvetCluster.slint";
+import { VelvetChip } from "../ui/molecules/VelvetChip.slint";
 import { VelvetDetail } from "VelvetDetail.slint";
 
 export component VelvetBrowse inherits Rectangle {
@@ -270,6 +271,7 @@ export component VelvetBrowse inherits Rectangle {
         y: root.pad-y * 0.7;
         visible: root.menu-shown;
         pill: root.detail.menu;
+        bare: root.detail.menu-bare;
         size: Tokens.screen.small * root.u;
         inert: root.inert || !root.menu-shown;
         activated(target, at, released) => { root.activated(target, at, released); }
@@ -279,7 +281,18 @@ export component VelvetBrowse inherits Rectangle {
         y: root.pad-y * 0.7;
         cluster: root.cluster;
         // In the lobby it has half the line, and never the head's title's room: it yields first.
-        room: root.menu-shown ? Math.max(0px, menu-pill.x - Tokens.screen.small * root.u * 0.84 - root.pad-x)
+        // Beside the Menu pill it leaves what plays its title (VelvetChip).
+        room: root.menu-shown ? Math.max(0px, menu-pill.x - Tokens.screen.small * root.u * 0.84 - Math.max(root.pad-x, root.detail.chip.left * root.u) - (chip.least > 0 ? chip.least + Tokens.screen.small * root.u * 1.1 : 0px))
             : Math.max(0px, Math.min((root.width - 2 * root.pad-x) * 0.5, root.width - 2 * root.pad-x - lib.preferred-width - Tokens.screen.fact * root.u * 1.4));
+    }
+    // What plays (ADR 0106): at the cluster's left while the Stage is in view; it goes with the Menu pill.
+    chip := VelvetChip {
+        x: (cluster.used > 0 ? cluster.x : menu-pill.x) - Tokens.screen.small * root.u * 1.1 - self.width;
+        y: root.pad-y * 0.7;
+        visible: root.menu-shown;
+        chip: root.detail.chip;
+        room: Math.max(0px, (cluster.used > 0 ? cluster.x : menu-pill.x) - Tokens.screen.small * root.u * 1.1 - Math.max(root.pad-x, root.detail.chip.left * root.u));
+        inert: root.inert || !root.menu-shown;
+        activated(target, at, released) => { root.activated(target, at, released); }
     }
 }

@@ -1,0 +1,14 @@
+// VelvetKeys's preview states, with data from Velvet's scenarios.
+// Written by preview/previews.ts; do not edit by hand.
+
+import { Tokens } from "../tokens.slint";
+import { VelvetPreview } from "../preview-frame.slint";
+import { VelvetKeys } from "VelvetKeys.slint";
+
+export component Transport inherits VelvetPreview {
+    VelvetKeys { x: Tokens.screen.pad-x * Tokens.unit; y: parent.height / 2 - self.height / 2; width: parent.width - 2 * self.x; keys: [{ shown: true, label: "−15", focus-id: "l:transport:0" }, { shown: true, label: "Pause", icon: "pause", focus-id: "l:transport:1", focused: true }, { shown: true, label: "+30", focus-id: "l:transport:2" }]; }
+}
+
+export component Dock inherits VelvetPreview {
+    VelvetKeys { x: Tokens.screen.pad-x * Tokens.unit; y: parent.height / 2 - self.height / 2; width: parent.width - 2 * self.x; keys: [{ shown: true, label: "Pause", icon: "pause", focus-id: "l:dock:0", focused: true }, { shown: true, label: "Next", icon: "next", focus-id: "l:dock:1" }]; left: true; }
+}

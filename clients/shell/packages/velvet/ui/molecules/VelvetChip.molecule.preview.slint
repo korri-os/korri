@@ -1,0 +1,26 @@
+// VelvetChip's preview states, with data from Velvet's scenarios.
+// Written by preview/previews.ts; do not edit by hand.
+
+import { Tokens } from "../tokens.slint";
+import { VelvetPreview } from "../preview-frame.slint";
+import { VelvetChip } from "VelvetChip.slint";
+
+export component Rest inherits VelvetPreview {
+    VelvetChip { x: parent.width - Tokens.screen.pad-x * Tokens.unit - self.width; y: Tokens.screen.pad-y * Tokens.unit * 0.7; chip: { shown: true, title: "The sound chip that sang", by: "Cartridge Club", cover-shown: true, cover: @image-url("../../preview/art/cover-ember.png"), tint: 4597792, playing: true, left: 310.4, focus-id: "chip" }; room: parent.width - 2 * Tokens.screen.pad-x * Tokens.unit; }
+}
+
+export component Focused inherits VelvetPreview {
+    VelvetChip { x: parent.width - Tokens.screen.pad-x * Tokens.unit - self.width; y: Tokens.screen.pad-y * Tokens.unit * 0.7; chip: { shown: true, title: "The sound chip that sang", by: "Cartridge Club", cover-shown: true, cover: @image-url("../../preview/art/cover-ember.png"), tint: 4597792, playing: true, left: 310.4, focus-id: "chip", focused: true }; room: parent.width - 2 * Tokens.screen.pad-x * Tokens.unit; }
+}
+
+export component Paused inherits VelvetPreview {
+    VelvetChip { x: parent.width - Tokens.screen.pad-x * Tokens.unit - self.width; y: Tokens.screen.pad-y * Tokens.unit * 0.7; chip: { shown: true, title: "The sound chip that sang", by: "Cartridge Club", cover-shown: true, cover: @image-url("../../preview/art/cover-ember.png"), tint: 4597792, left: 310.4, focus-id: "chip", focused: true }; room: parent.width - 2 * Tokens.screen.pad-x * Tokens.unit; }
+}
+
+export component NoCover inherits VelvetPreview {
+    VelvetChip { x: parent.width - Tokens.screen.pad-x * Tokens.unit - self.width; y: Tokens.screen.pad-y * Tokens.unit * 0.7; chip: { shown: true, title: "A long title for an episode about the save files that outlived their consoles", by: "The Long Save", tint: 2630212, playing: true, left: 310.4, focus-id: "chip", focused: true }; room: parent.width - 2 * Tokens.screen.pad-x * Tokens.unit; }
+}
+
+export component Narrow inherits VelvetPreview {
+    VelvetChip { x: parent.width - Tokens.screen.pad-x * Tokens.unit - self.width; y: Tokens.screen.pad-y * Tokens.unit * 0.7; chip: { shown: true, title: "The sound chip that sang", by: "Cartridge Club", cover-shown: true, cover: @image-url("../../preview/art/cover-ember.png"), tint: 4597792, playing: true, left: 310.4, focus-id: "chip", focused: true }; room: Tokens.screen.small * Tokens.unit * 9; }
+}

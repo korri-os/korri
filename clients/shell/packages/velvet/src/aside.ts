@@ -11,6 +11,7 @@
  *   sort     the set it sorts             the Floor
  *   install  the Installs list            the Floor
  *   menu     none (the house)             none: in a window of its own it fills it
+ *   listening  what plays (Now playing)    the Stage, which shows it large (src/listen-view.ts)
  *
  * While an aside holds the focus in the window it shares with its subject, the
  * page steps back: its stage light loses its colour and a veil dims it
@@ -26,7 +27,7 @@ import type { Game, RowSpec, SheetKind, State } from "./types"
 
 /** The pane that draws an aside's subject: none for the house menu. */
 export function subjectPane(kind: SheetKind): "stage" | "floor" | undefined {
-  return kind === "actions" ? "stage" : kind === "sort" || kind === "install" ? "floor" : undefined
+  return kind === "actions" || kind === "listening" ? "stage" : kind === "sort" || kind === "install" ? "floor" : undefined
 }
 
 /**

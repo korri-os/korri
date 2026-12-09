@@ -16,7 +16,9 @@
  */
 import type { SurfaceModel as Model } from "../../../../../contracts/generated/surface"
 import { gameCard, marqueeOf, NO_IMAGE, NO_MARQUEE, pictures, stageOf, take, type Pictures, type StageView } from "./art"
-import { detailGame, focusedGame, homeExits, homeStage, homeView, litGame, NO_PILL, pill, pillsStack, setExits, setView, stageCinema, type PillView } from "./browse"
+import { detailGame, focusedGame, homeExits, homeStage, homeView, litGame, lobbyListen, NO_PILL, pill, pillsStack, setExits, setView, stageCinema, type PillView } from "./browse"
+import { chipView, cornerFit, dockView, exploredItem, heardStage, heardView, keyPills, NO_CHIP, NO_DOCK, NO_HEARD, NO_NOW, nowHead, nowSheetWidth, podcastBox, type Heard } from "./listen-view"
+import { DOCK, onChip, TRANSPORT } from "./listening"
 import { clusterOf, NO_CLUSTER } from "./cluster"
 import { curtainLayout, curtainOf, FULL_LAUNCH, headingLines, launchFit, launchLogoBox, launchTitleRoom } from "./curtain"
 import { breakLines, fitCaps, textWidth } from "./fit"
@@ -26,10 +28,10 @@ import { entryHeading, pageTitle, screenPanel, sheetPanel, shown, stepWords } fr
 import { badgeModules, QUIET, qrPath } from "./account"
 import { cinemaOf, KEY_WORD_PAD, plan, TYPE_FLOOR, type Plan } from "./plan"
 import type { PageSize, PanelSpec, RowSpec, State } from "./types"
-import { emptyAt, emptyButtons, panelFocus, panelStacks, split, takesFocus, topLayer } from "./update"
+import { emptyAt, emptyButtons, headBeside, panelFocus, panelStacks, split, takesFocus, topLayer } from "./update"
 import { caps } from "./phrases"
 import { hintsFor, hintsOf, hintStrip, SHEET_ACTIONS } from "./hints"
-import { asideView, greyed, recedes } from "./aside"
+import { asideView, greyed, posterWidth, recedes } from "./aside"
 import { detailView } from "./detail-view"
 import { overlayAside } from "./overlay"
 
@@ -52,7 +54,7 @@ interface RowView {
 function rowView(row: RowSpec, region: string, focus: string, live: boolean): RowView {
   const base = {
     kind: row.kind, label: row.label, value: row.value ?? "", note: row.note ?? "", mark: row.mark ?? "none", signal: row.bars !== undefined, bars: row.bars ?? 0,
-    dim: row.dim === true, danger: row.danger === true, share: row.share ?? 0, tier: row.tier ?? "", icon: row.icon ?? "", held: false,
+    dim: row.dim === true, danger: row.danger === true, share: row.share ?? 0, tier: row.tier ?? "", icon: row.icon ?? "", held: false, line: row.line ?? "",
   }
   return takesFocus(row) ? { ...base, focusId: row.id, focused: live && row.id === focus, focusRegion: region } : { ...base, focusId: "" }
 }
@@ -73,6 +75,7 @@ const NONE: readonly never[] = []
  * words need (intrinsic-design rule 8), and the type stays.
  */
 function sheetWidth(panel: PanelSpec, p: Plan): number {
+  if (panel.key === "sheet:listening") return nowSheetWidth(p)
   const pad = Math.max(TYPE_LEAST_PX, p.padX * 0.3)
   // An aside's cards keep a column for icons when one of them has one (ui/molecules/VelvetRow.slint).
   const icons = panel.rows.some(row => row.icon !== undefined) ? 1.7 : 0
@@ -86,7 +89,25 @@ function sheetWidth(panel: PanelSpec, p: Plan): number {
 
 function sheetRows(panel: PanelSpec, state: State, live: boolean): RowView[] {
   const focus = panelFocus(panel, state.panels[panel.key]).focus
-  return panel.rows.map(row => rowView(row, "sheet", focus, live))
+  // A row of keys is drawn by its own part (Now playing's head), not as a row.
+  return panel.rows.filter(row => row.kind !== "keys").map(row => rowView(row, "sheet", focus, live))
+}
+
+/** What gives way in home's corner beside the chip (src/listen-view.ts, `cornerFit`), as Detail's fields. */
+function cornerOf(p: Plan, mark: Parameters<typeof cornerFit>[1], chip: boolean) {
+  const fit = cornerFit(p, mark, chip)
+  return { markHidden: fit.markHidden, menuBare: fit.menuBare }
+}
+
+/** Home's corner exits, with the listening chip at the Menu pill's left (src/listening.ts). */
+function chipExits(exits: Record<string, Record<string, { to: string; entry: string }>>, chip: boolean) {
+  if (!chip || exits.menu === undefined) return exits
+  return {
+    ...exits,
+    chip: { down: { to: "detail", entry: "first" }, right: { to: "menu", entry: "first" } },
+    menu: { ...exits.menu, left: { to: "chip", entry: "first" } },
+    ...(exits.detail === undefined ? {} : { detail: { ...exits.detail, up: { to: "chip", entry: "first" } } }),
+  }
 }
 
 
@@ -144,9 +165,14 @@ function chunk(text: string, size: number): string {
   return parts.join("\n")
 }
 
-function panelExits(panel: PanelSpec): Record<string, Record<string, { to: string; entry: string }>> {
+function panelExits(panel: PanelSpec, p: Plan): Record<string, Record<string, { to: string; entry: string }>> {
   const rows = panel.rows.some(takesFocus)
-  return rows && panel.buttons.length > 0 ? { rows: { down: { to: "buttons", entry: "active" } }, buttons: { up: { to: "rows", entry: "remembered" } } } : {}
+  if (!rows || panel.buttons.length === 0) return {}
+  // A podcast's page keeps its buttons in its head: beside the rows on a wide window, over them on a narrow one.
+  if (panel.side?.kind === "listen") return headBeside(panel, p)
+    ? { rows: { left: { to: "buttons", entry: "active" } }, buttons: { right: { to: "rows", entry: "remembered" } } }
+    : { rows: { up: { to: "buttons", entry: "active" } }, buttons: { down: { to: "rows", entry: "remembered" } } }
+  return { rows: { down: { to: "buttons", entry: "active" } }, buttons: { up: { to: "rows", entry: "remembered" } } }
 }
 
 function keyboardView(state: State, p: Plan, live: boolean) {
@@ -313,6 +339,8 @@ interface Part {
   readonly layersOff?: boolean
   /** No page: the stage light alone. */
   readonly blank?: boolean
+  /** The Stage's own window shows a listening item whole (src/listen-view.ts). */
+  readonly heard?: Heard
   /**
    * The Floor's own window. The Stage is the one place that names the game, so home's
    * row has no marquee here; the plan stands the row at the top (plan's `floor`).
@@ -359,17 +387,25 @@ function stageWindow(state: State, model: Model) {
   const home: State = lit === undefined ? state : { ...state, detail: { game: lit, at: 0 }, onMenu: false }
   // Korri's status and Velvet's questions take the Stage, over the page they came from.
   if (top === "curtain") return onStage(home, model, size, { stage: true, sideOnly: true })
+  // Now playing's aside fills the Floor; the Stage shows what plays, large, lit by its cover.
+  if (top === "sheet" && state.sheet?.kind === "listening") return onStage(state, model, size, { stage: true, elsewhere: true, layersOff: true, heard: { kind: "now" } })
   // The detail, with its keyboard over it. An aside stands on the Floor (src/aside.ts): it never
   // covers the game, and the Stage stays lit with the button that opened it marked.
   if (what === "detail") return onStage(state, model, size, top === "sheet" ? { stage: true, elsewhere: true, layersOff: true } : { stage: true })
   if (what === "home" && lists.pick === undefined) return onStage(state, model, size, { stage: true })
+  // An episode or a podcast on a lobby shelf: the Stage shows it whole.
+  const heard = what === "home" && top === "screen" ? lobbyListen(state, model) : undefined
+  if (heard !== undefined) return onStage(state, model, size, { stage: true, elsewhere: true, layersOff: true, heard })
   // Home's row holds the focus: its game's buttons and the Menu pill take a finger, and up
   // from the row lands on them.
   if (lit !== undefined && top === "screen") return onStage(home, model, size, { stage: true, unfocused: true })
   // The Floor holds focus: the Stage shows the game in front of the person, or a page's
   // own side content (the backup's QR code), or the last lit game under a veil.
   const panel = library ? undefined : screenPanel(state, model)
-  if (panel?.side !== undefined) return onStage(state, model, size, { elsewhere: true, sideOnly: true, layersOff: true })
+  // A podcast's head stands on the Stage, its episodes on the Floor.
+  const side = panel?.side
+  if (side?.kind === "listen") return onStage(state, model, size, { stage: true, elsewhere: true, layersOff: true, heard: { kind: "page", title: side.title ?? "", lines: side.lines ?? [], ...(side.cover === undefined ? {} : { cover: side.cover }) } })
+  if (side !== undefined) return onStage(state, model, size, { elsewhere: true, sideOnly: true, layersOff: true })
   const lead = leadOf(state, model)
   if (lead === undefined) return onStage(state, model, size, { elsewhere: true, blank: true, layersOff: true })
   const cinema: State = { ...state, detail: { game: lead, at: 0 }, onMenu: false, pages: [], sheet: undefined, keyboard: undefined }
@@ -411,6 +447,7 @@ function openerOf(state: State, model: Model): string {
   if (kind === "actions") return "d:more"
   if (kind === "sort") return "pill"
   if (kind === "menu") return "menu"
+  if (kind === "listening") return "chip"
   const panel = screenPanel(state, model)
   return panel === undefined ? "" : panelFocus(panel, state.panels[panel.key]).focus
 }
@@ -429,7 +466,7 @@ function holdOpener<T extends Record<string, unknown>>(drawn: T, id: string): T 
     if (value === null || typeof value !== "object") return value
     const entry = value as Record<string, unknown>
     if (entry["focusId"] === id && "held" in entry) return { ...entry, held: true }
-    for (const key of ["menu", "pill"]) if ((entry[key] as { focusId?: string } | undefined)?.focusId === id) return { ...entry, [key]: hold(entry[key]) }
+    for (const key of ["menu", "pill", "chip"]) if ((entry[key] as { focusId?: string } | undefined)?.focusId === id) return { ...entry, [key]: hold(entry[key]) }
     return value
   }
   const out: Record<string, unknown> = { ...drawn }
@@ -479,24 +516,30 @@ function whole(state: State, model: Model, size: Size, part: Part) {
   const aside = sheet === undefined || state.sheet === undefined ? undefined : asideView(asked, state.sheet.kind, sheet.title, { rows: sheet.rows, sideW: sheetWidth(sheet, p) }, state, model, p, part.pane, clustered)
   // One window holds the Stage over home's row (ADR 0086): home's detail is drawn there, with the row.
   // An aside that fills the window is all it draws over the stage light.
-  const page = part.blank === true || aside?.form === "fill" ? "none" : !library ? "list" : what === "detail" ? (part.stage !== true && homeStage(state) ? "home" : "detail") : what === "set" ? "set" : lists.pick === undefined ? "empty" : part.stage === true ? "detail" : "home"
+  const page = part.heard !== undefined ? "listen" : part.blank === true || aside?.form === "fill" ? "none" : !library ? (panel?.side?.kind === "listen" ? "podcast" : "list") : what === "detail" ? (part.stage !== true && homeStage(state) ? "home" : "detail") : what === "set" ? "set" : lists.pick === undefined ? "empty" : part.stage === true ? "detail" : "home"
   // The stage: lit by the game in front of the person; dimmer the further from it.
   const lead = what === "detail" ? detailGame(state, model) : leadOf(state, model)
-  const veil = Math.max(part.veil ?? 0, page === "list" ? 0.86 : page === "set" ? 0.8 : page === "home" && state.depth === 2 ? 0.78 : 0)
+  const veil = Math.max(part.veil ?? 0, page === "list" ? 0.86 : page === "podcast" ? 0.72 : page === "set" ? 0.8 : page === "home" && state.depth === 2 ? 0.78 : 0)
   // The keyboard and the curtain take the house: its lights go down further. A curtain that
   // waits before it shows (a reconnection) leaves them until it stands: nothing flashes.
   const taken = (top === "curtain" && !("wait" in curtain.curtain && curtain.curtain.wait)) || top === "keyboard"
-  const lit0: StageView = page === "empty" || (page === "none" && lead === undefined) ? stageOf(asked, undefined, part.veil ?? 0, false) : stageOf(asked, lead, taken ? Math.max(veil, 0.84) : veil, state.drift && top === "screen" && (page === "home" || page === "detail"), page === "set" || page === "list" || (page === "home" && state.depth === 2), p.width, p.height)
+  // A listening item the Stage shows whole, or one the lobby's focus is on, lights the stage with its cover.
+  const podcastSide = page === "podcast" && panel?.side?.kind === "listen" ? panel.side : undefined
+  const podcastHead: Heard | undefined = podcastSide === undefined ? undefined : { kind: "page", title: podcastSide.title ?? "", lines: podcastSide.lines ?? [], ...(podcastSide.cover === undefined ? {} : { cover: podcastSide.cover }) }
+  const heardLit = part.heard ?? podcastHead ?? (page === "home" && state.depth === 2 ? lobbyListen(state, model) : undefined)
+  const heardLight = heardLit === undefined ? undefined : heardStage(heardLit, model, part.heard !== undefined ? part.veil ?? 0 : veil)
+  const lit0: StageView = heardLight !== undefined ? heardLight : page === "empty" || (page === "none" && lead === undefined) ? stageOf(asked, undefined, part.veil ?? 0, false) : stageOf(asked, lead, taken ? Math.max(veil, 0.84) : veil, state.drift && top === "screen" && (page === "home" || page === "detail"), page === "set" || page === "list" || (page === "home" && state.depth === 2), p.width, p.height)
   // Under an aside beside it, the page steps back: its light loses its colour (main.slint dims it).
   const stage: StageView = aside !== undefined && recedes(aside.form) && top === "sheet" ? { ...lit0, light: greyed(lit0.light) } : lit0
   const exits = top !== "screen" || part.elsewhere === true ? {}
     : page === "home" || (page === "detail" && homeStage(state)) ? homeExits(state, model, p.peekY > 0)
       : page === "empty" ? (emptyButtons(model).length > 0 ? { menu: { down: { to: "empty", entry: "remembered" } }, empty: { up: { to: "menu", entry: "first" } } } : {})
         : page === "set" && state.set !== undefined ? setExits(state.set, model)
-          : page === "list" && panel !== undefined ? panelExits(panel) : {}
+          : (page === "list" || page === "podcast") && panel !== undefined ? panelExits(panel, p) : {}
   // Home's Menu pill stands beside the cluster, on the Stage (it moved there with the pick's
   // corner, owner 2026-12-06): up from the detail's buttons reaches it.
-  const menu = pill("Menu", "menu", "menu", live && state.onMenu, { icon: "menu", quiet: true })
+  const menu = pill("Menu", "menu", "menu", live && state.onMenu && !onChip(state, model), { icon: "menu", quiet: true })
+  const chipShown = page === "home" || (page === "detail" && homeStage(state))
   // The Stage's detail: the game the detail holds, else the one home's row lights.
   const lit = state.detail === undefined && page === "home" && part.floor !== true ? litGame(state, model) : undefined
   const staged: State = lit === undefined ? state : { ...state, detail: { game: lit, at: 0 } }
@@ -506,7 +549,13 @@ function whole(state: State, model: Model, size: Size, part: Part) {
   const home = page === "home" ? homeView(asked, state, model, p, live && state.detail === undefined, false) : undefined
   const set = page === "set" && state.set !== undefined ? setView(asked, state, state.set, model, p, live) : undefined
   const empty = page === "empty" ? emptyView(state, model, p, live) : undefined
-  const list = page === "list" && panel !== undefined ? pageView(asked, panel, state, p, live) : undefined
+  const list = (page === "list" || page === "podcast") && panel !== undefined ? pageView(asked, panel, state, p, live) : undefined
+  // What plays: the chip at the Menu pill's left, in the Stage's corner, clear of the Stage's mark (src/listen-view.ts).
+  const chip = chipShown ? chipView(asked, state, model, p, live, detail?.detail.mark) : NO_CHIP
+  const heard = page === "listen" && part.heard !== undefined ? heardView(asked, part.heard, model, p) : podcastHead !== undefined && part.sideOff !== true ? heardView(asked, podcastHead, model, p, podcastBox(p)) : NO_HEARD
+  // Now playing's head: the cover and the names here, unless the Stage shows them (a window each).
+  const nowRow = sheet?.key === "sheet:listening" ? sheet.rows.find(row => row.id === TRANSPORT) : undefined
+  const sheetFocus = sheet === undefined ? "" : panelFocus(sheet, state.panels[sheet.key]).focus
   const keyboard = part.layersOff === true ? { keyboard: NO_KEYBOARD, keys: [] } : keyboardView(state, p, top === "keyboard")
   const sideOnly = part.sideOnly === true
   const layer = part.elsewhere === true || (part.layersOff === true && top !== "curtain") ? "screen" : top
@@ -546,7 +595,7 @@ function whole(state: State, model: Model, size: Size, part: Part) {
     // moving track would start its motion again (README, "What the interpreter taught us").
     setFirstRow: set?.set.firstRow ?? 0,
     setMarks: set?.marks ?? NONE,
-    detail: detail?.detail ?? OFF,
+    detail: detail === undefined ? OFF : { ...detail.detail, chip: page === "home" || homeStage(state) ? chip : NO_CHIP, ...cornerOf(p, detail.detail.mark, chip.shown) },
     detailButtons: detail?.buttons ?? NONE,
     empty: empty?.empty ?? OFF,
     emptyTitle: empty?.title ?? NONE,
@@ -562,6 +611,9 @@ function whole(state: State, model: Model, size: Size, part: Part) {
     listQrSize: part.sideOff === true ? 0 : list?.qrSize ?? 0,
     sheet: aside ?? NO_SHEET,
     sheetRows: sheet === undefined ? NONE : sheetRows(sheet, state, top === "sheet"),
+    listen: nowRow === undefined ? NO_NOW : nowHead(asked, model, p, aside?.form === "side" ? sheetWidth(sheet!, p) : p.width, part.pane !== "floor"),
+    listenKeys: keyPills(nowRow, state, "sheet", top === "sheet" && part.layersOff !== true, sheetFocus),
+    heard,
     keyboard: keyboard.keyboard,
     keys: keyboard.keys,
     curtain: part.layersOff === true ? NO_CURTAIN : curtain.curtain,
@@ -570,13 +622,13 @@ function whole(state: State, model: Model, size: Size, part: Part) {
     curtainSteps: part.layersOff === true ? NONE : curtain.steps,
     curtainButtons: part.layersOff === true ? NONE : curtain.buttons,
     notice: part.layersOff === true ? NO_NOTICE : noticeView(state, model),
-    focusPlan: exits,
+    focusPlan: chipExits(exits, chip.shown && chip.focusId !== ""),
   }
   // The button that opened the aside keeps a half mark, in whichever window draws it.
   const held = top === "sheet" && state.sheet !== undefined ? holdOpener(drawn, openerOf(state, model)) : drawn
   // With a window each, a window's exits lead only to what it draws itself.
   if (part.stage === true || part.sideOnly === true || part.unfocused === true || part.veil !== undefined) {
-    return { ...held, focusPlan: exitsWithin(exits, regionsOf(drawn, new Set())) }
+    return { ...held, focusPlan: exitsWithin(drawn.focusPlan, regionsOf(drawn, new Set())) }
   }
   return held
 }
@@ -594,7 +646,13 @@ export function overlayView(state: State, model: Model) {
   const focus = panel === undefined ? "" : panelFocus(panel, state.panels[panel.key]).focus
   const keyboard = keyboardView(state, p, top === "keyboard")
   const curtain = curtainView(asked, state, model, p, windowOf(p, state.size.noHints === true))
-  const aside = overlay === undefined || panel === undefined ? undefined : overlayAside(asked, overlay, model, p, { rows: panel.rows, sideW: sheetWidth(panel, p) })
+  // Listening explored in the overlay's window: the page names the aside, and the poster slot shows the focused cover.
+  const explored = panel === undefined || state.overlay.explore.length === 0 ? undefined : { title: panel.title, ...withItem(exploredItem(model, panel.key, focus)) }
+  // A listening page's rows cut their titles (their facts stand on a second line): its cards
+  // leave the poster its slot wherever the plan's own width does.
+  const sideW = panel === undefined ? 0 : explored === undefined ? sheetWidth(panel, p) : Math.min(sheetWidth(panel, p), Math.max(p.sheetW, p.width - 2.6 * p.padX - posterWidth(p.width, p.height)))
+  const aside = overlay === undefined || panel === undefined ? undefined : overlayAside(asked, overlay, model, p, { rows: panel.rows, sideW }, explored)
+  const dock = panel?.rows.find(row => row.id === DOCK)
   // While the aside holds the focus, its foot says what its buttons do: Choose and Close.
   const hintRow = hintsOf(hintsFor(model.buttonLabels, SHEET_ACTIONS))
   return {
@@ -605,7 +663,10 @@ export function overlayView(state: State, model: Model) {
     stage: aside?.ground.stage ?? stageOf(asked, undefined, 0, false),
     recedes: aside?.ground.recedes ?? false,
     sheet: aside?.sheet ?? NO_SHEET,
-    rows: panel === undefined ? [] : panel.rows.map(row => rowView(row, "rows", focus, top === "screen")),
+    // Listening's dock is drawn by its own part at the aside's foot (ui/organisms/VelvetDock.slint).
+    rows: panel === undefined ? [] : panel.rows.filter(row => row.kind !== "keys").map(row => rowView(row, "rows", focus, top === "screen")),
+    dock: dock === undefined ? NO_DOCK : dockView(asked, model, p),
+    dockKeys: keyPills(dock, state, "rows", top === "screen", focus),
     hintsShown: top === "screen" && state.size.noHints !== true,
     hints: hintRow.hints,
     hintsLeastW: hintRow.leastW,
@@ -620,5 +681,7 @@ export function overlayView(state: State, model: Model) {
     focusPlan: {},
   }
 }
+
+const withItem = <T>(item: T | undefined): { item?: T } => (item === undefined ? {} : { item })
 
 export { NO_MARQUEE, NO_PILL }

@@ -17,7 +17,7 @@
  */
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
-import { PACKAGE, play, scenario } from "../test/korri"
+import { PACKAGE, Play, play, scenario } from "../test/korri"
 import { literal } from "./slint-literal"
 import { hintsFor, hintsOf, SHEET_ACTIONS, type HintInput } from "../src/hints"
 
@@ -72,7 +72,7 @@ const one = (component: string, props: string) => `${component} { ${props} }`
   ])
   add("atoms", "VelvetGhost", [{ name: "Place", body: one("VelvetGhost", centre("parent.height * 0.4", "parent.height * 0.6")) }])
   add("atoms", "VelvetHead", [{ name: "Library", body: one("VelvetHead", `x: Tokens.screen.pad-x * ${U}; y: Tokens.screen.pad-y * ${U}; height: Tokens.screen.head-h * ${U}; text: "LIBRARY";`) }])
-  add("atoms", "VelvetIcon", ["clock", "watch", "here", "peer", "play", "resume", "grid", "sliders", "check", "plus", "gear", "menu", "more", "back", "lock", "save", "down", "note", "key", "wifi", "person", "stop", "bolt", "wired", "slash"].map(name => ({
+  add("atoms", "VelvetIcon", ["clock", "watch", "here", "peer", "play", "resume", "grid", "sliders", "check", "plus", "gear", "menu", "more", "back", "lock", "save", "down", "note", "key", "wifi", "person", "stop", "bolt", "wired", "slash", "pause", "next", "music", "sound", "pad"].map(name => ({
     name: name.charAt(0).toUpperCase() + name.slice(1), body: one("VelvetIcon", `${centre("self.size", "self.size")} name: "${name}"; ink: Tokens.house-light; size: Math.min(parent.width, parent.height) * 0.3;`),
   })))
   const key = (id: string) => keys.find(entry => entry.focusId === id)
@@ -335,6 +335,73 @@ const one = (component: string, props: string) => `${component} { ${props} }`
     return { name, body: one("VelvetButtonCap", `${middle} label: ${lit("atoms")(label)}; symbol: ${hint.symbol}; cap-w: ${lit("atoms")(hint.capW)}; size: Tokens.screen.small * ${U} * 2;`) }
   }
   add("atoms", "VelvetButtonCap", [cap("Letter", "A"), cap("Cross", "✕"), cap("Circle", "○"), cap("Triangle", "△"), cap("Square", "□"), cap("Menu", "☰", "menu"), cap("Plus", "+", "menu"), cap("Word", "OPTIONS", "menu"), cap("ConfirmGlyph", "●"), cap("BackGlyph", "←", "back"), cap("OptionsGlyph", "⋯", "options")])
+}
+
+// ---- Listening (src/listening.ts, src/listen-view.ts) ----
+{
+  /** A scenario's last view with a window each (ADR 0086): the Stage (0) or the Floor (1). */
+  const paned = (name: string, window: 0 | 1): any => {
+    const scene = scenario(name)
+    const run = new Play({ ...scene.models[0], windows: [{ panes: ["stage"] }, { panes: ["floor"] }] }, 1920, 1080)
+    run.deliver({ _tag: "Resized", width: 1240, height: 1080, window: 1 })
+    for (const step of scene.steps) run.step(step, scene.models)
+    return globalThis.surface.view(run.state, run.model, window)
+  }
+  const a = lit("atoms"), m = lit("molecules"), o = lit("organisms"), p = lit("pages")
+  const chip = view("listen-chip").detail.chip, keys = view("listen-sheet").listenKeys as any[]
+  add("atoms", "VelvetSound", [
+    { name: "Playing", body: one("VelvetSound", `${middle} playing: true; size: Math.min(parent.width, parent.height) * 0.2;`) },
+    { name: "Still", body: one("VelvetSound", `${middle} size: Math.min(parent.width, parent.height) * 0.2;`) },
+  ])
+  add("atoms", "VelvetDisc", [
+    { name: "Cover", body: one("VelvetDisc", `${middle} picture: ${a(chip.cover)}; cover-shown: true; tint: ${chip.tint}; size: Math.min(parent.width, parent.height) * 0.3;`) },
+    { name: "Field", body: one("VelvetDisc", `${middle} tint: ${view("listen-chip-long").detail.chip.tint}; size: Math.min(parent.width, parent.height) * 0.3;`) },
+  ])
+  add("atoms", "VelvetRound", [
+    { name: "Pause", body: one("VelvetRound", `${middle} pill: ${a(keys[1])};`) },
+    { name: "Words", body: one("VelvetRound", `${middle} pill: ${a({ ...keys[0], focused: false })};`) },
+    { name: "Dim", body: one("VelvetRound", `${middle} pill: ${a({ ...keys[1], label: "Next", icon: "next", focused: false, dim: true })};`) },
+  ])
+  const chipState = (name: string, value: any, room = "parent.width - 2 * Tokens.screen.pad-x * Tokens.unit") => ({ name, body: one("VelvetChip", `x: parent.width - Tokens.screen.pad-x * ${U} - self.width; y: Tokens.screen.pad-y * ${U} * 0.7; chip: ${m(value)}; room: ${room};`) })
+  add("molecules", "VelvetChip", [
+    chipState("Rest", view("listen-home").detail.chip), chipState("Focused", chip), chipState("Paused", view("listen-chip-paused").detail.chip),
+    chipState("NoCover", view("listen-chip-long").detail.chip),
+    // A narrow corner: what it is from gives way, then the title is cut.
+    chipState("Narrow", chip, `Tokens.screen.small * ${U} * 9`),
+  ])
+  add("molecules", "VelvetKeys", [
+    { name: "Transport", body: one("VelvetKeys", `x: Tokens.screen.pad-x * ${U}; y: parent.height / 2 - self.height / 2; width: parent.width - 2 * self.x; keys: ${m(keys)};`) },
+    { name: "Dock", body: one("VelvetKeys", `x: Tokens.screen.pad-x * ${U}; y: parent.height / 2 - self.height / 2; width: parent.width - 2 * self.x; keys: ${m(view("listen-overlay-dock").dockKeys)}; left: true;`) },
+  ])
+  const now = view("listen-sheet")
+  const head = (name: string, value: any, more = "") => ({ name, body: one("VelvetNowHead", `x: Tokens.screen.pad-x * ${U}; y: Tokens.screen.pad-y * ${U}; width: Math.min(parent.width - 2 * self.x, ${now.sheet.width} * ${U}); now: ${o(value)}; keys: ${o(keys)}; room: parent.height; rows-least: 0px; ${more}`) })
+  add("organisms", "VelvetNowHead", [head("Named", now.listen), head("Problem", view("listen-sheet-problem").listen), head("NoCover", view("listen-sheet-no-cover").listen), head("Floor", { ...now.listen, named: false })])
+  const heard = (name: string, value: any) => ({ name, body: one("VelvetListen", `x: Tokens.screen.pad-x * ${U}; y: Tokens.screen.pad-y * ${U}; width: parent.width - 2 * self.x; heard: ${o(value)}; centred: true;`) })
+  add("organisms", "VelvetListen", [heard("Episode", paned("listen-lobby", 0).heard), heard("Podcast", paned("listen-lobby-podcasts", 0).heard), heard("PodcastHead", view("listen-podcast").heard)])
+  const dock = (name: string, scene: string) => ({ name, body: one("VelvetDock", `x: Tokens.screen.pad-x * ${U}; y: parent.height - self.height - Tokens.screen.pad-y * ${U}; width: Math.min(parent.width - 2 * self.x, Tokens.screen.sheet-w * ${U} * 1.3); dock: ${o(view(scene).dock)}; keys: ${o(view(scene).dockKeys)};`) })
+  add("organisms", "VelvetDock", [dock("Playing", "listen-overlay"), dock("Focused", "listen-overlay-dock"), dock("Empty", "listen-overlay-empty")])
+  const tiles = (scene: string) => (view(scene).shelfTiles as any[]).find(entry => entry.kind === "listen" && entry.focused === true)
+  const tile = (name: string, value: any) => ({ name, body: one("VelvetTile", `${centre("self.height * Tokens.tile-ratio", "parent.height * 0.7")} tile: ${m(value)};`) })
+  const tileFile = files.find(file => file.component === "VelvetTile")!
+  tileFile.states.push(tile("Episode", tiles("listen-lobby")), tile("Podcast", tiles("listen-lobby-podcasts")), tile("PodcastNoCover", tiles("listen-lobby-no-cover")))
+  const rowFile = files.find(file => file.component === "VelvetRow")!
+  const episodes = view("listen-podcast-episodes").listRows as any[]
+  const rowState = (name: string, row: any) => ({ name, body: one("VelvetRow", `x: Tokens.screen.pad-x * ${U}; y: parent.height / 2 - self.height / 2; width: Math.min(parent.width - 2 * self.x, Tokens.screen.page-w * ${U}); it: ${m(row)};`) })
+  rowFile.states.push(rowState("Episode", episodes.find(row => row.share > 0)), rowState("Played", episodes.find(row => row.dim === true)))
+  const sheetFile = files.find(file => file.component === "VelvetSheet")!
+  const made = hintsOf(now.hints)
+  sheetFile.states.push({ name: "NowPlaying", body: one("VelvetSheet", `${FILL} sheet: ${o(now.sheet)}; rows: ${o(now.sheetRows)}; now: ${o(now.listen)}; keys: ${o(keys)}; foot: parent.height - Tokens.screen.height * ${U}; hints-shown: true; hints: ${o(made.hints)}; hints-least-w: ${o(made.leastW)};`) })
+  // The gameplay overlay's aside with listening (issue #688): the Sound group, the dock at its
+  // foot, over the game and filling a window of its own; exploring, the poster slot's cover.
+  const overlaid = (name: string, scene: string) => {
+    const v = view(scene), ll = lit("pages"), made = hintsOf(v.hints)
+    return { name, body: one("VelvetPaused", `${FILL} stage: ${ll(v.stage)}; recedes: ${v.recedes}; sheet: ${ll(v.sheet)}; rows: ${ll(v.rows)}; foot: parent.height - Tokens.screen.height * ${U}; hints-shown: ${v.hintsShown}; hints: ${ll(made.hints)}; hints-least-w: ${ll(made.leastW)};${v.dock.shown ? ` dock: ${ll(v.dock)}; dock-keys: ${ll(v.dockKeys)};` : ""}`) }
+  }
+  files.find(file => file.component === "VelvetPaused")!.states.push(overlaid("Listening", "listen-overlay-dock"), overlaid("ListeningFilled", "listen-overlay-filled"), overlaid("ExploringFilled", "listen-overlay-filled-podcasts"))
+  const listening = (name: string, value: any) => ({ name, body: one("VelvetListening", `${FILL} heard: ${p(value.heard)}; cluster: ${p(value.cluster)};`) })
+  add("pages", "VelvetListening", [listening("Now", paned("listen-sheet", 0)), listening("Episode", paned("listen-lobby", 0)), listening("Podcast", paned("listen-podcast", 0))])
+  const podcast = (name: string, value: any) => ({ name, body: one("VelvetPodcast", `${FILL} page: ${p(value.list)};${value.heard.shown ? ` heard: ${p(value.heard)};` : ""} cluster: ${p(value.cluster)}; rows: ${p(value.listRows)}; buttons: ${p(value.listButtons)};`) })
+  add("pages", "VelvetPodcast", [podcast("Ready", view("listen-podcast")), podcast("Episodes", view("listen-podcast-episodes")), podcast("Loading", view("listen-podcast-loading")), podcast("Problem", view("listen-podcast-problem")), podcast("Floor", paned("listen-podcast", 1))])
 }
 
 // Old previews go first, so a component that left takes its preview with it.

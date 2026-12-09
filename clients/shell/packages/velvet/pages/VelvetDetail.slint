@@ -6,7 +6,7 @@
 // (Tokens.t-detail).
 //
 // The corner, top right: the cluster, and on home the Menu pill after it
-// (`detail.menu`). Home's page, where the row stands under the Stage in one
+// (`detail.menu`) and what plays before it (`detail.chip`, ADR 0106). Home's page, where the row stands under the Stage in one
 // window, draws its own corner (`corner: false`), which stays put while the
 // page moves to the lobby.
 
@@ -15,6 +15,7 @@ import { Detail, Pill, Cluster } from "../ui/types.slint";
 import { VelvetCinema } from "../ui/organisms/VelvetCinema.slint";
 import { VelvetCluster } from "../ui/organisms/VelvetCluster.slint";
 import { VelvetPill } from "../ui/atoms/VelvetPill.slint";
+import { VelvetChip } from "../ui/molecules/VelvetChip.slint";
 
 export component VelvetDetail inherits Rectangle {
     callback activated(target: string, at: float, released: bool);
@@ -38,6 +39,7 @@ export component VelvetDetail inherits Rectangle {
         stack: root.detail.stack;
         foot-facts: root.detail.facts;
         lifted: root.detail.lifted;
+        mark-shown: !root.detail.mark-hidden;
         note: root.detail.note;
         progress: root.detail.progress;
         share: root.detail.share;
@@ -56,15 +58,27 @@ export component VelvetDetail inherits Rectangle {
             x: parent.width - Tokens.screen.pad-x * Tokens.unit - self.width;
             y: Tokens.screen.pad-y * Tokens.unit * 0.7;
             pill: root.detail.menu;
+            bare: root.detail.menu-bare;
             size: Tokens.screen.small * Tokens.unit;
             inert: root.inert;
             activated(target, at, released) => { root.activated(target, at, released); }
         }
-        VelvetCluster {
-            x: menu-pill.x - Tokens.screen.small * Tokens.unit * 0.84 - self.width;
+        // What plays stands at the cluster's left: its title keeps its room before the
+        // cluster's readouts do, and what it is from gives way first (VelvetChip).
+        property <length> gap: Tokens.screen.small * Tokens.unit * 0.84;
+        cluster := VelvetCluster {
+            x: menu-pill.x - parent.gap - self.width;
             y: Tokens.screen.pad-y * Tokens.unit * 0.7;
             cluster: root.cluster;
-            room: Math.max(0px, menu-pill.x - Tokens.screen.small * Tokens.unit * 0.84 - Tokens.screen.pad-x * Tokens.unit);
+            room: Math.max(0px, menu-pill.x - parent.gap - Math.max(Tokens.screen.pad-x * Tokens.unit, root.detail.chip.left * Tokens.unit) - (chip.least > 0 ? chip.least + parent.gap * 1.3 : 0px));
+        }
+        chip := VelvetChip {
+            x: (cluster.used > 0 ? cluster.x - parent.gap * 1.3 : menu-pill.x - parent.gap * 1.3) - self.width;
+            y: Tokens.screen.pad-y * Tokens.unit * 0.7;
+            chip: root.detail.chip;
+            room: Math.max(0px, (cluster.used > 0 ? cluster.x : menu-pill.x) - parent.gap * 1.3 - Math.max(Tokens.screen.pad-x * Tokens.unit, root.detail.chip.left * Tokens.unit));
+            inert: root.inert;
+            activated(target, at, released) => { root.activated(target, at, released); }
         }
     }
     if root.corner && !root.detail.menu.shown: VelvetCluster {

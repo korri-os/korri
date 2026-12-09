@@ -1,0 +1,14 @@
+// VelvetDisc's preview states, with data from Velvet's scenarios.
+// Written by preview/previews.ts; do not edit by hand.
+
+import { Tokens } from "../tokens.slint";
+import { VelvetPreview } from "../preview-frame.slint";
+import { VelvetDisc } from "VelvetDisc.slint";
+
+export component Cover inherits VelvetPreview {
+    VelvetDisc { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; picture: @image-url("../../preview/art/cover-ember.png"); cover-shown: true; tint: 4597792; size: Math.min(parent.width, parent.height) * 0.3; }
+}
+
+export component Field inherits VelvetPreview {
+    VelvetDisc { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; tint: 2630212; size: Math.min(parent.width, parent.height) * 0.3; }
+}

@@ -249,6 +249,47 @@ const pluginReview = {
   declineActionId: "plugin-review:cancel",
 }
 
+// ---- Listening (ADR 0106, ADR 0113): a podcast source's shows, what plays, the two levels ----
+
+/** A podcast's square cover (slice 1's source sends none: some here have one, some do not). */
+const cover = (name: string, color: string) => ({ kind: "picture", url: `preview/art/cover-${name}.png`, width: 128, height: 128, color })
+const episode = (podcast: string, id: string, title: string, minutes: number, at = 0, art?: object) => ({
+  itemId: `${podcast}:${id}`, title, by: podcast === "club" ? "Cartridge Club" : podcast === "weather" ? "Pixel Weather" : "The Long Save",
+  ...(art === undefined ? {} : { cover: art }), positionSeconds: at, durationSeconds: minutes * 60,
+})
+const clubCover = cover("ember", "#b0452a")
+const now = episode("club", "e41", "The sound chip that sang", 76, 28 * 60 + 22, clubCover)
+const upNext = [episode("club", "e42", "Cartridges in the post", 58, 0, clubCover), episode("club", "e43", "Save files, a history", 64, 0, clubCover), episode("club", "e44", "The cheat code that broke a console and the fans who mended it", 81, 0, clubCover)]
+const podcasts = [
+  { id: "club", title: "Cartridge Club", cover: clubCover, episodeCount: 640 },
+  { id: "save", title: "The Long Save", episodeCount: 1 },
+  { id: "weather", title: "Pixel Weather", cover: cover("tide", "#2a7a8c"), episodeCount: 87 },
+  { id: "anti", title: "Antidisestablishmentarianism", episodeCount: 12 },
+]
+const continueListening = [now, episode("weather", "w9", "Writing for silence", 48, 9 * 60, cover("tide", "#2a7a8c")), episode("save", "s1", "A long title for an episode about the save files that outlived their consoles", 95, 61 * 60)]
+const levels = { media: { value: 0.45, min: 0, max: 1, step: 0.05 }, game: { value: 0.8, min: 0, max: 1, step: 0.05 } }
+const clubEpisodes = [
+  { item: episode("club", "e45", "Next week's show, early", 70, 0, clubCover), played: false, publishedAt: NOW - 2 * DAY },
+  { item: now, played: false, publishedAt: NOW - 9 * DAY },
+  { item: episode("club", "e40", "Metroidvania: who gets the credit?", 104, 0, clubCover), played: true, publishedAt: NOW - 16 * DAY },
+  { item: episode("club", "e39", "Inside the console's sound chip", 58, 58 * 60, clubCover), played: true, publishedAt: NOW - 23 * DAY },
+  { item: episode("club", "e38", "Sega's 32X, a year in the life", 69, 0, clubCover), played: false, publishedAt: NOW - 30 * DAY },
+  { item: episode("club", "e37", "Antidisestablishmentarianism in level design", 77, 0, clubCover), played: false },
+]
+const club = { id: "club", title: "Cartridge Club", cover: clubCover, episodeCount: 640 }
+/** The same episodes with nothing started: the head has Newest alone. */
+const clubFresh = clubEpisodes.map(one => ({ ...one, item: { ...one.item, positionSeconds: 0 } }))
+/** Listening on a host where nothing plays and no source offers podcasts: the levels alone. */
+const bareListening = { upNext: [], continueListening: [], podcasts: [], levels }
+const listening = (more: object = {}) => ({ now: { item: now, playing: true }, upNext, continueListening, podcasts, levels, ...more })
+const listen = (more: object = {}, model: object = ready) => ({ ...model, listening: listening(more) })
+const listenOpen = (openPodcast: object, more: object = {}) => listen({ openPodcast, ...more })
+/** Home to the lobby's Continue listening shelf: after Lately, Not started, Plays on zao and By system. */
+const toListening = ["down", "down", "down", "down", "down", "down"]
+const toPodcasts = [...toListening, "down"]
+/** Down the overlay's rows to the dock at its foot, from wherever its focus starts. */
+const toDock = Array.from({ length: 14 }, () => "down")
+
 /** Presses from the first row of Settings to its first account row (under More, after Wi-Fi and Identity). */
 const ACCOUNT_ROW_DOWNS = 10
 
@@ -493,6 +534,49 @@ const scenarios: Scenario[] = [
   { name: "overlay-filled-groups", models: [session(korri.overlay.groups, false, true)], steps: ["down", "down", "down"] },
   { name: "overlay-stream", models: [overlay(korri.overlay.stream, { clockLabel: "21:47" })], steps: ["down", "down", "down"] },
   { name: "overlay-asking", models: [session(korri.overlay.plain, true, true)], steps: ["down", "down", "confirm"] },
+  // Listening (ADR 0106, ADR 0113): home's chip and Now playing.
+  { name: "listen-home", models: [listen()], steps: [] },
+  { name: "listen-chip", models: [listen()], steps: ["up"] },
+  { name: "listen-chip-paused", models: [listen({ now: { item: now, playing: false } })], steps: ["up"] },
+  { name: "listen-chip-long", models: [listen({ now: { item: continueListening[2], playing: true } })], steps: ["up"] },
+  { name: "listen-chip-none", models: [listen({ now: undefined, upNext: [] })], steps: ["up"] },
+  { name: "listen-sheet", models: [listen()], steps: ["up", "confirm"] },
+  { name: "listen-sheet-next", models: [listen()], steps: ["up", "confirm", "down"] },
+  { name: "listen-sheet-media", models: [listen()], steps: ["up", "confirm", "down", "down", "down", "down"] },
+  { name: "listen-sheet-podcast", models: [listen()], steps: ["up", "confirm", "down", "down", "down", "down", "down"] },
+  { name: "listen-sheet-last", models: [listen({ upNext: [] })], steps: ["up", "confirm"] },
+  { name: "listen-sheet-problem", models: [listen({ now: { item: now, playing: false, problem: "streamFailed" } })], steps: ["up", "confirm"] },
+  { name: "listen-sheet-no-cover", models: [listen({ now: { item: continueListening[2], playing: true }, upNext: [] })], steps: ["up", "confirm"] },
+  // The lobby's listening shelves, after the game shelves.
+  { name: "listen-lobby", models: [listen()], steps: toListening },
+  { name: "listen-lobby-podcasts", models: [listen()], steps: toPodcasts },
+  { name: "listen-lobby-no-cover", models: [listen()], steps: [...toPodcasts, "right"] },
+  // A podcast's page: its episodes, loading, a problem.
+  { name: "listen-podcast", models: [listenOpen({ state: "ready", podcast: club, episodes: clubEpisodes })], steps: [...toPodcasts, "confirm"] },
+  { name: "listen-podcast-episodes", models: [listenOpen({ state: "ready", podcast: club, episodes: clubEpisodes })], steps: [...toPodcasts, "confirm", "right", "down"] },
+  { name: "listen-podcast-fresh", models: [listenOpen({ state: "ready", podcast: club, episodes: clubFresh })], steps: [...toPodcasts, "confirm"] },
+  { name: "listen-podcast-loading", models: [listenOpen({ state: "loading", podcastId: "club" })], steps: [...toPodcasts, "confirm"] },
+  { name: "listen-podcast-problem", models: [listenOpen({ state: "problem", podcastId: "club", problem: "sourceUnreachable" })], steps: [...toPodcasts, "confirm"] },
+  { name: "listen-podcast-from-sheet", models: [listenOpen({ state: "ready", podcast: club, episodes: clubEpisodes })], steps: ["up", "confirm", "down", "down", "down", "down", "down", "confirm"] },
+  // The gameplay overlay, the session's aside (D2, issue #688): the Sound group as cards and the
+  // dock at its foot, over the game (the paused frame) and filling a window of its own; "Play
+  // music" with nothing in listening opens the podcasts there, the poster slot their cover.
+  { name: "listen-overlay", models: [session(korri.overlay.plain, true, true, { listening: listening() })], steps: [] },
+  { name: "listen-overlay-dock", models: [session(korri.overlay.plain, true, true, { listening: listening() })], steps: toDock },
+  { name: "listen-overlay-media", models: [session(korri.overlay.plain, true, true, { listening: listening() })], steps: [...toDock, "up"] },
+  { name: "listen-overlay-filled", models: [session(korri.overlay.plain, false, true, { listening: listening() })], steps: [] },
+  { name: "listen-overlay-filled-dock", models: [session(korri.overlay.plain, false, true, { listening: listening() })], steps: toDock },
+  { name: "listen-overlay-empty", models: [session(korri.overlay.plain, true, true, { listening: listening({ now: undefined, upNext: [] }) })], steps: toDock },
+  { name: "listen-overlay-podcasts", models: [session(korri.overlay.plain, true, true, { listening: listening({ now: undefined, upNext: [] }) })], steps: [...toDock, "confirm"] },
+  { name: "listen-overlay-filled-podcasts", models: [session(korri.overlay.plain, false, true, { listening: listening({ now: undefined, upNext: [] }) })], steps: [...toDock, "confirm", "down", "down"] },
+  // Listening with nothing in it and no podcasts: no chip and no shelves at home; the overlay keeps
+  // the Sound group and "Play music", which opens the Podcasts page, empty.
+  { name: "listen-home-bare", models: [{ ...ready, listening: bareListening }], steps: ["up"] },
+  { name: "listen-lobby-bare", models: [{ ...ready, listening: bareListening }], steps: [...toListening, "down"] },
+  { name: "listen-overlay-bare", models: [session(korri.overlay.plain, true, true, { listening: bareListening })], steps: toDock },
+  { name: "listen-overlay-bare-podcasts", models: [session(korri.overlay.plain, true, true, { listening: bareListening })], steps: [...toDock, "confirm"] },
+  { name: "listen-overlay-podcast", models: [session(korri.overlay.plain, true, true, { listening: listening({ now: undefined, upNext: [], openPodcast: { state: "ready", podcast: club, episodes: clubEpisodes } }) })], steps: [...toDock, "confirm", "confirm"] },
+  { name: "listen-overlay-filled-podcast", models: [session(korri.overlay.plain, false, true, { listening: listening({ now: undefined, upNext: [], openPodcast: { state: "ready", podcast: club, episodes: clubEpisodes } }) })], steps: [...toDock, "confirm", "confirm", "down", "down"] },
 ]
 
 const out = join(here, "scenarios")

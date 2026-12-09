@@ -11,7 +11,7 @@
  * a code the treaty gains fails tsc there until it has its words. A code that
  * arrives at run time and that no language knows gets the `Unexpected` sentence.
  */
-import type { SurfaceAttempt, SurfaceFailure, SurfaceSaveWarning, SurfaceSessionEnd } from "../../../../../../contracts/generated/surface"
+import type { SurfaceAttempt, SurfaceFailure, SurfaceListeningProblem, SurfaceSaveWarning, SurfaceSessionEnd } from "../../../../../../contracts/generated/surface"
 import { en } from "./en"
 
 export interface Words {
@@ -31,6 +31,10 @@ export interface Words {
   readonly inUse: (since: number, publishedAt: number | undefined) => string
   /** One warning about the save, as a sentence. */
   readonly warning: (warning: SurfaceSaveWarning) => string
+  /** Why listening stopped, or a podcast's episodes did not come: one plain sentence, two at most. */
+  readonly listening: (problem: SurfaceListeningProblem) => string
+  /** The heading over a podcast whose episodes did not come. */
+  readonly episodesMissing: string
 }
 
 export const LANGUAGES = { en } as const satisfies Readonly<Record<string, Words>>

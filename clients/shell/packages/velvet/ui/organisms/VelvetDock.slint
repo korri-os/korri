@@ -1,0 +1,107 @@
+// VelvetDock: listening at the foot of the gameplay overlay, on every page of
+// it (ADR 0106): the cover, what plays across the first line, then what it is
+// from and its progress beside play or pause and next as round keys. With nothing in listening it is one
+// key, "Play music", which opens the podcasts in the overlay's own window.
+
+import { Tokens } from "../tokens.slint";
+import { Dock, Pill } from "../types.slint";
+import { VelvetWords } from "../atoms/VelvetWords.slint";
+import { VelvetBar } from "../atoms/VelvetBar.slint";
+import { VelvetPill } from "../atoms/VelvetPill.slint";
+import { VelvetSound } from "../atoms/VelvetSound.slint";
+import { VelvetKeys } from "../molecules/VelvetKeys.slint";
+
+export component VelvetDock inherits Rectangle {
+    callback activated(target: string, at: float, released: bool);
+    in property <Dock> dock;
+    in property <[Pill]> keys;
+    in property <bool> inert;
+    property <length> u: Tokens.unit;
+    property <length> body: Tokens.screen.body * u;
+    property <length> fact: Tokens.screen.fact * u;
+    property <length> pad: root.body * 0.45;
+    property <length> side: root.fact * 1.5 + root.key;
+    property <length> key: Tokens.screen.button * u * 1.9;
+    // The keys' width: play or pause whole, each other at three quarters, a gap of 0.35 between (VelvetKeys).
+    property <length> keys-w: root.keys.length == 0 ? 0px : root.key + (root.keys.length - 1) * root.key * 1.1;
+    // Beside the keys, what it is from and the progress, while their line holds a few letters:
+    // a narrow aside keeps the title across the top, and the bar gives way with them.
+    property <length> under-w: root.width - root.pad * 3 - root.side - root.keys-w;
+    property <bool> under: root.under-w >= root.fact * 3;
+    out property <length> block: !root.dock.shown ? 0px : root.dock.empty ? Tokens.screen.button * u * 2.3 : root.fact * 1.5 + root.key + 2 * root.pad;
+    height: root.block;
+    if root.dock.shown && root.dock.empty && root.keys.length > 0: VelvetPill {
+        x: 0;
+        y: 0;
+        pill: root.keys[0];
+        inert: root.inert;
+        activated(target, at, released) => { root.activated(target, at, released); }
+    }
+    if root.dock.shown && !root.dock.empty: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.block;
+        border-radius: Math.min(root.body * 0.55, Tokens.round-row * Math.max(1, Tokens.screen.k));
+        background: Tokens.light-05;
+        Rectangle {
+            x: root.pad;
+            y: root.pad;
+            width: root.side;
+            height: root.side;
+            border-radius: Tokens.card-radius(root.side);
+            background: Tokens.tint(root.dock.tint);
+            clip: true;
+            if root.dock.cover-shown: Image {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                source: root.dock.cover;
+                image-fit: cover;
+            }
+        }
+        // The title has the whole first line; the keys stand under it at the right.
+        VelvetSound {
+            x: root.pad * 2 + root.side;
+            y: root.pad + (root.fact * 1.3 - self.height) / 2;
+            size: root.fact * 0.8;
+            playing: root.dock.playing;
+            visible: root.dock.playing;
+        }
+        VelvetWords {
+            x: root.pad * 2 + root.side + (root.dock.playing ? root.fact * 1.1 : 0px);
+            y: root.pad;
+            width: Math.max(0px, parent.width - self.x - root.pad);
+            height: root.fact * 1.3;
+            text: root.dock.title;
+            ink: Tokens.house-light;
+            strong: true;
+        }
+        VelvetWords {
+            x: root.pad * 2 + root.side;
+            y: root.pad + root.fact * 1.3 + (root.key - root.fact * 1.9) / 2;
+            width: Math.max(0px, parent.width - self.x - root.keys-w - root.pad * 2);
+            height: root.fact * 1.2;
+            text: root.dock.by;
+            visible: root.under;
+        }
+        VelvetBar {
+            visible: root.under;
+            x: root.pad * 2 + root.side;
+            y: root.pad + root.fact * 1.3 + (root.key - root.fact * 1.9) / 2 + root.fact * 1.4;
+            width: Math.max(0px, parent.width - self.x - root.keys-w - root.pad * 2);
+            share: root.dock.share;
+        }
+        VelvetKeys {
+            x: parent.width - root.pad - root.keys-w;
+            y: root.pad + root.fact * 1.3 + root.fact * 0.2;
+            width: root.keys-w;
+            keys: root.keys;
+            size: root.key;
+            left: true;
+            inert: root.inert;
+            activated(target, at, released) => { root.activated(target, at, released); }
+        }
+    }
+}

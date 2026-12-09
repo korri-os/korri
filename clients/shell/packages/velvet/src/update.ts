@@ -34,6 +34,7 @@ import { plan, type Plan } from "./plan"
 import { lastAttempt, rejectedEntry, sameAttempt } from "./settings"
 import type { Act, ButtonSpec, Direction, KeyboardState, PageSize, PanelSpec, PanelState, Request, RowSpec, State } from "./types"
 import { hintStrip } from "./hints"
+import { keysPress, keysTap, LISTEN_START, listenPage, nowOf, OPEN_NOW, podcastBeside, settleListen } from "./listening"
 
 export const MOTION_KEY = "velvet.motion"
 /** The tap target that is the Back button (ADR 0055: a touch screen has none). */
@@ -60,7 +61,8 @@ export function start(model: Model, preferences: Readonly<Record<string, string>
     curtain: { key: "", at: 0, line: 0 },
     onboarding: { step: 0, started: false, finishing: false },
     identity: { f: "idle" },
-    overlay: { moving: {}, leaving: false },
+    overlay: { moving: {}, leaving: false, explore: [] },
+    listen: LISTEN_START,
     attempt: lastAttempt(model),
     reported: null,
     // Invites that stand when Velvet starts were announced before it.
@@ -79,7 +81,8 @@ export function start(model: Model, preferences: Readonly<Record<string, string>
  * marks the targets by it, so what is drawn as a target is what a press
  * can reach.
  */
-export const takesFocus = (row: RowSpec): boolean => (row.kind === "row" || row.kind === "range" || row.kind === "code") && (row.press !== undefined || row.step !== undefined || row.rests === true)
+export const takesFocus = (row: RowSpec): boolean =>
+  row.kind === "keys" ? (row.keys?.length ?? 0) > 0 : (row.kind === "row" || row.kind === "range" || row.kind === "code") && (row.press !== undefined || row.step !== undefined || row.rests === true)
 
 /** Where a panel's focus is: on the kept row or button, else by its place, else where the panel opens. */
 export function panelFocus(panel: PanelSpec, kept: PanelState | undefined): PanelState {
@@ -99,8 +102,15 @@ export function panelFocus(panel: PanelSpec, kept: PanelState | undefined): Pane
   return { focus: first, at: Math.max(0, rows.findIndex(row => row.id === first)) }
 }
 
+/**
+ * A podcast's page stands its head, and its buttons in it, beside its rows: a wide window that
+ * draws the head (not the Floor's own window, where the Stage shows the head and the buttons
+ * stand over the rows).
+ */
+export const headBeside = (panel: PanelSpec, p: Plan): boolean => panel.side?.kind === "listen" && podcastBeside(p) && !p.homeHead
+
 /** Whether a panel's buttons stand one under the other: a narrow window, or more than one row holds. */
-export const panelStacks = (p: Plan, panel: PanelSpec): boolean => pillsStack(panel.buttons, p)
+export const panelStacks = (p: Plan, panel: PanelSpec): boolean => headBeside(panel, p) || pillsStack(panel.buttons, p)
 
 function panelPress(state: State, panel: PanelSpec, button: SurfaceButton, p: Plan): Step {
   const rows = panel.rows.filter(takesFocus)
@@ -108,15 +118,27 @@ function panelPress(state: State, panel: PanelSpec, button: SurfaceButton, p: Pl
   const put = (next: PanelState): Step => ({ state: { ...state, panels: { ...state.panels, [panel.key]: next }, candidate: next.focus === state.candidate?.rowId ? state.candidate : undefined } })
   if (button === "back") return { state, act: panel.back }
   if (button === "menu") return panel.menu === undefined ? { state } : { state, act: panel.menu }
-  if (button === "options" || button === "system") return { state }
   const rowAt = rows.findIndex(row => row.id === kept.focus)
+  // A row's own options (an Up next item: remove it); a row of keys moves among its keys.
+  if (button === "options") return { state, ...(rows[rowAt]?.options === undefined ? {} : { act: rows[rowAt]!.options }) }
+  if (button === "system") return { state }
+  if (rows[rowAt]?.kind === "keys") {
+    const act = keysPress(state, rows[rowAt]!, button)
+    if (act !== undefined) return { state, act }
+  }
+  // A podcast's page: its buttons stand in its head, beside the rows or over them.
+  const headed = panel.side?.kind === "listen" && panel.buttons.length > 0
+  const beside = headBeside(panel, p)
+  const firstButton = (): Step => put({ focus: (panel.buttons.find(candidate => candidate.dim !== true) ?? panel.buttons[0]!).id, at: Math.max(0, rowAt) })
   if (rowAt >= 0) {
     const row = rows[rowAt]!
+    if (headed && ((beside && button === "left" && row.step === undefined) || (!beside && button === "up" && rowAt === 0))) return firstButton()
     switch (button) {
       case "up":
         return rowAt > 0 ? put({ focus: rows[rowAt - 1]!.id, at: rowAt - 1 }) : { state }
       case "down":
         if (rowAt < rows.length - 1) return put({ focus: rows[rowAt + 1]!.id, at: rowAt + 1 })
+        if (headed) return { state }
         // Into the buttons: the first one that can be pressed (a dimmed Next waits beside Skip).
         return panel.buttons.length > 0 ? put({ focus: (panel.buttons.find(candidate => candidate.dim !== true) ?? panel.buttons[0]!).id, at: rowAt }) : { state }
       case "left":
@@ -136,6 +158,14 @@ function panelPress(state: State, panel: PanelSpec, button: SurfaceButton, p: Pl
     const next = panel.buttons[at + along]
     if (next !== undefined) return put({ focus: next.id, at: kept.at })
   }
+  if (headed) {
+    // Out of the head: right to the rows beside it, down to the rows under it.
+    if (rows.length > 0 && button === (beside ? "right" : "down")) {
+      const back = Math.min(kept.at, rows.length - 1)
+      return put({ focus: rows[back]!.id, at: back })
+    }
+    return { state }
+  }
   // Up from the buttons: back to the row focus was on.
   if (button === "up" && rows.length > 0 && (!stacked || at === 0)) {
     const back = Math.min(kept.at, rows.length - 1)
@@ -145,6 +175,9 @@ function panelPress(state: State, panel: PanelSpec, button: SurfaceButton, p: Pl
 }
 
 function panelTap(state: State, panel: PanelSpec, target: string, at: number | undefined, released: boolean): Step | undefined {
+  // One key of a row of keys (`<row id>:<n>`).
+  const key = keysTap(panel.rows, target)
+  if (key !== undefined) return { state: { ...state, panels: { ...state.panels, [panel.key]: { focus: key.row.id, at: panel.rows.filter(takesFocus).indexOf(key.row) } } }, act: key.act }
   const row = panel.rows.find(candidate => candidate.id === target && takesFocus(candidate))
   if (row !== undefined) {
     const next: State = { ...state, panels: { ...state.panels, [panel.key]: { focus: row.id, at: panel.rows.filter(takesFocus).indexOf(row) } } }
@@ -173,12 +206,18 @@ export function perform(state: State, act: Act | undefined, model: Model, out: R
       out.push(...act.requests)
       return state
     case "open": {
+      // Listening explored in the overlay goes one level deeper in the overlay's own window.
+      if (model.presentation.kind === "gameplay-overlay" && listenPage(act.page)) {
+        const { [pageKey(act.page)]: _gone, ...kept } = state.panels
+        return { ...state, overlay: { ...state.overlay, explore: [...state.overlay.explore, act.page] }, panels: kept }
+      }
       const key = pageKey(act.page)
       const { [key]: _dropped, ...panels } = state.panels
       return { ...state, pages: [...state.pages, act.page], panels, keyboard: undefined }
     }
     case "close":
       if (state.sheet !== undefined) return { ...state, sheet: undefined }
+      if (model.presentation.kind === "gameplay-overlay" && state.overlay.explore.length > 0) return { ...state, overlay: { ...state.overlay, explore: state.overlay.explore.slice(0, -1) } }
       return state.pages.length > 0 ? { ...state, pages: state.pages.slice(0, -1) } : state
     case "home":
       return { ...state, pages: [], sheet: undefined }
@@ -188,7 +227,8 @@ export function perform(state: State, act: Act | undefined, model: Model, out: R
       return act.ask.buttons.length === 0 ? { ...state, ask: undefined } : { ...state, ask: { spec: act.ask, at: 0 } }
     case "sheet": {
       const { [`sheet:${act.sheet}`]: _dropped, ...panels } = state.panels
-      return { ...state, sheet: act.installId === undefined ? { kind: act.sheet } : { kind: act.sheet, installId: act.installId }, panels }
+      // A sheet opens with each row of keys on its first key (Now playing: Pause).
+      return { ...state, sheet: act.installId === undefined ? { kind: act.sheet } : { kind: act.sheet, installId: act.installId }, panels, listen: { ...state.listen, keys: {} } }
     }
     case "set":
       out.push(openSet(act.set, setPlan({ ...state, set: act.set }, model)))
@@ -221,6 +261,10 @@ export function perform(state: State, act: Act | undefined, model: Model, out: R
       return { ...state, overlay: { ...state.overlay, moving: { ...state.overlay.moving, [act.controlId]: act.value } } }
     case "leaving":
       return { ...state, overlay: { ...state.overlay, leaving: true } }
+    case "level":
+      return { ...state, listen: { ...state.listen, moving: { ...state.listen.moving, [act.level]: act.value } } }
+    case "key":
+      return { ...state, listen: { ...state.listen, keys: { ...state.listen.keys, [act.rowId]: act.at } } }
     case "seq": {
       let next = state
       for (const inner of act.acts) next = perform(next, inner, model, out)
@@ -229,7 +273,7 @@ export function perform(state: State, act: Act | undefined, model: Model, out: R
   }
 }
 
-export const pageKey = (page: State["pages"][number]): string => (page.p === "provider" ? `page:provider:${page.id}` : `page:${page.p}`)
+export const pageKey = (page: State["pages"][number]): string => (page.p === "provider" ? `page:provider:${page.id}` : page.p === "podcast" ? `page:podcast:${page.id}` : `page:${page.p}`)
 
 // ---- The curtain ----
 
@@ -334,8 +378,11 @@ export function floorHolds(state: State, model: Model): boolean {
   return true
 }
 
-/** The house menu is open: a sheet of the Floor's wherever it was opened from (ADR 0086). */
-export const houseMenu = (state: State, top: string): boolean => top === "sheet" && state.sheet?.kind === "menu"
+/**
+ * The house menu, or Now playing, is open: a sheet of the Floor's wherever it was opened from
+ * (ADR 0086). Now playing's Stage shows what plays, large.
+ */
+export const houseMenu = (state: State, top: string): boolean => top === "sheet" && (state.sheet?.kind === "menu" || state.sheet?.kind === "listening")
 
 /** The size of the window that holds focus: the plan a press moves by. */
 export function focusSize(state: State, model: Model): { readonly width: number; readonly height: number } {
@@ -364,7 +411,10 @@ function pressed(state: State, button: SurfaceButton, model: Model, out: Request
     // The button that opened a sheet closes it too. System (a pad's Guide) is the global
     // menu's own button: it closes the menu, and over any other sheet it brings the menu.
     if (button === "system") return state.sheet.kind === "menu" ? { ...state, sheet: undefined } : perform({ ...state, sheet: undefined }, { t: "sheet", sheet: "menu" }, model, out)
-    if ((button === "options" && state.sheet.kind !== "menu") || (button === "menu" && state.sheet.kind === "menu")) return { ...state, sheet: undefined }
+    // Options closes the sheet it opened; on a row with options of its own (Now playing's Up next) it is the row's.
+    const sheet = sheetPanel(state.sheet.kind, state, model)
+    const owned = button === "options" && sheet.rows.some(row => row.id === panelFocus(sheet, state.panels[sheet.key]).focus && row.options !== undefined)
+    if ((button === "options" && state.sheet.kind !== "menu" && !owned) || (button === "menu" && state.sheet.kind === "menu")) return { ...state, sheet: undefined }
     return done(panelPress(state, sheetPanel(state.sheet.kind, state, model), button, p))
   }
   const what = shown(state, model)
@@ -454,7 +504,8 @@ function activated(state: State, target: string, at: number | undefined, release
   const what = shown(state, model)
   const panel = screenPanel(state, model)
   if (panel !== undefined) return what === "overlay" && state.overlay.leaving ? state : done(panelTap(state, panel, target, at, released))
-  if (target === "menu" && (what === "home" || (what === "detail" && homeStage(state)))) return perform({ ...state, onMenu: true }, { t: "sheet", sheet: "menu" }, model, out)
+  if (target === "menu" && (what === "home" || (what === "detail" && homeStage(state)))) return perform({ ...state, onMenu: true, listen: { ...state.listen, chip: false } }, { t: "sheet", sheet: "menu" }, model, out)
+  if (target === "chip" && nowOf(model) !== undefined && (what === "home" || (what === "detail" && homeStage(state)))) return perform({ ...state, onMenu: true, listen: { ...state.listen, chip: true } }, OPEN_NOW, model, out)
   // Home's Stage, while the row holds the focus: a finger on its button opens it there and presses it.
   if (what === "home" && target.startsWith("d:")) {
     const game = litGame(state, model)
@@ -502,9 +553,9 @@ function published(state: State, model: Model): State {
   }
   // The overlay starts afresh each time Korri presents it; a range Korri caught up with stops moving.
   if (model.presentation.kind !== "gameplay-overlay") {
-    if (next.overlay.leaving || Object.keys(next.overlay.moving).length > 0 || next.panels.overlay !== undefined) {
+    if (next.overlay.leaving || Object.keys(next.overlay.moving).length > 0 || next.overlay.explore.length > 0 || next.panels.overlay !== undefined) {
       const { overlay: _dropped, ...panels } = next.panels
-      next = { ...next, overlay: { moving: {}, leaving: false }, panels }
+      next = { ...next, overlay: { moving: {}, leaving: false, explore: [] }, panels }
     }
   } else {
     const controls = [...model.presentation.controls, ...model.presentation.groups.flatMap(group => group.controls)]
@@ -515,7 +566,7 @@ function published(state: State, model: Model): State {
     if (Object.keys(moving).length !== Object.keys(next.overlay.moving).length) next = { ...next, overlay: { ...next.overlay, moving } }
   }
   // A page whose subject Korri no longer publishes closes.
-  const pages = next.pages.filter(page => !(page.p === "identity" && model.identityManagement === undefined) && !((page.p === "store" || page.p === "provider" || page.p === "entry") && model.store === undefined) && !(page.p === "wifi" && model.network === undefined) && !(page.p === "installs" && model.installs === undefined))
+  const pages = next.pages.filter(page => !(listenPage(page) && model.listening === undefined) && !(page.p === "identity" && model.identityManagement === undefined) && !((page.p === "store" || page.p === "provider" || page.p === "entry") && model.store === undefined) && !(page.p === "wifi" && model.network === undefined) && !(page.p === "installs" && model.installs === undefined))
   if (pages.length !== next.pages.length) next = { ...next, pages }
   // A new invite is announced once, by a notice that takes no focus.
   const invites = model.invites ?? []
@@ -565,6 +616,8 @@ function settle(state: State, model: Model, out: Request[], tick: boolean): Stat
     const game = litGame(next, model)
     if (game !== undefined && next.detail?.game.id !== game.id) next = { ...next, detail: { game, at: 0 } }
   }
+  // Listening: the chip and Now playing need something playing; a level Korri caught up with stops.
+  next = settleListen(next, model)
   // The curtain: a new one puts focus on its first button; the same one keeps it on the
   // same role while Korri's actions change (src/curtain.ts, heldFocus).
   const curtain = curtainOf(next, model)

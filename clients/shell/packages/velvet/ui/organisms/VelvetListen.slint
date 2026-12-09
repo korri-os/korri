@@ -1,0 +1,100 @@
+// VelvetListen: a listening item whole (src/listen-view.ts): its cover
+// large, its title in the display face, what it is from, its facts, and
+// Resume for an episode. The Stage shows what plays this way while Now
+// playing is open on the Floor, the episode or podcast the lobby's focus is
+// on, and a podcast's head; a podcast's page in one window stands it at the
+// head of its column.
+//
+// Its words stand beside the cover, or under it (`heard.narrow`); the logic
+// fits the title to `heard.words-w`. `centred`: the words stand in the middle
+// of the cover's height (the Stage), else from its top. `bare`: the cover gives
+// way (a page too short for it and its buttons); `full-block` and `bare-block`
+// say how tall it is either way, so the page can choose without a loop.
+
+import { Tokens } from "../tokens.slint";
+import { Heard } from "../types.slint";
+import { VelvetCaps } from "../atoms/VelvetCaps.slint";
+import { VelvetWords } from "../atoms/VelvetWords.slint";
+import { VelvetPill } from "../atoms/VelvetPill.slint";
+import { VelvetIcon } from "../atoms/VelvetIcon.slint";
+import { VelvetFacts } from "../molecules/VelvetFacts.slint";
+
+export component VelvetListen inherits Rectangle {
+    callback activated(target: string, at: float, released: bool);
+    in property <Heard> heard;
+    in property <bool> inert;
+    in property <bool> centred;
+    in property <bool> bare;
+    property <length> u: Tokens.unit;
+    property <length> body: Tokens.screen.body * u;
+    property <length> fact: Tokens.screen.fact * u;
+    property <length> side: root.heard.side * u;
+    property <length> words-x: root.heard.narrow || root.bare ? 0px : root.side + Tokens.screen.pad-x * u * 0.8;
+    property <length> words-w: root.heard.words-w * u;
+    property <length> button-h: root.heard.button.shown ? Tokens.screen.button * u * 2.3 + root.fact * 1.2 : 0px;
+    property <length> words-h: title.block + (root.heard.by != "" ? root.body * 1.6 : 0px) + root.fact * 0.8 + facts.block + root.button-h;
+    property <length> words-y: root.bare ? 0px : root.heard.narrow ? root.side + root.fact * 1.4 : root.centred ? Math.max(0px, (root.side - root.words-h) / 2) : 0px;
+    // Its height: the cover and its words, or the words alone.
+    out property <length> full-block: root.heard.narrow ? root.side + root.fact * 1.4 + root.words-h : Math.max(root.side, root.words-h);
+    out property <length> bare-block: root.words-h;
+    out property <length> block: root.bare ? root.bare-block : root.full-block;
+    height: root.block;
+    if !root.bare: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.side;
+        height: root.side;
+        border-radius: Tokens.card-radius(root.side);
+        background: Tokens.tint(root.heard.tint);
+        clip: true;
+        // No cover: its field and the music mark where the picture would be, as a tile has.
+        if !root.heard.cover-shown: VelvetIcon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            name: "music";
+            size: parent.width * 0.3;
+            ink: Tokens.house-light;
+            opacity: 0.7;
+        }
+        if root.heard.cover-shown: Image {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            source: root.heard.cover;
+            image-fit: cover;
+        }
+    }
+    title := VelvetCaps {
+        x: root.words-x;
+        y: root.words-y;
+        width: root.words-w;
+        lines: [root.heard.line1, root.heard.line2, root.heard.line3];
+        count: root.heard.lines;
+        size: root.heard.size * root.u;
+    }
+    if root.heard.by != "": VelvetWords {
+        x: root.words-x;
+        y: title.y + title.block + root.body * 0.3;
+        width: root.words-w;
+        height: root.body * 1.3;
+        text: root.heard.by;
+        size: root.body;
+        ink: Tokens.usher;
+        strong: true;
+    }
+    facts := VelvetFacts {
+        x: root.words-x;
+        y: title.y + title.block + (root.heard.by != "" ? root.body * 1.6 : 0px) + root.fact * 0.8;
+        width: root.words-w;
+        facts: root.heard.facts;
+        size: Tokens.screen.detail-fact * root.u;
+    }
+    if root.heard.button.shown: VelvetPill {
+        x: root.words-x;
+        y: facts.y + facts.block + root.fact * 1.2;
+        pill: root.heard.button;
+        inert: root.inert;
+        activated(target, at, released) => { root.activated(target, at, released); }
+    }
+}

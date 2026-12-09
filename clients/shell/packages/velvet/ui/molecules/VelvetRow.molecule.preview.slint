@@ -32,3 +32,11 @@ export component Secret inherits VelvetPreview {
 export component Account inherits VelvetPreview {
     VelvetRow { x: Tokens.screen.pad-x * Tokens.unit; y: parent.height / 2 - self.height / 2; width: Math.min(parent.width - 2 * self.x, Tokens.screen.page-w * Tokens.unit); it: { kind: "row", label: "Steam", value: "lantern_keeper_1987", mark: "more", focus-id: "v:account:@korri:steam", focused: true }; }
 }
+
+export component Episode inherits VelvetPreview {
+    VelvetRow { x: Tokens.screen.pad-x * Tokens.unit; y: parent.height / 2 - self.height / 2; width: Math.min(parent.width - 2 * self.x, Tokens.screen.page-w * Tokens.unit); it: { kind: "row", label: "The sound chip that sang", value: "47 min left", mark: "sound", share: 0.373, line: "1W ago", focus-id: "e:club:e41", focused: true }; }
+}
+
+export component Played inherits VelvetPreview {
+    VelvetRow { x: Tokens.screen.pad-x * Tokens.unit; y: parent.height / 2 - self.height / 2; width: Math.min(parent.width - 2 * self.x, Tokens.screen.page-w * Tokens.unit); it: { kind: "row", label: "Metroidvania: who gets the credit?", value: "1 h 44 min", mark: "check", dim: true, line: "2W ago", focus-id: "e:club:e40" }; }
+}

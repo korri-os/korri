@@ -34,6 +34,8 @@ export component VelvetCinema inherits Rectangle {
     in property <bool> inert;
     // The facts stand above the hints' strip (the page's foot), not on its line (src/browse.ts).
     in property <bool> lifted;
+    // Home's corner needs the mark's line (src/listen-view.ts, `cornerFit`): the mark gives way.
+    in property <bool> mark-shown: true;
     property <length> u: Tokens.unit;
     property <bool> narrow: Tokens.screen.narrow;
     property <length> button: Tokens.screen.button * u;
@@ -57,7 +59,7 @@ export component VelvetCinema inherits Rectangle {
         y: root.narrow ? root.top * root.u : Tokens.screen.pad-y * root.u * 0.5;
         width: root.box-w;
         height: root.narrow ? Math.max(0px, root.height - root.top * root.u) : Math.max(0px, root.buttons-y - root.gap - Tokens.screen.pad-y * root.u * 0.5);
-        visible: root.narrow || self.block <= self.height;
+        visible: (root.narrow || self.block <= self.height) && root.mark-shown;
         mq: root.mark;
         foot: !root.narrow;
         prompt: true;

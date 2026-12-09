@@ -1,0 +1,18 @@
+// VelvetRound's preview states, with data from Velvet's scenarios.
+// Written by preview/previews.ts; do not edit by hand.
+
+import { Tokens } from "../tokens.slint";
+import { VelvetPreview } from "../preview-frame.slint";
+import { VelvetRound } from "VelvetRound.slint";
+
+export component Pause inherits VelvetPreview {
+    VelvetRound { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; pill: { shown: true, label: "Pause", icon: "pause", focus-id: "l:transport:1", focused: true }; }
+}
+
+export component Words inherits VelvetPreview {
+    VelvetRound { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; pill: { shown: true, label: "−15", focus-id: "l:transport:0" }; }
+}
+
+export component Dim inherits VelvetPreview {
+    VelvetRound { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; pill: { shown: true, label: "Next", icon: "next", dim: true, focus-id: "l:transport:1" }; }
+}

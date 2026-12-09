@@ -32,7 +32,7 @@ describe("decomposition", () => {
     expect(count("atoms")).toBeGreaterThanOrEqual(15)
     expect(count("molecules")).toBeGreaterThanOrEqual(8)
     expect(count("organisms")).toBeGreaterThanOrEqual(10)
-    expect(count("pages")).toBe(6)
+    expect(count("pages")).toBe(8)
   })
 
   test("every component has its preview beside it", () => {

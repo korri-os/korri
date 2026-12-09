@@ -37,6 +37,11 @@ function sizes(models: readonly any[]): Map<string, [number, number]> {
       for (const media of game.media ?? []) known.set(media.url, [media.width, media.height])
       if (typeof game.coverArtUrl === "string") known.set(game.coverArtUrl, [512, 512])
     }
+    // Listening's covers (ADR 0113): what plays, what comes next, the shelves and an open podcast.
+    const listening = model.listening
+    const open = listening?.openPodcast?.state === "ready" ? listening.openPodcast : undefined
+    const items = [listening?.now?.item, ...(listening?.upNext ?? []), ...(listening?.continueListening ?? []), ...(listening?.podcasts ?? []), open?.podcast, ...(open?.episodes ?? []).map((one: any) => one.item)]
+    for (const item of items) if (item?.cover !== undefined) known.set(item.cover.url, [item.cover.width, item.cover.height])
     // An account sign-in's logo, on its code's badge (ADR 0089).
     for (const entry of model.accountSignIns ?? []) if (entry.logo !== undefined) known.set(entry.logo.url, [entry.logo.width, entry.logo.height])
     // The overlay's game and Korri's still of the paused frame (ADR 0106).

@@ -51,7 +51,8 @@ the tests, and the freshness of `logic.js`, the scenarios and the previews.
 | `src/plan.ts` | The plan: layout as a pure function of (width, height), and whether the window is the Floor's own (ADR 0086). |
 | `src/update.ts` | Every message. A row, a button and a key carry an `Act` (data); `perform` is the one place an act is done. |
 | `src/view.ts` | The view, from the state and the model. |
-| `src/browse.ts`, `src/set-window.ts`, `src/lists.ts` | Home, the row, the lobby, a set, the detail; a set's window over its query; the lists home keeps over the one catalog window. |
+| `src/browse.ts`, `src/detail-view.ts`, `src/set-window.ts`, `src/lists.ts` | Home, the row, the lobby, a set; the detail; a set's window over its query; the lists home keeps over the one catalog window. |
+| `src/listening.ts`, `src/listen-view.ts` | Listening (ADR 0106, ADR 0113): what each part does (home's chip and corner, Now playing, the podcasts and a podcast's pages, the lobby's shelves, the overlay's Sound group and dock), and their views. |
 | `src/pages.ts`, `src/overlay.ts`, `src/settings.ts`, `src/curtain.ts`, `src/keys.ts` | Every other screen Korri publishes, as one list page (the gameplay overlay's in `src/overlay.ts`); status and questions as the curtain; the keyboard. |
 | `src/account.ts`, `docs/account-code.md` | Korri's account sign-ins (ADR 0089): one card for any entry, its words and buttons by state, and the QR code's ink in the "Pleats" style; the QR brief it follows. |
 | `src/art.ts`, `src/poster.ts`, `src/colour.ts` | Which picture a tile shows, the pixel budget, which no-art card a game gets, the stage light. |
@@ -137,6 +138,11 @@ shell, `VELVET_FRAMES` (below) through the test harness.
 | Saves, the runner, launch settings | `saves`, `saves-empty`, `saves-restore`, `runner`, `launch-settings`, `launch-changes`, `launch-keep`, `launch-streamed`, `launch-unreachable`, `launch-conflict`, `launch-loading`, `launch-empty` | `VelvetList.Saves`, `.Runner`, `.LaunchSettings` |
 | Installs (ADR 0092): a game only another device holds, why not, the question while it installs, the list | `install-offered`, `install-offered-focus`, `install-later`, `install-plugin`, `install-plugin-review`, `install-checking`, `install-running`, `install-running-later`, `install-waiting`, `install-paused`, `install-slowed`, `install-no-runner`, `install-no-space`, `install-no-source`, `install-not-allowed`, `install-meanwhile`, `install-meanwhile-places`, `installs-menu`, `installs`, `installs-many`, `installs-empty`, `installs-failed`, `installs-sheet`, `installs-sheet-next`, `installs-sheet-running`, `installs-sheet-failed`, `installs-cancel`, `installs-settings`, `installs-paused`, `installs-slowed`, `installs-paused-sheet` | `VelvetDetail` (`.InstallOffered`, `.Installing`, `.NoSpace`), `VelvetCinema` (`.Installing`, `.NoRunner`), `VelvetSheet` (`.InstallLater`, `.Install`, `.InstallFailed`), `VelvetList` (`.Installs`, `.InstallsEmpty`) |
 | The gameplay overlay (ADR 0106): the session's aside, over the game on the paused frame or on the game's light greyed, or filling a window of its own | `overlay`, `overlay-no-frame`, `overlay-end`, `overlay-no-frame-end`, `overlay-filled`, `overlay-filled-end`, `overlay-filled-groups`, `overlay-no-game`, `overlay-groups`, `overlay-stream`, `overlay-asking`, `status-low-pause` | `pages/VelvetPaused` (`.OverGame`, `.NoFrame`, `.Filled`, `.EndFocused`, `.Stream`, `.LowBattery`), `VelvetSheet`, `VelvetRow` |
+| Listening: home's chip (Up from Play; no chip with nothing in listening) | `listen-home`, `listen-chip`, `listen-chip-paused`, `listen-chip-long`, `listen-chip-none` | `VelvetChip`, `VelvetDisc`, `VelvetSound`, `VelvetBrowse`, `VelvetDetail` |
+| Listening: Now playing, Velvet's sheet (two windows: the Stage shows the item large) | `listen-sheet`, `listen-sheet-next`, `listen-sheet-media`, `listen-sheet-podcast`, `listen-sheet-last`, `listen-sheet-problem`, `listen-sheet-no-cover` | `VelvetSheet.NowPlaying`, `VelvetNowHead`, `VelvetKeys`, `VelvetRound`, `pages/VelvetListening` |
+| Listening: the lobby's Continue listening and Podcasts shelves | `listen-lobby`, `listen-lobby-podcasts`, `listen-lobby-no-cover` | `VelvetTile` (`.Episode`, `.Podcast`, `.PodcastNoCover`), `VelvetListen` |
+| Listening: a podcast's page (ready, loading, a problem) | `listen-podcast`, `listen-podcast-fresh`, `listen-podcast-episodes`, `listen-podcast-loading`, `listen-podcast-problem`, `listen-podcast-from-sheet` | `pages/VelvetPodcast`, `VelvetRow` (`.Episode`, `.Played`) |
+| Listening in the gameplay overlay: the Sound group, the dock, "Play music" and the podcasts in the overlay's window | `listen-overlay`, `listen-overlay-dock`, `listen-overlay-media`, `listen-overlay-filled`, `listen-overlay-filled-dock`, `listen-overlay-empty`, `listen-overlay-podcasts`, `listen-overlay-filled-podcasts`, `listen-overlay-podcast`, `listen-overlay-filled-podcast`; with nothing in listening and no podcasts: `listen-home-bare`, `listen-lobby-bare`, `listen-overlay-bare`, `listen-overlay-bare-podcasts` | `VelvetDock`, `VelvetSheet` (`.Overlay*`), `pages/VelvetPaused.Listening` |
 | The cluster: clock, network, battery (ADR 0094) | `status-bars-0` to `status-bars-4`, `status-wifi-unmeasured`, `status-wired`, `status-offline`, `status-no-network`, `status-low`, `status-charging`, `status-bolt`, `status-no-battery`, `status-unverified`, `status-nothing`, `status-row`, `status-lobby`, `status-low-pause` | `VelvetCluster` (`.NoPercent`, `.GlyphsOnly`: a short room), `VelvetBattery`, `VelvetSignal`, `VelvetIcon` (`.Bolt`, `.Wired`, `.Slash`) |
 | Button hints: each shows the label the pad prints at that button's position (`SurfaceModel.buttonLabels`, ADR 0108; "B Play", "A Back", "Y More" on the Thor), else the button's role glyph (● confirm, ← back, ⋯ options, ☰ menu). The actions are a PLACEHOLDER: fixed Play, Back, More, Menu (`src/hints.ts`). One row in a strip at the foot of the window that holds the focus; the pages are planned above it, and a detail's facts share its line and give way first. While a sheet holds the focus, the sheet draws the row at its own foot, inside its width, as Choose and Close, and its rows end above it | every scenario (the bar is in `main.slint`); `set-sort`, `menu`, `detail-actions`, `installs-sheet` for a sheet's | `VelvetHints` (`.Thor`, `.Xbox`, `.Glyphs`, `.PlayStation`, `.TwoActions`, `.Longest`, `.ShortRoom`, `.TinyRoom`), `VelvetHint`, `VelvetButtonCap`, `VelvetSheet` (`.SortThor`, `.Asking`) |
 
@@ -321,6 +327,42 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   under its bar at rest (a game, netplay or a stream here, or the devices that
   hold it busy), and for a pause when it goes on; a paused one shows no time
   left, since Korri's average only grows while it waits. `test/installs.test.ts`.
+- Listening (ADR 0106, ADR 0113; `src/listening.ts`, `src/listen-view.ts`). Korri holds
+  the session; every request is fire-and-forget and what it did arrives in the next model.
+  Home: a chip at the Menu pill's left in the Stage's corner: at rest the round cover and
+  the sounding mark while it plays (the pause glyph when it does not), no words (owner,
+  2026-12-09); focused, the title and what it is from as well. Up from the
+  Stage's buttons lands on it (on Menu when nothing is in listening, and then there is no
+  chip); Left and Right move between it and Menu; Confirm opens Now playing. What it is from
+  gives way first, then the cluster's readouts, then the title is cut; on a wide Stage it
+  never reaches over the Stage's mark (`Chip.left`). Now playing is a sheet (on the Floor
+  with a window each, where the Stage shows the item large, lit by its cover): its head is the
+  cover, the names, the failure in Exit, the progress and the transport (back 15 s, play or
+  pause, on 30 s: `SeekListening` with an absolute position inside the item), one focus stop
+  with Left and Right (`RowSpec.keys`), Pause focused on open; then Up next (Confirm is
+  `JumpListening`, Options `RemoveFromUpNext`; no reordering), the Media level (`SetLevel`)
+  and Go to podcast. The treaty names an item's podcast only by its title (`by`), so Go to
+  podcast stands only when a podcast of that title is offered (parent, 2026-12-09). The
+  lobby holds Continue listening and Podcasts after the game shelves (ADR 0106's order;
+  slice 1 has data for no others); a focused item lights the stage with its cover's colour,
+  and with a window each the Stage shows it whole. A podcast's page (`OpenPodcast`) is its
+  head (cover, title, how many episodes; Resume, focused, for the episode started and not
+  finished, and Newest; Newest alone with nothing to resume; one under the other in the
+  head's column) and its episodes newest first, played ones dim with a tick, a started one
+  with its progress and what is left; while Korri reads them, no rows; a problem in
+  Velvet's words with Try again. The gameplay overlay's aside (D2, issue #688) gains the
+  Sound group's Game and Media cards after Korri's (the media level, owner 2026-12-09) and
+  listening's dock at its foot, over the hints, across the cards' column or, where the aside
+  fills its window, across the whole foot (play or pause, next; on a window too short for it,
+  its keys are the list's last rows). With nothing in listening the dock is "Play music",
+  which opens the podcasts in the overlay's own window (`OverlayState.explore`) and says so
+  where no source offers any; there the aside's head names the page, and where the aside
+  fills its window the poster slot shows the focused podcast's cover. korrid publishes
+  `listening` whenever the host has it, the levels alone when nothing plays: then the overlay
+  keeps the Sound group and "Play music", and home has no chip and no listening shelf. A host
+  without listening shows neither. Now playing is an aside about home's Stage: beside it on
+  one window, filling the Floor where the Stage shows what plays.
+  Covers count against the pixel budget like a game's pictures.
 - Failures (workflow surface-error-catalogs): Korri sends what was tried
   (`Problem.attempt`) and why (`failure`, `Ended.end`, `SaveCheck.warnings`,
   `Busy.failure`) as codes with display-safe values, and Velvet writes every
