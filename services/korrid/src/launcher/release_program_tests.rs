@@ -656,8 +656,9 @@ fn a_plugin_runner_gets_place_values_word_for_word() {
 }
 
 /// The owner's `{content-dir}` (2026-12-08): the folder that holds the game
-/// file, in `args`, `env` and `paths.cwd`. It names a folder, not the game
-/// file, so the runner's own argument (the game file) stays.
+/// file, in `args`, `env` and `paths.cwd`. An argument that names it says
+/// where the game is (owner decision 2026-12-09), so korrid adds no game file
+/// argument.
 #[test]
 fn content_dir_names_the_game_files_folder_in_args_env_and_cwd() {
     let fixture = with_values(
@@ -665,20 +666,18 @@ fn content_dir_names_the_game_files_folder_in_args_env_and_cwd() {
     );
     let (input, plan) = fixture.plan(None).unwrap();
     let roms = fixture.root.path().join("roms");
-    let rom = roms.join("wl4.gba");
     let text = |path: &Path| path.display().to_string();
     assert_eq!(input.paths.unwrap().cwd, text(&roms.join("Data")));
     assert_eq!(
         plan.args,
         [
-            text(&rom),
             text(&roms),
             format!("--data={}", roms.join("Data").display())
         ]
     );
     assert_eq!(plan.env.get("GAME_DIR"), Some(&text(&roms)));
     assert!(
-        !serde_json::from_str::<LaunchComposition>(
+        serde_json::from_str::<LaunchComposition>(
             &launch_route(
                 fixture.root.path(),
                 &fixture.snapshot(),

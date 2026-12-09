@@ -378,11 +378,13 @@ follow it (nothing after `{content}`). Display tokens may stand anywhere. A
 checks the release's own values at load and every value at launch, where a
 path under the account's saves must be inside this game's save folder,
 symlinks included. The refusal names the key (`args.append[0]`, `env.KEY`),
-the written value and the reason. When an argument names `{content}`, the
-entry places the game file itself, and the place `args` replace the runner's
-own arguments instead of wrapping them. `{content-dir}` and `{game-dir}` do
-not: they name a folder, not the game file, so the runner's own arguments
-stay and the place `args` wrap them. Without a game file korrid refuses
+the written value and the reason. When a place argument (`args.prepend` or
+`args.append`) names where the game is, `{content}`, `{content-dir}` or
+`{game-dir}`, the entry places the game itself: korrid adds no game file
+argument, and the place `args` replace the runner's own arguments instead of
+wrapping them (owner decision, 2026-12-09). Otherwise, and when only `env`
+or `paths.cwd` names one of them, the place `args` wrap the game file as
+before. Without a game file korrid refuses
 `{content}`, `{content-dir}` and `{game-dir}`. A plugin runner gets its place
 values word for word: its input already has every one of these facts.
 One-launch requests carry only the restricted `launch: LaunchOverride` shape;

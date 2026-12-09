@@ -80,12 +80,9 @@ fn game_dir_is_each_thor_games_own_folder() {
         let text = |path: &Path| path.display().to_string();
         let (input, plan) = fixture.plan(None).unwrap();
         assert_eq!(input.paths.unwrap().cwd, text(&game_dir), "{under}");
-        // `{game-dir}` names a folder: the game file stays the first argument.
-        assert_eq!(
-            plan.args,
-            [text(&root.join(under)), text(&game_dir.join("Data"))],
-            "{under}"
-        );
+        // An argument that names `{game-dir}` says where the game is (owner
+        // decision 2026-12-09): korrid adds no game file argument.
+        assert_eq!(plan.args, [text(&game_dir.join("Data"))], "{under}");
         assert_eq!(plan.env.get("GAME_DIR"), Some(&text(&game_dir)), "{under}");
 
         let shown = crate::library_paths::on_device(
@@ -105,6 +102,25 @@ fn game_dir_is_each_thor_games_own_folder() {
             "{under}"
         );
     }
+}
+
+/// Only a place argument says where the game is: `cwd` and `env` that name
+/// `{game-dir}` or `{content-dir}` leave the game file as the first argument,
+/// and the place `args` wrap it.
+#[test]
+fn cwd_and_env_keep_the_game_file_argument() {
+    let account = format!("account-{PERSON}");
+    let under = "tokyojungle/EBOOT.ELF";
+    let (fixture, root) = stored(
+        account.as_str(),
+        None,
+        under,
+        "        paths:\n          cwd: '{game-dir}'\n        args:\n          append: ['{saves}/save']\n        env:\n          GAME_DIR: '{content-dir}'\n",
+    );
+    let (input, plan) = fixture.plan(None).unwrap();
+    let text = |path: &Path| path.display().to_string();
+    let saves = Path::new(&input.save_root).join("save");
+    assert_eq!(plan.args, [text(&root.join(under)), text(&saves)]);
 }
 
 /// A game file directly in its storage root (ICO's disc image in the ps2

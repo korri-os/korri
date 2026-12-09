@@ -244,16 +244,24 @@ conflict, this section wins.
   chose `program` in conversation on 2026-12-08, and the `paths` keys, bases
   and location key rule later that day.
 
-## Implementation note, 2026-12-08 (not an owner decision)
+## Tokens in place `args` and `env`, 2026-12-08
 
 Tokens in a release program's place `args` and `env` are built
 (`config/release_paths.rs`, `expand_value`; SCRIPTING.md). They apply only to
 launches through `@korri:native/program`; a plugin runner gets its place
-values word for word, because its input already has every fact. One rule
-needs the owner's review: when an argument names `{content}`, the entry
-places the game file itself, so the place `args` replace the runner's own
-arguments instead of wrapping them. Without `{content}`, `args` still wrap
-the game file, as "No `args` field" above says.
+values word for word, because its input already has every fact.
+
+## Owner decision, 2026-12-09: a place argument that names where the game is
+
+When a release's place `args` (`prepend` or `append`) name where the game
+is, that is any of `{content}`, `{content-dir}` or `{game-dir}`, the entry
+places the game itself: korrid does not add the game file as the default
+argument, and the place `args` replace the runner's own arguments instead of
+wrapping them. Otherwise the place `args` wrap the game file, as "No `args`
+field" above says. Only an argument counts: an entry whose `env` or
+`paths.cwd` alone names one of these tokens keeps the game file as the
+first argument. This replaces the 2026-12-08 implementation note, which
+applied the rule to `{content}` only and waited for the owner's review.
 
 ## Owner decision, 2026-12-08: `{content-dir}`
 
@@ -266,9 +274,9 @@ Heroes the game folder, THPS its Data folder).
   nothing or `/` and a path without `..` after it, as `{content}` may.
 - It may start `paths.cwd`. `save`, `states`, `screenshots`, `config`,
   `logs` and `cache` refuse it: the game's own files never sync.
-- An argument that names `{content-dir}` does not replace the runner's own
-  arguments; only `{content}` does. The game file stays the first argument,
-  and the place `args` wrap it.
+- An argument that names `{content-dir}` replaces the runner's own
+  arguments, as `{content}` does (owner decision, 2026-12-09, above;
+  until then the game file stayed the first argument).
 - A launch with no game file (a provider reference) refuses a value or a
   `cwd` that names `{content-dir}`, with the key and the reason.
 
@@ -330,7 +338,6 @@ Validity is the same as `{content-dir}`: a path token at the start of a
 place `args` or `env` value or right after its first `=`, then nothing or
 `/` and a path without `..`; the base of `paths.cwd`; refused in `save`,
 `states`, `screenshots`, `config`, `logs` and `cache`; refused when the
-launch has no game file. `korri library paths` shows it. The default
-argument does not change: only `{content}` replaces the runner's own
-arguments, so the game file stays the first argument when an entry names
-`{game-dir}`. That rule is a separate owner question.
+launch has no game file. `korri library paths` shows it. An argument that
+names `{game-dir}` replaces the runner's own arguments, as `{content}` and
+`{content-dir}` do (owner decision, 2026-12-09, above).

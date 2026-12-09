@@ -577,19 +577,20 @@ pub(crate) fn route_content(
 }
 
 /// ADR 0100: a launch through `@korri:native/program` replaces the tokens in
-/// its place `args` and `env`. When an argument names `{content}`, the entry
-/// places the game file itself: the place `args` replace the runner's own.
+/// its place `args` and `env`. When an argument names where the game is
+/// (`{content}`, `{content-dir}` or `{game-dir}`; owner decision 2026-12-09),
+/// the entry places the game itself: the place `args` replace the runner's own.
 fn expand_place_values(
     composition: &mut LaunchComposition,
     facts: &crate::config::release_paths::Facts,
 ) -> Result<(), String> {
-    use crate::config::release_paths::{expand_value, names_content};
+    use crate::config::release_paths::{expand_value, names_game_location};
     let args = &mut composition.args;
     composition.replace_args = args
         .prepend
         .iter()
         .chain(&args.append)
-        .any(|v| names_content(v));
+        .any(|v| names_game_location(v));
     for (list, values) in [("prepend", &mut args.prepend), ("append", &mut args.append)] {
         for (index, value) in values.iter_mut().enumerate() {
             *value = expand_value(&format!("args.{list}[{index}]"), value, facts)?;
