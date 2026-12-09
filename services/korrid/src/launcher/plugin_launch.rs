@@ -4,7 +4,7 @@ use super::{
     redaction::{status_text, LaunchRedaction},
     ProvisionedFile,
 };
-use crate::saves::validate_save_locations;
+use crate::{saves::validate_save_locations, steam_engine::host::HostPlan};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, fs, os::unix::process::CommandExt, path::Path, process::Command};
 use typeshare::typeshare;
@@ -924,6 +924,7 @@ pub(crate) struct PreparedLaunch {
     /// ADR 0015: the runner argv inside `plan` runs under bubblewrap. Always
     /// written, so a handoff without it is refused rather than run unwrapped.
     pub(crate) bubblewrap: bool,
+    pub(crate) home: Option<super::sandbox::Home>,
 }
 
 impl PreparedLaunch {
@@ -1214,7 +1215,9 @@ fn prepare_with_diagnostics(
         );
     }
     let wrapped = bubblewrap.then_some(&runner_argv[..]);
-    warnings.extend(super::sandbox::apply(&mut plan, &input, wrapped, package)?);
+    let home = super::sandbox::Home::for_launch(&input, bubblewrap);
+    let warning = super::sandbox::apply(&mut plan, &input, wrapped, package, home.as_ref())?;
+    warnings.extend(warning);
     // ADR 0057 and 0102: the runner's "not supported" warning stands only
     // for a value no modifier applied.
     warnings.extend(
@@ -1265,6 +1268,7 @@ fn prepare_with_diagnostics(
         runner_argv,
         release_id: None,
         bubblewrap,
+        home,
     })
 }
 
@@ -1274,28 +1278,23 @@ fn argv(plan: &PluginLaunchOutput) -> Vec<String> {
         .collect()
 }
 
-/// The engine host plan of a plugin launch, when its runner is the Steam
-/// engine runner.
-pub(crate) fn steam_engine_plan(
-    command: &[String],
-) -> Result<Option<crate::steam_engine::host::HostPlan>, String> {
+fn launch_composition(command: &[String]) -> Result<Option<LaunchComposition>, String> {
     if command.get(1).map(String::as_str) != Some("plugin-launch") {
         return Ok(None);
     }
-    let composition: LaunchComposition =
-        serde_json::from_str(command.get(4).ok_or("missing launch composition")?)
-            .map_err(|e| e.to_string())?;
-    Ok(composition.steam_engine)
+    let composition = command.get(4).ok_or("missing launch composition")?;
+    Ok(Some(
+        serde_json::from_str(composition).map_err(|e| e.to_string())?,
+    ))
+}
+
+/// The engine host plan of a plugin launch whose runner is the Steam engine runner.
+pub(crate) fn steam_engine_plan(command: &[String]) -> Result<Option<HostPlan>, String> {
+    Ok(launch_composition(command)?.and_then(|composition| composition.steam_engine))
 }
 
 pub(crate) fn sunshine_args(command: &[String]) -> Result<Option<Vec<String>>, String> {
-    if command.get(1).map(String::as_str) != Some("plugin-launch") {
-        return Ok(None);
-    }
-    let composition: LaunchComposition =
-        serde_json::from_str(command.get(4).ok_or("missing launch composition")?)
-            .map_err(|e| e.to_string())?;
-    Ok(composition.sunshine_args)
+    Ok(launch_composition(command)?.and_then(|composition| composition.sunshine_args))
 }
 
 fn validate_plan(
@@ -1398,11 +1397,12 @@ pub fn execute(
         plan: output,
         runner_argv,
         bubblewrap,
+        home,
         ..
     } = prepared;
     validate_plan(&output, &input.account_root, &input.save_root)?;
     validate_save_locations(&input.save_root, &output.save_locations)?;
-    let view = super::sandbox::check(bubblewrap, &input, &output, &runner_argv)?;
+    let view = super::sandbox::check(bubblewrap, &input, &output, &runner_argv, home.as_ref())?;
     let mut redaction = LaunchRedaction::from_composition(&composition)?;
     redaction.add_env(output.env.values().cloned());
     let mut environment: std::collections::BTreeMap<_, _> = std::env::vars().collect();
@@ -1468,7 +1468,7 @@ pub fn execute(
     }
     // ADR 0015: refuse before any declared effect or modifier; never unwrapped.
     if let Some(view) = &view {
-        super::sandbox::probe(&input, &output, view)?;
+        super::sandbox::probe(&input, &output, view, home.as_ref())?;
     }
     // ADR 0015: as the namespace's init, plugin-launch hears every
     // bubblewrap-enter of this launch and waits for it, so a modifier around

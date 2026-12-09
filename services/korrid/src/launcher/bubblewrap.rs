@@ -709,15 +709,16 @@ fn supervise(arguments: &[OsString]) -> Result<i32, String> {
     drop(theirs);
     drop(stderr);
     let mut watch = Watch::default();
-    if let Err(error) = watch.run(bwrap_pid, ours, capture, &signals) {
-        // This process stays bubblewrap's parent until bubblewrap ends. The
-        // channel is closed now, so a program that has not started ends
-        // before exec; one that has runs until it ends.
-        if watch.status.is_none() {
-            reap(bwrap_pid);
-        }
-        return Err(error);
+    let watched = watch.run(bwrap_pid, ours, capture, &signals);
+    // This process stays bubblewrap's parent until bubblewrap ends. The
+    // channel is closed now, so a program that has not started ends before
+    // exec; one that has runs until it ends.
+    if watched.is_err() && watch.status.is_none() {
+        reap(bwrap_pid);
     }
+    // Nothing in the sandbox writes any more: korrid may capture its layer.
+    super::sandbox::share_layers(&rest);
+    watched?;
     watch.outcome()
 }
 

@@ -433,7 +433,8 @@ korrid replaces the host view after composition (`launcher/sandbox.rs`):
   unless bubblewrap is off for its place (owner decision 2026-12-08); then
   it has no layer, and korrid warns that what the game writes beside its
   program is not synced. Its
-  program's folder and its `paths.cwd` are overlays: the device is the
+  program's folder, its `paths.cwd` and the runtime user's home folder
+  (`/home/korri`, from the user database) are overlays: the device is the
   read-only lower layer, and every write there lands in the game's layer,
   `{saves}/.layer`, one upper folder per overlaid folder at its absolute
   path (`.layer/var/lib/korri/programs/ico`). The overlays' work folders
@@ -445,6 +446,16 @@ korrid replaces the host view after composition (`launcher/sandbox.rs`):
   and are never synced. A folder inside any game's saves, inside a cache
   folder or under `/nix/store` is not overlaid; a folder that holds the
   game's saves refuses the launch, and so does one that holds a mount. The
+  kernel refuses an overlay over a folder that holds a mount the sandbox
+  cannot remove, so the game unit of such a launch does not hide the home's
+  private folders (`~/.config/sunshine`, the viewer's keys
+  `~/.config/moonlight`) itself: the sandbox mounts an empty, read-only
+  folder that no one may open over each, inside the overlay. The XDG
+  folders stay as above, so a game that follows them still writes into its
+  save and cache folders. When bubblewrap ends, `bubblewrap-enter` gives
+  the save folder's named users (korrid) access to every entry of the
+  layer: a copy-up keeps the device's mode (`~/.config` is 0700) and no
+  ACL. The
   layer replaces save binds: a release program's plan may not have any.
   Deletions in the layer (whiteouts and opaque folders) are carried in the
   snapshot as one more file of the `layer` location, `.korri-layer.json`,

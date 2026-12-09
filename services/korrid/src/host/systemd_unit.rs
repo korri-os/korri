@@ -28,6 +28,8 @@ const DEFAULT_HELPER_TIMEOUT: Duration = Duration::from_secs(10);
 const HELPER_POLL_INTERVAL: Duration = Duration::from_millis(5);
 const MAX_HELPER_OUTPUT_BYTES: u64 = 64 * 1024;
 const DEFAULT_PRIVATE_STATE_ROOT: &str = "/var/lib/korrid";
+/// The viewer's Moonlight client keys (`linux_viewer/production.rs`).
+const VIEWER_KEYS: &str = "/home/korri/.config/moonlight";
 const DEFAULT_CONTROL_SOCKET: &str = "/run/korrid-control/control.sock";
 const DEFAULT_CONTROL_DIRECTORY: &str = "/run/korrid-control";
 const DEFAULT_COMPOSITOR_CONTROL_DIRECTORY: &str = "/run/korri-compositor";
@@ -138,6 +140,8 @@ pub struct LaunchSandbox {
     pulse_audio: bool,
     /// ADR 0083: the game unit reaches its engine host's channel.
     steam_engine: bool,
+    /// ADR 0015: private folders this unit leaves to its sandbox to hide.
+    left_to_sandbox: Vec<PathBuf>,
 }
 
 impl LaunchSandbox {
@@ -158,6 +162,7 @@ impl LaunchSandbox {
                 == Some("unix:/run/korri-game-audio/native"),
             steam_engine: crate::launcher::plugin_launch::steam_engine_plan(command)
                 .is_ok_and(|plan| plan.is_some()),
+            left_to_sandbox: crate::launcher::sandbox::left_to_sandbox(command),
         }
     }
 }
@@ -1150,6 +1155,15 @@ impl SystemdLaunchUnitBackend {
         self
     }
 
+    /// The private folders a game unit hides that may sit in the runtime
+    /// user's home folder: the stream host's state and the viewer's keys
+    /// (`launcher::sandbox::Home`).
+    pub(crate) fn private_folders(&self) -> Vec<PathBuf> {
+        let keys = (!self.stream_viewer).then(|| PathBuf::from(VIEWER_KEYS));
+        let all = [self.stream_private_state_root.clone(), keys];
+        all.into_iter().flatten().collect()
+    }
+
     #[cfg(test)]
     pub fn new(
         systemd_run: PathBuf,
@@ -1217,29 +1231,10 @@ impl SystemdLaunchUnitBackend {
         runtime_gid: u32,
         helper_timeout: Duration,
     ) -> Result<Self, LaunchUnitError> {
-        Self::with_timeout_and_paths(
-            systemd_run,
-            systemctl,
-            runtime_uid,
-            runtime_gid,
-            ProtectedPaths {
-                private_state_root: PathBuf::from(DEFAULT_PRIVATE_STATE_ROOT),
-                control_socket: PathBuf::from(DEFAULT_CONTROL_SOCKET),
-                control_directory: PathBuf::from(DEFAULT_CONTROL_DIRECTORY),
-                cli_socket: crate::cli::DEFAULT_SOCKET.into(),
-                cli_directory: PathBuf::from(crate::cli::DEFAULT_SOCKET)
-                    .parent()
-                    .unwrap()
-                    .to_owned(),
-                stream_private_state_root: Some(PathBuf::from("/home/korri/.config/sunshine")),
-                compositor_control_directory: PathBuf::from(DEFAULT_COMPOSITOR_CONTROL_DIRECTORY),
-                certificate_control_directory: PathBuf::from(DEFAULT_CERTIFICATE_CONTROL_DIRECTORY),
-            },
+        let backend = Self::new(systemd_run, systemctl, runtime_uid, runtime_gid)?;
+        Ok(Self {
             helper_timeout,
-        )
-        .map(|mut backend| {
-            backend.observation = UnitObservation::Commands;
-            backend
+            ..backend
         })
     }
 
@@ -1718,6 +1713,7 @@ impl SystemdLaunchUnitBackend {
         // Physical sound devices bypass the launch's audio gate. Every game
         // and hook unit is denied them, whatever groups the runtime user has.
         let mut hidden_audio = String::from(" -/dev/snd");
+        let hidden = |path: &Path| !sandbox.left_to_sandbox.iter().any(|left| left == path);
         if sandbox.pulse_audio && self.stream_viewer {
             // A stream viewer plays the host's already-gated stream. It has
             // no launch audio unit and reaches the device's Pulse server.
@@ -1812,12 +1808,12 @@ impl SystemdLaunchUnitBackend {
                 self.control_directory.display(),
                 self.cli_socket.display(),
                 self.cli_directory.display(),
-                self.stream_private_state_root.as_ref().map(|path| format!(" -{}", path.display())).unwrap_or_default(),
+                self.stream_private_state_root.as_ref().filter(|path| hidden(path.as_path())).map(|path| format!(" -{}", path.display())).unwrap_or_default(),
                 self.compositor_control_directory.display(),
                 self.certificate_control_directory.display(),
                 self.runtime_uid,
                 hidden_audio,
-                if self.stream_viewer { "" } else { " -/home/korri/.config/moonlight" }
+                if self.stream_viewer || !hidden(Path::new(VIEWER_KEYS)) { String::new() } else { format!(" -{VIEWER_KEYS}") }
             ),
             "--property=RestrictSUIDSGID=yes".into(),
         ];
@@ -3302,6 +3298,7 @@ mod tests {
         assert!(serde_json::from_value::<LaunchSandbox>(old.clone()).is_err());
         let mut current = old;
         current["steamEngine"] = serde_json::json!(false);
+        current["leftToSandbox"] = serde_json::json!([]);
         assert!(serde_json::from_value::<LaunchSandbox>(current).is_ok());
     }
 
@@ -3587,6 +3584,7 @@ mod tests {
                         plugin: false,
                         pulse_audio: false,
                         steam_engine: false,
+                        left_to_sandbox: vec![],
                     },
                     AudioSocket::Required,
                 )

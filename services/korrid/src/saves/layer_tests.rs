@@ -175,3 +175,103 @@ fn a_manifest_names_only_paths_inside_the_layer() {
     let unknown = r#"{"whiteouts":[],"opaque":[],"more":[]}"#;
     assert!(Deletions::read(unknown.as_bytes()).is_err());
 }
+
+fn acl_bytes(entries: &[(u16, u16, u32)]) -> Vec<u8> {
+    let mut bytes = 2u32.to_le_bytes().to_vec();
+    for (tag, permissions, id) in entries {
+        bytes.extend(tag.to_le_bytes());
+        bytes.extend(permissions.to_le_bytes());
+        bytes.extend(id.to_le_bytes());
+    }
+    bytes
+}
+
+/// ADR 0015, 2026-12-09: a copy-up keeps the device's mode and no ACL
+/// (`~/.config` is 0700), so the game user opens the layer to the save
+/// folder's named users before korrid captures it. The owner's, group's and
+/// others' bits stay; deletions and links are left alone.
+#[test]
+fn the_game_user_opens_its_layer_to_the_save_folders_named_users() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let upper = root.path().join("home/korri");
+    std::fs::create_dir_all(upper.join(".config/game")).unwrap();
+    std::fs::write(upper.join(".config/game/state"), b"s").unwrap();
+    std::fs::write(upper.join("run.sh"), b"#!/bin/sh").unwrap();
+    std::os::unix::fs::symlink("run.sh", upper.join("link")).unwrap();
+    let korrid = 4242;
+    let default = acl_bytes(&[
+        (USER_OBJ, 7, NO_ID),
+        (USER, 7, korrid),
+        (GROUP_OBJ, 0, NO_ID),
+        (MASK, 7, NO_ID),
+        (OTHER, 0, NO_ID),
+    ]);
+    let path = c_path(&upper).unwrap();
+    let name = c"system.posix_acl_default";
+    let set = unsafe {
+        libc::lsetxattr(
+            path.as_ptr(),
+            name.as_ptr(),
+            default.as_ptr().cast(),
+            default.len(),
+            0,
+        )
+    };
+    if set != 0 {
+        eprintln!(
+            "skipped: no POSIX ACLs here: {}",
+            std::io::Error::last_os_error()
+        );
+        return;
+    }
+    let mode = |path: &str, mode: u32| {
+        std::fs::set_permissions(upper.join(path), std::fs::Permissions::from_mode(mode)).unwrap()
+    };
+    mode(".config/game/state", 0o600);
+    mode(".config/game", 0o700);
+    mode(".config", 0o700);
+    mode("run.sh", 0o750);
+    unsafe {
+        libc::mknod(
+            c_path(&upper.join("gone")).unwrap().as_ptr(),
+            libc::S_IFCHR,
+            0,
+        )
+    };
+    share(&upper).unwrap();
+    let access = |path: &str| {
+        get_acl(
+            &c_path(&upper.join(path)).unwrap(),
+            c"system.posix_acl_access",
+        )
+        .unwrap()
+        .unwrap()
+    };
+    assert_eq!(
+        access(".config"),
+        [
+            (USER_OBJ, 7, NO_ID),
+            (USER, 7, korrid),
+            (GROUP_OBJ, 0, NO_ID),
+            (MASK, 7, NO_ID),
+            (OTHER, 0, NO_ID)
+        ]
+    );
+    assert_eq!(
+        access(".config/game/state"),
+        [
+            (USER_OBJ, 6, NO_ID),
+            (USER, 6, korrid),
+            (GROUP_OBJ, 0, NO_ID),
+            (MASK, 6, NO_ID),
+            (OTHER, 0, NO_ID)
+        ]
+    );
+    // The group keeps its execute bit: the mask holds it.
+    assert!(access("run.sh").contains(&(MASK, 7, NO_ID)));
+    assert!(access("run.sh").contains(&(GROUP_OBJ, 5, NO_ID)));
+    // Sharing again changes nothing.
+    share(&upper).unwrap();
+    assert_eq!(access(".config/game").len(), 5);
+}

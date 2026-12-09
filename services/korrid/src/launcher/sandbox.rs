@@ -22,14 +22,18 @@
 //! - A save bind mounts one save location at the folder inside the game
 //!   folder where the program expects it.
 //! - A release program (ADR 0100, `@korri:native`) runs in the sandbox by
-//!   default (owner decision 2026-12-08), and its program's folder and
-//!   working folder are overlays ([`overlaid`]): the device is the lower
+//!   default (owner decision 2026-12-08), and its program's folder, its
+//!   working folder and the runtime user's home folder ([`Home`]) are
+//!   overlays ([`overlaid`]): the device is the lower
 //!   layer and every write there lands in the game's layer,
 //!   `{saves}/.layer`, the save location `layer` (`saves/layer.rs`). Its
 //!   save folder stays a writable bind, outside the layer, so the save
 //!   locations of `paths` are snapshotted as before. `/tmp` and the cache
 //!   folders stay writable binds, outside the layer and never synced. The
 //!   layer replaces save binds: a release program has none.
+//! - The private folders in the home folder that a game unit hides
+//!   (`~/.config/sunshine`, the viewer's keys) are hidden by the sandbox
+//!   instead, over the overlay ([`Home`]).
 //!
 //! The binds are bubblewrap's own. Korri's bubblewrap opens the folders above
 //! a bind's target with `O_PATH`, so the game user needs only to pass through
@@ -88,12 +92,16 @@ pub(crate) struct Launch<'a> {
     /// A release program's own folder and its working folder, which its
     /// layer covers.
     pub layer: Option<[&'a str; 2]>,
+    /// The runtime user's home folder, which a release program's layer
+    /// covers too.
+    pub home: Option<&'a Home>,
 }
 
 impl<'a> Launch<'a> {
     pub(crate) fn of(
         input: &'a super::plugin_launch::PluginLaunchInput,
         plan: &'a super::plugin_launch::PluginLaunchOutput,
+        home: Option<&'a Home>,
     ) -> Self {
         Self {
             account_root: &input.account_root,
@@ -106,8 +114,79 @@ impl<'a> Launch<'a> {
                 let program = Path::new(&input.program).parent().and_then(Path::to_str);
                 [program.unwrap_or("/"), paths.cwd.as_str()]
             }),
+            home,
         }
     }
+}
+
+/// The runtime user's home folder, which a release program's layer covers,
+/// and the folders in it that no game may see, which the game unit hides
+/// with a mount each. The kernel refuses an overlay over a folder that holds
+/// a mount the sandbox cannot remove, so the unit of a launch that layers
+/// the home folder leaves those folders to the sandbox (`left_to_sandbox`),
+/// and the sandbox hides them over the overlay: an empty read-only folder
+/// that no one may open.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct Home {
+    pub folder: String,
+    pub private: Vec<String>,
+}
+
+impl Home {
+    /// A release program's under bubblewrap: the runtime user's home folder
+    /// and the private folders the game unit hides in it
+    /// (`SystemdLaunchUnitBackend::private_folders`).
+    pub(crate) fn for_launch(
+        input: &super::plugin_launch::PluginLaunchInput,
+        wrapped: bool,
+    ) -> Option<Self> {
+        let folder = runtime_home().filter(|_| wrapped && input.paths.is_some())?;
+        let private = crate::host::SystemdLaunchUnitBackend::default()
+            .private_folders()
+            .into_iter()
+            .filter(|path| path.starts_with(&folder) && path != Path::new(&folder))
+            .filter_map(|path| path.to_str().map(str::to_owned))
+            .collect();
+        Some(Self { folder, private })
+    }
+}
+
+/// The private folders a game unit's command leaves to its sandbox to hide:
+/// those of the home folder its launch layers ([`Home`]).
+pub(crate) fn left_to_sandbox(command: &[String]) -> Vec<PathBuf> {
+    let handoff = command.get(5).filter(|_| command[1] == "plugin-launch");
+    handoff
+        .and_then(|handoff| {
+            serde_json::from_str::<super::plugin_launch::PreparedLaunch>(handoff).ok()
+        })
+        .and_then(|prepared| prepared.home)
+        .map(|home| home.private.into_iter().map(PathBuf::from).collect())
+        .unwrap_or_default()
+}
+
+/// The runtime user's home folder, from the user database. korrid prepares
+/// a launch for its configured runtime user, and the unit runs as that user,
+/// so both find the same folder (`host::configured_runtime_identity`).
+fn runtime_home() -> Option<String> {
+    let (uid, _) = crate::host::configured_runtime_identity();
+    let mut buffer = vec![0 as libc::c_char; 16 * 1024];
+    let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut found = std::ptr::null_mut();
+    let status = unsafe {
+        libc::getpwuid_r(
+            uid,
+            &mut entry,
+            buffer.as_mut_ptr(),
+            buffer.len(),
+            &mut found,
+        )
+    };
+    if status != 0 || found.is_null() || entry.pw_dir.is_null() {
+        return None;
+    }
+    let home = unsafe { std::ffi::CStr::from_ptr(entry.pw_dir) };
+    home.to_str().ok().map(str::to_owned)
 }
 
 /// An absolute path other than `/`, without NUL and without an empty, `.`
@@ -236,6 +315,20 @@ pub(crate) fn view(launch: &Launch, sandbox: &LaunchSandbox) -> Result<Vec<Strin
         view.extend(["--overlay-src".into(), folder.clone(), "--overlay".into()]);
         view.extend([text(&upper)?, text(&work)?, folder]);
     }
+    for private in launch.home.iter().flat_map(|home| &home.private) {
+        normal(private, "a private folder")?;
+        view.extend(
+            [
+                "--perms",
+                "0000",
+                "--tmpfs",
+                private,
+                "--remount-ro",
+                private,
+            ]
+            .map(String::from),
+        );
+    }
     // Outer folders first, so a folder inside another stays bound over it.
     let mut writable = vec![("--bind", saves.clone()), ("--bind-try", cache)];
     // A release program's working folder is in its layer instead.
@@ -304,7 +397,8 @@ pub(crate) fn view(launch: &Launch, sandbox: &LaunchSandbox) -> Result<Vec<Strin
 }
 
 /// The folders a release program's layer covers, real paths, none inside
-/// another: its program's folder and its working folder. A folder inside the
+/// another: its program's folder, its working folder and the runtime user's
+/// home folder. A folder inside the
 /// saves of any game, inside a cache folder or under the store is left out:
 /// it is writable already, or must stay read-only. A folder that holds the
 /// game's saves cannot be an overlay's lower layer, which overlayfs refuses
@@ -320,7 +414,8 @@ pub(crate) fn overlaid(launch: &Launch) -> Result<Vec<PathBuf>, String> {
         apart.push(resolve(cache, "the program's cache")?);
     }
     let mut result: Vec<PathBuf> = Vec::new();
-    for folder in folders {
+    let home = launch.home.map(|home| home.folder.as_str());
+    for folder in folders.into_iter().chain(home) {
         let folder = real(folder, "a folder of the layer")?;
         if reserved(&folder) || apart.iter().any(|other| folder.starts_with(other)) {
             continue;
@@ -417,6 +512,20 @@ pub(crate) fn expand(arguments: &[OsString], dir: Option<&OsStr>) -> Vec<OsStrin
     expanded
 }
 
+/// After bubblewrap has ended: let korrid capture what the game wrote in
+/// each overlay's upper folder of `arguments`, a view (`layer::share`). A
+/// failure is reported, not returned: the capture that follows refuses an
+/// entry it cannot read, and the game's own end stays as it was.
+pub(crate) fn share_layers(arguments: &[OsString]) {
+    let options = arguments.split(|argument| argument == "--").next();
+    let overlays = options.into_iter().flat_map(|options| options.windows(2));
+    for pair in overlays.filter(|pair| pair[0] == "--overlay") {
+        if let Err(error) = layer::share(Path::new(&pair[1])) {
+            eprintln!("korrid: cannot open the game's layer to korrid: {error}");
+        }
+    }
+}
+
 /// The XDG folders of a sandboxed launch, unless the plan sets or unsets
 /// them.
 fn default_env(plan: &mut super::plugin_launch::PluginLaunchOutput, save: &str, cache: &str) {
@@ -437,12 +546,14 @@ fn default_env(plan: &mut super::plugin_launch::PluginLaunchOutput, save: &str, 
 /// view korrid wrapped the runner in, or, for a launch without bubblewrap,
 /// drop its save binds and the save locations only they bring to the
 /// program, with a warning. `wrapped` is the runner argv when it is wrapped;
-/// `package` is the runner's plugin folder, for the warning.
+/// `package` is the runner's plugin folder, for the warning; `home` is the
+/// home folder a release program's layer covers (`Home::for_launch`).
 pub(crate) fn apply(
     plan: &mut super::plugin_launch::PluginLaunchOutput,
     input: &super::plugin_launch::PluginLaunchInput,
     wrapped: Option<&[String]>,
     package: &Path,
+    home: Option<&Home>,
 ) -> Result<Option<super::typed_settings::LaunchWarning>, String> {
     let release = input.paths.is_some();
     let Some(runner_argv) = wrapped else {
@@ -479,7 +590,7 @@ pub(crate) fn apply(
         plan.save_locations.push(location);
     }
     plan.sandbox = Some(sandbox.clone());
-    let view = view(&Launch::of(input, plan), &sandbox)?;
+    let view = view(&Launch::of(input, plan, home), &sandbox)?;
     super::bubblewrap::rewrap(plan, &view, runner_argv)?;
     Ok(None)
 }
@@ -492,19 +603,20 @@ const CHANGED: &str = "the sandbox's folders changed between preparation and lau
 
 /// In the unit, before the launch of a `wrapped` runner: this launch's view,
 /// checked again on this device, and the composed argv must end with the
-/// runner under it.
+/// runner under it. `home` is the prepared launch's.
 pub(crate) fn check(
     wrapped: bool,
     input: &super::plugin_launch::PluginLaunchInput,
     plan: &super::plugin_launch::PluginLaunchOutput,
     runner_argv: &[String],
+    home: Option<&Home>,
 ) -> Result<Option<Vec<String>>, String> {
     if !wrapped {
         return Ok(None);
     }
     super::bubblewrap::program()?;
     let view = match &plan.sandbox {
-        Some(sandbox) => view(&Launch::of(input, plan), sandbox)?,
+        Some(sandbox) => view(&Launch::of(input, plan, home), sandbox)?,
         None => super::bubblewrap::mount_view(),
     };
     let argv: Vec<String> = std::iter::once(plan.command.clone())
@@ -519,14 +631,15 @@ pub(crate) fn check(
     Ok(Some(view))
 }
 
-/// In the unit, before bubblewrap starts: make saveRoot, the bound save
-/// locations and a release program's cache, which bubblewrap binds and so
-/// need to exist, then start
-/// bubblewrap once with this view.
+/// In the unit, before bubblewrap starts: refuse a layer over a folder that
+/// holds a mount, make saveRoot, the bound save locations, a release
+/// program's cache and its layer's folders, which bubblewrap mounts and so
+/// need to exist, then start bubblewrap once with this view.
 pub(crate) fn probe(
     input: &super::plugin_launch::PluginLaunchInput,
     plan: &super::plugin_launch::PluginLaunchOutput,
     view: &[String],
+    home: Option<&Home>,
 ) -> Result<(), String> {
     if let Some(sandbox) = &plan.sandbox {
         let bound = plan.save_locations.iter().filter(|location| {
@@ -538,7 +651,7 @@ pub(crate) fn probe(
         let cache = input.paths.iter().map(|paths| PathBuf::from(&paths.cache));
         // A release program's layer: an upper and a work folder for each
         // overlaid folder.
-        let overlaid = overlaid(&Launch::of(input, plan))?;
+        let overlaid = overlaid(&Launch::of(input, plan, home))?;
         no_mount_inside(&overlaid)?;
         let save_root = Path::new(&input.save_root);
         let layer = overlaid.iter().flat_map(|folder| {

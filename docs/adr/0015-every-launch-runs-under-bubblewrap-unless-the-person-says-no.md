@@ -191,3 +191,55 @@ program and deleted a shipped file showed the written file and a whiteout in
 the layer, the device folder unchanged, and in the next session the game saw
 its earlier file and not the deleted one. The AYN Thor (Linux 7.3) was not
 reachable and is not tested.
+
+## 2026-12-09: the layer covers the home folder
+
+ADR 0111's amendment (owner): the overlay captures every write, and an
+entry never names where a game writes. So a release program's layer also
+covers the runtime user's home folder (`/home/korri`, from the user
+database), in the same per-game layer at `{saves}/.layer/home/korri`. The
+XDG folders do not change: `XDG_DATA_HOME` and `XDG_CONFIG_HOME` are still
+the save folder and `XDG_CACHE_HOME` the cache folder, so a game that
+follows them writes there as before, and the cache stays out of the layer.
+Every refusal of the layer stays: a home folder that holds the game's saves
+refuses the launch, and so does one that holds a mount.
+
+**The private folders.** A game unit hides two folders of the home folder
+with `InaccessiblePaths=`: the stream host's state (`~/.config/sunshine`)
+and the Rust viewer's Moonlight client keys (`~/.config/moonlight`,
+`linux_viewer/production.rs`). The second is not a leftover of Moonlight
+Embedded (ADR 0099): the Rust viewer keeps its client key there, so both
+stay hidden. A hidden folder is
+a mount, and the kernel refuses an unprivileged overlay over a folder that
+holds a mount the overlay's user namespace cannot remove (`EINVAL`;
+measured on aka, Linux 7.2.7). So the game unit of a launch that layers the
+home folder does not hide these two itself: korrid writes them in the
+prepared launch, the unit leaves them out of `InaccessiblePaths=`, and the
+sandbox mounts an empty, read-only tmpfs of mode 0000 over each, inside the
+overlay (`--perms 0000 --tmpfs P --remount-ro P`). The game cannot list,
+read, write or `chmod` it. A private folder the device does not have yet is
+made empty in the layer, so a folder made later on the device stays hidden.
+
+Cost: in such a launch the programs of the game unit outside bubblewrap
+(korrid's own `plugin-launch` and `bubblewrap-enter`, and a modifier's
+programs such as Gamescope) run without these two folders hidden. Every
+other launch keeps the unit's hiding.
+
+**Korrid can read the layer.** A copy-up keeps the device's mode and no ACL
+(`~/.config` is 0700), so korrid, which captures the layer as its own user,
+could not read it (`Permission denied`). When bubblewrap ends,
+`bubblewrap-enter` (the game user) adds the save folder's named ACL entries
+to every entry of each upper folder it owns and opens the ACL mask
+(`saves/layer.rs`, `share`). A unit killed before that step leaves the layer
+unreadable, and its capture fails until the layer is opened by hand.
+
+Proven on aka (x86_64, Linux 7.2.7, btrfs, systemd 261) on 2026-12-09 with a
+native test program and only `program:` in its entry. Session 1 wrote
+`~/.korri-home-probe` and `~/.local/state/korri-home-probe/log` and deleted
+a file the device has in the home folder; the layer held both files and a
+whiteout, the device's home folder was unchanged, and the snapshot carried
+both files and the deletion. After the local layer was deleted and that
+snapshot restored, session 2 read its count and log from session 1 and did
+not see the deleted file. In both sessions `~/.config/sunshine` and
+`~/.config/moonlight` were mode 0000 tmpfs mounts the game could not open.
+The AYN Thor is not tested.

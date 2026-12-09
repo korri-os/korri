@@ -198,6 +198,142 @@ impl Deletions {
     }
 }
 
+/// POSIX ACL entry tags (`<linux/posix_acl_xattr.h>`), in the order an ACL
+/// lists them.
+const USER_OBJ: u16 = 1;
+const USER: u16 = 2;
+const GROUP_OBJ: u16 = 4;
+const GROUP: u16 = 8;
+const MASK: u16 = 16;
+const OTHER: u16 = 32;
+const NO_ID: u32 = u32::MAX;
+
+/// An ACL as `(tag, permissions, id)` entries, or `None` when there is none.
+fn get_acl(
+    path: &CString,
+    name: &std::ffi::CStr,
+) -> Result<Option<Vec<(u16, u16, u32)>>, SaveError> {
+    let mut bytes = vec![0u8; 4 + 8 * 64];
+    let read = unsafe {
+        libc::lgetxattr(
+            path.as_ptr(),
+            name.as_ptr(),
+            bytes.as_mut_ptr().cast(),
+            bytes.len(),
+        )
+    };
+    if read < 0 {
+        let error = std::io::Error::last_os_error();
+        return match error.raw_os_error() {
+            Some(libc::ENODATA | libc::EOPNOTSUPP) => Ok(None),
+            _ => Err(SaveError::Storage(error.to_string())),
+        };
+    }
+    let bytes = &bytes[..read as usize];
+    if bytes.len() < 4 || bytes[..4] != 2u32.to_le_bytes() || (bytes.len() - 4) % 8 != 0 {
+        return Err(invalid("unsupported ACL in the layer"));
+    }
+    let entry = |e: &[u8]| {
+        let id = u32::from_le_bytes([e[4], e[5], e[6], e[7]]);
+        (
+            u16::from_le_bytes([e[0], e[1]]),
+            u16::from_le_bytes([e[2], e[3]]),
+            id,
+        )
+    };
+    Ok(Some(bytes[4..].chunks_exact(8).map(entry).collect()))
+}
+
+/// Let the save folder's named users read and change every entry of the
+/// upper folder `upper` that this user owns, so korrid can capture and
+/// restore it. overlayfs copies a file up with the device's mode and no
+/// ACL, and a game makes its files with its own mode, so either can leave
+/// korrid out (`~/.config` is 0700). The grant adds the named entries of the
+/// upper folder's default ACL, which it has from the save folder, and opens
+/// the ACL mask; the owner's, group's and others' entries stay. bubblewrap's
+/// parent runs it as the game user once bubblewrap has ended. An entry
+/// korrid restored is its own and readable already.
+pub fn share(upper: &Path) -> Result<(), SaveError> {
+    let Some(default) = get_acl(&c_path(upper)?, c"system.posix_acl_default")? else {
+        return Ok(());
+    };
+    let named: Vec<_> = default
+        .into_iter()
+        .filter(|e| matches!(e.0, USER | GROUP))
+        .collect();
+    let me = unsafe { libc::geteuid() };
+    let mut pending = vec![upper.to_owned()];
+    while let Some(path) = pending.pop() {
+        let metadata = std::fs::symlink_metadata(&path).map_err(storage)?;
+        if metadata.is_dir() {
+            grant(&path, &metadata, me, &named)?;
+            for entry in std::fs::read_dir(&path).map_err(storage)? {
+                pending.push(entry.map_err(storage)?.path());
+            }
+        } else if metadata.is_file() {
+            grant(&path, &metadata, me, &named)?;
+        }
+    }
+    Ok(())
+}
+
+/// Add the `named` entries to the access ACL of `path`, when `me` owns it.
+fn grant(
+    path: &Path,
+    metadata: &std::fs::Metadata,
+    me: u32,
+    named: &[(u16, u16, u32)],
+) -> Result<(), SaveError> {
+    if metadata.uid() != me {
+        return Ok(());
+    }
+    let full = if metadata.is_dir() { 7 } else { 6 };
+    let c = c_path(path)?;
+    let mode = metadata.mode() as u16;
+    let mut acl = get_acl(&c, c"system.posix_acl_access")?.unwrap_or_else(|| {
+        let bits = |shift: u16| (mode >> shift) & 7;
+        vec![
+            (USER_OBJ, bits(6), NO_ID),
+            (GROUP_OBJ, bits(3), NO_ID),
+            (OTHER, bits(0), NO_ID),
+        ]
+    });
+    for &(tag, permissions, id) in named {
+        if !acl.iter().any(|e| e.0 == tag && e.2 == id) {
+            acl.push((tag, permissions & full, id));
+        }
+    }
+    let group = acl.iter().find(|e| e.0 == GROUP_OBJ).map_or(0, |e| e.1);
+    let old_mask = acl.iter().position(|e| e.0 == MASK);
+    let mask = old_mask.map_or(group, |at| acl.remove(at).1) | full;
+    acl.push((MASK, mask, NO_ID));
+    acl.sort_by_key(|e| (e.0, e.2));
+    let mut bytes = 2u32.to_le_bytes().to_vec();
+    for (tag, permissions, id) in acl {
+        bytes.extend(tag.to_le_bytes());
+        bytes.extend(permissions.to_le_bytes());
+        bytes.extend(id.to_le_bytes());
+    }
+    let name = c"system.posix_acl_access";
+    let set = unsafe {
+        libc::lsetxattr(
+            c.as_ptr(),
+            name.as_ptr(),
+            bytes.as_ptr().cast(),
+            bytes.len(),
+            0,
+        )
+    };
+    if set != 0 {
+        return Err(storage(std::io::Error::last_os_error()));
+    }
+    Ok(())
+}
+
+fn storage(error: std::io::Error) -> SaveError {
+    SaveError::Storage(error.to_string())
+}
+
 #[cfg(test)]
 #[path = "layer_tests.rs"]
 mod tests;

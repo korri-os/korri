@@ -57,6 +57,7 @@ fn launch<'a>(roots: &'a Roots, cwd: Option<&'a str>, locations: &'a [SaveLocati
         cwd,
         save_locations: locations,
         layer: None,
+        home: None,
     }
 }
 
@@ -357,7 +358,7 @@ fn without_bubblewrap_save_binds_and_their_save_locations_are_dropped() {
         location("kept", &format!("{}/k", r.saves)),
     ];
     given.sandbox = Some(binds(&[("save", &format!("{}/s", r.game))]));
-    let warning = apply(&mut given, &input(&r), None, Path::new("/p"))
+    let warning = apply(&mut given, &input(&r), None, Path::new("/p"), None)
         .unwrap()
         .unwrap();
     assert_eq!(warning.message, UNBOUND);
@@ -367,7 +368,7 @@ fn without_bubblewrap_save_binds_and_their_save_locations_are_dropped() {
     assert!(given.env.is_empty());
     // A sandbox without save binds needs no warning.
     let mut given = plan(&[]);
-    assert!(apply(&mut given, &input(&r), None, Path::new("/p"))
+    assert!(apply(&mut given, &input(&r), None, Path::new("/p"), None)
         .unwrap()
         .is_none());
 }
@@ -386,9 +387,11 @@ fn a_sandboxed_launch_puts_its_view_in_place_of_the_host_view_after_composition(
     given.args.insert(0, given.command.clone());
     given.command = "/bin/gamescope".into();
     let input = input(&r);
-    assert!(apply(&mut given, &input, Some(&runner), Path::new("/p"))
-        .unwrap()
-        .is_none());
+    assert!(
+        apply(&mut given, &input, Some(&runner), Path::new("/p"), None)
+            .unwrap()
+            .is_none()
+    );
     assert_eq!(given.command, "/bin/gamescope");
     assert_eq!(
         given.args[..3],
@@ -397,17 +400,20 @@ fn a_sandboxed_launch_puts_its_view_in_place_of_the_host_view_after_composition(
     assert_eq!(given.args[3..6], strings(&["--ro-bind", "/", "/"]));
     assert_eq!(given.env["XDG_DATA_HOME"], r.saves);
     assert_eq!(
-        check(true, &input, &given, &runner).unwrap().unwrap(),
-        view(&Launch::of(&input, &given), &LaunchSandbox::default()).unwrap()
+        check(true, &input, &given, &runner, None).unwrap().unwrap(),
+        view(&Launch::of(&input, &given, None), &LaunchSandbox::default()).unwrap()
     );
     // A view that no longer matches the device is refused in the unit.
     let mut moved = input.clone();
     moved.save_root = format!("{}/other", r.account);
-    assert_eq!(check(true, &moved, &given, &runner).unwrap_err(), CHANGED);
+    assert_eq!(
+        check(true, &moved, &given, &runner, None).unwrap_err(),
+        CHANGED
+    );
     // The host view no longer holds it either.
     given.sandbox = None;
     assert_eq!(
-        check(true, &input, &given, &runner).unwrap_err(),
+        check(true, &input, &given, &runner, None).unwrap_err(),
         super::super::bubblewrap::DROPPED
     );
 }
@@ -471,6 +477,14 @@ fn a_real_sandbox_writes_only_its_own_folders() {
 /// as `/var/lib/korri/programs/<game>` is.
 fn program_folder(r: &Roots) -> String {
     let folder = format!("{}/programs/game", r.base);
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+/// The runtime user's home folder in the temporary root, outside the
+/// account, as `/home/korri` is.
+fn home_folder(r: &Roots) -> String {
+    let folder = format!("{}/home/korri", r.base);
     std::fs::create_dir_all(&folder).unwrap();
     folder
 }
@@ -575,6 +589,97 @@ fn a_mount_point_is_read_as_the_kernel_escapes_it() {
     assert!(no_mount_inside(&[]).is_ok());
 }
 
+/// The runtime user's home folder `folder`, with `private` folders in it.
+fn home(folder: &str, private: &[&str]) -> Home {
+    Home {
+        folder: folder.into(),
+        private: private.iter().map(|p| format!("{folder}/{p}")).collect(),
+    }
+}
+
+/// ADR 0015, 2026-12-09: the layer covers the runtime user's home folder
+/// too, and the sandbox hides the home's private folders over it; a program
+/// inside the home folder is covered once, and a home that holds the saves
+/// refuses the launch.
+#[test]
+fn the_layer_covers_the_runtime_users_home_and_hides_its_private_folders() {
+    let r = roots();
+    let program = program_folder(&r);
+    let folder = home_folder(&r);
+    let home = home(&folder, &[".config/sunshine", ".config/moonlight"]);
+    let mut layered = launch(&r, None, &[]);
+    layered.layer = Some([&program, &program]);
+    layered.home = Some(&home);
+    assert_eq!(
+        overlaid(&layered).unwrap(),
+        [PathBuf::from(&program), PathBuf::from(&folder)]
+    );
+    let view = view(&layered, &LaunchSandbox::default()).unwrap();
+    let at = view
+        .iter()
+        .rposition(|option| option == "--overlay-src")
+        .unwrap();
+    let mut expected = strings(&[
+        "--overlay-src",
+        &folder,
+        "--overlay",
+        &format!("{}/.layer{folder}", r.saves),
+        &format!("{}/.layer-work{folder}", r.saves),
+        &folder,
+    ]);
+    for private in &home.private {
+        expected.extend(strings(&["--perms", "0000", "--tmpfs", private]));
+        expected.extend(strings(&["--remount-ro", private]));
+    }
+    assert_eq!(view[at..at + expected.len()], expected);
+    // A program inside the home folder is covered by the home's overlay.
+    let inside = format!("{folder}/Games/game");
+    std::fs::create_dir_all(&inside).unwrap();
+    layered.layer = Some([&inside, &inside]);
+    assert_eq!(overlaid(&layered).unwrap(), [PathBuf::from(&folder)]);
+    // A home folder that holds the saves cannot be a lower layer.
+    let holds = Home {
+        folder: r.base.clone(),
+        private: vec![],
+    };
+    layered.home = Some(&holds);
+    assert!(overlaid(&layered)
+        .unwrap_err()
+        .contains("holds the game's saves"));
+    // Without a layer the home folder is not overlaid.
+    layered.layer = None;
+    layered.home = Some(&home);
+    assert!(overlaid(&layered).unwrap().is_empty());
+}
+
+/// A game unit leaves its private home folders to the sandbox exactly when
+/// its prepared launch layers the home folder.
+#[test]
+fn a_unit_leaves_the_private_folders_of_a_layered_home_to_its_sandbox() {
+    let r = roots();
+    let program = program_folder(&r);
+    let input = release_input(&r, &program);
+    let layered = home("/home/korri", &[".config/sunshine"]);
+    let command = |prepared: serde_json::Value| -> Vec<String> {
+        let input = serde_json::to_string(&input).unwrap();
+        ["/k/korrid", "plugin-launch", "/p/plugin.ts", &input, "{}"]
+            .map(String::from)
+            .into_iter()
+            .chain([prepared.to_string()])
+            .collect()
+    };
+    let prepared = |home: Option<&Home>| serde_json::json!({"plan": plan(&[]), "runnerArgv": ["/bin/game"], "bubblewrap": true, "home": home});
+    assert_eq!(
+        left_to_sandbox(&command(prepared(Some(&layered)))),
+        [PathBuf::from("/home/korri/.config/sunshine")]
+    );
+    assert!(left_to_sandbox(&command(prepared(None))).is_empty());
+    let mut other = command(prepared(Some(&layered)));
+    other[1] = "plugin-prepare".into();
+    assert!(left_to_sandbox(&other).is_empty());
+    assert!(left_to_sandbox(&command(serde_json::json!("not a handoff"))).is_empty());
+}
+
 #[test]
 fn a_release_program_runs_in_the_sandbox_with_its_layer_unless_bubblewrap_is_off() {
     let Ok(bwrap) = super::super::bubblewrap::program() else {
@@ -590,33 +695,60 @@ fn a_release_program_runs_in_the_sandbox_with_its_layer_unless_bubblewrap_is_off
     };
     // bubblewrap off for this place: no sandbox and no layer, with a warning.
     let mut given = unwrapped();
-    let warning = apply(&mut given, &input, None, Path::new("/p"))
+    let warning = apply(&mut given, &input, None, Path::new("/p"), None)
         .unwrap()
         .unwrap();
     assert_eq!(warning.message, NO_LAYER);
     assert_eq!(given.sandbox, None);
     assert!(given.save_locations.is_empty());
-    // On, the default: the sandbox, and the layer as the location `layer`.
+    // On, the default: the sandbox, and the layer as the location `layer`,
+    // over the runtime user's home too.
+    let folder = home_folder(&r);
+    let home = home(&folder, &[".config/sunshine"]);
     let mut given = unwrapped();
     super::super::bubblewrap::wrap_with(&mut given, "/k/korrid", bwrap);
-    apply(&mut given, &input, Some(&runner), Path::new("/p")).unwrap();
+    apply(
+        &mut given,
+        &input,
+        Some(&runner),
+        Path::new("/p"),
+        Some(&home),
+    )
+    .unwrap();
     assert_eq!(given.sandbox, Some(LaunchSandbox::default()));
     assert_eq!(
         given.save_locations,
         [location("layer", &format!("{}/.layer", r.saves))]
     );
-    assert!(given.args.contains(&"--overlay-src".to_string()));
+    let has = |option: &str, folder: &str| given.args.windows(2).any(|p| p == [option, folder]);
+    assert!(has("--overlay-src", &program) && has("--overlay-src", &folder));
+    assert!(has("--tmpfs", &home.private[0]));
+    let view = view(
+        &Launch::of(&input, &given, Some(&home)),
+        &LaunchSandbox::default(),
+    );
     assert_eq!(
-        check(true, &input, &given, &runner).unwrap().unwrap(),
-        view(&Launch::of(&input, &given), &LaunchSandbox::default()).unwrap()
+        check(true, &input, &given, &runner, Some(&home)).unwrap(),
+        Some(view.unwrap())
+    );
+    // A handoff that names another home: the view changed.
+    let other = Home {
+        folder: program.clone(),
+        private: vec![],
+    };
+    assert_eq!(
+        check(true, &input, &given, &runner, Some(&other)).unwrap_err(),
+        CHANGED
     );
     // A plan may not name the layer's key itself.
     let mut given = unwrapped();
     given.save_locations = vec![location("layer", &format!("{}/mine", r.saves))];
     super::super::bubblewrap::wrap_with(&mut given, "/k/korrid", bwrap);
-    assert!(apply(&mut given, &input, Some(&runner), Path::new("/p"))
-        .unwrap_err()
-        .contains("is Korri's"));
+    assert!(
+        apply(&mut given, &input, Some(&runner), Path::new("/p"), None)
+            .unwrap_err()
+            .contains("is Korri's")
+    );
 }
 
 /// Run Korri's own bubblewrap with a layered view: writes and deletions in
@@ -639,9 +771,15 @@ fn a_real_layer_takes_every_write_but_the_cache() {
     std::fs::write(format!("{program}/old"), b"old").unwrap();
     let cache = format!("{}/caches/game", r.account);
     std::fs::create_dir_all(&cache).unwrap();
+    // A home folder with a private folder the game must not see.
+    let folder = home_folder(&r);
+    let home = home(&folder, &[".config/keys"]);
+    std::fs::create_dir_all(&home.private[0]).unwrap();
+    std::fs::write(format!("{}/key", home.private[0]), b"secret").unwrap();
     let mut layered = launch(&r, Some(&program), &[]);
     layered.program_cache = Some(&cache);
     layered.layer = Some([&program, &program]);
+    layered.home = Some(&home);
     let view = view(&layered, &LaunchSandbox::default()).unwrap();
     let saves = Path::new(&r.saves);
     for folder in overlaid(&layered).unwrap() {
@@ -650,7 +788,10 @@ fn a_real_layer_takes_every_write_but_the_cache() {
     }
     let script = format!(
         "set -e; cd '{program}'; echo new > written; echo changed > shipped; rm old; \
-         test \"$(cat shipped)\" = changed; test ! -e old; echo c > '{cache}/c'"
+         test \"$(cat shipped)\" = changed; test ! -e old; echo c > '{cache}/c'; \
+         cd '{folder}'; mkdir -p .local/state; echo s > .local/state/s; echo h > h; \
+         for c in 'cat .config/keys/key' 'ls .config/keys' 'touch .config/keys/new'; do \
+         if $c; then exit 9; fi; done"
     );
     let view: Vec<OsString> = view.iter().map(OsString::from).collect();
     let output = std::process::Command::new(bwrap)
@@ -684,9 +825,20 @@ fn a_real_layer_takes_every_write_but_the_cache() {
     assert!(Path::new(&format!("{program}/old")).exists());
     assert!(!Path::new(&format!("{program}/written")).exists());
     assert_eq!(std::fs::read(format!("{cache}/c")).unwrap(), b"c\n");
+    // The home folder's writes are in the layer, its private folder is as it
+    // was, and the layer holds no copy of it.
+    let upper = crate::saves::layer::upper(saves, Path::new(&folder));
+    assert_eq!(std::fs::read(upper.join("h")).unwrap(), b"h\n");
+    assert_eq!(std::fs::read(upper.join(".local/state/s")).unwrap(), b"s\n");
+    assert!(!Path::new(&format!("{folder}/h")).exists());
+    let keys: Vec<_> = std::fs::read_dir(&home.private[0]).unwrap().collect();
+    assert_eq!(keys.len(), 1);
+    assert!(!upper.join(".config/keys/key").exists());
     // overlayfs leaves its work folder without permissions; open it again so
     // the temporary root can go.
-    let work = crate::saves::layer::work(saves, Path::new(&program)).join("work");
     use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(work, std::fs::Permissions::from_mode(0o700)).unwrap();
+    for folder in [&program, &folder] {
+        let work = crate::saves::layer::work(saves, Path::new(folder)).join("work");
+        std::fs::set_permissions(work, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
 }
