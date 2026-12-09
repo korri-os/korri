@@ -206,10 +206,17 @@ mod tests {
     fn a_local_name_drops_its_link_local_address_only_for_listening() {
         let at = |ip: &str| std::net::SocketAddr::new(ip.parse().unwrap(), 4388);
         let mdns = vec![at("fe80::7b13:5d2c:4a31:154d"), at("192.168.1.236")];
-        assert_eq!(AddressPolicy::PrivateNetwork.admit(mdns.clone()).unwrap(), vec![at("192.168.1.236")]);
+        assert_eq!(
+            AddressPolicy::PrivateNetwork.admit(mdns.clone()).unwrap(),
+            vec![at("192.168.1.236")]
+        );
         assert!(AddressPolicy::Public.admit(mdns).is_err());
-        assert!(AddressPolicy::PrivateNetwork.admit(vec![at("fe80::1")]).is_err());
-        assert!(AddressPolicy::PrivateNetwork.admit(vec![at("192.168.1.236"), at("127.0.0.1")]).is_err());
+        assert!(AddressPolicy::PrivateNetwork
+            .admit(vec![at("fe80::1")])
+            .is_err());
+        assert!(AddressPolicy::PrivateNetwork
+            .admit(vec![at("192.168.1.236"), at("127.0.0.1")])
+            .is_err());
     }
 
     #[test]
