@@ -174,9 +174,9 @@ export type SurfaceInstallYieldReason = "game" | "netplay" | "stream" | "sources
  */
 export type SurfaceLaunchSettings = { _tag: "Closed" } | ({ _tag: "Loading" | "Ready" } & SurfaceLaunchSettingsContent) | ({ _tag: "Conflict" | "Error"; message: string } & SurfaceLaunchSettingsContent);
 
-export type SurfaceLevel = SurfaceLevelWire;
+export type SurfaceLevel = "music" | "game";
 
-export type SurfaceListeningProblem = SurfaceListeningProblemWire;
+export type SurfaceListeningProblem = "sourceUnreachable" | "streamFailed" | "playerFailed";
 
 /**
  * What a stored image of a game is, in three broad kinds (ADR 0091).
@@ -203,7 +203,7 @@ export type SurfaceMessage = { _tag: "Pressed"; button: SurfaceButton } | { _tag
  */
 export type SurfaceNetworkConnection = { _tag: "Offline" } | { _tag: "Wired" } | { _tag: "Wifi"; ssid: string; strengthPercent?: number };
 
-export type SurfaceOpenPodcast = SurfaceOpenPodcastWire;
+export type SurfaceOpenPodcast = { state: "loading"; podcastId: string } | { state: "ready"; podcast: SurfaceListeningPodcast; episodes: SurfaceListeningEpisode[] } | { state: "problem"; podcastId: string; problem: SurfaceListeningProblem };
 
 /**
  * Whether a preference follows the person (`shared`) or stays on the device
@@ -230,7 +230,7 @@ export type SurfacePresentation = SurfaceCatalogPresentation | SurfaceGameplayOv
  * hands them to korrid. Each is fire-and-forget: the consequence arrives as
  * a new model.
  */
-export type SurfaceRequest = { _tag: "ReportActivity" } | { _tag: "LaunchGame"; gameId: string; launchLocationId?: string } | { _tag: "RunAction"; actionId: string } | { _tag: "ChangeSetting"; settingId: string; value: string } | { _tag: "DismissSettingsProblem" } | { _tag: "SwitchIdentityToNip46"; bunkerUri: string; disposition: SurfaceIdentityDisposition; trustLossConfirmed: boolean } | { _tag: "DismissIdentityStatus" } | { _tag: "RunGameAction"; gameId: string; actionId: string } | { _tag: "InvokeGameplayControl"; controlId: string; value?: SurfaceGameplayControlValue } | { _tag: "DismissGameplayOverlay" } | { _tag: "Retry" } | { _tag: "Dismiss" } | { _tag: "Reload" } | { _tag: "ScanWifi" } | { _tag: "ConnectWifi"; networkId: string; password?: string } | { _tag: "ConnectHiddenWifi"; ssid: string; password?: string } | { _tag: "FinishOnboarding" } | { _tag: "OpenStore" } | { _tag: "SearchStore"; providerId: string; query: string } | { _tag: "OpenStoreEntry"; entryId: string } | { _tag: "FocusGame"; gameId?: string } | { _tag: "RememberPreference"; key: string; value: string } | { _tag: "MoveCatalog"; query: CatalogQuery; from: CatalogFrom; count: number } | { _tag: "InstallGame"; gameId: string; play: boolean } | { _tag: "MoveInstall"; installId: string; index: number } | { _tag: "CancelInstall"; installId: string } | { _tag: "AnswerStreamMeanwhile"; installId: string; stream: boolean; launchLocationId?: string };
+export type SurfaceRequest = { _tag: "ReportActivity" } | { _tag: "LaunchGame"; gameId: string; launchLocationId?: string } | { _tag: "RunAction"; actionId: string } | { _tag: "ChangeSetting"; settingId: string; value: string } | { _tag: "DismissSettingsProblem" } | { _tag: "SwitchIdentityToNip46"; bunkerUri: string; disposition: SurfaceIdentityDisposition; trustLossConfirmed: boolean } | { _tag: "DismissIdentityStatus" } | { _tag: "RunGameAction"; gameId: string; actionId: string } | { _tag: "InvokeGameplayControl"; controlId: string; value?: SurfaceGameplayControlValue } | { _tag: "DismissGameplayOverlay" } | { _tag: "Retry" } | { _tag: "Dismiss" } | { _tag: "Reload" } | { _tag: "ScanWifi" } | { _tag: "ConnectWifi"; networkId: string; password?: string } | { _tag: "ConnectHiddenWifi"; ssid: string; password?: string } | { _tag: "FinishOnboarding" } | { _tag: "OpenStore" } | { _tag: "SearchStore"; providerId: string; query: string } | { _tag: "OpenStoreEntry"; entryId: string } | { _tag: "FocusGame"; gameId?: string } | { _tag: "RememberPreference"; key: string; value: string } | { _tag: "MoveCatalog"; query: CatalogQuery; from: CatalogFrom; count: number } | { _tag: "InstallGame"; gameId: string; play: boolean } | { _tag: "MoveInstall"; installId: string; index: number } | { _tag: "CancelInstall"; installId: string } | { _tag: "AnswerStreamMeanwhile"; installId: string; stream: boolean; launchLocationId?: string } | { _tag: "PlayListening"; itemId: string } | { _tag: "PauseListening" } | { _tag: "ResumeListening" } | { _tag: "SeekListening"; seconds: number } | { _tag: "NextListening" } | { _tag: "JumpListening"; itemId: string } | { _tag: "RemoveFromUpNext"; itemId: string } | { _tag: "OpenPodcast"; podcastId: string } | { _tag: "SetLevel"; level: SurfaceLevel; value: number };
 
 export type SurfaceRunnerChoice = { _tag: "Closed" } | ({ _tag: "Loading" | "Ready" | "Stale" | "Conflict" | "Error" | "Busy" | "Warnings" } & SurfaceRunnerChoiceContent);
 

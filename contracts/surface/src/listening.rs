@@ -130,3 +130,31 @@ pub enum SurfaceLevel {
     Music,
     Game,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    // The JSON that typeshare.toml spells for TypeScript.
+    #[test]
+    fn wire_shapes_match_the_typescript_mappings() {
+        assert_eq!(serde_json::to_value(SurfaceLevel::Music).unwrap(), json!("music"));
+        assert_eq!(
+            serde_json::to_value(SurfaceListeningProblem::SourceUnreachable).unwrap(),
+            json!("sourceUnreachable")
+        );
+        assert_eq!(
+            serde_json::to_value(SurfaceOpenPodcast::Loading { podcast_id: "p".into() }).unwrap(),
+            json!({"state": "loading", "podcastId": "p"})
+        );
+        assert_eq!(
+            serde_json::to_value(SurfaceRequest::SetLevel { level: SurfaceLevel::Game, value: 40.0 }).unwrap(),
+            json!({"_tag": "SetLevel", "level": "game", "value": 40.0})
+        );
+        assert_eq!(
+            serde_json::to_value(SurfaceRequest::PlayListening { item_id: "e".into() }).unwrap(),
+            json!({"_tag": "PlayListening", "itemId": "e"})
+        );
+    }
+}
