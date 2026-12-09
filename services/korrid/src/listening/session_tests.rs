@@ -41,6 +41,8 @@ struct ConfiguredSource {
     unreachable: Arc<AtomicBool>,
     /// When set, `podcasts.list` fails, as a source that is down.
     down: Arc<AtomicBool>,
+    /// How many times `podcasts.list` was asked.
+    reads: Arc<AtomicUsize>,
 }
 
 impl Source for ConfiguredSource {
@@ -48,6 +50,7 @@ impl Source for ConfiguredSource {
         vec![SOURCE.into()]
     }
     fn podcasts(&self, _: &str) -> BoxFuture<'static, Result<Vec<Podcast>, SourceError>> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
         let podcasts = if self.down.load(Ordering::SeqCst) {
             Err(SourceError::Unreachable)
         } else {
@@ -156,6 +159,10 @@ struct Bench {
 }
 
 fn bench_in(dir: tempfile::TempDir, source: ConfiguredSource) -> Bench {
+    bench_named(dir, source, "thor")
+}
+
+fn bench_named(dir: tempfile::TempDir, source: ConfiguredSource, name: &'static str) -> Bench {
     let (tx, ends) = mpsc::unbounded_channel();
     let (stops, refuse) = (
         Arc::new(AtomicUsize::new(0)),
@@ -171,7 +178,7 @@ fn bench_in(dir: tempfile::TempDir, source: ConfiguredSource) -> Bench {
         }),
         mixer: Arc::new(mixer.clone()),
         clock: Arc::new(clock.clone()),
-        device_name: Arc::new(|| "thor".to_owned()),
+        device_name: Arc::new(move || name.to_owned()),
         state_dir: dir.path().to_owned(),
     });
     Bench {
@@ -802,4 +809,106 @@ async fn the_game_level_goes_on_at_start_for_a_game_that_runs_already() {
         "no game level at start: {:?}",
         bench.mixer.set.lock().unwrap()
     );
+}
+
+fn kept_now(dir: &std::path::Path, now: &str) {
+    Kept {
+        source_id: Some(SOURCE.into()),
+        queue: Queue {
+            now: Some(now.into()),
+            up_next: Vec::new(),
+            handed_next: None,
+        },
+        release_id: Some(format!("/audio/{now}")),
+        position_seconds: 5.0,
+        paused: true,
+        levels: Levels::default(),
+    }
+    .write(dir)
+    .unwrap();
+}
+
+/// Tick past the re-read period twice; the number of `podcasts.list` asks.
+async fn reads_after_two_periods(bench: &Bench) -> usize {
+    for _ in 0..2 {
+        bench.clock.advance(Duration::from_secs(31));
+        bench.session.tick();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    bench.source.reads.load(Ordering::SeqCst)
+}
+
+#[tokio::test]
+async fn a_source_with_no_podcasts_is_not_read_again_and_again() {
+    let empty = ConfiguredSource {
+        podcasts: Vec::new(),
+        ..source()
+    };
+    let bench = bench_in(tempfile::tempdir().unwrap(), empty);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(reads_after_two_periods(&bench).await, 1);
+}
+
+#[tokio::test]
+async fn a_kept_episode_that_left_its_feed_clears_listening_once_read() {
+    let dir = tempfile::tempdir().unwrap();
+    kept_now(dir.path(), "gone");
+    let mut bench = bench_in(dir, source());
+    bench.read().await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(bench.kept().queue.is_empty(), "the kept item is let go");
+    assert!(bench.kept().source_id.is_none());
+    assert!(bench.ends.try_recv().is_err(), "no player starts");
+    assert_eq!(reads_after_two_periods(&bench).await, 1);
+}
+
+#[tokio::test]
+async fn a_failed_read_keeps_the_kept_item_and_reads_again() {
+    let dir = tempfile::tempdir().unwrap();
+    kept_now(dir.path(), "e1");
+    let source = source();
+    source.down.store(true, Ordering::SeqCst);
+    let bench = bench_in(dir, source);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(bench.kept().queue.now.as_deref(), Some("e1"));
+    assert_eq!(reads_after_two_periods(&bench).await, 3);
+}
+
+#[tokio::test]
+async fn retry_after_a_podcast_problem_shows_the_podcast() {
+    let source = source();
+    source.down.store(true, Ordering::SeqCst);
+    let bench = bench_in(tempfile::tempdir().unwrap(), source);
+    bench.session.perform(Request::OpenPodcast {
+        podcast_id: "p1".into(),
+    });
+    bench
+        .until("a problem", |s| {
+            matches!(
+                s.open_podcast,
+                Some(crate::listening::snapshot::OpenPodcast::Problem { .. })
+            )
+        })
+        .await;
+    bench.source.down.store(false, Ordering::SeqCst);
+    bench.session.refresh();
+    bench
+        .until("p1 ready", |s| {
+            matches!(
+                s.open_podcast,
+                Some(crate::listening::snapshot::OpenPodcast::Ready { .. })
+            )
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn a_device_without_a_name_reports_nothing() {
+    let mut bench = bench_named(tempfile::tempdir().unwrap(), source(), "");
+    let mut player = bench.play("e1").await;
+    bench.session.perform(Request::Pause);
+    assert_eq!(player.expect().await, Command::Pause);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(bench.source.reads.load(Ordering::SeqCst) >= 1);
+    assert!(bench.source.reports.lock().unwrap().is_empty());
 }

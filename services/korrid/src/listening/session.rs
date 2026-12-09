@@ -179,6 +179,8 @@ pub(super) struct Actor {
     /// A source failed in the last crawl.
     crawl_failed: bool,
     last_crawl: Option<Duration>,
+    /// The empty device name was logged once.
+    unnamed: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// While the sources' facts are missing, the tick reads them again this often.
@@ -205,6 +207,7 @@ impl Actor {
             crawling: false,
             crawl_failed: false,
             last_crawl: None,
+            unnamed: Default::default(),
         };
         actor.out.send_replace(snapshot::build(&actor));
         actor
@@ -233,7 +236,7 @@ impl Actor {
                     self.crawl();
                 }
             }
-            Msg::Crawled => self.crawled(),
+            Msg::Crawled => self.crawled().await,
             Msg::Podcasts { source_id, result } => self.podcasts_read(source_id, result),
             Msg::Episodes {
                 source_id,
@@ -770,16 +773,27 @@ impl Actor {
         let Some(source_id) = self.kept.source_id.clone() else {
             return;
         };
-        let (source, name, episode_id) = (
+        let (source, name, episode_id, unnamed) = (
             self.deps.source.clone(),
             self.deps.device_name.clone(),
             episode.to_owned(),
+            self.unnamed.clone(),
         );
         tokio::spawn(async move {
             // Reading the device name reads korrid's config: off the async threads.
             let device_name = tokio::task::spawn_blocking(move || name())
                 .await
                 .unwrap_or_default();
+            // A source needs the name (ossicle's position.write); without
+            // one korrid reports nothing, and says so once.
+            if device_name.is_empty() {
+                if !unnamed.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    eprintln!(
+                        "korrid listening: this device has no name; playback is not reported"
+                    );
+                }
+                return;
+            }
             let report = Report {
                 episode_id,
                 seconds,
@@ -794,11 +808,11 @@ impl Actor {
 
     // ------------------------------------------------------------ sources
 
-    /// What the sources give is missing: no podcasts, a failed read, or
-    /// the kept item's episode.
+    /// What the sources give is missing: a read that failed, or the kept
+    /// item's episode before a read has completed. A device with no source,
+    /// or a source with no podcasts, misses nothing.
     fn missing(&self) -> bool {
-        self.podcasts.is_empty()
-            || self.crawl_failed
+        self.crawl_failed
             || self
                 .kept
                 .queue
@@ -822,18 +836,49 @@ impl Actor {
                 .unwrap_or_default();
             for source_id in ids {
                 let result = source.podcasts(&source_id).await;
-                let _ = tx.send(Msg::Podcasts { source_id, result });
+                let listed: Vec<String> = result
+                    .iter()
+                    .flatten()
+                    .map(|podcast| podcast.id.clone())
+                    .collect();
+                let _ = tx.send(Msg::Podcasts {
+                    source_id: source_id.clone(),
+                    result,
+                });
+                // Every podcast's episodes: Continue listening and the kept
+                // item after a restart come from them.
+                for podcast_id in listed {
+                    let result = source.episodes(&source_id, &podcast_id).await;
+                    let _ = tx.send(Msg::Episodes {
+                        source_id: source_id.clone(),
+                        podcast_id,
+                        result,
+                    });
+                }
             }
+            // After every answer of this crawl: the channel keeps order.
             let _ = tx.send(Msg::Crawled);
         });
     }
 
-    fn crawled(&mut self) {
+    async fn crawled(&mut self) {
         self.crawling = false;
         if let Some(Open::Loading(id)) = &self.open {
             if !self.podcasts.iter().any(|(_, podcast)| podcast.id == *id) {
                 self.open = Some(Open::Problem(id.clone(), Problem::SourceUnreachable));
             }
+        }
+        // Every source answered and none has the kept episode: it left its
+        // feed, so listening lets it go rather than read again forever.
+        let gone = self
+            .kept
+            .queue
+            .now
+            .as_deref()
+            .is_some_and(|now| self.find(now).is_none());
+        if gone && !self.crawl_failed && !self.playing && !self.want_play {
+            eprintln!("korrid listening: the kept episode is no longer in its source; listening is cleared");
+            self.clear().await;
         }
     }
 
@@ -847,18 +892,11 @@ impl Actor {
             }
         };
         self.podcasts.retain(|(source, _)| *source != source_id);
-        let asked = podcasts
-            .iter()
-            .map(|podcast| (source_id.clone(), podcast.id.clone()))
-            .collect();
         self.podcasts.extend(
             podcasts
                 .into_iter()
                 .map(|podcast| (source_id.clone(), podcast)),
         );
-        // Every podcast's episodes: Continue listening and the kept item
-        // after a restart come from them.
-        self.read_episodes(asked);
     }
 
     fn read_episodes(&self, asked: Vec<(String, String)>) {
@@ -881,8 +919,11 @@ impl Actor {
         podcast_id: String,
         result: Result<Vec<Episode>, SourceError>,
     ) {
-        let opened =
-            matches!(&self.open, Some(Open::Loading(id) | Open::Ready(id)) if *id == podcast_id);
+        // A read that answers turns an opened podcast's problem into its page.
+        let opened = matches!(
+            &self.open,
+            Some(Open::Loading(id) | Open::Ready(id) | Open::Problem(id, _)) if *id == podcast_id
+        );
         match result {
             Ok(episodes) => {
                 self.episodes
@@ -893,6 +934,7 @@ impl Actor {
             }
             Err(error) => {
                 eprintln!("korrid listening: episodes.list of {podcast_id} failed: {error:?}");
+                self.crawl_failed = true;
                 if matches!(&self.open, Some(Open::Loading(id)) if *id == podcast_id) {
                     self.open = Some(Open::Problem(podcast_id, Problem::SourceUnreachable));
                 }
