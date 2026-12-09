@@ -334,6 +334,14 @@ fn the_library_refuses_bad_paths() {
         ("save: '{save}/m'", "unknown token {save}"),
         ("save: '{saveRoot}/m'", "unknown token {saveRoot}"),
         ("cwd: '{content}'", "{content}, the game's file"),
+        // The game's own files never sync: only cwd may name their folder.
+        ("save: '{content-dir}/s'", "only cwd may name it"),
+        ("states: ['{content-dir}/s']", "only cwd may name it"),
+        ("screenshots: '{content-dir}'", "only cwd may name it"),
+        ("config: '{content-dir}/c'", "only cwd may name it"),
+        ("logs: '{content-dir}/logs'", "only cwd may name it"),
+        ("cache: '{content-dir}/cache'", "only cwd may name it"),
+        ("cwd: '{content-dir}/../up'", "after {content-dir}"),
         ("save: '{saves'", "without closing"),
         ("save: '{saves}m'", "after {saves}"),
         ("save: '{saves}/../up'", "after {saves}"),
@@ -396,6 +404,7 @@ fn the_library_refuses_bad_paths() {
         "save: '{saves}/a'\n          states: '{saves}/ab'\n          logs: '{saves}/save'",
         "cache: '{account}/shader-cache'\n          cwd: '{program-dir}/bin'",
         "logs: '{account}/logs/game'\n          cwd: /opt/game",
+        "cwd: '{content-dir}/Data'",
         // Absolute paths and {program-dir} wait for the launch.
         "save: /anywhere/save\n          logs: '{program-dir}/logs'",
     ] {
@@ -635,4 +644,109 @@ fn a_plugin_runner_gets_place_values_word_for_word() {
     let composition: LaunchComposition = serde_json::from_str(&spec.command[4]).unwrap();
     assert_eq!(composition.args.append, ["{saves}/save"]);
     assert!(!composition.replace_args);
+}
+
+/// The owner's `{content-dir}` (2026-12-08): the folder that holds the game
+/// file, in `args`, `env` and `paths.cwd`. It names a folder, not the game
+/// file, so the runner's own argument (the game file) stays.
+#[test]
+fn content_dir_names_the_game_files_folder_in_args_env_and_cwd() {
+    let fixture = with_values(
+        "        paths:\n          cwd: '{content-dir}/Data'\n        args:\n          append: ['{content-dir}', '--data={content-dir}/Data']\n        env:\n          GAME_DIR: '{content-dir}'\n",
+    );
+    let (input, plan) = fixture.plan(None).unwrap();
+    let roms = fixture.root.path().join("roms");
+    let rom = roms.join("wl4.gba");
+    let text = |path: &Path| path.display().to_string();
+    assert_eq!(input.paths.unwrap().cwd, text(&roms.join("Data")));
+    assert_eq!(
+        plan.args,
+        [
+            text(&rom),
+            text(&roms),
+            format!("--data={}", roms.join("Data").display())
+        ]
+    );
+    assert_eq!(plan.env.get("GAME_DIR"), Some(&text(&roms)));
+    assert!(
+        !serde_json::from_str::<LaunchComposition>(
+            &launch_route(
+                fixture.root.path(),
+                &fixture.snapshot(),
+                &fixture.registry,
+                &fixture.route(),
+                None,
+                None,
+                None,
+                PERSON,
+            )
+            .unwrap()
+            .command[4]
+        )
+        .unwrap()
+        .replace_args
+    );
+
+    // `korri library paths` shows the folder cwd names on this device.
+    let account = PathBuf::from(&input.account_root);
+    let shown = crate::library_paths::on_device(
+        fixture.root.path(),
+        &fixture.snapshot(),
+        &fixture.registry,
+        &account,
+        GAME,
+    )
+    .unwrap();
+    let release = &shown.releases[0];
+    assert_eq!(release.problem, None);
+    let cwd = release.paths.iter().find(|p| p.key == "cwd").unwrap();
+    assert_eq!(
+        (cwd.written.as_str(), cwd.default, cwd.resolved.as_str()),
+        (
+            "{content-dir}/Data",
+            false,
+            text(&roms.join("Data")).as_str()
+        )
+    );
+}
+
+/// A launch with no game file (a provider reference) refuses a
+/// `{content-dir}` in `paths.cwd`, `args` or `env`, with the key and reason.
+#[test]
+fn content_dir_without_a_game_file_refuses_the_launch() {
+    for (lines, refusal) in [
+        (
+            "        paths:\n          cwd: '{content-dir}'\n",
+            "paths.cwd `{content-dir}` names {content-dir}, but this launch has no game file",
+        ),
+        (
+            "        args: {append: ['--data={content-dir}/Data']}\n",
+            "args.append[0] `--data={content-dir}/Data` names {content-dir}, but this launch has no game file",
+        ),
+        (
+            "        env: {GAME_DIR: '{content-dir}'}\n",
+            "env.GAME_DIR `{content-dir}` names {content-dir}, but this launch has no game file",
+        ),
+    ] {
+        let fixture = with_values(lines);
+        let mut route = fixture.route();
+        route.file_target = None;
+        route.provider_target = Some(crate::GameProviderIdentity {
+            provider: "@korri:native".into(),
+            provider_ref: "wl4".into(),
+        });
+        match launch_route(
+            fixture.root.path(),
+            &fixture.snapshot(),
+            &fixture.registry,
+            &route,
+            None,
+            None,
+            None,
+            PERSON,
+        ) {
+            Err(LaunchError::RouteUnavailable(message, _)) => assert_eq!(message, refusal),
+            other => panic!("{lines}: expected a refusal, got {:?}", other.map(|_| ())),
+        }
+    }
 }

@@ -254,3 +254,27 @@ needs the owner's review: when an argument names `{content}`, the entry
 places the game file itself, so the place `args` replace the runner's own
 arguments instead of wrapping them. Without `{content}`, `args` still wrap
 the game file, as "No `args` field" above says.
+
+## Owner decision, 2026-12-08: `{content-dir}`
+
+`{content-dir}` is the folder that holds the game file, the folder of
+`{content}`. It is a path token like the others (brief 2026-12-08 Thor native
+entries, B1: Uncharted needs its dump folder, Tokyo Jungle and 3D Dot Game
+Heroes the game folder, THPS its Data folder).
+
+- It may start a place `args` or `env` value, or follow its first `=`, with
+  nothing or `/` and a path without `..` after it, as `{content}` may.
+- It may start `paths.cwd`. `save`, `states`, `screenshots`, `config`,
+  `logs` and `cache` refuse it: the game's own files never sync.
+- An argument that names `{content-dir}` does not replace the runner's own
+  arguments; only `{content}` does. The game file stays the first argument,
+  and the place `args` wrap it.
+- A launch with no game file (a provider reference) refuses a value or a
+  `cwd` that names `{content-dir}`, with the key and the reason.
+
+Implementation choice (not an owner decision): `..` stays refused below
+`{content-dir}`, as below every token, so a value cannot climb above the game
+file's folder. Metroid Dread's launcher wants the folder three levels above
+its game file (`<game>/Metroid Dread_data/exefs/main`); no token names it.
+Its entry needs an absolute path, which fixes it to one device, or its
+launcher derives the folder from the game file (the brief's route A).

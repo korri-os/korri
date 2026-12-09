@@ -150,3 +150,30 @@ fn library_paths_show_each_key_written_and_resolved() {
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stdout).contains("needs an owner"));
 }
+
+/// `{content-dir}`, the folder that holds the game file, shows as written
+/// and as the folder it names on this device.
+#[test]
+fn library_paths_show_a_cwd_in_the_game_files_folder() {
+    let found = RpcResponse::LibraryPaths(LibraryPathsOutcome::Ok(LibraryPaths {
+        game_id: "ico".into(),
+        releases: vec![ReleasePathsView {
+            release_id: "sces-50760".into(),
+            program: "/var/lib/korri/programs/ico/ico".into(),
+            paths: vec![path(
+                "cwd",
+                "{content-dir}/Data",
+                false,
+                "/srv/games/ico/Data",
+            )],
+            problem: None,
+        }],
+    }));
+    let (output, _) = run(vec![games(), found], &["library", "paths", "ico"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let human = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        human.contains("  cwd:  \"{content-dir}/Data\"  ->  /srv/games/ico/Data"),
+        "{human}"
+    );
+}

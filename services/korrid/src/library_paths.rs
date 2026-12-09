@@ -2,7 +2,7 @@
 //! For each release of one library game that names a `program`, every
 //! `paths` key with its written form and the folder it names on this device
 //! for the device owner's account. A read: it makes and changes nothing.
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -55,11 +55,35 @@ pub struct PathView {
     pub resolved: String,
 }
 
+/// The paths of `game_id`'s release programs for the account at `account`
+/// on this device. `{content-dir}` is the folder of the game file that the
+/// release's `@korri:native/program` route launches, as a launch finds it.
+pub fn on_device(
+    root: &Path,
+    library: &crate::config::ConfigSnapshot,
+    registry: &crate::plugin::PluginRegistry,
+    account: &Path,
+    game_id: &str,
+) -> Result<LibraryPaths, RpcFailure> {
+    let routes = crate::config::resolver::linux_route_candidates(root, library, registry, game_id)
+        .unwrap_or_default();
+    read(library, account, game_id, |release| {
+        let route = routes.iter().find(|route| {
+            route.release_id == release && route.runner_id == crate::config::library::PROGRAM_RUNNER
+        })?;
+        let (content, _) =
+            crate::launcher::linux_plugin::route_content(root, library, registry, route).ok()?;
+        content.map(PathBuf::from)
+    })
+}
+
 /// The paths of `game_id`'s release programs for the account at `account`.
+/// `content` gives a release key's game file on this device, if it has one.
 pub fn read(
     library: &crate::config::ConfigSnapshot,
     account: &Path,
     game_id: &str,
+    content: impl Fn(&str) -> Option<PathBuf>,
 ) -> Result<LibraryPaths, RpcFailure> {
     let game = library.library.get(game_id).ok_or_else(|| {
         RpcFailure::new(
@@ -73,7 +97,11 @@ pub fn read(
         .filter_map(|release| Some((release, release.program.as_ref()?)))
         .map(|(release, program)| {
             let paths = release.paths.clone().unwrap_or_default();
-            let layout = Layout::new(account, game_id, Path::new(&program.0));
+            let content = release
+                .identity
+                .as_ref()
+                .and_then(|identity| content(identity.value()));
+            let layout = Layout::new(account, game_id, Path::new(&program.0), content.as_deref());
             view(&release.id.0, &program.0, &paths, &layout)
         })
         .collect();
@@ -120,7 +148,14 @@ pub(crate) async fn respond(state: &crate::AppState, request: LibraryPathsReques
                 if let Some(diagnostic) = &state.diagnostic {
                     return Err(crate::snapshot_diagnostic_failure(diagnostic));
                 }
-                read(&state.snapshot, &account, &request.game_id)
+                // Without the plugin registry no route names a game file, so
+                // only `{content-dir}` goes unresolved.
+                match host.route_registry() {
+                    Ok(registry) => {
+                        on_device(root, &state.snapshot, &registry, &account, &request.game_id)
+                    }
+                    Err(_) => read(&state.snapshot, &account, &request.game_id, |_| None),
+                }
             })
             .await
             .unwrap_or_else(|error| {

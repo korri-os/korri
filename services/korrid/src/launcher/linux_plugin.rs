@@ -114,7 +114,6 @@ fn inspect_route(
 ) -> Result<RouteInspection, LaunchError> {
     use crate::FailureCause::{
         LaunchOptionNeedsSetup, LaunchSettingsInvalid, RunnerNotInstalled, RunnerRefused,
-        StorageUnavailable,
     };
     let error = |message| LaunchError::RouteUnavailable(message, None);
     let because = |cause: crate::FailureCause| {
@@ -141,60 +140,7 @@ fn inspect_route(
         .then(|| release_program(snapshot, route, &native.program))
         .transpose()
         .map_err(because(RunnerNotInstalled))?;
-    let (content_path, provider_ref) =
-        match (
-            &route.file_target,
-            &route.provider_target,
-            &route.artifact_target,
-            &route.package_target,
-            &route.cache_target,
-        ) {
-            (Some(target), None, None, None, None) => {
-                let content =
-                    storage::resolve_file_target(root, snapshot, target).map_err(|storage| {
-                        if storage.is_missing_target() {
-                            LaunchError::RomMissing(storage.to_string())
-                        } else if storage.is_storage_access() {
-                            LaunchError::StorageAccess(storage.to_string())
-                        } else {
-                            because(StorageUnavailable)(storage.to_string())
-                        }
-                    })?;
-                (Some(content.path.display().to_string()), None)
-            }
-            (None, Some(target), None, None, None) => (None, Some(target.provider_ref.clone())),
-            (None, None, Some(target), None, None) => (
-                Some(
-                    crate::acquisition::artifact_content_path(root, registry, target)
-                        .map_err(|failure| error(failure.message))?
-                        .display()
-                        .to_string(),
-                ),
-                None,
-            ),
-            (None, None, None, Some(target), None) => (
-                Some(
-                    crate::config::resolver::package_content_path(registry, target)
-                        .map_err(|cause| error(cause.to_string()))?
-                        .display()
-                        .to_string(),
-                ),
-                None,
-            ),
-            // ADR 0016: a provider download in korrid's cache.
-            (None, None, None, None, Some(path)) => {
-                if !path.is_file() {
-                    return Err(LaunchError::RomMissing(
-                        "the downloaded game is no longer in the cache".into(),
-                    ));
-                }
-                (Some(path.display().to_string()), None)
-            }
-            _ => return Err(error(
-                "native route must have one file, provider, artifact, package or download target"
-                    .into(),
-            )),
-        };
+    let (content_path, provider_ref) = route_content(root, snapshot, registry, route)?;
     let mut resolved =
         crate::launch_settings::resolve_launch(snapshot, route, launch.as_ref(), None)
             .map_err(|e| because(LaunchSettingsInvalid)(e.to_string()))?;
@@ -448,8 +394,12 @@ fn inspect_route(
     }
     let account_root = crate::saves::account_root(root, person).map_err(error)?;
     let program = Path::new(&native.program);
-    let layout =
-        crate::config::release_paths::Layout::new(&account_root, &route.playable_id, program);
+    let layout = crate::config::release_paths::Layout::new(
+        &account_root,
+        &route.playable_id,
+        program,
+        content_path.as_deref().map(Path::new),
+    );
     let save_root = layout.saves.clone();
     // ADR 0100: a release program's folders, each named from its base and
     // checked on this device, symlinks included.
@@ -477,7 +427,6 @@ fn inspect_route(
     if release.is_some() {
         let facts = crate::config::release_paths::Facts {
             layout: &layout,
-            content: content_path.as_deref(),
             display: composition.display.as_ref().map(|d| (d.width, d.height)),
         };
         expand_place_values(&mut composition, &facts).map_err(error)?;
@@ -546,6 +495,76 @@ fn inspect_route(
             route.release_id.clone(),
         ],
     }))
+}
+
+/// The game's file for `route`, or its provider reference: a route has one
+/// target. A file that is gone refuses with `RomMissing`.
+pub(crate) fn route_content(
+    root: &Path,
+    snapshot: &ConfigSnapshot,
+    registry: &PluginRegistry,
+    route: &ResolvedRoute,
+) -> Result<(Option<String>, Option<String>), LaunchError> {
+    use crate::FailureCause::StorageUnavailable;
+    let error = |message| LaunchError::RouteUnavailable(message, None);
+    let because = |cause: crate::FailureCause| {
+        move |message: String| LaunchError::RouteUnavailable(message, Some(cause.clone()))
+    };
+    Ok(
+        match (
+            &route.file_target,
+            &route.provider_target,
+            &route.artifact_target,
+            &route.package_target,
+            &route.cache_target,
+        ) {
+            (Some(target), None, None, None, None) => {
+                let content =
+                    storage::resolve_file_target(root, snapshot, target).map_err(|storage| {
+                        if storage.is_missing_target() {
+                            LaunchError::RomMissing(storage.to_string())
+                        } else if storage.is_storage_access() {
+                            LaunchError::StorageAccess(storage.to_string())
+                        } else {
+                            because(StorageUnavailable)(storage.to_string())
+                        }
+                    })?;
+                (Some(content.path.display().to_string()), None)
+            }
+            (None, Some(target), None, None, None) => (None, Some(target.provider_ref.clone())),
+            (None, None, Some(target), None, None) => (
+                Some(
+                    crate::acquisition::artifact_content_path(root, registry, target)
+                        .map_err(|failure| error(failure.message))?
+                        .display()
+                        .to_string(),
+                ),
+                None,
+            ),
+            (None, None, None, Some(target), None) => (
+                Some(
+                    crate::config::resolver::package_content_path(registry, target)
+                        .map_err(|cause| error(cause.to_string()))?
+                        .display()
+                        .to_string(),
+                ),
+                None,
+            ),
+            // ADR 0016: a provider download in korrid's cache.
+            (None, None, None, None, Some(path)) => {
+                if !path.is_file() {
+                    return Err(LaunchError::RomMissing(
+                        "the downloaded game is no longer in the cache".into(),
+                    ));
+                }
+                (Some(path.display().to_string()), None)
+            }
+            _ => return Err(error(
+                "native route must have one file, provider, artifact, package or download target"
+                    .into(),
+            )),
+        },
+    )
 }
 
 /// ADR 0100: a launch through `@korri:native/program` replaces the tokens in
