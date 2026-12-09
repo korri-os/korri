@@ -139,8 +139,8 @@ korrid needs no capability and makes no mount itself (#662).
 ## Owner decisions, 2026-12-08 (later): the layer for release programs
 
 A release program (ADR 0100, `@korri:native`) runs in the sandbox by
-default. The person turns it off with `bubblewrap: {enabled: false}` at any
-place, as above; the launch then has no layer, and Korri warns that what the
+default. The person turns it off with the `@korri:sandbox` modifier's
+`enabled: false` at any place, as above; the launch then has no layer, and Korri warns that what the
 game writes beside its program is not synced. Plugin games keep the opt-in
 sandbox.
 
