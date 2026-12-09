@@ -11,11 +11,17 @@
 //! | `{account}`     | the account folder                       |
 //! | `{program-dir}` | the folder that holds `program`          |
 //! | `{content-dir}` | the folder that holds the game's file; `cwd` only |
+//! | `{game-dir}`    | the game's own folder in its storage; `cwd` only |
 //!
-//! `{content-dir}` names the game's own files, which never sync and are not
-//! Korri's to write, so only `cwd` may start with it. A path below it takes
-//! no `..`, as everywhere: a folder above the game file's folder is out of
-//! reach (an absolute path or the game's launcher names it).
+//! `{content-dir}` and `{game-dir}` name the game's own files, which never
+//! sync and are not Korri's to write, so only `cwd` may start with them. A
+//! path below them takes no `..`, as everywhere.
+//!
+//! `{game-dir}` (owner, 2026-12-09) is the first folder below the storage
+//! root (device.yaml `storage:`) on the path to the game file: the storage
+//! of a ROM source and the account's storage alike. A game file directly in
+//! its storage root has no such folder: the root may hold one game or many,
+//! so korrid refuses rather than guess (`Layout::game_dir`).
 //!
 //! | key         | must resolve                      | list | Korri does                     |
 //! |-------------|-----------------------------------|------|--------------------------------|
@@ -136,15 +142,28 @@ pub enum Base {
     ProgramDir,
     /// The folder that holds the game's file.
     ContentDir,
+    /// The game's own folder: the first folder below its storage root.
+    GameDir,
 }
 
-const TOKENS: [(&str, Base); 5] = [
+const TOKENS: [(&str, Base); 6] = [
     ("saves", Base::Saves),
     ("cache", Base::Cache),
     ("account", Base::Account),
     ("program-dir", Base::ProgramDir),
     ("content-dir", Base::ContentDir),
+    ("game-dir", Base::GameDir),
 ];
+
+/// The game's file on this device, as a launch finds it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GameFile {
+    pub path: PathBuf,
+    /// The root of the storage that holds the file (device.yaml `storage:`,
+    /// or korrid's own `roms`); `None` for a file korrid keeps itself (an
+    /// artifact, a package or a download).
+    pub storage_root: Option<PathBuf>,
+}
 
 /// The base folders of one game for one account on this device.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -158,51 +177,84 @@ pub struct Layout {
     pub program_dir: PathBuf,
     /// The game's file; `None` for a launch from a provider reference or a
     /// game with no file on this device.
-    pub content: Option<PathBuf>,
+    pub content: Option<GameFile>,
 }
 
 impl Layout {
-    pub fn new(account: &Path, game: &str, program: &Path, content: Option<&Path>) -> Self {
+    pub fn new(account: &Path, game: &str, program: &Path, content: Option<GameFile>) -> Self {
         let game = crate::host::play_log::encode_uri_component(game);
         Self {
             account: account.to_owned(),
             saves: account.join("saves").join(&game),
             cache: account.join("caches").join(&game),
             program_dir: program.parent().unwrap_or(Path::new("/")).to_owned(),
-            content: content.map(Path::to_owned),
+            content,
         }
     }
 
     /// The layout korrid checks at load, where no account, device or game
     /// file is known.
     fn at_load(game: &str, program: &Path) -> Self {
-        Self::new(
-            Path::new("/account"),
-            game,
-            program,
-            Some(Path::new("/content/game")),
-        )
+        let content = GameFile {
+            path: PathBuf::from("/storage/game/file"),
+            storage_root: Some(PathBuf::from("/storage")),
+        };
+        Self::new(Path::new("/account"), game, program, Some(content))
     }
 
-    /// The folder `base` names; `None` for `{content-dir}` without a game
-    /// file.
-    fn base(&self, base: Base) -> Option<&Path> {
-        match base {
-            Base::Saves => Some(&self.saves),
-            Base::Cache => Some(&self.cache),
-            Base::Account => Some(&self.account),
-            Base::ProgramDir => Some(&self.program_dir),
-            Base::ContentDir => Some(self.content.as_deref()?.parent().unwrap_or(Path::new("/"))),
+    /// The game's file, or why a value that names `token` has none.
+    fn file(&self, token: &str) -> Result<&GameFile, String> {
+        self.content
+            .as_ref()
+            .ok_or_else(|| format!("names {{{token}}}, but this launch has no game file"))
+    }
+
+    /// `{game-dir}` (owner, 2026-12-09): the first folder below the storage
+    /// root on the path to the game file. A file directly in its storage
+    /// root is refused: the root may hold one game or many.
+    pub fn game_dir(&self) -> Result<PathBuf, String> {
+        let file = self.file("game-dir")?;
+        let Some(root) = &file.storage_root else {
+            return Err(format!(
+                "names {{game-dir}}, but the game file `{}` is not in a storage folder, so it has no game folder",
+                file.path.display()
+            ));
+        };
+        let mut parts = file
+            .path
+            .strip_prefix(root)
+            .unwrap_or(Path::new(""))
+            .components();
+        match (parts.next(), parts.next()) {
+            (Some(Component::Normal(folder)), Some(_)) => Ok(root.join(folder)),
+            _ => Err(format!(
+                "names {{game-dir}}, but the game file `{}` is directly in its storage folder `{}`, which may hold one game or many; korrid does not guess the game's folder: use {{content-dir}}, or put the game in its own folder there",
+                file.path.display(),
+                root.display()
+            )),
         }
+    }
+
+    /// The folder `base` names, or why there is none.
+    fn base(&self, base: Base) -> Result<PathBuf, String> {
+        Ok(match base {
+            Base::Saves => self.saves.clone(),
+            Base::Cache => self.cache.clone(),
+            Base::Account => self.account.clone(),
+            Base::ProgramDir => self.program_dir.clone(),
+            Base::ContentDir => {
+                let file = self.file("content-dir")?;
+                file.path.parent().unwrap_or(Path::new("/")).to_owned()
+            }
+            Base::GameDir => self.game_dir()?,
+        })
     }
 
     /// The folder `base` names, joined with `rest`, or why there is none.
     fn join(&self, base: Base, rest: &str) -> Result<PathBuf, String> {
-        let folder = self
-            .base(base)
-            .ok_or("names {content-dir}, but this launch has no game file")?;
+        let folder = self.base(base)?;
         Ok(match rest {
-            "" => folder.to_owned(),
+            "" => folder,
             rest => folder.join(rest),
         })
     }
@@ -254,13 +306,13 @@ fn parse(key: &str, value: &str) -> Result<(Option<Base>, String), String> {
         }
         let Some((_, base)) = TOKENS.iter().find(|(token, _)| *token == name) else {
             return refuse(&format!(
-                "starts with the unknown token {{{name}}}; use {{saves}}, {{cache}}, {{account}}, {{program-dir}} or, in cwd, {{content-dir}}"
+                "starts with the unknown token {{{name}}}; use {{saves}}, {{cache}}, {{account}}, {{program-dir}} or, in cwd, {{content-dir}} or {{game-dir}}"
             ));
         };
-        if *base == Base::ContentDir && key != "cwd" {
-            return refuse(
-                "starts with {content-dir}, the game's own files, which never sync; only cwd may name it",
-            );
+        if matches!(base, Base::ContentDir | Base::GameDir) && key != "cwd" {
+            return refuse(&format!(
+                "starts with {{{name}}}, the game's own files, which never sync; only cwd may name it"
+            ));
         }
         return match rest {
             "" => Ok((Some(*base), String::new())),
@@ -370,8 +422,8 @@ impl ReleasePaths {
 
     /// The check at load, where no account or device is known: the form of
     /// every path, and the rules for paths under `{saves}`, `{cache}` and
-    /// `{account}`. Absolute, `{program-dir}` and `{content-dir}` paths wait
-    /// for the launch.
+    /// `{account}`. Absolute, `{program-dir}`, `{content-dir}` and
+    /// `{game-dir}` paths wait for the launch.
     pub fn validate(&self, game: &str, program: &Path) -> Result<(), String> {
         let layout = Layout::at_load(game, program);
         let entries = self.entries(&layout)?;
@@ -446,7 +498,7 @@ enum Token {
     DisplayHeight,
 }
 
-const VALUE_TOKENS: &str = "{saves}, {cache}, {account}, {program-dir}, {content-dir}, {content}, {display-width} or {display-height}";
+const VALUE_TOKENS: &str = "{saves}, {cache}, {account}, {program-dir}, {content-dir}, {game-dir}, {content}, {display-width} or {display-height}";
 
 fn value_token(name: &str) -> Option<Token> {
     match name {
@@ -566,8 +618,8 @@ fn check_value_path(
 
 /// The check at load of a place `args` or `env` value of a release program:
 /// known tokens in their places, no `..`, and the save rule for paths under
-/// `{saves}`, `{cache}` and `{account}`. `{program-dir}` and
-/// `{content-dir}` wait for the launch.
+/// `{saves}`, `{cache}` and `{account}`. `{program-dir}`, `{content-dir}`
+/// and `{game-dir}` wait for the launch.
 pub fn check_value(label: &str, value: &str, game: &str, program: &Path) -> Result<(), String> {
     let layout = Layout::at_load(game, program);
     match read_value(label, value)?.path {
@@ -580,7 +632,7 @@ pub fn check_value(label: &str, value: &str, game: &str, program: &Path) -> Resu
 }
 
 /// True when `value` names `{content}`, the game's file. `{content-dir}`
-/// names a folder, not the file, so it does not count.
+/// and `{game-dir}` name a folder, not the file, so they do not count.
 pub fn names_content(value: &str) -> bool {
     read_value("", value).is_ok_and(|value| matches!(value.path, Some((Token::Content, _))))
 }
@@ -610,7 +662,7 @@ pub fn expand_value(label: &str, value: &str, facts: &Facts) -> Result<String, S
                 out.push_str(&number.to_string());
             }
             Token::Content => match &facts.layout.content {
-                Some(content) => out.push_str(&content.display().to_string()),
+                Some(content) => out.push_str(&content.path.display().to_string()),
                 None => return missing("names {content}, but this launch has no game file"),
             },
             Token::Base(base) => {
@@ -696,8 +748,15 @@ mod tests {
             Path::new("/a"),
             "g",
             Path::new("/p/run"),
-            Some(Path::new("/roms/game.nsp")),
+            Some(file("/roms/game.nsp", Some("/"))),
         )
+    }
+
+    fn file(path: &str, storage_root: Option<&str>) -> GameFile {
+        GameFile {
+            path: path.into(),
+            storage_root: storage_root.map(PathBuf::from),
+        }
     }
 
     fn paths(yaml: &str) -> ReleasePaths {
@@ -812,6 +871,8 @@ mod tests {
             ("--rom={content}", "--rom=/roms/game.nsp"),
             ("{content-dir}", "/roms"),
             ("--data={content-dir}/Data", "--data=/roms/Data"),
+            ("{game-dir}", "/roms"),
+            ("GAME={game-dir}/Data", "GAME=/roms/Data"),
             ("{display-width}x{display-height}", "1920x1080"),
             ("-w {display-width}", "-w 1920"),
             ("{\"a\":1} {1} { saves }", "{\"a\":1} {1} { saves }"),
@@ -823,6 +884,7 @@ mod tests {
         assert!(!names_content("{saves}/save"));
         // The game's folder is not the game's file: the default argument stays.
         assert!(!names_content("{content-dir}"));
+        assert!(!names_content("{game-dir}"));
     }
 
     /// Unknown tokens, `..`, a path token in the middle of a value and paths
@@ -839,6 +901,9 @@ mod tests {
             ("{content-dir}/../up", "without `..` after {content-dir}"),
             ("{content-dir}x", "after {content-dir}"),
             ("x{content-dir}", "must start with {content-dir}"),
+            ("{game-dir}/../up", "without `..` after {game-dir}"),
+            ("{game-dir}x", "after {game-dir}"),
+            ("-d {game-dir}", "must start with {game-dir}"),
             ("x{saves}", "must start with {saves}"),
             ("{saves}:{cache}", "must start with {saves}"),
             (
@@ -868,6 +933,82 @@ mod tests {
         assert_eq!(
             refused("{content-dir}/Data"),
             "args.append[0] `{content-dir}/Data` names {content-dir}, but this launch has no game file"
+        );
+        assert_eq!(
+            refused("--data={game-dir}/Data"),
+            "args.append[0] `--data={game-dir}/Data` names {game-dir}, but this launch has no game file"
+        );
+    }
+
+    /// The owner's `{game-dir}` (2026-12-09): the first folder below the
+    /// storage root on the path to the game file, for the AYN Thor's real
+    /// layouts (device.yaml `storage:` and `locations`, read 2026-12-09).
+    #[test]
+    fn the_game_folder_is_the_first_folder_below_the_storage_root() {
+        let roms = "/var/lib/korri/roms";
+        let account = "/var/lib/korri/users/a80d";
+        let game_dir = |root: &str, under: &str| {
+            let content = file(&format!("{root}/{under}"), Some(root));
+            Layout::new(Path::new(account), "g", Path::new("/p/run"), Some(content))
+                .game_dir()
+                .map(|folder| folder.display().to_string())
+        };
+        let uncharted = format!("{roms}/ps4-uncharted");
+        for (root, under, folder) in [
+            // Uncharted 1, 2 and 3: one dump in the ps4 source.
+            (uncharted.as_str(), "CUSA02343/eboot.bin", "CUSA02343"),
+            (
+                uncharted.as_str(),
+                "CUSA02343/big2-ps4_Shipping.elf",
+                "CUSA02343",
+            ),
+            (
+                uncharted.as_str(),
+                "CUSA02343/big3-ps4_Shipping.elf",
+                "CUSA02343",
+            ),
+            // The account's storage holds each prepared game in its folder.
+            (account, "tokyojungle/EBOOT.ELF", "tokyojungle"),
+            (
+                account,
+                "cubic-heroes/data/disc/PS3_GAME/USRDIR/EBOOT.elf",
+                "cubic-heroes",
+            ),
+            (
+                account,
+                "thps-flickit/Data/Levels/skware.psx",
+                "thps-flickit",
+            ),
+            (account, "lasrecomp/extracted/exefs/main", "lasrecomp"),
+            (
+                account,
+                "metroid-dread/Metroid Dread_data/exefs/main",
+                "metroid-dread",
+            ),
+        ] {
+            assert_eq!(
+                game_dir(root, under).unwrap(),
+                format!("{root}/{folder}"),
+                "{under}"
+            );
+        }
+        // ICO's disc image is directly in its source's root: the root may
+        // hold one game or many, so korrid does not guess.
+        assert_eq!(
+            game_dir(&format!("{roms}/ps2-ico"), "Ico.iso").unwrap_err(),
+            "names {game-dir}, but the game file `/var/lib/korri/roms/ps2-ico/Ico.iso` is directly in its storage folder `/var/lib/korri/roms/ps2-ico`, which may hold one game or many; korrid does not guess the game's folder: use {content-dir}, or put the game in its own folder there"
+        );
+        // A file korrid keeps itself (an artifact, a package, a download)
+        // is in no storage folder.
+        let kept = Layout::new(
+            Path::new(account),
+            "g",
+            Path::new("/p/run"),
+            Some(file("/var/lib/korri/cache/game.nsp", None)),
+        );
+        assert_eq!(
+            kept.game_dir().unwrap_err(),
+            "names {game-dir}, but the game file `/var/lib/korri/cache/game.nsp` is not in a storage folder, so it has no game folder"
         );
     }
 
@@ -908,6 +1049,31 @@ mod tests {
         assert_eq!(
             cwd("{cwd: '{content-dir}'}", &no_file).unwrap_err(),
             "paths.cwd `{content-dir}` names {content-dir}, but this launch has no game file"
+        );
+
+        // `{game-dir}` follows the same rules.
+        assert_eq!(
+            cwd("{cwd: '{game-dir}/Data'}", &layout()).unwrap(),
+            "/roms/Data"
+        );
+        paths("{cwd: '{game-dir}'}")
+            .validate("g", Path::new("/p/run"))
+            .unwrap();
+        for key in ["save", "states", "screenshots", "config", "logs", "cache"] {
+            let message = paths(&format!("{{{key}: '{{game-dir}}/x'}}"))
+                .validate("g", Path::new("/p/run"))
+                .unwrap_err();
+            assert_eq!(
+                message,
+                format!("paths.{key} `{{game-dir}}/x` starts with {{game-dir}}, the game's own files, which never sync; only cwd may name it")
+            );
+        }
+        assert!(cwd("{cwd: '{game-dir}/../up'}", &layout())
+            .unwrap_err()
+            .contains("without `..` after {game-dir}"));
+        assert_eq!(
+            cwd("{cwd: '{game-dir}'}", &no_file).unwrap_err(),
+            "paths.cwd `{game-dir}` names {game-dir}, but this launch has no game file"
         );
     }
 

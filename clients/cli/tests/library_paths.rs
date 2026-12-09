@@ -177,3 +177,38 @@ fn library_paths_show_a_cwd_in_the_game_files_folder() {
         "{human}"
     );
 }
+
+/// `{game-dir}`, the game's own folder in its storage, shows as written and
+/// as the folder it names on this device; a game file directly in its
+/// storage root shows korrid's refusal.
+#[test]
+fn library_paths_show_a_cwd_in_the_games_own_folder() {
+    let refusal = "paths.cwd `{game-dir}/Data` names {game-dir}, but the game file `/srv/ps2/ico.iso` is directly in its storage folder `/srv/ps2`";
+    let found = RpcResponse::LibraryPaths(LibraryPathsOutcome::Ok(LibraryPaths {
+        game_id: "ico".into(),
+        releases: vec![
+            ReleasePathsView {
+                release_id: "sces-50760".into(),
+                program: "/var/lib/korri/programs/ico/ico".into(),
+                paths: vec![path("cwd", "{game-dir}/Data", false, "/srv/games/ico/Data")],
+                problem: None,
+            },
+            ReleasePathsView {
+                release_id: "flat".into(),
+                program: "/var/lib/korri/programs/ico/ico".into(),
+                paths: vec![],
+                problem: Some(refusal.into()),
+            },
+        ],
+    }));
+    let (output, _) = run(vec![games(), found], &["library", "paths", "ico"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let human = String::from_utf8_lossy(&output.stdout);
+    let refused = format!("A launch refuses these paths: {refusal}");
+    for line in [
+        "  cwd:  \"{game-dir}/Data\"  ->  /srv/games/ico/Data",
+        refused.as_str(),
+    ] {
+        assert!(human.contains(line), "{line}\n{human}");
+    }
+}

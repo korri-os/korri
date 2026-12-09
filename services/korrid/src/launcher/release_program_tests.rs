@@ -12,6 +12,9 @@ use crate::{
 };
 use std::{collections::BTreeMap, fs, os::unix::fs::PermissionsExt, path::PathBuf};
 
+#[path = "game_dir_tests.rs"]
+mod game_dir;
+
 const PERSON: &str = "f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9";
 const GAME: &str = "wario-land-4";
 const RELEASE: &str = "sha256:d16c7bf6e62bb84049fff1b387108fbd1e6e2cd38ca994ab5310dd9cbf9ba414";
@@ -342,6 +345,11 @@ fn the_library_refuses_bad_paths() {
         ("logs: '{content-dir}/logs'", "only cwd may name it"),
         ("cache: '{content-dir}/cache'", "only cwd may name it"),
         ("cwd: '{content-dir}/../up'", "after {content-dir}"),
+        ("save: '{game-dir}/s'", "only cwd may name it"),
+        ("states: ['{game-dir}/s']", "only cwd may name it"),
+        ("logs: '{game-dir}/logs'", "only cwd may name it"),
+        ("cache: '{game-dir}/cache'", "only cwd may name it"),
+        ("cwd: '{game-dir}/../up'", "after {game-dir}"),
         ("save: '{saves'", "without closing"),
         ("save: '{saves}m'", "after {saves}"),
         ("save: '{saves}/../up'", "after {saves}"),
@@ -405,6 +413,7 @@ fn the_library_refuses_bad_paths() {
         "cache: '{account}/shader-cache'\n          cwd: '{program-dir}/bin'",
         "logs: '{account}/logs/game'\n          cwd: /opt/game",
         "cwd: '{content-dir}/Data'",
+        "cwd: '{game-dir}/Data'",
         // Absolute paths and {program-dir} wait for the launch.
         "save: /anywhere/save\n          logs: '{program-dir}/logs'",
     ] {

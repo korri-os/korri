@@ -6,10 +6,10 @@ use super::{
     LaunchError,
 };
 use crate::{
-    config::{resolver::ResolvedRoute, storage, ConfigSnapshot},
+    config::{release_paths::GameFile, resolver::ResolvedRoute, storage, ConfigSnapshot},
     plugin::PluginRegistry,
 };
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[cfg(test)]
 #[path = "release_program_tests.rs"]
@@ -140,7 +140,10 @@ fn inspect_route(
         .then(|| release_program(snapshot, route, &native.program))
         .transpose()
         .map_err(because(RunnerNotInstalled))?;
-    let (content_path, provider_ref) = route_content(root, snapshot, registry, route)?;
+    let (game_file, provider_ref) = route_content(root, snapshot, registry, route)?;
+    let content_path = game_file
+        .as_ref()
+        .map(|file| file.path.display().to_string());
     let mut resolved =
         crate::launch_settings::resolve_launch(snapshot, route, launch.as_ref(), None)
             .map_err(|e| because(LaunchSettingsInvalid)(e.to_string()))?;
@@ -398,7 +401,7 @@ fn inspect_route(
         &account_root,
         &route.playable_id,
         program,
-        content_path.as_deref().map(Path::new),
+        game_file,
     );
     let save_root = layout.saves.clone();
     // ADR 0100: a release program's folders, each named from its base and
@@ -497,18 +500,24 @@ fn inspect_route(
     }))
 }
 
-/// The game's file for `route`, or its provider reference: a route has one
-/// target. A file that is gone refuses with `RomMissing`.
+/// The game's file for `route`, with the root of the storage that holds it,
+/// or its provider reference: a route has one target. A file that is gone
+/// refuses with `RomMissing`.
 pub(crate) fn route_content(
     root: &Path,
     snapshot: &ConfigSnapshot,
     registry: &PluginRegistry,
     route: &ResolvedRoute,
-) -> Result<(Option<String>, Option<String>), LaunchError> {
+) -> Result<(Option<GameFile>, Option<String>), LaunchError> {
     use crate::FailureCause::StorageUnavailable;
     let error = |message| LaunchError::RouteUnavailable(message, None);
     let because = |cause: crate::FailureCause| {
         move |message: String| LaunchError::RouteUnavailable(message, Some(cause.clone()))
+    };
+    // A file korrid keeps itself is in no storage folder.
+    let kept = |path: PathBuf| GameFile {
+        path,
+        storage_root: None,
     };
     Ok(
         match (
@@ -529,25 +538,25 @@ pub(crate) fn route_content(
                             because(StorageUnavailable)(storage.to_string())
                         }
                     })?;
-                (Some(content.path.display().to_string()), None)
+                let file = GameFile {
+                    path: content.path,
+                    storage_root: Some(content.authorized_root),
+                };
+                (Some(file), None)
             }
             (None, Some(target), None, None, None) => (None, Some(target.provider_ref.clone())),
             (None, None, Some(target), None, None) => (
-                Some(
+                Some(kept(
                     crate::acquisition::artifact_content_path(root, registry, target)
-                        .map_err(|failure| error(failure.message))?
-                        .display()
-                        .to_string(),
-                ),
+                        .map_err(|failure| error(failure.message))?,
+                )),
                 None,
             ),
             (None, None, None, Some(target), None) => (
-                Some(
+                Some(kept(
                     crate::config::resolver::package_content_path(registry, target)
-                        .map_err(|cause| error(cause.to_string()))?
-                        .display()
-                        .to_string(),
-                ),
+                        .map_err(|cause| error(cause.to_string()))?,
+                )),
                 None,
             ),
             // ADR 0016: a provider download in korrid's cache.
@@ -557,7 +566,7 @@ pub(crate) fn route_content(
                         "the downloaded game is no longer in the cache".into(),
                     ));
                 }
-                (Some(path.display().to_string()), None)
+                (Some(kept(path.clone())), None)
             }
             _ => return Err(error(
                 "native route must have one file, provider, artifact, package or download target"

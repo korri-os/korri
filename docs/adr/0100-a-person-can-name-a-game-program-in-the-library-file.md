@@ -278,3 +278,59 @@ file's folder. Metroid Dread's launcher wants the folder three levels above
 its game file (`<game>/Metroid Dread_data/exefs/main`); no token names it.
 Its entry needs an absolute path, which fixes it to one device, or its
 launcher derives the folder from the game file (the brief's route A).
+
+## Owner decision, 2026-12-09: `{game-dir}`
+
+`{game-dir}` is the game's own folder under its storage: **the first folder
+below the storage root on the path to the game file.** The storage is the
+one the game file's location names in `device.yaml` (`locations` →
+`storage:`, whose `root` is the storage root), or korrid's own `roms`
+folder. The rule is the same for a ROM source's storage and for the
+account's storage (`account-<key>`, rooted at the account folder): the
+prepared games on the AYN Thor live in the account's storage, each in its
+own folder, so no special case is needed there.
+
+Results on the Thor (device.yaml and the roms folders read 2026-12-09):
+
+| Game | Storage root | Game file below the root | `{content-dir}` | `{game-dir}` |
+|---|---|---|---|---|
+| Uncharted 1, 2, 3 | `/var/lib/korri/roms/ps4-uncharted` (source `ps4`) | `CUSA02343/eboot.bin`, `…/big2-ps4_Shipping.elf`, `…/big3-ps4_Shipping.elf` | `…/CUSA02343` | `…/ps4-uncharted/CUSA02343` |
+| Tokyo Jungle | the account folder | `tokyojungle/EBOOT.ELF` | `{account}/tokyojungle` | `{account}/tokyojungle` |
+| 3D Dot Game Heroes | the account folder | `cubic-heroes/data/disc/PS3_GAME/USRDIR/EBOOT.elf` | `{account}/cubic-heroes/data/disc/PS3_GAME/USRDIR` | `{account}/cubic-heroes` |
+| THPS Flick-It | the account folder | `thps-flickit/Data/Levels/skware.psx` | `{account}/thps-flickit/Data/Levels` | `{account}/thps-flickit` |
+| Link's Awakening | the account folder | `lasrecomp/extracted/exefs/main` | `{account}/lasrecomp/extracted/exefs` | `{account}/lasrecomp` |
+| Metroid Dread | the account folder | `metroid-dread/Metroid Dread_data/exefs/main` | `…/exefs` | `{account}/metroid-dread` |
+| ICO | `/var/lib/korri/roms/ps2-ico` (source `ps2`) | `Ico.iso` | `…/ps2-ico` | refused |
+
+Each `{game-dir}` above is the folder the game's launcher wants: Uncharted's
+dump folder, Tokyo Jungle's and 3D Dot Game Heroes' game folder, THPS's
+folder that holds `Data`, and Metroid Dread's `GAME_DIR`. For Link's
+Awakening, whose content lives under the account root and not in a ROM
+source, `{game-dir}` is the game's folder in the account,
+`{account}/lasrecomp`: the folder that its entry's `cwd` names today with
+`{account}/lasrecomp`.
+
+**Ambiguous case: korrid refuses.** A game file directly in its storage
+root (ICO's `Ico.iso`) has no folder between the root and the file. The
+root may be one game's folder or a folder of many games' files side by side,
+and korrid cannot tell which, so a value that names `{game-dir}` is refused
+with the key, the written value, the game file, the storage root and the
+hint: `{content-dir}` names that folder, or the game moves into its own
+folder there. A game file korrid keeps itself (an artifact, a package or a
+download) is in no storage, and `{game-dir}` is refused for it too.
+
+Known limit: a storage whose root is itself one game's folder, with the game
+file in a folder below it (a `ps1-thps` root holding `Data/Levels/skware.psx`),
+gives the first folder below the root (`Data`), not the root. korrid cannot
+tell it from Uncharted's layout, where the root holds the game's folder.
+Such a game keeps its own folder below the storage root, as every game on
+the Thor does.
+
+Validity is the same as `{content-dir}`: a path token at the start of a
+place `args` or `env` value or right after its first `=`, then nothing or
+`/` and a path without `..`; the base of `paths.cwd`; refused in `save`,
+`states`, `screenshots`, `config`, `logs` and `cache`; refused when the
+launch has no game file. `korri library paths` shows it. The default
+argument does not change: only `{content}` replaces the runner's own
+arguments, so the game file stays the first argument when an entry names
+`{game-dir}`. That rule is a separate owner question.

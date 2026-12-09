@@ -338,10 +338,15 @@ optional `paths` names its folders by fixed keys. Every value names its base:
 it starts with a token (`{saves}` the game's save folder, `{cache}` the
 game's cache folder `{account}/caches/<game>`, `{account}` the account
 folder, `{program-dir}` the program's folder, `{content-dir}` the folder
-that holds the game's file), or it is an absolute path. Only `cwd` may start
-with `{content-dir}`: the game's own files never sync, so `save`, `states`,
-`screenshots`, `config`, `logs` and `cache` refuse it, and a launch with no
-game file (a provider reference) refuses a `cwd` that names it.
+that holds the game's file, `{game-dir}` the game's own folder: the first
+folder below the storage root on the path to the game file), or it is an
+absolute path. Only `cwd` may start with `{content-dir}` or `{game-dir}`:
+the game's own files never sync, so `save`, `states`, `screenshots`,
+`config`, `logs` and `cache` refuse them, and a launch with no game file (a
+provider reference) refuses a `cwd` that names them. korrid refuses
+`{game-dir}` for a game file directly in its storage root (the root may hold
+one game or many) and for a file in no storage (an artifact, a package or a
+download): ADR 0100, owner decision 2026-12-09.
 korrid refuses a bare relative path, an unknown token, `..` and `{content}`.
 `..` is refused below every token, `{content-dir}` too, so no value names a
 folder above the game file's folder; an absolute path or the game's own
@@ -364,7 +369,7 @@ and as it resolves on this device.
 
 For a launch through `@korri:native/program`, korrid replaces tokens in the
 place `args.prepend`, `args.append` and `env` values before it merges them
-into the runner's plan: the five base tokens and `{content}` (the game's
+into the runner's plan: the six base tokens and `{content}` (the game's
 file) name a path, and `{display-width}`/`{display-height}` are the
 `display` size plugins get. A path token starts the value or follows its
 first `=` (`--save={saves}/save`), and only `/` and a path without `..` may
@@ -375,10 +380,10 @@ path under the account's saves must be inside this game's save folder,
 symlinks included. The refusal names the key (`args.append[0]`, `env.KEY`),
 the written value and the reason. When an argument names `{content}`, the
 entry places the game file itself, and the place `args` replace the runner's
-own arguments instead of wrapping them. `{content-dir}` does not: it names
-a folder, not the game file, so the runner's own arguments stay and the
-place `args` wrap them. Without a game file korrid refuses `{content}` and
-`{content-dir}`. A plugin runner gets its place
+own arguments instead of wrapping them. `{content-dir}` and `{game-dir}` do
+not: they name a folder, not the game file, so the runner's own arguments
+stay and the place `args` wrap them. Without a game file korrid refuses
+`{content}`, `{content-dir}` and `{game-dir}`. A plugin runner gets its place
 values word for word: its input already has every one of these facts.
 One-launch requests carry only the restricted `launch: LaunchOverride` shape;
 plugin `PluginLaunchInput.overrides` remains the authored runner settings and
