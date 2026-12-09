@@ -255,9 +255,7 @@ let
     else
       mkPlugin {
         publisher.namespace = "@korri";
-        # A committed generated mGBA fixture keeps core's host tests independent
-        # from the repository that publishes game plugins.
-        source = ./tests/fixtures/mgba;
+        source = import ./tests/fixtures/mgba { inherit pkgs; };
         plugin = _: {
           files = {
             mgba = "${pkgs.coreutils}/bin/true";
