@@ -53,8 +53,13 @@ music, each as a plugin in the owner's personal plugins repository.
   marks to ossicle, listening history to pyxis. The plugin returns the
   report as data; korrid performs the call. Korri uses only a source's
   catalog and streams, never its own queue or session.
-- Each source states a release's format in its contract, so ADR 0093's
-  rule holds. Today neither ossicle nor pyxis does; both will add it.
+- Each source states a release's format in its contract (ADR 0093). A
+  release may instead state that its format is known only at fetch, as a
+  YouTube stream is: its format is chosen when the stream resolves. The
+  player then reports the real format when it starts, and a device that
+  can choose prefers a release with a known format (owner, 2026-12-08).
+  Ossicle states `audioMimeType` and `videoMimeType` (ossicle `e0d0736`);
+  pyxis states `playableFormat`, `known` or `atFetch` (pyxis `484fac2`).
 
 Velvet's presentation, chosen in the same rounds:
 
