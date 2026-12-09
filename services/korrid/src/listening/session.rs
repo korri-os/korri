@@ -19,13 +19,27 @@ use super::{
     state::Kept,
 };
 
-fn headers(value: Option<reqwest::header::HeaderValue>)->Option<BTreeMap<String,String>> {
-    value.map(|v|BTreeMap::from([("Authorization".into(), v.to_str().expect("admitted ASCII bearer").to_owned())]))
+fn headers(value: Option<reqwest::header::HeaderValue>) -> Option<BTreeMap<String, String>> {
+    value.map(|v| {
+        BTreeMap::from([(
+            "Authorization".into(),
+            v.to_str().expect("admitted ASCII bearer").to_owned(),
+        )])
+    })
 }
 
-#[path="session_music.rs"] mod music;
+#[path = "session_music.rs"]
+mod music;
 pub use music::MusicRequest;
-impl From<SourceError> for Problem {fn from(e:SourceError)->Self{match e{SourceError::CredentialMissing=>Self::CredentialMissing,SourceError::CredentialUnauthorized=>Self::CredentialUnauthorized,_=>Self::SourceUnreachable}}}
+impl From<SourceError> for Problem {
+    fn from(e: SourceError) -> Self {
+        match e {
+            SourceError::CredentialMissing => Self::CredentialMissing,
+            SourceError::CredentialUnauthorized => Self::CredentialUnauthorized,
+            _ => Self::SourceUnreachable,
+        }
+    }
+}
 
 /// What a surface asks of listening (the nine `SurfaceRequest`s).
 #[derive(Clone, Debug, PartialEq)]
@@ -72,7 +86,7 @@ pub struct Deps {
 
 enum Msg {
     Request(Request),
-    Music(u64,music::Update),
+    Music(u64, music::Update),
     Tick,
     GameChanged,
     Crawl,
@@ -169,8 +183,8 @@ pub(super) enum Open {
 }
 
 pub(super) struct Actor {
-    pub(super) music:music::Music,
-    podcast_reads:std::collections::BTreeSet<String>,
+    pub(super) music: music::Music,
+    podcast_reads: std::collections::BTreeSet<String>,
     deps: Deps,
     tx: mpsc::UnboundedSender<Msg>,
     out: watch::Sender<Snapshot>,
@@ -204,8 +218,8 @@ const RECRAWL: Duration = Duration::from_secs(30);
 impl Actor {
     fn new(deps: Deps, tx: mpsc::UnboundedSender<Msg>, kept: Kept) -> Self {
         let actor = Self {
-            music:Default::default(),
-            podcast_reads:Default::default(),
+            music: Default::default(),
+            podcast_reads: Default::default(),
             deps,
             tx,
             out: watch::channel(Snapshot::default()).0,
@@ -245,7 +259,7 @@ impl Actor {
     async fn handle(&mut self, message: Msg) {
         match message {
             Msg::Request(request) => self.request(request).await,
-            Msg::Music(epoch,answer)=>self.music_answer(epoch,answer).await,
+            Msg::Music(epoch, answer) => self.music_answer(epoch, answer).await,
             Msg::Tick => self.tick(),
             Msg::GameChanged => self.apply_game_level(),
             Msg::Crawl => self.crawl(),
@@ -275,8 +289,11 @@ impl Actor {
 
     async fn request(&mut self, request: Request) {
         match request {
-            Request::Play { item_id } => {self.music.pending=None;self.play(item_id).await},
-            Request::Music(request)=>self.music_request(request).await,
+            Request::Play { item_id } => {
+                self.music.pending = None;
+                self.play(item_id).await
+            }
+            Request::Music(request) => self.music_request(request).await,
             Request::Pause => self.pause().await,
             Request::Resume => self.resume().await,
             Request::Seek { seconds } => self.seek(seconds).await,
@@ -293,7 +310,11 @@ impl Actor {
             Request::Jump { item_id } => self.jump(item_id).await,
             Request::Remove { item_id } => {
                 if self.kept.queue.remove(&item_id) {
-                    let mut n=0; self.music.planned.retain(|t|{n+=1;n==1 || t.id!=item_id});
+                    let mut n = 0;
+                    self.music.planned.retain(|t| {
+                        n += 1;
+                        n == 1 || t.id != item_id
+                    });
                     self.persist();
                 }
             }
@@ -318,8 +339,8 @@ impl Actor {
         };
         self.leave_current();
         self.music.planned.clear();
-        self.kept.source_id=Some(source_id);
-        self.kept.release_id=None;
+        self.kept.source_id = Some(source_id);
+        self.kept.release_id = None;
         self.kept.queue = queue;
         self.start_item(item, None).await;
     }
@@ -389,8 +410,17 @@ impl Actor {
             return;
         }
         self.leave_current();
-        let count=self.kept.queue.up_next.iter().position(|id|id==&item).unwrap()+1;
-        for _ in 0..count{self.music.planned.pop_front();}
+        let count = self
+            .kept
+            .queue
+            .up_next
+            .iter()
+            .position(|id| id == &item)
+            .unwrap()
+            + 1;
+        for _ in 0..count {
+            self.music.planned.pop_front();
+        }
         self.kept.queue.jump(&item);
         self.start_item(item, None).await;
     }
@@ -464,9 +494,15 @@ impl Actor {
         let episode = self
             .find(&item)
             .map(|(source, episode)| (source.to_owned(), episode.clone()));
-        let track=self.queue_track(0,&item).map(|(t,_)|t.clone());
+        let track = self.queue_track(0, &item).map(|(t, _)| t.clone());
         let (source_id, release_id) = match &episode {
-            _ if track.is_some()=>(self.kept.source_id.clone(),track.as_ref().and_then(|t|t.releases.first()).map(|r|r.id.clone())),
+            _ if track.is_some() => (
+                self.kept.source_id.clone(),
+                track
+                    .as_ref()
+                    .and_then(|t| t.releases.first())
+                    .map(|r| r.id.clone()),
+            ),
             Some((source, episode)) => (
                 Some(source.clone()),
                 episode.release().map(|r| r.id.clone()),
@@ -487,7 +523,9 @@ impl Actor {
         self.kept.release_id = release_id.clone();
         self.kept.position_seconds = position;
         self.kept.paused = true;
-        self.duration = track.and_then(|t|t.duration_seconds).or_else(||episode.as_ref().and_then(|(_, e)| e.duration_seconds));
+        self.duration = track
+            .and_then(|t| t.duration_seconds)
+            .or_else(|| episode.as_ref().and_then(|(_, e)| e.duration_seconds));
         self.problem = None;
         self.playing = false;
         self.want_play = true;
@@ -522,7 +560,14 @@ impl Actor {
             if !self.ensure_player().await {
                 return;
             }
-            if matches!(&load, Command::LoadCurrent{headers:Some(_),..}) && !self.player.as_ref().is_some_and(|p|p.trusted) {
+            if matches!(
+                &load,
+                Command::LoadCurrent {
+                    headers: Some(_),
+                    ..
+                }
+            ) && !self.player.as_ref().is_some_and(|p| p.trusted)
+            {
                 self.send(Command::Pause).await;
                 self.fail(Problem::PlayerFailed);
                 return;
@@ -544,7 +589,7 @@ impl Actor {
         }
         match self.deps.player.start().await {
             Ok(started) => {
-                let trusted=started.trusted();
+                let trusted = started.trusted();
                 self.generation += 1;
                 let generation = self.generation;
                 let tx = self.tx.clone();
@@ -596,7 +641,10 @@ impl Actor {
                     });
                 }
             }
-            Event::Started { id } if Some(&id) == now.as_ref() => {self.first_heard(&id);self.hand_next().await},
+            Event::Started { id } if Some(&id) == now.as_ref() => {
+                self.first_heard(&id);
+                self.hand_next().await
+            }
             Event::Position { id, pos, dur } if Some(&id) == now.as_ref() => {
                 self.duration = dur.or(self.duration);
                 self.set_position(&id, pos);
@@ -676,12 +724,16 @@ impl Actor {
         let Some(next) = self.kept.queue.next_to_hand().map(str::to_owned) else {
             return;
         };
-        let track=self.queue_track(1,&next).and_then(|(t,_)|Some((self.kept.source_id.clone()?,t.releases.first()?.id.clone())));
-        let Some((source_id, release_id)) = track.or_else(||self.find(&next).and_then(|(source, episode)| {
-            episode
-                .release()
-                .map(|release| (source.to_owned(), release.id.clone()))
-        })) else {
+        let track = self.queue_track(1, &next).and_then(|(t, _)| {
+            Some((self.kept.source_id.clone()?, t.releases.first()?.id.clone()))
+        });
+        let Some((source_id, release_id)) = track.or_else(|| {
+            self.find(&next).and_then(|(source, episode)| {
+                episode
+                    .release()
+                    .map(|release| (source.to_owned(), release.id.clone()))
+            })
+        }) else {
             return;
         };
         let Ok(stream) = self
@@ -692,12 +744,14 @@ impl Actor {
         else {
             return;
         };
-        if stream.authorization.is_some() && !self.player.as_ref().is_some_and(|p|p.trusted) {return;}
+        if stream.authorization.is_some() && !self.player.as_ref().is_some_and(|p| p.trusted) {
+            return;
+        }
         if self
             .send(Command::LoadNext {
                 id: next.clone(),
                 url: stream.stream.url,
-            headers: headers(stream.authorization),
+                headers: headers(stream.authorization),
             })
             .await
         {
@@ -724,7 +778,11 @@ impl Actor {
                 .and_then(|e| e.release().map(|r| r.id.clone()));
             self.kept.position_seconds = 0.0;
             self.duration = episode.and_then(|e| e.duration_seconds);
-            if let Some((t,_))=self.queue_track(0,&id){let dur=t.duration_seconds;self.kept.release_id=t.releases.first().map(|r|r.id.clone());self.duration=dur;}
+            if let Some((t, _)) = self.queue_track(0, &id) {
+                let dur = t.duration_seconds;
+                self.kept.release_id = t.releases.first().map(|r| r.id.clone());
+                self.duration = dur;
+            }
             if let Some(live) = self.player.as_mut() {
                 live.loaded = Some(id);
             }
@@ -814,7 +872,9 @@ impl Actor {
     /// Tell the source where `episode` stands. The plugin returns the call
     /// as data; korrid performs it in the background.
     fn report(&mut self, episode: &str, seconds: f64, played: bool) {
-        if self.find(episode).is_none(){return;}
+        if self.find(episode).is_none() {
+            return;
+        }
         if played {
             self.mark_played(episode);
         }
@@ -862,12 +922,14 @@ impl Actor {
     /// or a source with no podcasts, misses nothing.
     fn missing(&self) -> bool {
         self.crawl_failed
-            || self
-                .kept
-                .queue
-                .now
-                .as_deref()
-                .is_some_and(|now| self.find(now).is_none() && !self.music.catalog.libraries.contains_key(self.kept.source_id.as_deref().unwrap_or("")))
+            || self.kept.queue.now.as_deref().is_some_and(|now| {
+                self.find(now).is_none()
+                    && !self
+                        .music
+                        .catalog
+                        .libraries
+                        .contains_key(self.kept.source_id.as_deref().unwrap_or(""))
+            })
     }
 
     fn crawl(&mut self) {
@@ -927,7 +989,14 @@ impl Actor {
             .now
             .as_deref()
             .is_some_and(|now| self.find(now).is_none());
-        if gone && self.kept.source_id.as_ref().is_some_and(|s| self.podcast_reads.contains(s) && !self.music.catalog.libraries.contains_key(s)) && !self.crawl_failed && !self.playing && !self.want_play {
+        if gone
+            && self.kept.source_id.as_ref().is_some_and(|s| {
+                self.podcast_reads.contains(s) && !self.music.catalog.libraries.contains_key(s)
+            })
+            && !self.crawl_failed
+            && !self.playing
+            && !self.want_play
+        {
             eprintln!("korrid listening: the kept episode is no longer in its source; listening is cleared");
             self.clear().await;
         }
@@ -998,17 +1067,24 @@ impl Actor {
 
     /// An episode korrid has read, with its source id.
     pub(super) fn find(&self, episode: &str) -> Option<(&str, &Episode)> {
-        self.episodes.iter().filter(|((source,_),_)|Some(source)==self.kept.source_id.as_ref()).find_map(|((source, _), episodes)| {
-            episodes
-                .iter()
-                .find(|e| e.id == episode)
-                .map(|e| (source.as_str(), e))
-        })
+        self.episodes
+            .iter()
+            .filter(|((source, _), _)| Some(source) == self.kept.source_id.as_ref())
+            .find_map(|((source, _), episodes)| {
+                episodes
+                    .iter()
+                    .find(|e| e.id == episode)
+                    .map(|e| (source.as_str(), e))
+            })
     }
 
     fn home_of(&self, episode: &str) -> Option<(String, String)> {
-        let mut found=self.episodes.iter().filter(|(_,rows)|rows.iter().any(|e|e.id==episode));
-        let (key,_)=found.next()?;found.next().is_none().then(||key.clone())
+        let mut found = self
+            .episodes
+            .iter()
+            .filter(|(_, rows)| rows.iter().any(|e| e.id == episode));
+        let (key, _) = found.next()?;
+        found.next().is_none().then(|| key.clone())
     }
 
     /// Where `episode` stands, in the record and in the episodes korrid
@@ -1025,7 +1101,11 @@ impl Actor {
     }
 
     fn edit_position(&mut self, episode: &str, edit: impl Fn(&mut super::source::Position)) {
-        for (_,episodes) in self.episodes.iter_mut().filter(|((source,_),_)| Some(source)==self.kept.source_id.as_ref()) {
+        for (_, episodes) in self
+            .episodes
+            .iter_mut()
+            .filter(|((source, _), _)| Some(source) == self.kept.source_id.as_ref())
+        {
             for e in episodes.iter_mut().filter(|e| e.id == episode) {
                 let position = e.position.get_or_insert(super::source::Position {
                     seconds: 0.0,

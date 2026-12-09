@@ -1,0 +1,220 @@
+use super::*;
+use crate::listening::library::Collection;
+use korri_surface_treaty::{SurfaceAlbumShelf, SurfaceOpenArtist};
+
+fn library() -> ConfiguredSource {
+    let mut source = source();
+    for (album, year, ids) in [
+        ("undated", None, vec!["u"]),
+        ("first", Some(2024), vec!["e1", "b", "muted", "c"]),
+        ("tie", Some(2024), vec!["d"]),
+        ("new", Some(2026), vec!["n"]),
+        ("silent", None, vec!["muted"]),
+    ] {
+        let tracks=ids.iter().enumerate().map(|(i,id)|serde_json::from_value(json!({"id":id,"albumId":album,"title":format!("Track {id}"),"artist":"Track credit","trackNumber":11-i,"releases":if *id=="muted"{json!([])}else{json!([{"id":id,"audio":true,"format":"atFetch"}])}})).unwrap()).collect();
+        let head=serde_json::from_value(json!({"id":album,"title":album,"artist":"Album credit","year":year,"trackCount":ids.len()})).unwrap();
+        source.albums.push((head, tracks));
+    }
+    source
+}
+fn request(b: &Bench, r: MusicRequest) {
+    b.session.perform(Request::Music(r));
+}
+async fn open_artist(b: &Bench) {
+    b.until(
+        "paged albums",
+        |s| matches!(s.music.albums,Some(SurfaceAlbumShelf::Ready{ref albums}) if albums.len()==5),
+    )
+    .await;
+    request(
+        b,
+        MusicRequest::Open(Collection::Artist("Album credit".into())),
+    );
+    let page = b
+        .until("artist tracks", |s| {
+            matches!(s.music.open_artist, Some(SurfaceOpenArtist::Ready { .. }))
+        })
+        .await;
+    let Some(SurfaceOpenArtist::Ready { albums, tracks, .. }) = page.music.open_artist else {
+        panic!()
+    };
+    assert_eq!(
+        albums.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+        ["new", "first", "tie", "undated", "silent"]
+    );
+    assert_eq!(
+        tracks
+            .iter()
+            .map(|t| t.item.item_id.as_str())
+            .collect::<Vec<_>>(),
+        ["n", "e1", "b", "muted", "c", "d", "u", "muted"]
+    );
+    assert!(tracks
+        .iter()
+        .all(|t| t.playable == (t.item.item_id != "muted") && t.item.by == "Track credit"));
+}
+fn album_play(album: &str, from: Option<&str>) -> MusicRequest {
+    MusicRequest::Play {
+        collection: Collection::Album(album.into()),
+        from: from.map(str::to_owned),
+        shuffle: false,
+    }
+}
+fn more(item: &str, next: bool) -> MusicRequest {
+    MusicRequest::More {
+        item: item.into(),
+        next,
+    }
+}
+
+#[tokio::test]
+async fn a_handed_track_displaced_by_play_next_waits_for_its_turn_and_only_heard_plays_report() {
+    let mut b = bench_in(tempfile::tempdir().unwrap(), library());
+    open_artist(&b).await;
+    request(&b, album_play("first", Some("b")));
+    let mut player = b.player().await;
+    assert!(
+        matches!(player.expect().await,Command::LoadCurrent{id,headers:Some(h),..} if id=="b"&& h.len()==1 && h["Authorization"]=="Bearer fixture")
+    );
+    player
+        .say(Event::Loaded {
+            id: "b".into(),
+            dur: Some(100.),
+            seekable: true,
+        })
+        .await;
+    assert_eq!(player.expect().await, Command::Play);
+    player.say(Event::Started { id: "b".into() }).await;
+    assert!(
+        matches!(player.expect().await,Command::LoadNext{id,headers:Some(h),..} if id=="c" && h.len()==1)
+    );
+    b.session.perform(Request::Pause);
+    assert_eq!(player.expect().await, Command::Pause);
+    request(&b, more("n", true));
+    request(&b, more("c", false));
+    request(&b, album_play("silent", None));
+    b.until("paused edited queue", |s| {
+        s.now
+            .as_ref()
+            .is_some_and(|n| !n.playing && n.item.episode_id == "b")
+            && ids(&s.up_next) == ["n", "c"]
+    })
+    .await;
+    assert!(b.source.events.lock().unwrap().is_empty());
+    b.session.perform(Request::Resume);
+    assert_eq!(player.expect().await, Command::Play);
+    player.say(Event::Started { id: "b".into() }).await;
+    player
+        .say(Event::Switched {
+            from: "b".into(),
+            id: "c".into(),
+            gapless: true,
+        })
+        .await;
+    assert!(matches!(player.expect().await,Command::LoadCurrent{id,..} if id=="n"));
+    b.until("reported album in history",|s|matches!(&s.music.recently_played,Some(SurfaceAlbumShelf::Ready{albums}) if albums.len()==1 && albums[0].id=="first")).await;
+    let events = b.source.events.lock().unwrap();
+    assert_eq!(events.len(), 1);
+    let e = &events[0];
+    assert!(e.completed);
+    assert_eq!(
+        (&*e.track_id, &*e.device_id, e.context),
+        ("b", "thor", "queue")
+    );
+    assert_eq!(e.id.len(), 26);
+    assert!(chrono::DateTime::parse_from_rfc3339(&e.listened_at).is_ok());
+    drop(events);
+    assert_eq!(b.kept().queue.up_next, ["c"]);
+    assert!(
+        !std::fs::read_to_string(b.dir.path().join(crate::listening::state::FILE))
+            .unwrap()
+            .contains("Bearer")
+    );
+}
+
+#[tokio::test]
+async fn a_shuffle_survives_restart_and_an_album_track_never_becomes_its_namesake_episode() {
+    let mut b = bench_in(tempfile::tempdir().unwrap(), library());
+    open_artist(&b).await;
+    request(
+        &b,
+        MusicRequest::Play {
+            collection: Collection::Artist("Album credit".into()),
+            from: None,
+            shuffle: true,
+        },
+    );
+    let mut player = b.player().await;
+    assert!(matches!(
+        player.expect().await,
+        Command::LoadCurrent {
+            headers: Some(_),
+            ..
+        }
+    ));
+    let kept = b.kept();
+    let mut order = kept.queue.up_next.clone();
+    order.push(kept.queue.now.clone().unwrap());
+    order.sort();
+    assert_eq!(order, ["b", "c", "d", "e1", "n", "u"]);
+    let saved = tempfile::tempdir().unwrap();
+    let mut saved_kept = kept.clone();
+    saved_kept.position_seconds = 42.;
+    saved_kept.write(saved.path()).unwrap();
+    let b2 = bench_in(saved, library());
+    let restored = b2
+        .until("restored queue", |s| {
+            s.now.is_some()
+                && s.up_next.len() == 5
+                && s.up_next.iter().all(|t| t.album_id.is_some())
+        })
+        .await;
+    assert!(!restored.now.as_ref().unwrap().playing);
+    assert_eq!(restored.now.unwrap().item.position_seconds, 42.);
+    assert_eq!(ids(&restored.up_next), kept.queue.up_next);
+    request(&b, album_play("first", Some("e1")));
+    assert!(
+        matches!(player.expect().await,Command::LoadCurrent{id,url,headers:Some(_)} if id=="e1" && url=="https://music.test/e1")
+    );
+    b.session.perform(Request::Play {
+        item_id: "e0".into(),
+    });
+    assert!(matches!(
+        player.expect().await,
+        Command::LoadCurrent { headers: None, .. }
+    ));
+    request(&b, more("n", true));
+    // A following read of the level proves both requests were processed.
+    b.session.perform(Request::SetLevel {
+        level: Level::Media,
+        value: 23.,
+    });
+    b.until("level", |s| s.levels.media == 23.).await;
+    assert_eq!(b.kept().source_id.as_deref(), Some(SOURCE));
+    assert!(!b.kept().queue.up_next.contains(&"n".into()));
+}
+
+#[tokio::test]
+async fn more_on_empty_stages_paused_and_an_untrusted_player_never_receives_the_load() {
+    let mut src = library();
+    src.player_id = Some("@other:player/player".into());
+    let mut b = bench_in(tempfile::tempdir().unwrap(), src);
+    open_artist(&b).await;
+    request(&b, more("e1", false));
+    b.until("staged music", |s| {
+        s.now
+            .as_ref()
+            .is_some_and(|n| !n.playing && n.item.album_id.as_deref() == Some("first"))
+    })
+    .await;
+    assert!(b.ends.try_recv().is_err());
+    b.session.perform(Request::Resume);
+    let mut player = b.player().await;
+    assert_eq!(player.expect().await, Command::Pause);
+    b.until("untrusted player refused", |s| {
+        s.now
+            .as_ref()
+            .is_some_and(|n| !n.playing && n.problem == Some(Problem::PlayerFailed))
+    })
+    .await;
+}

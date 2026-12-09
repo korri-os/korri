@@ -66,8 +66,10 @@ impl Queue {
     /// so the session skips it.
     pub fn switched(&mut self, id: &str) -> bool {
         self.handed_next = None;
-        if self.next_to_hand() != Some(id) { return false; }
-        self.now=Some(self.up_next.remove(0));
+        if self.next_to_hand() != Some(id) {
+            return false;
+        }
+        self.now = Some(self.up_next.remove(0));
         true
     }
 

@@ -15,8 +15,18 @@ use tokio::{
 pub struct PlayerFailure(pub String);
 
 /// Starts and stops the device's player.
-pub struct StartedPlayer { pub stream:UnixStream, pub player_id:String }
-impl StartedPlayer {pub fn trusted(&self)->bool {matches!(self.player_id.split_once(':').map(|(ns,_)|ns),Some("@korri"|"@dev"))}}
+pub struct StartedPlayer {
+    pub stream: UnixStream,
+    pub player_id: String,
+}
+impl StartedPlayer {
+    pub fn trusted(&self) -> bool {
+        matches!(
+            self.player_id.split_once(':').map(|(ns, _)| ns),
+            Some("@korri" | "@dev")
+        )
+    }
+}
 
 pub trait PlayerHost: Send + Sync {
     /// Start the player, paused, and return its one connection.
@@ -75,6 +85,7 @@ impl Connection {
 /// player's end to the test, which plays the player.
 #[cfg(test)]
 pub struct PairedPlayer {
+    pub player_id: String,
     pub ends: tokio::sync::mpsc::UnboundedSender<UnixStream>,
     pub stops: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     /// When set, `start` fails, as a player that cannot run.
@@ -85,6 +96,7 @@ pub struct PairedPlayer {
 impl PlayerHost for PairedPlayer {
     fn start(&self) -> BoxFuture<'static, Result<StartedPlayer, PlayerFailure>> {
         let ends = self.ends.clone();
+        let player_id = self.player_id.clone();
         let refuse = self.refuse.load(std::sync::atomic::Ordering::SeqCst);
         Box::pin(async move {
             if refuse {
@@ -93,7 +105,10 @@ impl PlayerHost for PairedPlayer {
             let (ours, theirs) = UnixStream::pair().map_err(|e| PlayerFailure(e.to_string()))?;
             ends.send(theirs)
                 .map_err(|_| PlayerFailure("no test player".into()))?;
-            Ok(StartedPlayer{stream:ours,player_id:"@dev:player/player".into()})
+            Ok(StartedPlayer {
+                stream: ours,
+                player_id,
+            })
         })
     }
 

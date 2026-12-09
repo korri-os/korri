@@ -41,7 +41,7 @@ impl ListeningAccess for RecordingAccess {
 fn item(id: &str, position: f64) -> Item {
     Item {
         episode_id: id.into(),
-        album_id:None,
+        album_id: None,
         title: format!("Episode {id}"),
         by: "Pod".into(),
         position_seconds: position,
@@ -90,7 +90,7 @@ fn listening_is_present_with_its_levels_while_nothing_plays_and_no_source_offers
 #[test]
 fn the_snapshot_reads_in_the_treatys_words() {
     let snapshot = Snapshot {
-        music:Default::default(),
+        music: Default::default(),
         now: Some(Now {
             item: item("e1", 42.0),
             playing: false,
@@ -170,7 +170,7 @@ async fn the_nine_requests_reach_the_session_and_a_change_republishes() {
     listening.start(Some(Arc::new(move || game_changes.clone())));
     let requests = [
         SurfaceRequest::PlayListening {
-            album_id:None,
+            album_id: None,
             item_id: "e1".into(),
         },
         SurfaceRequest::PauseListening,

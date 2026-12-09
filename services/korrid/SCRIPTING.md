@@ -1369,8 +1369,8 @@ export const handlers = {
 
 `listening` keys are source ids (`@<namespace>:<name>`); a record's `id`, when
 given, equals its key, and `title` is not empty. A plugin with a non-empty
-`listening` must carry the four handlers below; evaluation checks that they
-exist. `players` keys are lowercase names; `program` names a file of the
+`listening` must carry a complete podcast or music family (ADR 0114).
+Evaluation checks the callables; korrid calls only complete families. `players` keys are lowercase names; `program` names a file of the
 plugin's own `files`, as a runner's `program` does. korrid plays through the
 first player of the enabled plugins, in plugin id and key order, as a
 transient unit of the runtime user whose first argument is the path of a
@@ -1391,6 +1391,48 @@ Every input carries `sourceId` and `responses`; each handler may answer with
 | `episodes.list` | `podcastId` | `[{ id, podcastId, title, publishedAt?, durationSeconds?, position?: { seconds, played, revision }, releases: [{ id, audio: true, format: { known: "<MIME>" } \| "atFetch" }] }]` |
 | `release.resolve-stream` | `releaseId` | `{ url, contentType? }` |
 | `playback.report` | `episodeId`, `seconds`, `played`, `deviceName` | JSON `null` |
+
+For a music source, replace `podcasts.list` and `episodes.list` with the
+following three handlers. Keep `release.resolve-stream` and `playback.report`.
+
+| Handler | Input beside `sourceId`, `responses` | Final result |
+|---|---|---|
+| `albums.list` | `cursor?` (unchanged from the previous page) | `{ albums: [{ id, title, artist, year?, coverUrl?, trackCount }], cursor? }` |
+| `tracks.list` | `albumId`, `artist`, `title` from that album | `[{ id, albumId, title, artist, trackNumber?, durationSeconds?, coverUrl?, releases }]` in album order |
+| `history.list` | none | `[{ trackId, albumId? }]`, newest first |
+
+Use the track's ID as the release ID for pyxis. `known` carries the MIME
+in `format.known`; `atFetch` stays `"atFetch"`. For `unrecorded` and
+`unavailable`, return an empty `releases` array, not a guessed format.
+The track's artist is its credit. Group albums by the exact album artist.
+`playback.report` for a track takes `id` (one ULID per audible play),
+`trackId`, `albumId?`, `deviceId`, `listenedAt` (RFC 3339), `completed`
+and `context: "queue"`. It returns requests and finally JSON `null`.
+No report on preload, pause/resume, seek or periodic position. After a
+successful report korrid reads history again. The episode branch is unchanged.
+
+A dev plugin may export `credentialHost`, one exact DNS name from its
+`hosts`. Packaged plugins still declare credentials through manifest admission,
+not this JS export. On the listening device use
+`korri plugins credential set @dev:pyxis` (private prompt) or
+`--credential-stdin` from a private input. Use an owner-issued API token
+with `library:read`, `account:read`, `listen:read` and `listen:write`.
+If no token is set, korrid does not call a protected handler. The problem
+is `credentialMissing`. HTTP 401 on a request that carried the bearer is
+`credentialUnauthorized`. A music handler also throws
+`new Error("credentialUnauthorized")` (exact message) for HTTP 403 or a
+pyxis v4 `rpc.failure`/rejected auth code. Other thrown errors keep the
+ordinary source-failure mapping. Check the RPC reply tag and outcome.
+
+Pyxis RPC requests send JSON to `/rpc` with `x-pyxis-contract: pyxis-rpc-v4`.
+The plugin never supplies `Authorization`. korrid adds it only to HTTPS on
+the credential host. For a protected stream, return the admitted HTTPS URL,
+never headers or a token in the URL. korrid gives only the bearer to the
+player, per item, on the private load socket. Only a player declared by
+`@korri` or the owner's `@dev` plugins is trusted, based on the plugin that
+started that socket. Any other player receives no protected load. It fails
+as `playerFailed`. Players must refuse redirects on protected fetches,
+including next-item probes and range requests. Do not log load lines.
 
 Results are strict: an unknown field, an episode of another podcast, a
 `publishedAt` that is not RFC 3339, an `audio: false` release or a stream

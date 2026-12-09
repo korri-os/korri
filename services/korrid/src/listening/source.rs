@@ -107,10 +107,22 @@ pub trait Source: Send + Sync {
     /// The registered source ids, in plugin id order.
     fn sources(&self) -> Vec<String>;
     fn music_sources(&self) -> Vec<String>;
-    fn albums(&self, source: &str, cursor: Option<String>) -> BoxFuture<'static, Result<Albums, SourceError>>;
-    fn tracks(&self, source: &str, album: &Album) -> BoxFuture<'static, Result<Vec<Track>, SourceError>>;
+    fn albums(
+        &self,
+        source: &str,
+        cursor: Option<String>,
+    ) -> BoxFuture<'static, Result<Albums, SourceError>>;
+    fn tracks(
+        &self,
+        source: &str,
+        album: &Album,
+    ) -> BoxFuture<'static, Result<Vec<Track>, SourceError>>;
     fn history(&self, source: &str) -> BoxFuture<'static, Result<Vec<HistoryRow>, SourceError>>;
-    fn report_track(&self, source: &str, event: TrackEvent) -> BoxFuture<'static, Result<(), SourceError>>;
+    fn report_track(
+        &self,
+        source: &str,
+        event: TrackEvent,
+    ) -> BoxFuture<'static, Result<(), SourceError>>;
     fn podcasts(&self, source_id: &str) -> BoxFuture<'static, Result<Vec<Podcast>, SourceError>>;
     fn episodes(
         &self,
@@ -131,7 +143,10 @@ pub trait Source: Send + Sync {
 
 /// Admitted stream and its private authorization, derived together from one owner.
 #[derive(Debug)]
-pub struct Resolved {pub stream: Stream, pub authorization: Option<reqwest::header::HeaderValue>}
+pub struct Resolved {
+    pub stream: Stream,
+    pub authorization: Option<reqwest::header::HeaderValue>,
+}
 
 pub(super) fn text(value: &str, what: &str) -> Result<(), SourceError> {
     let count = value.chars().count();
@@ -236,23 +251,24 @@ impl Episode {
     }
 }
 
-impl Release { pub fn admit(&self) -> Result<(), SourceError> {
-            text(&self.id, "release id")?;
-            if !self.audio {
+impl Release {
+    pub fn admit(&self) -> Result<(), SourceError> {
+        text(&self.id, "release id")?;
+        if !self.audio {
+            return Err(SourceError::Failed(
+                "slice 1 takes audio releases only".into(),
+            ));
+        }
+        if let ReleaseFormat::Known(mime) = &self.format {
+            let valid = mime.split_once('/').is_some_and(|(kind, subtype)| {
+                !kind.is_empty() && !subtype.is_empty() && !mime.contains(char::is_whitespace)
+            });
+            if !valid {
                 return Err(SourceError::Failed(
-                    "slice 1 takes audio releases only".into(),
+                    "format.known must be a MIME type".into(),
                 ));
             }
-            if let ReleaseFormat::Known(mime) = &self.format {
-                let valid = mime.split_once('/').is_some_and(|(kind, subtype)| {
-                    !kind.is_empty() && !subtype.is_empty() && !mime.contains(char::is_whitespace)
-                });
-                if !valid {
-                    return Err(SourceError::Failed(
-                        "format.known must be a MIME type".into(),
-                    ));
-                }
-            }
+        }
         Ok(())
     }
 }

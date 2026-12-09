@@ -154,3 +154,19 @@ fn a_player_program_is_a_file_of_its_own_package() {
         "player gst requires file player/other in its own package"
     );
 }
+
+#[test]
+fn credential_host_is_one_exact_dev_host() {
+    let hosts = "export const hosts=[\"music.example.org\"];";
+    for host in [
+        "music.example.org",
+        "other.example.org",
+        "*.example.org",
+        "10.0.0.1",
+        "music.example.org:443",
+    ] {
+        let plugin = format!("{hosts} export const credentialHost={host:?};");
+        assert_eq!(load("@dev", &plugin).is_ok(), host == "music.example.org");
+        assert!(load("@other", &plugin).is_err());
+    }
+}

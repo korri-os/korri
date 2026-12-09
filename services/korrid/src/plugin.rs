@@ -1284,7 +1284,11 @@ struct PluginDeclaration {
     listening: BTreeMap<String, listening::ListeningContribution>,
     #[serde(default)]
     hosts: Vec<String>,
-    #[serde(rename = "credentialHost", default, deserialize_with = "deserialize_optional_non_null")]
+    #[serde(
+        rename = "credentialHost",
+        default,
+        deserialize_with = "deserialize_optional_non_null"
+    )]
     credential_host: Option<String>,
     #[serde(default)]
     players: BTreeMap<String, listening::PlayerContribution>,

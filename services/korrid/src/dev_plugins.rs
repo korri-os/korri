@@ -315,7 +315,11 @@ fn declared_paths(json: &str) -> Result<BTreeMap<String, BTreeMap<String, String
 fn declared_hosts(json: &str) -> Result<(Vec<String>, Option<String>), String> {
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
-    struct Hosts { #[serde(default)] hosts: Vec<String>, credential_host: Option<String> }
+    struct Hosts {
+        #[serde(default)]
+        hosts: Vec<String>,
+        credential_host: Option<String>,
+    }
     let projection: Hosts = serde_json::from_str(json).map_err(|e| format!("hosts: {e}"))?;
     Ok((projection.hosts, projection.credential_host))
 }

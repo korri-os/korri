@@ -3,9 +3,9 @@
 //! hosts. Listening turns of a `@dev` plugin may reach private and tailnet
 //! addresses, through those DNS names only (ADR 0113, build details).
 
-use std::sync::Arc;
 use super::{music::*, source::Resolved};
 use crate::plugin_secrets::PluginSecrets;
+use std::sync::Arc;
 
 use futures::future::BoxFuture;
 use serde::Serialize;
@@ -73,10 +73,19 @@ impl PluginSource {
             provider_id: source_id.to_owned(),
             source: Arc::new(source),
             hosts: Arc::new(registry.plugin_hosts(owner).to_vec()),
-            credential: registry.plugin_credential_host(owner).map(|host| {
-                if registry.plugin_credential_token_url(owner).is_some() { return Err(SourceError::Failed("listening needs a bearer".into())); }
-                secrets.credential(owner, host).map_err(|_| SourceError::Unreachable)?.map(Arc::new).ok_or(SourceError::CredentialMissing)
-            }).transpose()?,
+            credential: registry
+                .plugin_credential_host(owner)
+                .map(|host| {
+                    if registry.plugin_credential_token_url(owner).is_some() {
+                        return Err(SourceError::Failed("listening needs a bearer".into()));
+                    }
+                    secrets
+                        .credential(owner, host)
+                        .map_err(|_| SourceError::Unreachable)?
+                        .map(Arc::new)
+                        .ok_or(SourceError::CredentialMissing)
+                })
+                .transpose()?,
         };
         Ok((context, if dev { private } else { public }))
     }
@@ -92,12 +101,24 @@ impl PluginSource {
         I: Fn(Vec<PluginHttpResponse>) -> serde_json::Result<String> + Send + Sync + 'static,
         T: serde::de::DeserializeOwned + Send + 'static,
     {
-        self.call_with(source_id, operation, input, move |value, ctx| {admit(&value, &ctx.hosts)?; Ok(value)})
+        self.call_with(source_id, operation, input, move |value, ctx| {
+            admit(&value, &ctx.hosts)?;
+            Ok(value)
+        })
     }
 
-    fn call_with<I, T, R>(&self, source_id:&str, operation:&'static str, input:I, finish:impl FnOnce(T,&ProviderContext)->Result<R,SourceError> + Send + 'static) -> BoxFuture<'static,Result<R,SourceError>>
-    where I: Fn(Vec<PluginHttpResponse>) -> serde_json::Result<String> + Send + Sync + 'static,
-    T:serde::de::DeserializeOwned + Send + 'static, R:Send+'static {
+    fn call_with<I, T, R>(
+        &self,
+        source_id: &str,
+        operation: &'static str,
+        input: I,
+        finish: impl FnOnce(T, &ProviderContext) -> Result<R, SourceError> + Send + 'static,
+    ) -> BoxFuture<'static, Result<R, SourceError>>
+    where
+        I: Fn(Vec<PluginHttpResponse>) -> serde_json::Result<String> + Send + Sync + 'static,
+        T: serde::de::DeserializeOwned + Send + 'static,
+        R: Send + 'static,
+    {
         let secrets = self.secrets.clone();
         let (registry, private, public) = (
             self.registry.clone(),
@@ -115,7 +136,12 @@ impl PluginSource {
                 .await
                 .map_err(|error| match error {
                     ProviderError::Unauthorized => SourceError::CredentialUnauthorized,
-                    ProviderError::Failed(ref why) if why == &format!("plugin {operation} failed: credentialUnauthorized") && offers(&context.source, MUSIC) => SourceError::CredentialUnauthorized,
+                    ProviderError::Failed(ref why)
+                        if why == &format!("plugin {operation} failed: credentialUnauthorized")
+                            && offers(&context.source, MUSIC) =>
+                    {
+                        SourceError::CredentialUnauthorized
+                    }
                     ProviderError::Unreachable(_) => SourceError::Unreachable,
                     other => SourceError::Failed(format!("{operation}: {other:?}")),
                 })?;
@@ -180,35 +206,88 @@ struct ReportFields {
     device_name: String,
 }
 
-const PODCAST:&[&str]=&[PODCASTS_LIST, EPISODES_LIST];
-const MUSIC:&[&str]=&["albums.list","tracks.list","history.list"];
-fn offers(source:&crate::script::source::SourceSnapshot, family:&[&str])->bool {
-    family.iter().all(|op|crate::script::has_plugin_operation_snapshot(source,op)==Ok(true))
+const PODCAST: &[&str] = &[PODCASTS_LIST, EPISODES_LIST];
+const MUSIC: &[&str] = &["albums.list", "tracks.list", "history.list"];
+fn offers(source: &crate::script::source::SourceSnapshot, family: &[&str]) -> bool {
+    family
+        .iter()
+        .all(|op| crate::script::has_plugin_operation_snapshot(source, op) == Ok(true))
 }
-impl PluginSource {fn family(&self,family:&[&str])->Vec<String>{
-    let Some(registry)=(self.registry)() else{return Vec::new()};
-    registry.listening_sources().into_iter().filter(|(_,owner)|registry.plugin_source(owner).is_ok_and(|s|offers(&s,family))).map(|(s,_)|s.id.clone()).collect()
-}}
+impl PluginSource {
+    fn family(&self, family: &[&str]) -> Vec<String> {
+        let Some(registry) = (self.registry)() else {
+            return Vec::new();
+        };
+        registry
+            .listening_sources()
+            .into_iter()
+            .filter(|(_, owner)| {
+                registry
+                    .plugin_source(owner)
+                    .is_ok_and(|s| offers(&s, family))
+            })
+            .map(|(s, _)| s.id.clone())
+            .collect()
+    }
+}
 
 impl Source for PluginSource {
     fn sources(&self) -> Vec<String> {
         self.family(PODCAST)
     }
-    fn music_sources(&self)->Vec<String>{ self.family(MUSIC) }
-    fn albums(&self, id:&str, cursor:Option<String>)->BoxFuture<'static,Result<Albums,SourceError>> {
-        let fields=cursor.map_or_else(|| serde_json::json!({}), |cursor|serde_json::json!({"cursor":cursor}));
-        self.call(id,"albums.list",input(id,fields),|page:&Albums,_| page.albums.iter().try_for_each(Album::admit))
+    fn music_sources(&self) -> Vec<String> {
+        self.family(MUSIC)
     }
-    fn tracks(&self,id:&str,album:&Album)->BoxFuture<'static,Result<Vec<Track>,SourceError>> {
-        let fields=serde_json::json!({"albumId":album.id,"artist":album.artist,"title":album.title});
-        let parent=album.id.clone();
-        self.call(id,"tracks.list",input(id,fields),move |rows:&Vec<Track>,_|rows.iter().try_for_each(|t|t.admit(&parent)))
+    fn albums(
+        &self,
+        id: &str,
+        cursor: Option<String>,
+    ) -> BoxFuture<'static, Result<Albums, SourceError>> {
+        let fields = cursor.map_or_else(
+            || serde_json::json!({}),
+            |cursor| serde_json::json!({"cursor":cursor}),
+        );
+        self.call(id, "albums.list", input(id, fields), |page: &Albums, _| {
+            page.albums.iter().try_for_each(Album::admit)
+        })
     }
-    fn history(&self,id:&str)->BoxFuture<'static,Result<Vec<HistoryRow>,SourceError>> {
-        self.call(id,"history.list",input(id,NoFields{}), |rows:&Vec<HistoryRow>,_| rows.iter().try_for_each(|row|{super::source::text(&row.track_id,"trackId")?; if let Some(id)=&row.album_id {super::source::text(id,"albumId")?;} Ok(())}))
+    fn tracks(
+        &self,
+        id: &str,
+        album: &Album,
+    ) -> BoxFuture<'static, Result<Vec<Track>, SourceError>> {
+        let fields =
+            serde_json::json!({"albumId":album.id,"artist":album.artist,"title":album.title});
+        let parent = album.id.clone();
+        self.call(
+            id,
+            "tracks.list",
+            input(id, fields),
+            move |rows: &Vec<Track>, _| rows.iter().try_for_each(|t| t.admit(&parent)),
+        )
     }
-    fn report_track(&self,id:&str,event:TrackEvent)->BoxFuture<'static,Result<(),SourceError>> {
-        self.call(id,PLAYBACK_REPORT,input(id,event), |_:&(),_|Ok(()))
+    fn history(&self, id: &str) -> BoxFuture<'static, Result<Vec<HistoryRow>, SourceError>> {
+        self.call(
+            id,
+            "history.list",
+            input(id, NoFields {}),
+            |rows: &Vec<HistoryRow>, _| {
+                rows.iter().try_for_each(|row| {
+                    super::source::text(&row.track_id, "trackId")?;
+                    if let Some(id) = &row.album_id {
+                        super::source::text(id, "albumId")?;
+                    }
+                    Ok(())
+                })
+            },
+        )
+    }
+    fn report_track(
+        &self,
+        id: &str,
+        event: TrackEvent,
+    ) -> BoxFuture<'static, Result<(), SourceError>> {
+        self.call(id, PLAYBACK_REPORT, input(id, event), |_: &(), _| Ok(()))
     }
     fn podcasts(&self, source_id: &str) -> BoxFuture<'static, Result<Vec<Podcast>, SourceError>> {
         self.call(
@@ -258,9 +337,22 @@ impl Source for PluginSource {
             ),
             |stream: Stream, ctx| {
                 stream.admit(&ctx.hosts)?;
-                let url=super::source::web_address(&stream.url)?;
-                let authorization=ctx.credential.as_ref().map(|c|c.authorization(&url).ok_or_else(||SourceError::Failed("protected stream outside its credential host".into()))).transpose()?;
-                Ok(Resolved{stream,authorization})
+                let url = super::source::web_address(&stream.url)?;
+                let authorization = ctx
+                    .credential
+                    .as_ref()
+                    .map(|c| {
+                        c.authorization(&url).ok_or_else(|| {
+                            SourceError::Failed(
+                                "protected stream outside its credential host".into(),
+                            )
+                        })
+                    })
+                    .transpose()?;
+                Ok(Resolved {
+                    stream,
+                    authorization,
+                })
             },
         )
     }

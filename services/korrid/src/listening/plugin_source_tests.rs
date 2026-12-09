@@ -20,6 +20,12 @@ fn source(handlers: &str) -> (tempfile::TempDir, PluginSource) {
 /// An installed `@dev` plugin folder with these handlers, and a registry
 /// that holds it.
 fn registry(handlers: &str) -> (tempfile::TempDir, Registry) {
+    fixture_registry(handlers, None)
+}
+fn fixture_registry(
+    handlers: &str,
+    credential_host: Option<String>,
+) -> (tempfile::TempDir, Registry) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("plugin.ts"),
@@ -40,7 +46,7 @@ fn registry(handlers: &str) -> (tempfile::TempDir, Registry) {
         sources: vec!["plugin.ts".into()],
         requires: Vec::new(),
         hosts: vec![HOST.into()],
-        credential_host: None,
+        credential_host,
         credential_token_url: None,
     };
     let registry = crate::plugin::PluginRegistry::from_installed(vec![package]).unwrap();
@@ -189,8 +195,14 @@ async fn a_listening_turn_takes_a_feed_over_512_kib_and_an_acquisition_turn_stil
         600
     );
     // The same handler on acquisition's engine keeps its 512 KiB cap.
-    let (context, plain) =
-        PluginSource::context(&registry, &listening.secrets, "@dev:ossicle", engine(), engine()).unwrap();
+    let (context, plain) = PluginSource::context(
+        &registry,
+        &listening.secrets,
+        "@dev:ossicle",
+        engine(),
+        engine(),
+    )
+    .unwrap();
     let refused = turns::run(
         &plain,
         &context,
@@ -208,4 +220,46 @@ async fn a_listening_turn_takes_a_feed_over_512_kib_and_an_acquisition_turn_stil
         matches!(refused, Err(ProviderError::Unreachable(_))),
         "{refused:?}"
     );
+}
+
+#[tokio::test]
+async fn protected_turns_require_the_owner_secret_and_distinguish_refusal_from_transport() {
+    let server = HttpFixture::start([(
+        "/denied",
+        Route {
+            status: 401,
+            ..Route::ok("application/json", "denied")
+        },
+    )]);
+    let handlers=format!("{{\"albums.list\":()=>({{_tag:\"HttpRequests\",requests:[{{url:{:?}}}]}}),\"tracks.list\":()=>{{throw new Error(\"credentialUnauthorized!\")}},\"history.list\":()=>{{throw new Error(\"credentialUnauthorized\")}},\"release.resolve-stream\":()=>({{url:\"https://ossicle.test/stream/t\"}})}}",server.url(HOST,"/denied"));
+    let (dir, registry) = fixture_registry(&handlers, Some(HOST.into()));
+    let mut source = PluginSource::with_engine(registry, engine());
+    source.secrets = PluginSecrets::new(dir.path());
+    let owner = "@dev:ossicle";
+    assert!(matches!(
+        source.albums(owner, None).await,
+        Err(SourceError::CredentialMissing)
+    ));
+    assert!(server.received().is_empty());
+    source.secrets.set(owner, "sample-owner-value").unwrap();
+    assert!(matches!(
+        source.albums(owner, None).await,
+        Err(SourceError::CredentialUnauthorized)
+    ));
+    assert_eq!(server.received().len(), 1);
+    assert!(matches!(
+        source.history(owner).await,
+        Err(SourceError::CredentialUnauthorized)
+    ));
+    let album: Album = serde_json::from_value(
+        serde_json::json!({"id":"a","title":"Album","artist":"Artist","trackCount":0}),
+    )
+    .unwrap();
+    assert!(matches!(
+        source.tracks(owner, &album).await,
+        Err(SourceError::Failed(_))
+    ));
+    let stream = source.resolve_stream(owner, "t").await.unwrap();
+    assert!(stream.authorization.is_some());
+    assert!(!format!("{stream:?}").contains("sample-owner-value"));
 }

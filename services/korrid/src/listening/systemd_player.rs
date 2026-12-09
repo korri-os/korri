@@ -15,7 +15,7 @@ use std::{
 };
 
 use futures::future::BoxFuture;
-use tokio::net::{UnixListener};
+use tokio::net::UnixListener;
 
 use super::{
     player::{PlayerFailure, PlayerHost, StartedPlayer},
@@ -59,7 +59,7 @@ impl SystemdPlayer {
 
     /// The declared player's program: an absolute store path of its own
     /// package's files.
-    fn program(&self) -> Result<(PathBuf,String), PlayerFailure> {
+    fn program(&self) -> Result<(PathBuf, String), PlayerFailure> {
         let registry = (self.registry)().ok_or_else(|| PlayerFailure("no plugins".into()))?;
         let player = registry
             .listening_player()
@@ -77,7 +77,7 @@ impl SystemdPlayer {
                 program.display()
             )));
         }
-        Ok((program,player.id.clone()))
+        Ok((program, player.id.clone()))
     }
 
     /// `systemd-run` arguments for the player unit.
@@ -184,14 +184,14 @@ impl PlayerHost for SystemdPlayer {
     fn start(&self) -> BoxFuture<'static, Result<StartedPlayer, PlayerFailure>> {
         let program = self.program();
         let socket = self.socket_dir.join(SOCKET);
-        let arguments = program.map(|(program,id)| (self.arguments(&program, &socket),id));
+        let arguments = program.map(|(program, id)| (self.arguments(&program, &socket), id));
         let (systemd_run, systemctl, dir) = (
             self.systemd_run.clone(),
             self.systemctl.clone(),
             self.socket_dir.clone(),
         );
         Box::pin(async move {
-            let (arguments,player_id) = arguments?;
+            let (arguments, player_id) = arguments?;
             std::fs::create_dir_all(&dir).map_err(|e| PlayerFailure(e.to_string()))?;
             std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
                 .map_err(|e| PlayerFailure(e.to_string()))?;
@@ -215,7 +215,7 @@ impl PlayerHost for SystemdPlayer {
             drop(listener);
             let _ = std::fs::remove_file(&socket);
             match accepted {
-                Ok(Ok((stream, _))) => Ok(StartedPlayer{stream,player_id}),
+                Ok(Ok((stream, _))) => Ok(StartedPlayer { stream, player_id }),
                 Ok(Err(error)) => Err(PlayerFailure(error.to_string())),
                 Err(_) => Err(PlayerFailure("the player did not connect".into())),
             }

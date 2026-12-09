@@ -9,7 +9,7 @@ use super::{
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Snapshot {
-    pub music:super::library::MusicView,
+    pub music: super::library::MusicView,
     pub now: Option<Now>,
     pub up_next: Vec<Item>,
     /// Episodes started and not played to the end, newest first.
@@ -29,7 +29,7 @@ pub struct Now {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Item {
     pub episode_id: String,
-    pub album_id:Option<String>,
+    pub album_id: Option<String>,
     pub title: String,
     /// The podcast's title; empty when korrid has not read its podcast.
     pub by: String,
@@ -73,7 +73,7 @@ pub(super) fn build(actor: &Actor) -> Snapshot {
     };
     let item = |episode: &Episode| Item {
         episode_id: episode.id.clone(),
-        album_id:None,
+        album_id: None,
         title: episode.title.clone(),
         by: podcast_title(&episode.podcast_id),
         position_seconds: episode.position_seconds(),
@@ -82,9 +82,40 @@ pub(super) fn build(actor: &Actor) -> Snapshot {
         published_at: episode.published_millis(),
     };
     let queue = actor.queue();
-    let queue_item=|index,id:&str| actor.queue_track(index,id).map(|(t,album)|Item{episode_id:t.id.clone(),album_id:album.map(str::to_owned),title:t.title.clone(),by:t.artist.clone(),position_seconds:0.,duration_seconds:t.duration_seconds,played:false,published_at:None}).or_else(||actor.find(id).map(|(_,e)|item(e)));
-    let now=queue.now.as_deref().and_then(|id|queue_item(0,id)).map(|mut item|{item.position_seconds=actor.kept.position_seconds;item.duration_seconds=actor.duration.or(item.duration_seconds); Now{item,playing:actor.playing,problem:actor.problem}});
-    let up_next=queue.up_next.iter().enumerate().filter_map(|(i,id)|queue_item(i+1,id)).collect();
+    let queue_item = |index, id: &str| {
+        actor
+            .queue_track(index, id)
+            .map(|(t, album)| Item {
+                episode_id: t.id.clone(),
+                album_id: album.map(str::to_owned),
+                title: t.title.clone(),
+                by: t.artist.clone(),
+                position_seconds: 0.,
+                duration_seconds: t.duration_seconds,
+                played: false,
+                published_at: None,
+            })
+            .or_else(|| actor.find(id).map(|(_, e)| item(e)))
+    };
+    let now = queue
+        .now
+        .as_deref()
+        .and_then(|id| queue_item(0, id))
+        .map(|mut item| {
+            item.position_seconds = actor.kept.position_seconds;
+            item.duration_seconds = actor.duration.or(item.duration_seconds);
+            Now {
+                item,
+                playing: actor.playing,
+                problem: actor.problem,
+            }
+        });
+    let up_next = queue
+        .up_next
+        .iter()
+        .enumerate()
+        .filter_map(|(i, id)| queue_item(i + 1, id))
+        .collect();
     let mut seen = std::collections::BTreeSet::new();
     let mut continue_listening: Vec<Item> = actor
         .episodes
@@ -133,7 +164,7 @@ pub(super) fn build(actor: &Actor) -> Snapshot {
         }
     });
     Snapshot {
-        music:actor.music.catalog.view(),
+        music: actor.music.catalog.view(),
         now,
         up_next,
         continue_listening,
