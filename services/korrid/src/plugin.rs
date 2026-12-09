@@ -1284,6 +1284,8 @@ struct PluginDeclaration {
     listening: BTreeMap<String, listening::ListeningContribution>,
     #[serde(default)]
     hosts: Vec<String>,
+    #[serde(rename = "credentialHost", default, deserialize_with = "deserialize_optional_non_null")]
+    credential_host: Option<String>,
     #[serde(default)]
     players: BTreeMap<String, listening::PlayerContribution>,
 }
@@ -1914,6 +1916,7 @@ fn normalize_plugin(
         &id,
         declaration.listening,
         &declaration.hosts,
+        declaration.credential_host.as_deref(),
         declaration.players,
     )?;
     Ok(Plugin {

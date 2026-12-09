@@ -60,6 +60,7 @@ pub(super) fn normalize(
     plugin_id: &str,
     listening: BTreeMap<String, ListeningContribution>,
     hosts: &[String],
+    credential_host: Option<&str>,
     players: BTreeMap<String, PlayerContribution>,
 ) -> Result<PluginListening, PluginError> {
     if !hosts.is_empty() && !super::dev::is_dev(plugin_id) {
@@ -70,6 +71,9 @@ pub(super) fn normalize(
         ));
     }
     validate_hosts(hosts).map_err(|reason| invalid_contribution("hosts", plugin_id, reason))?;
+    if credential_host.is_some_and(|host| !super::dev::is_dev(plugin_id) || !hosts.iter().any(|h| h == host)) {
+        return Err(invalid_contribution("credentialHost", plugin_id, "must name one declared @dev host"));
+    }
     let mut sources = Vec::new();
     for (record_id, contribution) in listening {
         if !is_provider_id(&record_id) {

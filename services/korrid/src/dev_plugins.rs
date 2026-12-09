@@ -312,12 +312,12 @@ fn declared_paths(json: &str) -> Result<BTreeMap<String, BTreeMap<String, String
 
 /// The DNS names the declaration's `hosts` export names (ADR 0113). The
 /// registry admits them only for a `@dev` plugin and checks their shape.
-fn declared_hosts(json: &str) -> Result<Vec<String>, String> {
-    let declaration: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
-    match declaration.get("hosts") {
-        None => Ok(Vec::new()),
-        Some(hosts) => serde_json::from_value(hosts.clone()).map_err(|e| format!("hosts: {e}")),
-    }
+fn declared_hosts(json: &str) -> Result<(Vec<String>, Option<String>), String> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Hosts { #[serde(default)] hosts: Vec<String>, credential_host: Option<String> }
+    let projection: Hosts = serde_json::from_str(json).map_err(|e| format!("hosts: {e}"))?;
+    Ok((projection.hosts, projection.credential_host))
 }
 
 /// Nothing runs a plugin folder's native units or account program yet: such
@@ -372,7 +372,7 @@ fn package(
     let resolved = programs(&folder.join(PROGRAMS_FILE), owner)?;
     let json = crate::plugin::evaluate_package(&package).map_err(|e| e.to_string())?;
     native_free(&json)?;
-    package.hosts = declared_hosts(&json)?;
+    (package.hosts, package.credential_host) = declared_hosts(&json)?;
     let declared = declared_paths(&json)?;
     if !declared.keys().eq(resolved.keys()) {
         return Err(format!(

@@ -333,7 +333,7 @@ fn evaluate_module(
                 | "programs"
                 // ADR 0113: listening sources, players, and a @dev
                 // plugin's hosts (plugin_listening.rs).
-                | "listening" | "players" | "hosts" => {
+                | "listening" | "players" | "hosts" | "credentialHost" => {
                     data.set(name, value).map_err(|error| error.to_string())?;
                 }
                 // Handlers are callable operation code, never declaration data.
@@ -407,15 +407,14 @@ fn evaluate_module(
             .and_then(serde_json::Value::as_object)
             .is_some_and(|sources| !sources.is_empty())
         {
-            for operation in [
-                "podcasts.list",
-                "episodes.list",
-                "release.resolve-stream",
-                "playback.report",
-            ] {
-                handler(&exports, operation).map_err(|_| {
-                    format!("listening source has no callable {operation} handler")
-                })?;
+            let missing = |family: &[&str]| family.iter().filter(|name| handler(&exports, name).is_err()).copied().collect::<Vec<_>>().join(", ");
+            let podcasts = missing(&["podcasts.list", "episodes.list"]);
+            let music = missing(&["albums.list", "tracks.list", "history.list"]);
+            if !music.is_empty() && !podcasts.is_empty() {
+                return Err(format!("listening source needs callable {podcasts} or {music}").into());
+            }
+            for name in ["release.resolve-stream", "playback.report"] {
+                handler(&exports, name).map_err(|_| format!("listening source has no callable {name} handler"))?;
             }
         }
         // An explicit providers export is an acquisition provider (ADR 0016).
