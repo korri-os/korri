@@ -915,8 +915,10 @@ export interface SurfaceListeningLevels {
 }
 
 /**
- * The device's one listening session. Absent from the model when it is
- * empty and no source offers podcasts.
+ * The device's one listening session. Absent from the model only in hosts
+ * without listening (ADR 0113, amended 2026-12-09): while nothing plays and
+ * no source offers podcasts it is present, with `now` absent, empty lists
+ * and the levels, so the gameplay overlay always has its Sound group.
  */
 export interface SurfaceListening {
 	/** The item that plays or is paused. Absent when listening is empty. */
@@ -1067,8 +1069,9 @@ export interface SurfaceModel {
 	 */
 	buttonLabels?: SurfaceButtonLabels;
 	/**
-	 * This device's listening (ADR 0106, ADR 0113). Absent in hosts without
-	 * it, and while it is empty and no source offers podcasts.
+	 * This device's listening (ADR 0106, ADR 0113). Absent only in hosts
+	 * without listening; present while nothing plays and no source offers
+	 * podcasts, so the overlay always has its levels.
 	 */
 	listening?: SurfaceListening;
 }

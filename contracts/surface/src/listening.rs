@@ -4,8 +4,10 @@
 
 use super::*;
 
-/// The device's one listening session. Absent from the model when it is
-/// empty and no source offers podcasts.
+/// The device's one listening session. Absent from the model only in hosts
+/// without listening (ADR 0113, amended 2026-12-09): while nothing plays and
+/// no source offers podcasts it is present, with `now` absent, empty lists
+/// and the levels, so the gameplay overlay always has its Sound group.
 #[typeshare]
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

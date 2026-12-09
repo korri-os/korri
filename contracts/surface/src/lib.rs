@@ -1878,8 +1878,9 @@ pub struct SurfaceModel {
     /// Absent when Korri knows no label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub button_labels: Option<SurfaceButtonLabels>,
-    /// This device's listening (ADR 0106, ADR 0113). Absent in hosts without
-    /// it, and while it is empty and no source offers podcasts.
+    /// This device's listening (ADR 0106, ADR 0113). Absent only in hosts
+    /// without listening; present while nothing plays and no source offers
+    /// podcasts, so the overlay always has its levels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub listening: Option<SurfaceListening>,
 }
