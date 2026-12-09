@@ -24,7 +24,23 @@ calls it again with the responses.
 - Resolve a release's stream: `url`, `contentType?`.
 - Report playback: input `episodeId`, `seconds`, `played` and korrid's device
   name; the handler returns only requests.
-- The source's base address is a plugin `config` entry.
+- The source's base address lives in the plugin's own source (a JSON file
+  it imports), and its `hosts` names that host (changed 2026-12-08 in the
+  build: korrid passes no `config` to handlers).
+
+Names (approved 2026-12-08, run `listening-slice-1-finish`):
+
+- The export is `listening`, a map of `{ id, title }` like `providers`.
+- The handlers are `podcasts.list`, `episodes.list`,
+  `release.resolve-stream` and `playback.report`.
+- A `@dev` plugin names the hosts it may reach with a `hosts` export,
+  the same shape as `plugin.nix`'s (the plugin-model sketch). Only the
+  `@dev` namespace admits it. Until the security pass (ADR 0107 point 6),
+  nobody approves these hosts.
+- A plugin declares a player (ADR 0112) with a `players` export,
+  `{ <id>: { program } }`, where `program` is `<program>/<path key>`,
+  resolved through the package's files
+  as a runner's `program` does.
 
 **C. What a surface sees.** `SurfaceModel.listening`, absent when listening is
 empty, in its own module of the surface treaty: `now` (with a `problem`),
@@ -56,3 +72,15 @@ position, paused, and both levels. It is state, not configuration.
   when library items for media arrive.
 - Proposal B fits ossicle. Pyxis will add albums, artists, tracks and
   request headers.
+
+## Build details (2026-12-08, parent's calls during the build)
+
+- korrid binds the player's Unix socket in a directory it owns and passes
+  its path as the player's first argument; the player connects. A player
+  whose connection drops exits; korrid starts it again, paused.
+- `playback.report`'s final result is JSON `null`.
+- Listening turns of a `@dev` plugin may reach private and tailnet
+  addresses, but only through the DNS names in its `hosts`, never
+  localhost or an IP literal. Acquisition stays public-only.
+- Covers stay absent in slice 1: a surface takes only images korrid has
+  fetched and measured, and listening does not fetch them yet.
