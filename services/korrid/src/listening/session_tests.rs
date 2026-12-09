@@ -39,6 +39,8 @@ struct ConfiguredSource {
     episodes: BTreeMap<String, Vec<Episode>>,
     reports: Arc<Mutex<Vec<Report>>>,
     unreachable: Arc<AtomicBool>,
+    /// When set, `podcasts.list` fails, as a source that is down.
+    down: Arc<AtomicBool>,
 }
 
 impl Source for ConfiguredSource {
@@ -46,8 +48,12 @@ impl Source for ConfiguredSource {
         vec![SOURCE.into()]
     }
     fn podcasts(&self, _: &str) -> BoxFuture<'static, Result<Vec<Podcast>, SourceError>> {
-        let podcasts = self.podcasts.clone();
-        Box::pin(async move { Ok(podcasts) })
+        let podcasts = if self.down.load(Ordering::SeqCst) {
+            Err(SourceError::Unreachable)
+        } else {
+            Ok(self.podcasts.clone())
+        };
+        Box::pin(async move { podcasts })
     }
     fn episodes(
         &self,
@@ -272,6 +278,18 @@ impl Bench {
     }
 }
 
+/// The levels set on the player's stream, in order.
+fn player_levels(mixer: &RecordingMixer) -> Vec<f64> {
+    mixer
+        .set
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(unit, _)| unit == "korri-listening-player.service")
+        .map(|(_, level)| *level)
+        .collect()
+}
+
 fn ids(items: &[crate::listening::snapshot::Item]) -> Vec<&str> {
     items.iter().map(|item| item.episode_id.as_str()).collect()
 }
@@ -281,10 +299,7 @@ async fn play_replaces_the_queue_sets_the_music_level_first_and_hands_the_next()
     let mut bench = bench();
     let mut player = bench.play("e1").await;
     // The level went on the player's stream before Play.
-    assert_eq!(
-        bench.mixer.set.lock().unwrap()[0],
-        ("korri-listening-player.service".to_owned(), 50.0)
-    );
+    assert_eq!(player_levels(&bench.mixer), [50.0]);
     let shown = bench
         .until("e1 playing", |s| {
             s.now.as_ref().is_some_and(|now| now.playing)
@@ -307,7 +322,8 @@ async fn play_replaces_the_queue_sets_the_music_level_first_and_hands_the_next()
     );
     tokio::time::sleep(Duration::from_millis(50)).await;
     let kept = bench.kept();
-    assert_eq!(kept.queue.handed_next.as_deref(), Some("e2"));
+    // What was handed is the player's, not the record's (ADR 0113 D).
+    assert_eq!(kept.queue.handed_next, None);
     assert_eq!(kept.release_id.as_deref(), Some("/audio/e1"));
     // `Kept::read` always says paused; the record itself says playing.
     let record: serde_json::Value =
@@ -378,7 +394,7 @@ async fn ended_without_a_handed_next_loads_the_next_as_current() {
     assert_eq!(player.expect().await, Command::Seek { pos: 300.0 });
     // The same player keeps its level: no second lookup.
     assert_eq!(player.expect().await, Command::Play);
-    assert_eq!(bench.mixer.set.lock().unwrap().len(), 1);
+    assert_eq!(player_levels(&bench.mixer).len(), 1);
 }
 
 #[tokio::test]
@@ -478,7 +494,7 @@ async fn a_restart_keeps_the_item_and_position_paused_and_resume_plays_from_ther
         .await;
     assert_eq!(player.expect().await, Command::Seek { pos: 612.0 });
     assert_eq!(player.expect().await, Command::Play);
-    assert_eq!(bench.mixer.set.lock().unwrap()[0].1, 30.0);
+    assert_eq!(player_levels(&bench.mixer), [30.0]);
 }
 
 #[tokio::test]
@@ -644,4 +660,146 @@ async fn an_opened_podcast_loads_then_shows_its_episodes() {
             )
         })
         .await;
+}
+
+#[tokio::test]
+async fn a_late_switched_after_a_jump_changes_nothing() {
+    let mut bench = bench();
+    let mut player = bench.play("e0").await;
+    player.say(Event::Started { id: "e0".into() }).await;
+    assert!(matches!(player.expect().await, Command::LoadNext { id, .. } if id == "e1"));
+    bench.session.perform(Request::Jump {
+        item_id: "e3".into(),
+    });
+    assert!(matches!(player.expect().await, Command::LoadCurrent { id, .. } if id == "e3"));
+    // The player switched to the handed e1 before it read the jump.
+    player
+        .say(Event::Switched {
+            from: "e0".into(),
+            id: "e1".into(),
+            gapless: true,
+        })
+        .await;
+    player
+        .say(Event::Loaded {
+            id: "e3".into(),
+            dur: None,
+            seekable: true,
+        })
+        .await;
+    assert_eq!(
+        player.expect().await,
+        Command::Play,
+        "e3 plays; nothing loads again"
+    );
+    let shown = bench
+        .until("e3 playing", |s| s.now.as_ref().is_some_and(|n| n.playing))
+        .await;
+    assert_eq!(shown.now.unwrap().item.episode_id, "e3");
+    assert!(shown.up_next.is_empty());
+}
+
+#[tokio::test]
+async fn a_source_down_at_start_is_read_again_on_a_tick_and_on_open() {
+    let dir = tempfile::tempdir().unwrap();
+    Kept {
+        source_id: Some(SOURCE.into()),
+        queue: Queue {
+            now: Some("e1".into()),
+            up_next: Vec::new(),
+            handed_next: None,
+        },
+        release_id: Some("/audio/e1".into()),
+        position_seconds: 5.0,
+        paused: true,
+        levels: Levels::default(),
+    }
+    .write(dir.path())
+    .unwrap();
+    let source = source();
+    source.down.store(true, Ordering::SeqCst);
+    let bench = bench_in(dir, source);
+    // Opened while down: it loads, and the crawl says the source has none.
+    bench.session.perform(Request::OpenPodcast {
+        podcast_id: "p1".into(),
+    });
+    bench
+        .until("a problem", |s| {
+            matches!(
+                s.open_podcast,
+                Some(crate::listening::snapshot::OpenPodcast::Problem { .. })
+            )
+        })
+        .await;
+    assert!(
+        bench.session.snapshot().now.is_none(),
+        "the kept item waits for its episode"
+    );
+    bench.source.down.store(false, Ordering::SeqCst);
+    // Within 30 s of the last read, a tick does not read again.
+    bench.clock.advance(Duration::from_secs(10));
+    bench.session.tick();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(bench.session.snapshot().podcasts.is_empty());
+    bench.clock.advance(Duration::from_secs(20));
+    bench.session.tick();
+    let shown = bench.until("the kept item", |s| s.now.is_some()).await;
+    assert_eq!(shown.now.unwrap().item.episode_id, "e1");
+    // Opening again finds it now.
+    bench.session.perform(Request::OpenPodcast {
+        podcast_id: "p1".into(),
+    });
+    bench
+        .until("p1 ready", |s| {
+            matches!(
+                s.open_podcast,
+                Some(crate::listening::snapshot::OpenPodcast::Ready { .. })
+            )
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn an_open_podcast_while_down_reads_the_sources_again() {
+    let source = source();
+    source.down.store(true, Ordering::SeqCst);
+    let bench = bench_in(tempfile::tempdir().unwrap(), source);
+    bench
+        .until("the first read", |s| s.podcasts.is_empty())
+        .await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    bench.source.down.store(false, Ordering::SeqCst);
+    bench.session.perform(Request::OpenPodcast {
+        podcast_id: "p1".into(),
+    });
+    bench
+        .until("p1 ready", |s| {
+            matches!(
+                s.open_podcast,
+                Some(crate::listening::snapshot::OpenPodcast::Ready { .. })
+            )
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn the_game_level_goes_on_at_start_for_a_game_that_runs_already() {
+    let bench = bench();
+    for _ in 0..200 {
+        if bench
+            .mixer
+            .set
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(unit, level)| unit == "game" && *level == 100.0)
+        {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    panic!(
+        "no game level at start: {:?}",
+        bench.mixer.set.lock().unwrap()
+    );
 }

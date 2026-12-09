@@ -64,6 +64,10 @@ enum Msg {
     Tick,
     GameChanged,
     Crawl,
+    /// Read the sources again if something they gave is missing.
+    Refresh,
+    /// A crawl asked every source.
+    Crawled,
     Podcasts {
         source_id: String,
         result: Result<Vec<Podcast>, SourceError>,
@@ -99,6 +103,8 @@ impl Session {
         let snapshot = actor.out.subscribe();
         tokio::spawn(actor.run(rx));
         let _ = tx.send(Msg::Crawl);
+        // A game may run already, as after a korrid restart.
+        let _ = tx.send(Msg::GameChanged);
         Session { tx, snapshot }
     }
 
@@ -124,9 +130,10 @@ impl Session {
         let _ = self.tx.send(Msg::GameChanged);
     }
 
-    /// Read the sources' podcasts and episodes again.
+    /// A person asked to try again: read the sources again when their
+    /// podcasts, the kept item or an opened podcast are missing.
     pub fn refresh(&self) {
-        let _ = self.tx.send(Msg::Crawl);
+        let _ = self.tx.send(Msg::Refresh);
     }
 }
 
@@ -167,12 +174,18 @@ pub(super) struct Actor {
     want_play: bool,
     seek_on_load: Option<f64>,
     cadence: Cadence,
+    /// A crawl runs; another waits for it.
+    crawling: bool,
+    /// A source failed in the last crawl.
+    crawl_failed: bool,
+    last_crawl: Option<Duration>,
 }
 
+/// While the sources' facts are missing, the tick reads them again this often.
+const RECRAWL: Duration = Duration::from_secs(30);
+
 impl Actor {
-    fn new(deps: Deps, tx: mpsc::UnboundedSender<Msg>, mut kept: Kept) -> Self {
-        // A new player holds nothing: nothing is handed to it yet.
-        kept.queue.handed_next = None;
+    fn new(deps: Deps, tx: mpsc::UnboundedSender<Msg>, kept: Kept) -> Self {
         let actor = Self {
             deps,
             tx,
@@ -189,6 +202,9 @@ impl Actor {
             want_play: false,
             seek_on_load: None,
             cadence: Cadence::default(),
+            crawling: false,
+            crawl_failed: false,
+            last_crawl: None,
         };
         actor.out.send_replace(snapshot::build(&actor));
         actor
@@ -212,6 +228,12 @@ impl Actor {
             Msg::Tick => self.tick(),
             Msg::GameChanged => self.apply_game_level(),
             Msg::Crawl => self.crawl(),
+            Msg::Refresh => {
+                if self.missing() || matches!(self.open, Some(Open::Problem(..))) {
+                    self.crawl();
+                }
+            }
+            Msg::Crawled => self.crawled(),
             Msg::Podcasts { source_id, result } => self.podcasts_read(source_id, result),
             Msg::Episodes {
                 source_id,
@@ -354,7 +376,10 @@ impl Actor {
             .find(|(_, podcast)| podcast.id == podcast_id)
             .map(|(source, _)| source.clone())
         else {
-            self.open = Some(Open::Problem(podcast_id, Problem::SourceUnreachable));
+            // Not read (yet): read the sources again; `crawled` says when
+            // they do not have it.
+            self.open = Some(Open::Loading(podcast_id));
+            self.crawl();
             return;
         };
         let cached = self
@@ -537,7 +562,13 @@ impl Actor {
                 self.duration = dur.or(self.duration);
                 self.set_position(&id, pos);
             }
-            Event::Switched { from, id, .. } => self.switched(from, id).await,
+            // Only the handed next can take over: a late switch after a
+            // Jump or a Play (which take back nothing handed) is stale.
+            Event::Switched { from, id, .. }
+                if Some(&id) == self.kept.queue.handed_next.as_ref() =>
+            {
+                self.switched(from, id).await
+            }
             Event::Ended { id } if Some(&id) == now.as_ref() => {
                 self.report(
                     &id,
@@ -711,6 +742,12 @@ impl Actor {
 
     fn tick(&mut self) {
         let now = self.deps.clock.now();
+        let due = self
+            .last_crawl
+            .is_none_or(|last| now.saturating_sub(last) >= RECRAWL);
+        if self.missing() && due {
+            self.crawl();
+        }
         if self.cadence.due(now, self.playing) {
             self.report_current(false);
             self.persist();
@@ -757,7 +794,26 @@ impl Actor {
 
     // ------------------------------------------------------------ sources
 
-    fn crawl(&self) {
+    /// What the sources give is missing: no podcasts, a failed read, or
+    /// the kept item's episode.
+    fn missing(&self) -> bool {
+        self.podcasts.is_empty()
+            || self.crawl_failed
+            || self
+                .kept
+                .queue
+                .now
+                .as_deref()
+                .is_some_and(|now| self.find(now).is_none())
+    }
+
+    fn crawl(&mut self) {
+        if self.crawling {
+            return;
+        }
+        self.crawling = true;
+        self.crawl_failed = false;
+        self.last_crawl = Some(self.deps.clock.now());
         let (source, tx) = (self.deps.source.clone(), self.tx.clone());
         tokio::spawn(async move {
             let listed = source.clone();
@@ -768,7 +824,17 @@ impl Actor {
                 let result = source.podcasts(&source_id).await;
                 let _ = tx.send(Msg::Podcasts { source_id, result });
             }
+            let _ = tx.send(Msg::Crawled);
         });
+    }
+
+    fn crawled(&mut self) {
+        self.crawling = false;
+        if let Some(Open::Loading(id)) = &self.open {
+            if !self.podcasts.iter().any(|(_, podcast)| podcast.id == *id) {
+                self.open = Some(Open::Problem(id.clone(), Problem::SourceUnreachable));
+            }
+        }
     }
 
     fn podcasts_read(&mut self, source_id: String, result: Result<Vec<Podcast>, SourceError>) {
@@ -776,6 +842,7 @@ impl Actor {
             Ok(podcasts) => podcasts,
             Err(error) => {
                 eprintln!("korrid listening: podcasts.list of {source_id} failed: {error:?}");
+                self.crawl_failed = true;
                 return;
             }
         };
