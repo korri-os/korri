@@ -275,3 +275,138 @@ fn the_game_user_opens_its_layer_to_the_save_folders_named_users() {
     share(&upper).unwrap();
     assert_eq!(access(".config/game").len(), 5);
 }
+
+/// Set the ACL `name` of `path`. False where the filesystem has no ACLs.
+fn set_acl(path: &Path, name: &std::ffi::CStr, entries: &[(u16, u16, u32)]) -> bool {
+    let bytes = acl_bytes(entries);
+    let path = c_path(path).unwrap();
+    let set = unsafe {
+        libc::lsetxattr(
+            path.as_ptr(),
+            name.as_ptr(),
+            bytes.as_ptr().cast(),
+            bytes.len(),
+            0,
+        )
+    };
+    set == 0
+}
+
+/// 2026-12-09, AYN Thor: a copy-up also copies the lower folder's ACL, and
+/// the device's `{account}/cubic-heroes/data` names korrid with `--x`. The
+/// grant gives a named entry that is there already the rights it lacks, so
+/// korrid can read the folder and `korri end` captures it. An entry with
+/// full rights, and the owner's, group's and others' entries, stay; a
+/// directory's default ACL stays as the copy-up left it.
+#[test]
+fn the_grant_completes_a_named_entry_the_copy_up_brought_with_fewer_rights() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let upper = root.path().join("users/a/cubic-heroes");
+    std::fs::create_dir_all(upper.join("data/cache")).unwrap();
+    std::fs::write(upper.join("data/game.log"), b"l").unwrap();
+    std::fs::write(upper.join("data/cache/full.bin"), b"f").unwrap();
+    std::fs::write(upper.join("data/cache/none.bin"), b"n").unwrap();
+    let (korrid, korri) = (4242, 4343);
+    let named_default = [
+        (USER_OBJ, 7, NO_ID),
+        (USER, 7, korrid),
+        (USER, 7, korri),
+        (GROUP_OBJ, 0, NO_ID),
+        (MASK, 7, NO_ID),
+        (OTHER, 0, NO_ID),
+    ];
+    if !set_acl(&upper, c"system.posix_acl_default", &named_default) {
+        eprintln!(
+            "skipped: no POSIX ACLs here: {}",
+            std::io::Error::last_os_error()
+        );
+        return;
+    }
+    // The lower folder's ACL, as the Thor's `data` has it.
+    let lower_access = [
+        (USER_OBJ, 7, NO_ID),
+        (USER, 1, korrid),
+        (USER, 7, korri),
+        (GROUP_OBJ, 7, NO_ID),
+        (MASK, 7, NO_ID),
+        (OTHER, 0, NO_ID),
+    ];
+    let lower_default = [
+        (USER_OBJ, 7, NO_ID),
+        (USER, 7, korri),
+        (GROUP_OBJ, 7, NO_ID),
+        (MASK, 7, NO_ID),
+        (OTHER, 0, NO_ID),
+    ];
+    let data = upper.join("data");
+    assert!(set_acl(&data, c"system.posix_acl_access", &lower_access));
+    assert!(set_acl(&data, c"system.posix_acl_default", &lower_default));
+    // A file whose entry has read only, and a mask that holds back write.
+    let log = upper.join("data/game.log");
+    let log_access = [
+        (USER_OBJ, 6, NO_ID),
+        (USER, 4, korrid),
+        (GROUP_OBJ, 4, NO_ID),
+        (MASK, 4, NO_ID),
+        (OTHER, 0, NO_ID),
+    ];
+    assert!(set_acl(&log, c"system.posix_acl_access", &log_access));
+    let full = upper.join("data/cache/full.bin");
+    let full_access = [
+        (USER_OBJ, 6, NO_ID),
+        (USER, 6, korrid),
+        (USER, 6, korri),
+        (GROUP_OBJ, 0, NO_ID),
+        (MASK, 6, NO_ID),
+        (OTHER, 0, NO_ID),
+    ];
+    assert!(set_acl(&full, c"system.posix_acl_access", &full_access));
+    let none = upper.join("data/cache/none.bin");
+    std::fs::set_permissions(&none, std::fs::Permissions::from_mode(0o600)).unwrap();
+    share(&upper).unwrap();
+    let acl = |path: &Path, name: &std::ffi::CStr| get_acl(&c_path(path).unwrap(), name).unwrap();
+    let access = |path: &Path| acl(path, c"system.posix_acl_access").unwrap();
+    // The directory's `--x` entry gains read and write; the rest stays.
+    assert_eq!(
+        access(&data),
+        [
+            (USER_OBJ, 7, NO_ID),
+            (USER, 7, korrid),
+            (USER, 7, korri),
+            (GROUP_OBJ, 7, NO_ID),
+            (MASK, 7, NO_ID),
+            (OTHER, 0, NO_ID)
+        ]
+    );
+    assert_eq!(
+        acl(&data, c"system.posix_acl_default").unwrap(),
+        lower_default
+    );
+    // The file's `r--` entry gains write, and the mask lets it through.
+    assert_eq!(
+        access(&log),
+        [
+            (USER_OBJ, 6, NO_ID),
+            (USER, 6, korrid),
+            (USER, 6, korri),
+            (GROUP_OBJ, 4, NO_ID),
+            (MASK, 6, NO_ID),
+            (OTHER, 0, NO_ID)
+        ]
+    );
+    // An entry with full rights is left as it was.
+    assert_eq!(access(&full), full_access);
+    // A file with no named entry gets them.
+    assert_eq!(
+        access(&none),
+        [
+            (USER_OBJ, 6, NO_ID),
+            (USER, 6, korrid),
+            (USER, 6, korri),
+            (GROUP_OBJ, 0, NO_ID),
+            (MASK, 6, NO_ID),
+            (OTHER, 0, NO_ID)
+        ]
+    );
+}

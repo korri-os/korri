@@ -277,7 +277,12 @@ pub fn share(upper: &Path) -> Result<(), SaveError> {
     Ok(())
 }
 
-/// Add the `named` entries to the access ACL of `path`, when `me` owns it.
+/// Give the `named` entries their rights in the access ACL of `path`, when
+/// `me` owns it. An entry that is there already keeps its rights and gains
+/// the missing ones: a copy-up also copies the lower folder's ACL, and the
+/// device's `{account}` folders name korrid with `--x` only. A directory's
+/// default ACL stays as it is: share runs after every session, so a file
+/// the game makes later gets its rights then.
 fn grant(
     path: &Path,
     metadata: &std::fs::Metadata,
@@ -299,8 +304,9 @@ fn grant(
         ]
     });
     for &(tag, permissions, id) in named {
-        if !acl.iter().any(|e| e.0 == tag && e.2 == id) {
-            acl.push((tag, permissions & full, id));
+        match acl.iter_mut().find(|e| e.0 == tag && e.2 == id) {
+            Some(entry) => entry.1 |= permissions & full,
+            None => acl.push((tag, permissions & full, id)),
         }
     }
     let group = acl.iter().find(|e| e.0 == GROUP_OBJ).map_or(0, |e| e.1);
