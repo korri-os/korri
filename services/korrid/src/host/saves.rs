@@ -1019,6 +1019,10 @@ impl HostRuntime {
             }
         });
     }
+    /// korrid's shutdown captures no save: the game keeps running and the
+    /// next korrid reattaches (korri#670). So nothing new waits to reach
+    /// peers, and the stop does not wait on them; each capture pushed when
+    /// it was made, and the next korrid meets every peer again at start.
     pub async fn shutdown_sessions(&self) -> Result<(), RpcFailure> {
         let host = self.clone();
         tokio::task::spawn_blocking(move || {
@@ -1027,17 +1031,7 @@ impl HostRuntime {
                 .map_err(|message| RpcFailure::new("SaveShutdownFailed", message))
         })
         .await
-        .map_err(host_worker_failure)??;
-        if let (Some(peer), Ok(person)) = (self.save_service.get(), self.launch_person()) {
-            let games = self.save_store().heads(&person).map_err(failure)?.games;
-            let _ = tokio::time::timeout(std::time::Duration::from_secs(3), async {
-                for game in games {
-                    let _ = peer.after_snapshot(&game.game_id).await;
-                }
-            })
-            .await;
-        }
-        Ok(())
+        .map_err(host_worker_failure)?
     }
 }
 
