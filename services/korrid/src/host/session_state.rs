@@ -429,6 +429,9 @@ mod live_shape_session;
 /// The input seats one launch holds, with that launch's id.
 type LaunchSeatLease = (String, Box<dyn InputSeatLease>);
 
+/// An ended session's game and release (ADR 0122, save detection).
+pub(crate) type SessionEndSender = tokio::sync::mpsc::UnboundedSender<(String, Option<String>)>;
+
 #[derive(Clone)]
 pub struct HostSessionControl {
     // Authenticated call context, used only when creating a fresh journal.
@@ -442,6 +445,8 @@ pub struct HostSessionControl {
     boot_identity: Result<String, String>,
     play_log: PlayLogStore,
     save_push: Arc<Mutex<Option<tokio::sync::mpsc::UnboundedSender<String>>>>,
+    /// ADR 0122: each ended session's game and release, for save detection.
+    session_end_push: Arc<Mutex<Option<SessionEndSender>>>,
     shutting_down: Arc<std::sync::atomic::AtomicBool>,
     clock: Arc<dyn WallClock>,
     state: Arc<Mutex<ActiveState>>,
@@ -527,6 +532,7 @@ impl HostSessionControl {
             boot_identity: super::hooks::boot_id(),
             play_log: PlayLogStore::new(private_state_root),
             save_push: Arc::new(Mutex::new(None)),
+            session_end_push: Arc::new(Mutex::new(None)),
             shutting_down: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             clock,
             state: Arc::new(Mutex::new(ActiveState::RecoveryPending)),
@@ -1900,7 +1906,7 @@ impl HostSessionControl {
                 .ok_or("private state root missing")?,
         );
         self.remove_netplay_credential(&record);
-        let (key, entry, save_snapshot) = match record {
+        let (key, entry, save_snapshot, ended_release) = match record {
             ActiveSession::Running {
                 person_public_key: None,
                 ..
@@ -1923,6 +1929,7 @@ impl HostSessionControl {
                     user_id: person.clone(),
                     game_id: game_id.clone(),
                 };
+                let ended_release = release_id.clone();
                 let now = self.clock.now_epoch_seconds();
                 let duration_seconds = now.saturating_sub(started_at) as f64;
                 let entry = self
@@ -1985,7 +1992,7 @@ impl HostSessionControl {
                         save_snapshot: save_snapshot.clone(),
                     },
                 )?;
-                (key, entry, save_snapshot)
+                (key, entry, save_snapshot, ended_release)
             }
             ActiveSession::CompletionPending {
                 game_id,
@@ -2000,6 +2007,7 @@ impl HostSessionControl {
                 },
                 entry,
                 save_snapshot,
+                None,
             ),
         };
         let has_snapshot = save_snapshot.is_some();
@@ -2015,6 +2023,7 @@ impl HostSessionControl {
         if has_snapshot {
             self.notify_save_snapshot(&key.game_id);
         }
+        self.notify_session_end(&key.game_id, ended_release);
         Ok(())
     }
 
@@ -2096,6 +2105,23 @@ impl HostSessionControl {
 
     pub(crate) fn set_save_push(&self, sender: tokio::sync::mpsc::UnboundedSender<String>) {
         *self.save_push.lock().expect("save push lock poisoned") = Some(sender);
+    }
+    pub(crate) fn set_session_end_push(&self, sender: SessionEndSender) {
+        *self
+            .session_end_push
+            .lock()
+            .expect("session end push lock poisoned") = Some(sender);
+    }
+    /// ADR 0122: never waits and never fails the session's end.
+    fn notify_session_end(&self, game: &str, release: Option<String>) {
+        if let Some(sender) = self
+            .session_end_push
+            .lock()
+            .expect("session end push lock poisoned")
+            .as_ref()
+        {
+            let _ = sender.send((game.into(), release));
+        }
     }
     pub(crate) fn notify_save_snapshot(&self, game: &str) {
         if let Some(sender) = self

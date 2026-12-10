@@ -29,6 +29,7 @@ pub mod library_paths;
 pub mod library_program;
 pub mod listening;
 pub mod ludusavi;
+pub mod save_detection;
 
 use axum::{
     extract::State,
@@ -1893,6 +1894,9 @@ pub enum RpcRequest {
     #[typeshare(skip)]
     #[serde(rename = "app.ai.ask")]
     AiAsk(ai::AiAskRequest),
+    #[typeshare(skip)]
+    #[serde(rename = "app.saves.detection")]
+    SaveDetection(save_detection::SaveDetectionRequest),
     #[serde(rename = "system.identity.status")]
     IdentityStatus(IdentityStatusRequest),
     #[serde(rename = "system.identity.owner-binding.snapshot")]
@@ -2139,6 +2143,9 @@ pub enum RpcResponse {
     #[typeshare(skip)]
     #[serde(rename = "app.ai.ask")]
     AiAsk(ai::AiAskOutcome),
+    #[typeshare(skip)]
+    #[serde(rename = "app.saves.detection")]
+    SaveDetection(save_detection::SaveDetectionOutcome),
     #[serde(rename = "system.identity.status")]
     IdentityStatus(IdentityStatusOutcome),
     #[serde(rename = "system.identity.owner-binding.snapshot")]
@@ -4755,6 +4762,7 @@ async fn dispatch(
             plugin_credential_settings::set(state, &request.plugin_id, &request.name, None),
         ),
         RpcRequest::AiAsk(request) => RpcResponse::AiAsk(ai::ask(state, request).await),
+        RpcRequest::SaveDetection(request) => save_detection::respond(state, request).await,
         RpcRequest::IdentityStatus(_) => {
             let outcome = match &state.identity_switch {
                 Some(coordinator) => coordinator
@@ -7028,6 +7036,7 @@ fn secure_host_routers_with_federation(
         .expect("save peer service"),
     );
     runtime.configure_save_peer(save_peer.clone(), resources.directory.clone());
+    save_detection::start(&runtime);
     lan.saves = Some(save_peer.clone());
     local.saves = Some(save_peer);
 

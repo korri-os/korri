@@ -1837,6 +1837,13 @@ impl HostRuntime {
         .map_err(|e| e.to_string())?
     }
 
+    /// ADR 0122: `sender` hears each ended session's game and release.
+    pub(crate) fn on_session_end(&self, sender: session_state::SessionEndSender) {
+        if let Ok(control) = self.control() {
+            control.set_session_end_push(sender);
+        }
+    }
+
     fn control(&self) -> Result<&HostSessionControl, RpcFailure> {
         self.launcher
             .as_ref()

@@ -1336,3 +1336,95 @@ async fn library_program_writes_a_release_program_through_korrid() {
     let refused = rpc(&app, "app.library.program", clear).await;
     assert_eq!(refused["payload"]["code"], "NoReleaseProgram", "{refused}");
 }
+
+/// ADR 0122: accepting a proposed location writes the release's `paths`
+/// through the library writer and its checks; rejecting drops it; the
+/// "no saves" mark needs a library game.
+#[tokio::test]
+async fn save_proposals_are_accepted_through_the_library_checks() {
+    let root = tempfile::tempdir().unwrap();
+    let package = tempfile::tempdir().unwrap();
+    let steam = crate::plugin_test_fixtures::steam(package.path());
+    fs::create_dir_all(root.path().join("catalog")).unwrap();
+    fs::write(root.path().join("device.yaml"), "{}\n").unwrap();
+    let library = root.path().join("catalog/library.yaml");
+    fs::write(
+        &library,
+        format!(
+            "library:\n  ico:\n    title: ICO\n    releases:\n      - id: sces\n        system: ps2\n        identity: {{kind: hash, value: 'sha256:{}'}}\n        program: /var/lib/korri/programs/ico/ico\n        paths: {{logs: '{{saves}}/logs'}}\n",
+            "a".repeat(64)
+        ),
+    )
+    .unwrap();
+    fs::create_dir_all(root.path().join("private")).unwrap();
+    let location = |path: &str, kind: &str| json!({"path": path, "kind": kind, "why": "Saves."});
+    fs::write(
+        root.path().join("private/save-detection.json"),
+        json!({"games": {"ico": {"proposal": {"releaseId": "sces", "pluginId": "@korri:save-detection",
+            "locations": [location("{saves}/memcard", "save"), location("{saves}/logs/x", "save"),
+                location("{saves}/states", "savestate")]}}}})
+        .to_string(),
+    )
+    .unwrap();
+    let app = library_router(root.path(), steam);
+    let call = |payload: Value| rpc(&app, "app.saves.detection", payload);
+
+    let listed = call(json!({"_tag": "List"})).await;
+    assert_eq!(listed["_tag"], "Ok", "{listed}");
+    assert_eq!(
+        listed["payload"]["games"][0]["proposal"]["locations"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+
+    let accepted =
+        call(json!({"_tag": "Accept", "gameId": "ico", "path": "{saves}/memcard"})).await;
+    assert_eq!(accepted["_tag"], "Ok", "{accepted}");
+    let written = &accepted["payload"]["libraryPaths"]["releases"][0]["paths"];
+    assert!(
+        written
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|path| path["key"] == "save" && path["written"] == "{saves}/memcard"),
+        "{written}"
+    );
+
+    // A log folder inside a save fails the library's own check; nothing changes.
+    let before = fs::read_to_string(&library).unwrap();
+    let refused = call(json!({"_tag": "Accept", "gameId": "ico", "path": "{saves}/logs/x"})).await;
+    assert_eq!(
+        refused["payload"]["code"], "LocalConfigReloadFailed",
+        "{refused}"
+    );
+    assert_eq!(fs::read_to_string(&library).unwrap(), before);
+    let rejected = call(json!({"_tag": "Reject", "gameId": "ico", "path": "{saves}/logs/x"})).await;
+    assert_eq!(
+        rejected["payload"]["games"][0]["proposal"]["locations"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    let accepted = call(json!({"_tag": "Accept", "gameId": "ico", "path": "{saves}/states"})).await;
+    assert_eq!(accepted["_tag"], "Ok", "{accepted}");
+    assert_eq!(accepted["payload"]["games"], json!([]));
+    let yaml: Value = serde_yaml::from_str(&fs::read_to_string(&library).unwrap()).unwrap();
+    assert_eq!(
+        yaml["library"]["ico"]["releases"][0]["paths"],
+        json!({"logs": "{saves}/logs", "save": "{saves}/memcard", "states": "{saves}/states"})
+    );
+    let again = call(json!({"_tag": "Accept", "gameId": "ico", "path": "{saves}/states"})).await;
+    assert_eq!(again["payload"]["code"], "NoSuchProposal", "{again}");
+
+    let unknown = call(json!({"_tag": "NoSaves", "gameId": "absent", "mark": true})).await;
+    assert_eq!(unknown["payload"]["code"], "GameNotFound", "{unknown}");
+    let marked = call(json!({"_tag": "NoSaves", "gameId": "ico", "mark": true})).await;
+    assert_eq!(
+        marked["payload"]["games"],
+        json!([{"gameId": "ico", "noSaves": true}])
+    );
+}

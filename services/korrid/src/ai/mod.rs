@@ -395,7 +395,7 @@ pub(crate) fn failure(code: &str, message: impl Into<String>) -> RpcFailure {
 }
 
 mod schema;
-mod tools;
+pub(crate) mod tools;
 
 #[cfg(test)]
 mod tests;

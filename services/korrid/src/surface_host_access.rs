@@ -137,6 +137,7 @@ impl SurfaceHostPermission {
             RpcRequest::CredentialSet(_) | RpcRequest::CredentialClear(_) => false,
             // ADR 0121: surfaces do not call the AI interface yet.
             RpcRequest::AiAsk(_) => false,
+            RpcRequest::SaveDetection(_) => false,
         };
         match self {
             Self::Full => true,

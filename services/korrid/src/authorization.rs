@@ -304,6 +304,7 @@ pub fn policy_for(request: &RpcRequest) -> PeerPolicy {
         // ADR 0121: a question sends data to a third party and costs quota.
         // The first caller is the CLI on the device.
         RpcRequest::AiAsk(_) => PeerPolicy::LocalOnly,
+        RpcRequest::SaveDetection(_) => PeerPolicy::LocalOnly,
         RpcRequest::OwnerBindingSnapshot(_) | RpcRequest::OwnerBindingStart(_) => {
             PeerPolicy::LocalSurfaceHostOnly
         }
