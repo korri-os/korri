@@ -39,6 +39,9 @@ fn request_wait(request: &RpcRequest, default: Duration) -> Option<Duration> {
         RpcRequest::AcquisitionRemove(_) => {
             Some(korrid::steam_engine::store::UNINSTALL_LIMIT + default)
         }
+        // A model can take a while to answer (ADR 0121); the provider
+        // plugin's own request timeout ends a dead request first.
+        RpcRequest::AiAsk(_) => Some(Duration::from_secs(120) + default),
         _ => Some(default),
     }
 }

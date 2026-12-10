@@ -10,8 +10,8 @@ mod android_network_change;
 pub use android::app as android_app;
 
 pub mod account_sign_in;
-pub mod ai;
 pub mod acquisition;
+pub mod ai;
 pub mod invites;
 pub mod netplay;
 pub mod session_events;

@@ -1,5 +1,6 @@
 pub mod accounts;
 pub mod acquisition;
+pub mod ai;
 pub mod client;
 pub mod controllers;
 pub mod devices;
@@ -50,6 +51,7 @@ pub static MODULES: &[&dyn Module] = &[
     &identity::Identity,
     &join::Join,
     &setup::Setup,
+    &ai::Ai,
 ];
 
 // The source commit is not compiled in: it would rebuild the binary on every

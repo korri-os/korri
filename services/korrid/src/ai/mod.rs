@@ -57,7 +57,12 @@ pub(crate) async fn ask(state: &crate::AppState, request: AiAskRequest) -> AiAsk
         prepare(&registry, &secrets)
     })
     .await
-    .unwrap_or_else(|_| Err(failure("AiUnavailable", "Korri could not read its plugins.")));
+    .unwrap_or_else(|_| {
+        Err(failure(
+            "AiUnavailable",
+            "Korri could not read its plugins.",
+        ))
+    });
     match prepared {
         Ok((context, engine)) => answer(&engine, &context, &request.question).await,
         Err(failure) => AiAskOutcome::Err(failure),

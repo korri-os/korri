@@ -100,12 +100,16 @@ async fn a_question_goes_out_as_chat_completions_with_the_key_and_the_answer_com
 
 #[tokio::test]
 async fn without_a_key_or_a_provider_nothing_is_sent() {
-    let server = HttpFixture::start([("/v1/chat/completions", Route::ok("application/json", "{}"))]);
+    let server =
+        HttpFixture::start([("/v1/chat/completions", Route::ok("application/json", "{}"))]);
     let (_dir, registry, secrets) = install(&handler(&server.url(HOST, "/v1/chat/completions")));
     let missing = prepare(&registry, &secrets).map(|_| ()).unwrap_err();
     assert_eq!(missing.code, "CredentialMissing");
     let (_other, none, secrets) = install("{}");
-    assert_eq!(prepare(&none, &secrets).map(|_| ()).unwrap_err().code, "NoAiProvider");
+    assert_eq!(
+        prepare(&none, &secrets).map(|_| ()).unwrap_err().code,
+        "NoAiProvider"
+    );
     assert!(server.received().is_empty());
 }
 

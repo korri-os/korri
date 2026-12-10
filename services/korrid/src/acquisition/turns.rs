@@ -491,9 +491,7 @@ fn admit(
             let text = matches!(request.body, Some(PluginHttpBody::Text(_)));
             // ADR 0113, ADR 0121: a listening or AI turn may send its text
             // as JSON.
-            if text
-                && json_posts
-                && value.eq_ignore_ascii_case(super::download::JSON_CONTENT_TYPE)
+            if text && json_posts && value.eq_ignore_ascii_case(super::download::JSON_CONTENT_TYPE)
             {
                 text_type = super::download::JSON_CONTENT_TYPE;
                 continue;
@@ -717,7 +715,14 @@ mod json_body_tests {
         // ADR 0121: an AI turn sends JSON within the acquisition limit.
         let mut request = post("application/json");
         request.body = Some(PluginHttpBody::Text("X".repeat(8192)));
-        assert_eq!(admit(&request, &hosts, true, false).unwrap().body.unwrap().0, "application/json");
+        assert_eq!(
+            admit(&request, &hosts, true, false)
+                .unwrap()
+                .body
+                .unwrap()
+                .0,
+            "application/json"
+        );
         request.body = Some(PluginHttpBody::Text("X".repeat(8193)));
         assert!(admit(&request, &hosts, true, false).is_err());
     }
