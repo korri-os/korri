@@ -194,8 +194,8 @@ JSON containing its data exports, not the JavaScript completion value.
 `controls`, and the constrained `discovery` list described below; ADR 0113
 adds `listening` (listening sources, `{ <id>: { id?, title } }` like
 `providers`), `players` (`{ <key>: { program } }`, `program` a
-`<program>/<path key>` file key) and `hosts` (DNS names, `@dev` plugins
-only), described under "Listening sources and players" below. Native
+`<program>/<path key>` file key), described under "Listening sources and
+players" below. Native
 runner fields name package file keys as described below.
 `sessionControls` is an unknown export and fails admission. `services` names
 native units packaged by `plugin.nix`, or, in a plugin folder (ADR 0117),
@@ -790,157 +790,37 @@ gets no exemption from the handler rule.
 `app.acquisition.providers` lists only the explicit records of enabled
 plugins, each with its owning `pluginId`.
 
-#### Declared hosts
+#### Network reach and credentials (ADR 0117)
 
-`plugin.nix` gains `hosts`, a list of strings beside `ports`:
+A plugin may ask for any host: there is no `hosts` list and no
+`credentialHost`. korrid's SSRF rules still refuse private, loopback and
+link-local addresses for a plugin host package; an owner-placed plugin
+folder's listening turns may reach private and tailnet addresses.
 
-```nix
-{
-  hosts = [ "www.lexaloffle.com" ];
-}
-```
+A plugin's secrets are systemd credentials, encrypted on the device with
+`systemd-creds` and kept by the root plugin host as
+`/etc/credstore.encrypted/<plugin name>.<name>`. A person sets one with
+`korri plugins credential set <PLUGIN_ID> <NAME> --credential-stdin`, clears
+one with `korri plugins credential clear <PLUGIN_ID> <NAME>`, and lists the
+names that are set with `korri plugins credential show <PLUGIN_ID>`
+(RPCs `system.settings.credential.set { pluginId, name, token }` and
+`.clear { pluginId, name }`, `OwnerDeviceOnly`; `SettingsSnapshot.plugins[].credentials`
+holds the names, never a value). `<name>` is lowercase letters, digits and
+dashes, at most 64 bytes.
 
-The name follows the existing manifest style (`ports`, `requires`). The
-builder copies the list into `manifest.json` as `hosts`, and, like
-`requires`, omits the key when the list is empty, so a package without hosts
-keeps its manifest bytes and approval. The administrator validates it, shows it
-as the report field `hosts` in `inspect`, binds it in the approval digest
-through the manifest bytes, and projects it into `enabled-packages` as
-`EnabledPackage.hosts` (always present; `[]` when none). korrid reads it only
-from that projection.
-
-Each entry is a lowercase DNS name of at least two labels (`[a-z0-9]`, inner
-`-`, each label 1 to 63 bytes, 253 bytes in total), no trailing dot, no
-wildcard, no port, no scheme, no IP literal. Entries are distinct; at most 128,
-the `ports` bound. A non-empty `hosts` needs a `providers` export or a
-`game-assets.candidates` handler (ADR 0032), as `ports` needs a service.
-korrid refuses any request and any redirect hop whose host is not exactly in
-the owning plugin's list: for provider turns, for the game download, for
-artwork turns and for the artwork image download. An empty list means no
-network. The SSRF and redirect policy in
-`acquisition/policy.rs` still applies to every hop.
-
-#### Plugin secret
-
-ADR 0034 records the decision. A plugin that needs one secret that korrid
-uses for it, such as an API key, names the one host that receives it:
-
-```nix
-{
-  hosts = [ "www.steamgriddb.com" "cdn2.steamgriddb.com" ];
-  credentialHost = "www.steamgriddb.com";
-}
-```
-
-`credentialHost` is one string and must be one of `hosts`. The builder copies
-it into `manifest.json` as `credentialHost` and omits the key when the plugin
-declares no secret, so a package without a secret keeps its manifest bytes
-and approval. The administrator validates it, binds it in the approval digest
-through the manifest bytes, adds one sentence to the report's `warning` that
-names the receiving host, shows it as the report field `credential_host`, and
-projects it into `enabled-packages` as `EnabledPackage.credential_host`
-(absent when none). korrid reads it only from that projection. One secret per
-plugin.
-
-The plugin's code never receives the secret: not in a handler's input, not in
-a response and not in a failure. korrid keeps it in
-`<private>/<plugin id>/credential` (folder mode 0700, file mode 0600, both set
-in code) and adds `Authorization: Bearer <secret>` to a turn request that is
-`https` to `credentialHost`. Bearer is the only form. A secret never leaves
-in clear text: a plugin may ask for a plain `http` URL on `credentialHost`,
-and korrid sends that request without the secret. A request to any other
-declared host carries no secret. On a redirect korrid adds the header again
-only while the next host is still `credentialHost`; once a redirect leaves
-that host, the request never carries the secret again. A request that starts
-on another host never gains it. The game download and the artwork image
-download never carry it. A plugin still cannot set `authorization` itself.
-korrid checks every response of a turn that has a secret before a handler
-sees it: if a header, the body or the final address repeats the secret, as a
-host that echoes the request's `Authorization` header does, korrid does not
-pass that response on, the operation fails as `ProviderFailed` with a
-diagnostic that names the host and never the value, and the artwork pass
-records the game as `no-match`, so it is not asked about again until the
-secret changes. The check finds the secret in three forms: as it is, after
-JSON string escapes are decoded (`\"`, `\\`, `\/`, `\b`, `\f`, `\n`, `\r`,
-`\t`, `\uXXXX`; so also in an object key, at any depth, and in a body that is
-not JSON as a whole), and after percent-encoding is decoded once, also inside
-a JSON string. It does not find any other encoding, such as base64, hex, or
-percent-encoding applied twice. korrid also checks every redirect of such a
-turn before it sends the next request: if the `Location` value or the address
-it resolves to holds the secret in one of those forms, korrid does not follow
-the redirect, to another host or to the same host, and the operation ends in
-the same way.
-
-**A client pair exchanged for a token** (ADR 0034 amendment, IGDB). A plugin
-whose site wants an OAuth2 app token also names the token address:
-
-```nix
-{
-  hosts = [ "api.igdb.com" "id.twitch.tv" "images.igdb.com" ];
-  credentialHost = "api.igdb.com";
-  credentialTokenUrl = "https://id.twitch.tv/oauth2/token";
-}
-```
-
-`credentialTokenUrl` is an `https` URL with no user, port, query or
-fragment, on one of `hosts`, and needs `credentialHost`. The builder copies
-it into `manifest.json` (omitted when absent), the administrator validates
-it, names both hosts in the approval `warning`, shows it as the report field
-`credential_token_url` and projects it as
-`EnabledPackage.credential_token_url`. The secret is then a client ID and a
-client secret, entered as `id:secret`; korrid splits it at the first `:`, and
-`set` refuses a value without both parts.
-
-Before a turn request that gets the credential, korrid makes sure it holds a
-token: one POST to `credentialTokenUrl` with the form body
-`grant_type=client_credentials&client_id=…&client_secret=…` (never in an
-address), HTTPS, a declared host, a public address, no redirect, 30 seconds,
-at most 64 KiB of answer. The answer must be JSON with `access_token` and
-`token_type` `bearer`; `expires_in` is kept when given. A 400, 401 or 403
-ends the operation as `Unauthorized`; another status or a bad answer is
-`ProviderFailed`; a transport failure is `ProviderUnreachable`. korrid keeps
-the token in memory per plugin, bound to the stored value and the token
-address, until it expires, until a 401, or until the secret is set or
-cleared; a restart gets a new one. Nothing about it is written to disk.
-
-The request to `credentialHost` then carries `Client-ID: <client id>` and
-`Authorization: Bearer <token>`, under the same rules as a Bearer secret
-(HTTPS only, the same host on each redirect hop, no other host). The token
-host gets only the form. A 401 to a request that carried the token makes
-korrid drop the token, get a new one once and send the request again; a
-second 401 ends the operation as `Unauthorized`. The response and redirect
-check above also looks for the client ID, the client secret and the token,
-in the same three forms.
-
-Today korrid supplies the secret to the turns of `game-assets.candidates`
-(ADR 0032). The turns of an acquisition provider carry no secret: no provider
-in scope uses one.
-
-A person enters the secret in the plugin's own row in Settings
-(`plugin-credential:<plugin id>`, a `sensitiveText` row of at most 256
-characters with a clear action), or with `korri plugins credential set ID`.
-Both use `system.settings.credential.set { pluginId, token }` and
-`system.settings.credential.clear { pluginId }`. Both are `OwnerDeviceOnly`
-and both answer in host mode and in brain mode, so a person's other device
-can set a handheld's secret over the peer wire. A device's own shell may
-make both calls too: the `LocalSessions` surface host permission admits
-them, so the row is editable on the device. That shell can replace or clear
-a secret and can never read one. A read-only shell sees the status and
-cannot write. The answer is
-`SensitiveSettingResult { status }`: `Configured` or `NotConfigured`, never
-the value. `set` needs a plugin that is turned on and declares a secret on
-this device, a value that is not empty after trimming, at most 256 bytes, and
-that an HTTP header can carry in one fixed form: ASCII characters only, and
-no line break or other control character. `clear` answers for any plugin id,
-because removing a plugin keeps its secret. `SettingsSnapshot.plugins[].credential`
-carries the same status for a plugin that declares a secret and is absent for
-every other plugin.
-
-The secret stays on the device where the person entered it. At an identity
-switch it follows the person's choice for the play log: `transfer` keeps
-every plugin's `credential` file for the new owner, and `delete` removes each
-one. No log, diagnostic, failure text, readable config or RPC answer contains
-the secret.
+A request header names a credential as `{credential:<name>}`, for example
+`headers: { authorization: "Bearer {credential:api-key}" }`. korrid puts the
+plugin's own value there when it sends the request; the handler never
+receives it. The header goes with the request over HTTPS to the request's
+own host, again on a redirect that stays on that host, and never once the
+chain leaves it. A credential that is not set ends the operation before any
+request is sent (`CredentialMissing`). A 401 to a request that carried one
+ends it as `Unauthorized`. A response, a redirect address or a header that
+repeats a value korrid put in the operation's requests is never given to the
+handler (`CredentialRepeated`). A listening stream may carry `headers` the
+same way; the player gets them with the values in place. A service loads a
+credential with `LoadCredentialEncrypted=<id>:<plugin name>.<name>` in its
+own unit file.
 
 #### Request and response turns
 
@@ -1014,12 +894,11 @@ adds no cookie session, authorization, host wildcard, or resource-limit change
 (ADR 0016's provisional public-attachment amendment). korrid sends
 `User-Agent: Korri/<korrid version>` on every acquisition request and
 redirect hop; a request's own `user-agent` header replaces it. korrid refuses `cookie`,
-`set-cookie`, `authorization`, `proxy-authorization` and `host` request
-headers. A plugin cannot set `authorization`; korrid adds it from the plugin
-secret (see "Plugin secret").
+`set-cookie` and `host` request headers. A header value may name a
+credential as `{credential:<name>}` (see "Network reach and credentials").
 
 korrid follows redirects itself (at most 5, no https to http, every hop
-host-checked), so a response never has a 3xx status. An HTTP error status is a
+address-checked), so a response never has a 3xx status. An HTTP error status is a
 response with `ok: false`; the plugin decides what it means. `setCookies` and
 `bytes` are not carried.
 
@@ -1043,7 +922,7 @@ benchmark page became 4.30 MB of serialized input and exceeded the unchanged
 
 The existing 1000 ms deadline, 16 MiB heap and output budget apply to each
 call. A request for zero requests, exceeding a handler or request bound, a
-thrown error, a request to an undeclared host, or an invalid result is a
+thrown error, or an invalid result is a
 provider failure (`ProviderFailed`). A transport
 failure (DNS, connect, timeout, stall, oversize body, refused redirect) fails
 the operation as `ProviderUnreachable`; it is never delivered to the plugin.
@@ -1126,7 +1005,7 @@ it adds no other header. The encoded body is at most 8192 characters (the
 `SafeText` bound). A `body` without `method: "POST"`, or any other `method`
 value, fails admission. After a POST, a 301, 302 or 303 redirect is followed
 with a GET and no body; a 307 or 308 redirect sends the same POST again. Every
-hop must be a declared host, as for a GET. korrid makes one attempt and never
+hop is address-checked, as for a GET. korrid makes one attempt and never
 retries a store download, so a POST is sent at most once per hop.
 
 #### RPC
@@ -1230,7 +1109,7 @@ ADR 0012/0013's cache grammar, readiness, content-hash identity and
 - **Download.** The file stages under
   `<storage-root>/cache/<plugin short name>/<provider name>/.downloads/`
   (the provider name is the part of the provider id after `:`), private
-  (0700), as `.acquire-<jobId>` beside its record (see above). It follows the declared hosts and
+  (0700), as `.acquire-<jobId>` beside its record (see above). It follows
   the SSRF/redirect policy, ADR 0012's connect timeout and stall detection.
   It has no size cap (ADR 0030). Before each write korrid checks that the
   cache's file system keeps at least 5% of its size free for korrid's user
@@ -1379,12 +1258,10 @@ first player of the enabled plugins, in plugin id and key order, as a
 transient unit of the runtime user whose first argument is the path of a
 Unix socket korrid owns (the treaty in `contracts/player/`).
 
-`hosts` has the shape and rules of the `plugin.nix` list in "Declared hosts":
-lowercase DNS names of at least two labels, no IP literal, at most 128. Only
-an owner-placed folder may export it. This includes temporary `@dev` and
-persistent `korri-plugin-dev --install NAMESPACE` folders. The route, not
-the publisher name, grants this permission until the security pass (ADR 0107
-point 6). Listening source keys do not change with the install route.
+Only an owner-placed folder reaches private and tailnet addresses. This
+includes temporary `@dev` and persistent `korri-plugin-dev --install
+NAMESPACE` folders. The route, not the publisher name, grants this
+permission. Listening source keys do not change with the install route.
 
 Every input carries `sourceId` and `responses`; each handler may answer with
 `{ _tag: "HttpRequests", requests }` and is called again with the responses.
@@ -1417,33 +1294,32 @@ and `context: "queue"`. It returns requests and finally JSON `null`.
 No report on preload, pause/resume, seek or periodic position. After a
 successful report korrid reads history again. The episode branch is unchanged.
 
-An owner-placed plugin may export `credentialHost`, one exact DNS name from its
-`hosts`. Signed plugin-host packages still declare credentials through manifest admission,
-not this JS export. On the listening device use
-`korri plugins credential set @dev:pyxis` (private prompt) or
-`--credential-stdin` from a private input. Use an owner-issued API token
-with `library:read`, `account:read`, `listen:read` and `listen:write`.
-For a persistent folder use its installed plugin ID, not the listening source key.
-If no token is set, korrid does not call a protected handler. The problem
-is `credentialMissing`. HTTP 401 on a request that carried the bearer is
-`credentialUnauthorized`. A music handler also throws
+On the listening device set the token with
+`korri plugins credential set <PLUGIN_ID> api-token --credential-stdin` from a
+private input (pyxis names its credential `api-token`). Use an owner-issued
+API token with `library:read`, `account:read`, `listen:read` and
+`listen:write`. For a persistent folder use its installed plugin ID, not the
+listening source key. If the token is not set, korrid sends no request that
+names it; the problem is `credentialMissing`. HTTP 401 on a request that
+carried a credential is `credentialUnauthorized`. A music handler also throws
 `new Error("credentialUnauthorized")` (exact message) for HTTP 403 or a
 pyxis v4 `rpc.failure`/rejected auth code. Other thrown errors keep the
 ordinary source-failure mapping. Check the RPC reply tag and outcome.
 
-Pyxis RPC requests send JSON to `/rpc` with `x-pyxis-contract: pyxis-rpc-v4`.
-The plugin never supplies `Authorization`. korrid adds it only to HTTPS on
-the credential host. For a protected stream, return the admitted HTTPS URL,
-never headers or a token in the URL. korrid gives only the bearer to the
-player, per item, on the private load socket. Only a player declared by
-a signed `@korri` package or an owner-placed plugin (temporary or persistent) is trusted, based on the plugin that
-started that socket. Any other player receives no protected load. It fails
-as `playerFailed`. Players must refuse redirects on protected fetches,
-including next-item probes and range requests. Do not log load lines.
+Pyxis RPC requests send JSON to `/rpc` with `x-pyxis-contract: pyxis-rpc-v4`
+and `authorization: "Bearer {credential:api-token}"` (see "Network reach and
+credentials"). For a protected stream, return `{ url, headers }` with the
+same header; korrid puts the value in and gives the headers to the player,
+per item, on the private load socket. Only a player declared by a signed
+`@korri` package or an owner-placed plugin (temporary or persistent) is
+trusted, based on the plugin that started that socket. Any other player
+receives no stream that has headers. It fails as `playerFailed`. Players must
+refuse redirects on protected fetches, including next-item probes and range
+requests. Do not log load lines.
 
 Results are strict: an unknown field, an episode of another podcast, a
 `publishedAt` that is not RFC 3339, an `audio: false` release or a stream
-`url` whose host is not one of `hosts` is an invalid output. A thrown error
+`url` that is not HTTP or HTTPS is an invalid output. A thrown error
 reads as an unreachable source. korrid prefers a release with a known format
 (ADR 0106).
 
@@ -1462,8 +1338,8 @@ listening:
   still allow only 8,192 nodes. Depth, copied strings, heap and deadline do
   not change. Map large responses down to the fields above.
 - An owner-placed plugin's turns may reach private and tailnet addresses (10/8,
-  172.16/12, 192.168/16, 100.64/10, fc00::/7), still only through the DNS
-  names in its `hosts`; never loopback, link-local or an IP literal.
+  172.16/12, 192.168/16, 100.64/10, fc00::/7), through DNS names; never
+  loopback, link-local or an IP literal.
   Acquisition stays public-only.
 
 ### AI providers
@@ -1479,12 +1355,13 @@ request (`services/korrid/src/ai/`).
 
 korrid asks the one enabled plugin that has an `ai.ask` handler; with none or
 with two it answers `NoAiProvider` or `AiProviderAmbiguous`. The plugin's
-key is its secret (see "Plugin secret"): korrid adds it as
-`Authorization: Bearer` over HTTPS to `credentialHost`, and refuses the
-question as `CredentialMissing` while it is not set. A turn may send its text
+key is a credential it names in its own header, such as
+`authorization: "Bearer {credential:api-key}"` (see "Network reach and
+credentials"); korrid answers `CredentialMissing` while it is not set and
+sends nothing. A turn may send its text
 body as `application/json`, as a listening turn may, but keeps the
-acquisition limit of 8,192 characters. An owner-placed folder reaches its
-declared names on private and tailnet addresses (ADR 0113). The plugin's
+acquisition limit of 8,192 characters. An owner-placed folder reaches private
+and tailnet addresses (ADR 0113). The plugin's
 `timeoutMs` bounds the wait. The RPC is `app.ai.ask { question }`, answered
 with `{ pluginId, answer }`, and `korri ai ask QUESTION` prints the answer.
 
@@ -1514,15 +1391,13 @@ export const handlers = {
 A plugin declares the operation by carrying a callable handler named
 `game-assets.candidates`. Evaluation checks that it is callable and never
 calls it. The plugin exports no `providers`: it is not an acquisition
-provider. Its `plugin.nix` names the hosts it may reach in `hosts` and, when
-the site needs a key, the one host that receives it in `credentialHost` (see
-"Plugin secret").
+provider. When the site needs a key, the plugin names it in a request header
+as `{credential:<name>}` (see "Network reach and credentials").
 
 #### The handler
 
 The handler follows the request and response turns of an acquisition
-provider, with the same rules and the same bounds: the plugin's declared
-`hosts`, the refused headers, at most 4 calls, 8 requests per turn, 512 KiB
+provider, with the same rules and the same bounds: the refused headers, at most 4 calls, 8 requests per turn, 512 KiB
 per response, 4 MiB of input, 1000 ms and 16 MiB per call.
 
 | Operation | Input type | Output type |
@@ -1579,9 +1454,9 @@ authority fetches by it and skips the title search (ADR 0090).
 #### What korrid does with the candidates
 
 For each kind, korrid downloads the first four candidates' `url`s: HTTPS
-only, a host in the plugin's `hosts`, a public address, no redirect, 10
-seconds in all and at most 5 MiB each. This download never carries the
-plugin's secret. korrid then checks the bytes: a static PNG, JPEG or WebP
+only, a public address, no redirect, 10
+seconds in all and at most 5 MiB each. This download never carries a
+credential. korrid then checks the bytes: a static PNG, JPEG or WebP
 of at least 1 and at most 4096 pixels a side, with the size the candidate
 gave if it gave one, and the sanity rule of its kind:
 
@@ -1648,23 +1523,21 @@ asks a plugin about a game only when:
 | Event | Outcome | Cleared by |
 |---|---|---|
 | An image was stored, or the game held images from the plugin and nothing failed | `assigned` | never |
-| The plugin returned no candidate, or a response repeated the plugin's secret | `no-match` | a set or a clear of the plugin's secret |
+| The plugin returned no candidate, or a response repeated a credential korrid sent | `no-match` | a set or a clear of one of the plugin's credentials |
 | `ProviderUnreachable`, `ProviderFailed`, a failed download | `transient` | a rescan |
-| korrid refused the bytes and stored nothing | `asset-rejected` | a set or a clear of the plugin's secret |
+| korrid refused the bytes and stored nothing | `asset-rejected` | a set or a clear of one of the plugin's credentials |
 | The game changed during the pass | not recorded | |
 
 A kind with no candidate is not an error. A game is `transient` when any of
 its downloads failed, also when other images arrived. A 401 answer to a
-request that carried the secret stops the pass for that plugin and records
-nothing (`CredentialUnauthorized`). For a client pair (see "Plugin secret")
-that is the second 401, after korrid got one new token, or a refused token
-exchange. korrid records an attempt only while the
-secret it used still stands. korrid does not retry a 429 or a 5xx: the plugin
+request that carried a credential stops the pass for that plugin and records
+nothing (`CredentialUnauthorized`). A request that names a credential that is
+not set stops the pass the same way (`CredentialMissing`). korrid does not retry a 429 or a 5xx: the plugin
 sees `ok: false`.
 
 The diagnostics of the pass appear with the discovery snapshot's own. Their
 messages are fixed copy: none contains a URL, a header value, plugin text or
-the secret.
+a credential.
 
 ### Native runners for specific content
 

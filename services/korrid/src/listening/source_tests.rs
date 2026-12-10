@@ -88,20 +88,28 @@ fn podcasts_and_streams_take_the_contract_shape() {
         serde_json::from_value(json!({"id": "p1", "title": "Pod", "episodeCount": 0})).unwrap();
     bare.admit().unwrap();
     assert!(serde_json::from_value::<Podcast>(json!({"id": "p1", "title": "Pod"})).is_err());
-    let hosts = ["ossicle.example.net".to_owned()];
     let stream: Stream =
         serde_json::from_value(json!({"url": "http://ossicle.example.net/audio/e1?v=2"})).unwrap();
-    stream.admit(&hosts).unwrap();
-    for refused in [
-        "http://other.example.net/audio/e1",
-        "http://10.0.0.2/audio/e1",
-        "file:///etc/passwd",
-        "http://user:pw@ossicle.example.net/a",
-    ] {
+    stream.admit().unwrap();
+    // ADR 0117: any host, and headers that may name a credential.
+    let protected: Stream = serde_json::from_value(json!({
+        "url": "https://music.test/a",
+        "headers": {"authorization": "Bearer {credential:token}"}
+    }))
+    .unwrap();
+    protected.admit().unwrap();
+    for refused in ["file:///etc/passwd", "http://user:pw@ossicle.example.net/a"] {
         let stream = Stream {
             url: refused.into(),
             content_type: None,
+            headers: None,
         };
-        assert!(stream.admit(&hosts).is_err(), "{refused}");
+        assert!(stream.admit().is_err(), "{refused}");
     }
+    let bad = Stream {
+        url: "https://music.test/a".into(),
+        content_type: None,
+        headers: Some([("bad name".to_owned(), "x".to_owned())].into()),
+    };
+    assert!(bad.admit().is_err());
 }

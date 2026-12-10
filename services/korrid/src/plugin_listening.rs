@@ -13,10 +13,6 @@ use super::{
     plugin_record_id, PluginError, PluginRegistry,
 };
 
-/// `plugin-host/src/package.rs` MAX_HOSTS. korrid does not link the plugin
-/// host, so the bound is repeated here, as `dev_plugins` repeats its others.
-const MAX_HOSTS: usize = 128;
-
 /// `listening.<id>`: `{ id?, title }`, as `providers.<id>` is.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -61,23 +57,9 @@ pub(super) struct PluginListening {
 pub(super) fn normalize(
     plugin_id: &str,
     listening: BTreeMap<String, ListeningContribution>,
-    hosts: &[String],
-    credential_host: Option<&str>,
     owner_placed: bool,
     players: BTreeMap<String, PlayerContribution>,
 ) -> Result<PluginListening, PluginError> {
-    validate_hosts(hosts).map_err(|reason| invalid_contribution("hosts", plugin_id, reason))?;
-    if credential_host.is_some_and(|host| {
-        !owner_placed
-            || !hosts.iter().any(|h| h == host)
-            || !matches!(url::Host::parse(host),Ok(url::Host::Domain(domain)) if domain==host)
-    }) {
-        return Err(invalid_contribution(
-            "credentialHost",
-            plugin_id,
-            "must name one declared owner-placed host",
-        ));
-    }
     let mut sources = Vec::new();
     for (record_id, contribution) in listening {
         if !is_provider_id(&record_id) {
@@ -128,33 +110,6 @@ pub(super) fn normalize(
         sources,
         players: records,
     })
-}
-
-/// Exact lowercase DNS names of at least two labels: no wildcard, port,
-/// scheme, trailing dot or IP literal (an all-numeric final label). The
-/// plugin host's rule for `plugin.nix` hosts (`validate_hosts`).
-pub(crate) fn validate_hosts(hosts: &[String]) -> Result<(), &'static str> {
-    let valid = |host: &str| {
-        let labels: Vec<_> = host.split('.').collect();
-        host.len() <= 253
-            && labels.len() >= 2
-            && labels.iter().all(|label| {
-                let bytes = label.as_bytes();
-                !bytes.is_empty()
-                    && bytes.len() <= 63
-                    && bytes
-                        .iter()
-                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
-                    && bytes[0] != b'-'
-                    && bytes[bytes.len() - 1] != b'-'
-            })
-            && !labels[labels.len() - 1].bytes().all(|b| b.is_ascii_digit())
-    };
-    let distinct: std::collections::BTreeSet<_> = hosts.iter().collect();
-    if hosts.len() > MAX_HOSTS || distinct.len() != hosts.len() || !hosts.iter().all(|h| valid(h)) {
-        return Err("hosts must contain at most 128 distinct lowercase DNS names of at least two labels, with no wildcard, port, scheme, trailing dot or IP literal");
-    }
-    Ok(())
 }
 
 impl PluginRegistry {

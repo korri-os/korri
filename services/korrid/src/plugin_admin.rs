@@ -408,6 +408,44 @@ pub struct PluginArchiveInstallRequest {
     pub approval: String,
 }
 
+/// ADR 0117: one of a plugin's credentials, by `{credential:<name>}`'s name.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PluginCredentialRequest {
+    pub plugin_id: String,
+    pub name: String,
+}
+
+/// ADR 0117: set one credential; the host encrypts it with systemd-creds.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PluginCredentialSetRequest {
+    pub plugin_id: String,
+    pub name: String,
+    pub value: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PluginCredentialNamesRequest {
+    pub plugin_ids: Vec<String>,
+}
+
+/// The names of each plugin's credentials that are set, never a value.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PluginCredentialNames {
+    pub names: std::collections::BTreeMap<String, Vec<String>>,
+}
+
+/// One decrypted credential, for korrid to put in a request header of that
+/// plugin. `None` when it is not set.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PluginCredentialValue {
+    pub value: Option<String>,
+}
+
 /// The complete admin socket request set. Each maps 1:1 to the `Host` method
 /// that the named `korri-plugin` CLI command already calls. Anything else
 /// fails to parse and is refused.
@@ -435,6 +473,11 @@ pub enum PluginAdminRequest {
     Update(PluginUpdateRequest),
     /// `enable ID` / `disable ID`
     SetEnabled(PluginSetEnabledRequest),
+    /// ADR 0117: a plugin's systemd credentials.
+    CredentialSet(PluginCredentialSetRequest),
+    CredentialClear(PluginCredentialRequest),
+    CredentialNames(PluginCredentialNamesRequest),
+    CredentialValue(PluginCredentialRequest),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -456,6 +499,8 @@ pub enum PluginAdminResponse {
     Catalog(PluginCatalog),
     Inspection(PluginInspection),
     Applied(PluginChangeApplied),
+    CredentialNames(PluginCredentialNames),
+    CredentialValue(PluginCredentialValue),
     Refused(PluginAdminFailure),
 }
 

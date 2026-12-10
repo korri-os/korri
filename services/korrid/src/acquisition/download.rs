@@ -104,8 +104,9 @@ pub(super) struct TextRequest<'a> {
     pub headers: &'a [(String, String)],
     pub timeout: Option<Duration>,
     pub body: Option<PostBody<'a>>,
-    /// The owning plugin's secret (ADR 0034). korrid adds it on each hop to
-    /// the secret's own host, and on no other.
+    /// The request's headers that hold the plugin's credentials (ADR 0117).
+    /// korrid adds them on each hop to the request's own host, and on no
+    /// other.
     pub credential: Option<&'a crate::plugin_secrets::PluginCredential>,
 }
 
@@ -123,8 +124,8 @@ impl GameRequest {
     }
 }
 
-/// Which requests of one chain carry the secret as a header: a request that
-/// is HTTPS to the secret's own host, and none after the first request that
+/// Which requests of one chain carry the credential headers: a request that
+/// is HTTPS to the request's own host, and none after the first request that
 /// is not. So a chain that starts elsewhere never carries it, and a chain
 /// that leaves the host never carries it again, also when it comes back.
 pub(super) struct SecretCarry<'a> {
@@ -133,39 +134,16 @@ pub(super) struct SecretCarry<'a> {
 }
 
 impl SecretCarry<'_> {
-    pub(super) fn header_for(&mut self, url: &Url) -> Option<header::HeaderValue> {
-        let header = self
+    pub(super) fn headers_for(&mut self, url: &Url) -> Option<Vec<(String, String)>> {
+        let headers = self
             .credential
-            .and_then(|credential| self.engine.secret_header(credential, url));
-        if header.is_none() {
+            .and_then(|credential| self.engine.secret_headers(credential, url));
+        if headers.is_none() {
             self.credential = None;
         }
-        header
+        headers
     }
 }
-
-/// Why korrid holds no token for a plugin's client pair.
-#[derive(Debug, Eq, PartialEq)]
-pub(super) enum TokenFailure {
-    /// The token host refused the client ID and secret (400, 401 or 403), or
-    /// the token address is not HTTPS.
-    Refused,
-    /// DNS, connect, timeout, a redirect, an undeclared host, a large answer.
-    Transport(Failure),
-    /// Another status, or an answer that holds no Bearer token.
-    Invalid(String),
-}
-
-impl From<Failure> for TokenFailure {
-    fn from(failure: Failure) -> Self {
-        Self::Transport(failure)
-    }
-}
-
-/// The most text korrid reads from a token answer.
-const MAX_TOKEN_ANSWER_BYTES: u64 = 64 * 1024;
-/// The whole time one token exchange may take.
-const TOKEN_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Why a chain of requests gave no response.
 #[derive(Debug, Eq, PartialEq)]
@@ -359,116 +337,20 @@ impl DownloadEngine {
         }
     }
 
-    /// Whether a request to `url` gets the plugin's credential, with or
-    /// without a token held yet: the rule of `secret_header`.
-    pub(super) fn secret_applies(
+    /// The credential headers of a request to `url`, when that request may
+    /// carry them: HTTPS to the request's own host (ADR 0117). A credential
+    /// never leaves in clear text. Only a test's loopback server gets it over
+    /// plain HTTP, as it gets an artwork image over plain HTTP.
+    pub(super) fn secret_headers(
         &self,
         credential: &crate::plugin_secrets::PluginCredential,
         url: &Url,
-    ) -> bool {
+    ) -> Option<Vec<(String, String)>> {
         #[cfg(test)]
         if !self.secrets_need_https && !self.addresses.requires_https() {
-            return credential.applies_to_over_test_http(url);
+            return credential.headers_over_test_http(url).map(<[_]>::to_vec);
         }
-        credential.applies_to(url)
-    }
-
-    /// Get a token for a plugin's client pair when korrid holds none (ADR
-    /// 0034 amendment): one OAuth2 client-credentials POST to the plugin's
-    /// declared token address, with the client ID and secret in the form
-    /// body, never in the address. HTTPS, a declared host, a public address,
-    /// no redirect. A Bearer secret, or a token held already, needs nothing.
-    pub(super) async fn ensure_token(
-        &self,
-        credential: &crate::plugin_secrets::PluginCredential,
-        hosts: &[String],
-    ) -> Result<(), TokenFailure> {
-        let Some(request) = credential.token_request() else {
-            return Ok(());
-        };
-        #[cfg(test)]
-        let needs_https = self.secrets_need_https || self.addresses.requires_https();
-        #[cfg(not(test))]
-        let needs_https = true;
-        if needs_https && request.url.scheme() != "https" {
-            return Err(TokenFailure::Refused);
-        }
-        policy::declared(&request.url, policy::Hosts::Only(hosts))?;
-        let work = async {
-            let client = self.client(&request.url).await?;
-            let mut response = client
-                .post(request.url.clone())
-                .header(header::CONTENT_TYPE, FORM_CONTENT_TYPE)
-                .header(header::ACCEPT, "application/json")
-                .header(header::ACCEPT_ENCODING, "identity")
-                .body(request.form)
-                .send()
-                .await
-                .map_err(transfer)?;
-            let status = response.status();
-            if status.is_redirection() {
-                return Err(Failure::Redirect.into());
-            }
-            if matches!(status.as_u16(), 400 | 401 | 403) {
-                return Err(TokenFailure::Refused);
-            }
-            if !status.is_success() {
-                return Err(TokenFailure::Invalid(format!(
-                    "the token host answered HTTP {}",
-                    status.as_u16()
-                )));
-            }
-            if response
-                .content_length()
-                .is_some_and(|length| length > MAX_TOKEN_ANSWER_BYTES)
-            {
-                return Err(Failure::TooLarge.into());
-            }
-            let mut body = Vec::new();
-            while let Some(chunk) = response.chunk().await.map_err(transfer)? {
-                if body.len() as u64 + chunk.len() as u64 > MAX_TOKEN_ANSWER_BYTES {
-                    return Err(Failure::TooLarge.into());
-                }
-                body.extend_from_slice(&chunk);
-            }
-            Ok::<_, TokenFailure>(body)
-        };
-        let body = tokio::time::timeout(TOKEN_TIMEOUT, work)
-            .await
-            .map_err(|_| TokenFailure::Transport(Failure::Stalled))??;
-        // RFC 6749, section 5.1: `access_token`, `token_type`, and
-        // `expires_in` in seconds when the host gives it.
-        #[derive(serde::Deserialize)]
-        struct Answer {
-            access_token: String,
-            token_type: String,
-            #[serde(default)]
-            expires_in: Option<u64>,
-        }
-        let invalid = || TokenFailure::Invalid("the token answer holds no Bearer token".into());
-        let answer: Answer = serde_json::from_slice(&body).map_err(|_| invalid())?;
-        if !answer.token_type.eq_ignore_ascii_case("bearer") {
-            return Err(invalid());
-        }
-        credential
-            .keep_token(&answer.access_token, answer.expires_in)
-            .map_err(|_| invalid())
-    }
-
-    /// The header that carries a plugin's secret on a request to `url`, when
-    /// that request may carry it: HTTPS to the secret's own host (ADR 0034).
-    /// A secret never leaves in clear text. Only a test's loopback server
-    /// gets it over plain HTTP, as it gets an artwork image over plain HTTP.
-    pub(super) fn secret_header(
-        &self,
-        credential: &crate::plugin_secrets::PluginCredential,
-        url: &Url,
-    ) -> Option<header::HeaderValue> {
-        #[cfg(test)]
-        if !self.secrets_need_https && !self.addresses.requires_https() {
-            return credential.authorization_over_test_http(url);
-        }
-        credential.authorization(url)
+        credential.headers_for(url).map(<[_]>::to_vec)
     }
 
     #[cfg(test)]
@@ -530,7 +412,7 @@ impl DownloadEngine {
 
     async fn response(&self, value: &str, offset: u64) -> Result<Response, Failure> {
         let url = Url::parse(value).map_err(|_| Failure::UnsafeUrl)?;
-        self.send(url, policy::Hosts::Any, None, None, |request| {
+        self.send(url, None, None, |request| {
             if offset > 0 {
                 request.header(header::RANGE, format!("bytes={offset}-"))
             } else {
@@ -543,22 +425,19 @@ impl DownloadEngine {
     }
 
     /// One GET, or one POST for a provider turn or game download, with manual
-    /// redirects. Every hop passes the SSRF policy and, for provider traffic,
-    /// the owning plugin's declared hosts. After a POST, 301, 302 and 303
+    /// redirects. Every hop passes the SSRF policy. After a POST, 301, 302 and 303
     /// continue as a GET with no body and 307 and 308 repeat the POST, as
-    /// browsers do (RFC 9110 section 15.4). A plugin's secret is added again
-    /// on each hop, and only on a hop to the secret's own host (ADR 0034,
-    /// `SecretCarry`). A redirect whose address holds the secret is not
-    /// followed. The last value says whether the answering hop carried it.
+    /// browsers do (RFC 9110 section 15.4). A request's credential headers
+    /// are added again on each hop, and only on a hop to its own host
+    /// (ADR 0117, `SecretCarry`). A redirect whose address holds a credential
+    /// is not followed. The last value says whether the answering hop carried it.
     async fn send(
         &self,
         mut url: Url,
-        hosts: policy::Hosts<'_>,
         mut body: Option<PostBody<'_>>,
         credential: Option<&crate::plugin_secrets::PluginCredential>,
         configure: impl Fn(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
     ) -> Result<(Url, Response, bool), ChainFailure> {
-        policy::declared(&url, hosts)?;
         let mut carry = self.secret_carry(credential);
         for hops in 0..=5 {
             let client = self.client(&url).await?;
@@ -570,18 +449,10 @@ impl DownloadEngine {
                 None => client.get(url.clone()),
             };
             let mut request = configure(request.header(header::ACCEPT_ENCODING, "identity"));
-            let authorization = carry.header_for(&url);
-            let credential_sent = authorization.is_some();
-            if let Some(authorization) = authorization {
-                request = request.header(header::AUTHORIZATION, authorization);
-                // `Client-ID` of a client pair goes with it, on the same
-                // hops only (ADR 0034 amendment).
-                for (name, value) in credential
-                    .map(|c| c.companion_headers())
-                    .unwrap_or_default()
-                {
-                    request = request.header(name, value);
-                }
+            let secrets = carry.headers_for(&url);
+            let credential_sent = secrets.is_some();
+            for (name, value) in secrets.unwrap_or_default() {
+                request = request.header(name, value);
             }
             let response = request.send().await.map_err(|error| {
                 if error.is_timeout() {
@@ -619,7 +490,6 @@ impl DownloadEngine {
                 return Err(sent_by());
             }
             url = next;
-            policy::declared(&url, hosts)?;
         }
         Err(Failure::Redirect.into())
     }
@@ -629,13 +499,11 @@ impl DownloadEngine {
     pub(super) async fn fetch_text(
         &self,
         request: TextRequest<'_>,
-        hosts: &[String],
     ) -> Result<TextResponse, ChainFailure> {
         let work = async {
             let (url, mut response, credential_sent) = self
                 .send(
                     request.url,
-                    policy::Hosts::Only(hosts),
                     request.body,
                     request.credential,
                     |mut builder| {
@@ -688,19 +556,16 @@ impl DownloadEngine {
     }
 
     /// The image an artwork candidate names (ADR 0032, section 1, step 3):
-    /// HTTPS, one of the plugin's declared hosts, a public address, no
-    /// redirect, 10 seconds in all and at most `max_bytes`. It never carries
-    /// the plugin's secret.
+    /// HTTPS, a public address, no redirect, 10 seconds in all and at most
+    /// `max_bytes`. It never carries the plugin's credentials.
     pub(super) async fn fetch_image(
         &self,
         url: &Url,
-        hosts: &[String],
         max_bytes: usize,
     ) -> Result<Vec<u8>, Failure> {
         if url.scheme() != "https" && self.addresses.requires_https() {
             return Err(Failure::UnsafeUrl);
         }
-        policy::declared(url, policy::Hosts::Only(hosts))?;
         let work = async {
             let client = self.client(url).await?;
             let mut response = client
@@ -748,7 +613,6 @@ impl DownloadEngine {
     pub(super) async fn fetch_game(
         &self,
         request: &GameRequest,
-        hosts: &[String],
         directory: &Path,
         progress: impl FnMut(Progress),
     ) -> Result<DownloadedGame, Failure> {
@@ -756,7 +620,7 @@ impl DownloadEngine {
         rand::RngCore::fill_bytes(&mut rand::rng(), &mut name);
         let staged = directory.join(format!("{STAGING_PREFIX}{}", hex::encode(name)));
         let result = self
-            .fetch_game_into(request, hosts, &staged, None, |_| {}, progress)
+            .fetch_game_into(request, &staged, None, |_| {}, progress)
             .await;
         if result.is_err() {
             let _ = fs::remove_file(&staged);
@@ -779,7 +643,6 @@ impl DownloadEngine {
     pub(super) async fn fetch_game_into(
         &self,
         request: &GameRequest,
-        hosts: &[String],
         staged: &Path,
         validator: Option<&Validator>,
         mut kept: impl FnMut(Option<&Validator>),
@@ -795,7 +658,6 @@ impl DownloadEngine {
             let result = self
                 .transfer_game(
                     request,
-                    hosts,
                     staged,
                     validator.as_ref(),
                     &mut |kept_validator: Option<&Validator>| {
@@ -835,7 +697,6 @@ impl DownloadEngine {
     async fn transfer_game(
         &self,
         request: &GameRequest,
-        hosts: &[String],
         staged: &Path,
         validator: Option<&Validator>,
         kept: &mut impl FnMut(Option<&Validator>),
@@ -857,7 +718,6 @@ impl DownloadEngine {
             let (_, response, _) = self
                 .send(
                     url.clone(),
-                    policy::Hosts::Only(hosts),
                     request.form.as_deref().map(PostBody::form),
                     None,
                     |builder| match range {

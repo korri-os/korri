@@ -66,6 +66,11 @@ pub struct Stream {
     pub url: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content_type: Option<String>,
+    /// Headers the player sends with its request for the stream; a value may
+    /// name the plugin's credentials as `{credential:<name>}` (ADR 0117).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[typeshare(serialized_as = "Option<HashMap<String, String>>")]
+    pub headers: Option<std::collections::BTreeMap<String, String>>,
 }
 
 /// `playback.report` input fields beside `sourceId` and `responses`.
@@ -118,11 +123,11 @@ pub trait Source: Send + Sync {
     ) -> BoxFuture<'static, Result<(), SourceError>>;
 }
 
-/// Admitted stream and its private authorization, derived together from one owner.
+/// Admitted stream and its headers with the owner's credentials in place.
 #[derive(Debug)]
 pub struct Resolved {
     pub stream: Stream,
-    pub authorization: Option<reqwest::header::HeaderValue>,
+    pub headers: Option<std::collections::BTreeMap<String, String>>,
 }
 
 impl Podcast {
@@ -200,14 +205,16 @@ fn published_millis(value: &str) -> Option<f64> {
 }
 
 impl Stream {
-    /// The player fetches the stream itself, so korrid checks it names one
-    /// of the plugin's declared hosts, as a provider's download must.
-    pub fn admit(&self, hosts: &[String]) -> Result<(), SourceError> {
-        let url = web_address(&self.url)?;
-        let declared =
-            matches!(url.host(), Some(url::Host::Domain(host)) if hosts.iter().any(|h| h == host));
-        if !declared {
-            return Err(SourceError::Failed("stream from an undeclared host".into()));
+    /// The player fetches the stream itself: a web address, and headers a
+    /// request can carry.
+    pub fn admit(&self) -> Result<(), SourceError> {
+        web_address(&self.url)?;
+        for (name, value) in self.headers.iter().flatten() {
+            if reqwest::header::HeaderName::from_bytes(name.as_bytes()).is_err()
+                || reqwest::header::HeaderValue::from_str(value).is_err()
+            {
+                return Err(SourceError::Failed("invalid stream header".into()));
+            }
         }
         if let Some(content_type) = &self.content_type {
             text(content_type, "contentType")?;

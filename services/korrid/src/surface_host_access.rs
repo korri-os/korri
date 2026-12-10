@@ -550,10 +550,12 @@ mod tests {
         for secret_write in [
             RpcRequest::CredentialSet(crate::CredentialSetRequest {
                 plugin_id: "@korri:steamgriddb".into(),
+                name: "api-key".into(),
                 token: "test-token".into(),
             }),
             RpcRequest::CredentialClear(crate::CredentialClearRequest {
                 plugin_id: "@korri:steamgriddb".into(),
+                name: "api-key".into(),
             }),
         ] {
             assert_eq!(local.authorize(&headers, &secret_write), Ok(()));

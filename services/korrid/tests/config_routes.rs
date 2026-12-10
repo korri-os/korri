@@ -21,9 +21,6 @@ fn registry(root: &std::path::Path, hashes: bool) -> PluginRegistry {
         sources: vec!["plugin.ts".into()],
         files: BTreeMap::from([("runner".into(), root.join("runner"))]),
         requires: Vec::new(),
-        hosts: vec![],
-        credential_host: None,
-        credential_token_url: None,
     }])
     .unwrap()
 }

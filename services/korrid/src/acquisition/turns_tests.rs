@@ -24,11 +24,15 @@ fn context(handlers: &str) -> ProviderContext {
          const fail = () => {{ throw new Error('not used'); }};
          export const handlers = {{'claims.search': fail, 'claims.details': fail, 'artifact.resolve-download': fail, ...{handlers}}};"
     );
+    plugin_context(&source)
+}
+
+fn plugin_context(source: &str) -> ProviderContext {
     ProviderContext {
         provider_id: "@test:shop".into(),
-        source: Arc::new(crate::script::source::SourceSnapshot::plugin(&source).unwrap()),
-        hosts: Arc::new(vec![HOST.into()]),
-        credential: None,
+        plugin_id: "@test:shop".into(),
+        source: Arc::new(crate::script::source::SourceSnapshot::plugin(source).unwrap()),
+        credentials: Arc::new(crate::plugin_secrets::MemoryCredentials::default()),
     }
 }
 
@@ -106,16 +110,12 @@ async fn turn_bounds_and_requests_are_enforced_before_any_fetch() {
 
     let nine = format!("{{'claims.search': () => ({{_tag: 'HttpRequests', requests: Array(9).fill({{url: '{page}'}})}})}}");
     let zero = "{'claims.search': () => ({_tag: 'HttpRequests', requests: []})}".to_owned();
-    let undeclared = format!(
-        "{{'claims.search': () => ({{_tag: 'HttpRequests', requests: [{{url: '{}'}}]}})}}",
-        server.url("other.test", "/p")
-    );
     let cookie = format!("{{'claims.search': () => ({{_tag: 'HttpRequests', requests: [{{url: '{page}', headers: {{Cookie: 'a=b'}}}}]}})}}");
     let credentials = format!(
         "{{'claims.search': () => ({{_tag: 'HttpRequests', requests: [{{url: 'http://u:p@{HOST}/p'}}]}})}}"
     );
     let put = format!("{{'claims.search': () => ({{_tag: 'HttpRequests', requests: [{{url: '{page}', method: 'PUT'}}]}})}}");
-    for handlers in [nine, zero, undeclared, cookie, credentials, put] {
+    for handlers in [nine, zero, cookie, credentials, put] {
         failed(failure(&handlers).await);
     }
     assert_eq!(
@@ -180,7 +180,7 @@ async fn provider_turns_send_form_posts_without_forwarding_credentials() {
 }
 
 #[tokio::test]
-async fn provider_form_posts_preserve_redirect_rules_and_exact_hosts() {
+async fn provider_form_posts_preserve_redirect_rules_to_any_host() {
     let server = HttpFixture::start([("/answer", Route::ok("text/plain", "done"))]);
     for status in [301, 302, 303, 307, 308] {
         server.route(
@@ -224,12 +224,13 @@ async fn provider_form_posts_preserve_redirect_rules_and_exact_hosts() {
             .iter()
             .all(|r| !r.headers.iter().any(|h| h.starts_with("cookie:"))));
     }
+    // ADR 0117: no host allow-list; the hop to another host is followed.
     let before = server.received().len();
-    assert_eq!(
-        failure(&handler("/away")).await,
-        ProviderError::Unreachable(Failure::UndeclaredHost)
-    );
-    assert_eq!(server.received().len(), before + 1);
+    let claims = turns::search(&engine(), &context(&handler("/away")), "q")
+        .await
+        .unwrap();
+    assert_eq!(claims[0].title, "done");
+    assert_eq!(server.received().len(), before + 2);
 }
 
 #[tokio::test]
@@ -254,9 +255,7 @@ async fn invalid_provider_forms_are_refused_before_any_request_in_the_turn() {
         "method: 'POST', body: {file: 'x'.repeat(8188)}",
         "method: 'POST', body: {file: '&'.repeat(2730)}",
         "method: 'POST', headers: {Cookie: 'a=b'}",
-        "method: 'POST', headers: {Authorization: 'Bearer secret'}",
         "method: 'POST', headers: {'Set-Cookie': 'a=b'}",
-        "method: 'POST', headers: {'Proxy-Authorization': 'secret'}",
         "method: 'POST', headers: {Host: 'other.test'}",
         "method: 'POST', headers: {'Content-Type': 'application/json'}",
     ] {
@@ -390,7 +389,7 @@ async fn handler_input_is_bounded_in_total_after_json_escaping() {
 }
 
 #[tokio::test]
-async fn a_final_download_must_name_a_declared_host() {
+async fn a_final_download_may_name_any_host() {
     let resolve = |url: &str| {
         context(&format!(
             "{{'artifact.resolve-download': (i) => ({{_tag: 'FinalDownload', providerId: i.providerId, url: '{url}', filename: i.fileName}})}}"
@@ -409,16 +408,14 @@ async fn a_final_download_must_name_a_declared_host() {
         resolution,
         DownloadResolution::Final(ref download) if download.filename.as_deref() == Some("rom.gb")
     ));
-    failed(
-        turns::resolve_download(
-            &engine,
-            &resolve("https://other.test/rom.gb"),
-            "https://provider.test/g/x",
-            None,
-        )
-        .await
-        .unwrap_err(),
-    );
+    turns::resolve_download(
+        &engine,
+        &resolve("https://other.test/rom.gb"),
+        "https://provider.test/g/x",
+        Some("rom.gb"),
+    )
+    .await
+    .unwrap();
 }
 
 /// ADR 0030 Q2a, Q2d and Q3a: the game download may be a form POST with a
@@ -475,22 +472,52 @@ async fn a_final_download_admits_a_bounded_form_post_and_a_strict_filename() {
 
 const SECRET: &str = "sgdb-very-secret-value";
 
-/// A provider whose plugin declares a secret for `HOST` and may also reach
-/// `other.test`, with the secret set as a person would set it.
+/// A provider whose plugin names its credential `key` in an Authorization
+/// header of each request to `HOST` (ADR 0117), with the credential set as
+/// a person would set it. Its requests to `other.test` name none.
 fn context_with_secret(handlers: &str) -> (ProviderContext, tempfile::TempDir) {
     context_with_the_secret(SECRET, handlers)
 }
 
 /// As `context_with_secret`, for a secret a person could also have set.
 fn context_with_the_secret(secret: &str, handlers: &str) -> (ProviderContext, tempfile::TempDir) {
-    let private = tempfile::tempdir().unwrap();
-    let secrets = crate::plugin_secrets::PluginSecrets::new(private.path());
-    secrets.set("@test:shop", secret).unwrap();
-    let credential = secrets.credential("@test:shop", HOST).unwrap().unwrap();
-    let mut context = context(handlers);
-    context.hosts = Arc::new(vec![HOST.into(), "other.test".into()]);
-    context.credential = Some(Arc::new(credential));
-    (context, private)
+    let source = format!(
+        "export const name = 'shop';
+         export const providers = {{'@test:shop': {{id: '@test:shop', title: 'Shop'}}}};
+         const fail = () => {{ throw new Error('not used'); }};
+         const raw = {{'claims.search': fail, 'claims.details': fail, 'artifact.resolve-download': fail, ...{handlers}}};
+         const keyed = (out) => out && out._tag === 'HttpRequests'
+           ? {{...out, requests: out.requests.map((r) => r.url.includes('{HOST}')
+               ? {{...r, headers: {{...(r.headers || {{}}), authorization: 'Bearer {{credential:key}}'}}}}
+               : r)}}
+           : out;
+         export const handlers = {{
+           'claims.search': (i) => keyed(raw['claims.search'](i)),
+           'claims.details': (i) => keyed(raw['claims.details'](i)),
+           'artifact.resolve-download': (i) => keyed(raw['artifact.resolve-download'](i)),
+         }};"
+    );
+    let mut context = plugin_context(&source);
+    context.credentials =
+        crate::plugin_secrets::MemoryCredentials::with(&[("@test:shop", "key", secret)]);
+    (context, tempfile::tempdir().unwrap())
+}
+
+/// The credential one request to `HOST` carries, as korrid builds it.
+fn host_credential(secret: &str) -> crate::plugin_secrets::PluginCredential {
+    let store = crate::plugin_secrets::MemoryCredentials::with(&[("@test:shop", "key", secret)]);
+    let mut headers = vec![(
+        "authorization".to_owned(),
+        "Bearer {credential:key}".to_owned(),
+    )];
+    crate::plugin_secrets::PluginCredential::for_request(
+        &url::Url::parse(&format!("https://{HOST}/api")).unwrap(),
+        &mut headers,
+        "@test:shop",
+        &*store,
+    )
+    .unwrap()
+    .unwrap()
 }
 
 fn carried_secret(request: &super::http_fixture::Received) -> bool {
@@ -549,14 +576,16 @@ async fn the_secret_goes_as_a_bearer_header_to_its_own_host_and_to_no_other() {
     assert!(!claims[0].title.contains(SECRET));
     assert!(!claims[0].title.to_lowercase().contains("authorization"));
 
-    // Without a secret, the same plugin's requests carry no such header.
+    // ADR 0117: a plugin that names a credential that is not set sends
+    // nothing.
     let mut plain = context.clone();
-    plain.credential = None;
+    plain.credentials = Arc::new(crate::plugin_secrets::MemoryCredentials::default());
     let before = server.received().len();
-    turns::search(&engine(), &plain, "q").await.unwrap();
-    assert!(server.received()[before..]
-        .iter()
-        .all(|request| !carried_secret(request)));
+    assert_eq!(
+        turns::search(&engine(), &plain, "q").await.unwrap_err(),
+        ProviderError::CredentialMissing { name: "key".into() }
+    );
+    assert_eq!(server.received().len(), before);
 }
 
 #[tokio::test]
@@ -680,14 +709,11 @@ async fn the_secret_never_goes_to_its_host_over_plain_http() {
         .all(|request| !carried_secret(request)));
 
     // The rule itself, with no network: HTTPS to the host, and nothing else.
-    let secrets_folder = tempfile::tempdir().unwrap();
-    let secrets = crate::plugin_secrets::PluginSecrets::new(secrets_folder.path());
-    secrets.set("@test:shop", SECRET).unwrap();
-    let credential = secrets.credential("@test:shop", HOST).unwrap().unwrap();
+    let credential = host_credential(SECRET);
     let url = |text: &str| url::Url::parse(text).unwrap();
     for production in [DownloadEngine::default(), shipped] {
         assert!(production
-            .secret_header(&credential, &url(&format!("https://{HOST}/api")))
+            .secret_headers(&credential, &url(&format!("https://{HOST}/api")))
             .is_some());
         for refused in [
             format!("http://{HOST}/api"),
@@ -697,7 +723,7 @@ async fn the_secret_never_goes_to_its_host_over_plain_http() {
         ] {
             assert!(
                 production
-                    .secret_header(&credential, &url(&refused))
+                    .secret_headers(&credential, &url(&refused))
                     .is_none(),
                 "{refused}"
             );
@@ -706,7 +732,7 @@ async fn the_secret_never_goes_to_its_host_over_plain_http() {
 }
 
 #[tokio::test]
-async fn a_plugin_with_a_secret_still_cannot_set_authorization_and_no_failure_names_the_secret() {
+async fn a_plugin_sets_its_own_headers_and_a_missing_credential_sends_nothing() {
     let server = HttpFixture::start([("/api", Route::ok("text/plain", "ok"))]);
     let asking = |headers: &str| {
         format!(
@@ -714,16 +740,35 @@ async fn a_plugin_with_a_secret_still_cannot_set_authorization_and_no_failure_na
             url = server.url(HOST, "/api"),
         )
     };
-    for headers in [
-        "{Authorization: 'Bearer mine'}",
-        "{authorization: 'Bearer mine'}",
-        "{'Proxy-Authorization': 'mine'}",
-    ] {
-        let (context, _private) = context_with_secret(&asking(headers));
-        let error = turns::search(&engine(), &context, "q").await.unwrap_err();
-        assert_eq!(failed(error), "refused or invalid request header");
-    }
-    assert!(server.received().is_empty());
+    // ADR 0117: full trust; a literal Authorization header goes as written.
+    turns::search(
+        &engine(),
+        &context(&asking("{Authorization: 'Bearer mine'}")),
+        "q",
+    )
+    .await
+    .unwrap();
+    assert!(server.received()[0]
+        .headers
+        .contains(&"authorization: bearer mine".to_owned()));
+    // A credential that is not set: nothing is sent, and the error names
+    // the credential.
+    let before = server.received().len();
+    let error = turns::search(
+        &engine(),
+        &context(&asking("{authorization: 'Bearer {credential:other}'}")),
+        "q",
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        error,
+        ProviderError::CredentialMissing {
+            name: "other".into()
+        }
+    );
+    assert_eq!(server.received().len(), before);
+    let server = HttpFixture::start([("/api", Route::ok("text/plain", "ok"))]);
 
     // Every way a turn with the secret can fail: the diagnostic and the
     // person's copy say nothing of the secret.
@@ -806,8 +851,9 @@ async fn a_response_that_repeats_the_secret_is_never_given_to_the_plugin() {
         (vec![own("/echo-body")], HOST, true),
         (vec![own("/moved")], HOST, true),
         (vec![own("/moved-with-key")], HOST, false),
+        // A host that was not sent the credential, beside one that was.
         (
-            vec![server.url("other.test", "/leaked")],
+            vec![own("/plain"), server.url("other.test", "/leaked")],
             "other.test",
             false,
         ),
@@ -840,8 +886,8 @@ async fn a_response_that_repeats_the_secret_is_never_given_to_the_plugin() {
 
     // The same echoing page is harmless to a plugin with no secret: there is
     // nothing to repeat.
-    let mut plain = context_with_secret(&asking(&[own("/echo-body")])).0;
-    plain.credential = None;
+    let mut plain = self::context(&asking(&[own("/echo-body")]));
+    plain.credentials = Arc::new(crate::plugin_secrets::MemoryCredentials::default());
     let claims = turns::search(&engine(), &plain, "q").await.unwrap();
     assert!(
         claims[0].title.contains("Authorization"),
@@ -969,8 +1015,7 @@ async fn an_escaped_echo_is_found_in_a_body_korrid_cannot_parse() {
         url = server.url(HOST, "/deep"),
         claim = claim("x", "value"),
     );
-    let mut without_a_secret = context_with_secret(&digging).0;
-    without_a_secret.credential = None;
+    let without_a_secret = context(&digging);
     let claims = turns::search(&engine(), &without_a_secret, "q")
         .await
         .unwrap();
@@ -1011,7 +1056,7 @@ async fn a_large_json_body_with_escapes_passes_the_guard_quickly() {
     assert_eq!(claims[0].title, body.chars().count().to_string());
 
     // The guard alone, on the same body: every form is compared.
-    let credential = context.credential.as_deref().unwrap();
+    let credential = &host_credential(SECRET);
     let started = std::time::Instant::now();
     assert!(!credential.appears_in(&body));
     let elapsed = started.elapsed();
@@ -1168,18 +1213,17 @@ async fn a_redirect_that_holds_the_secret_is_not_followed() {
 /// never again once the chain has left it.
 #[test]
 fn the_header_follows_a_chain_only_while_it_stays_https_on_its_own_host() {
-    let private = tempfile::tempdir().unwrap();
-    let secrets = crate::plugin_secrets::PluginSecrets::new(private.path());
-    secrets.set("@test:shop", SECRET).unwrap();
-    let credential = secrets.credential("@test:shop", HOST).unwrap().unwrap();
+    let credential = host_credential(SECRET);
     let shipped = DownloadEngine::default();
     let carried = |chain: &[&str]| {
         let mut carry = shipped.secret_carry(Some(&credential));
         chain
             .iter()
             .map(|address| {
-                let header = carry.header_for(&url::Url::parse(address).unwrap());
-                header.is_some_and(|header| header.to_str().unwrap() == format!("Bearer {SECRET}"))
+                let headers = carry.headers_for(&url::Url::parse(address).unwrap());
+                headers.is_some_and(|headers| {
+                    headers == [("authorization".to_owned(), format!("Bearer {SECRET}"))]
+                })
             })
             .collect::<Vec<_>>()
     };
@@ -1209,6 +1253,6 @@ fn the_header_follows_a_chain_only_while_it_stays_https_on_its_own_host() {
     // No secret, no header.
     let mut none = shipped.secret_carry(None);
     assert!(none
-        .header_for(&url::Url::parse(&own("/a")).unwrap())
+        .headers_for(&url::Url::parse(&own("/a")).unwrap())
         .is_none());
 }

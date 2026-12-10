@@ -1,5 +1,4 @@
-//! The four handlers run in request turns against a real loopback server,
-//! with the plugin's declared hosts.
+//! The four handlers run in request turns against a real loopback server.
 use std::{net::IpAddr, sync::Arc, time::Duration};
 
 use super::*;
@@ -20,12 +19,6 @@ fn source(handlers: &str) -> (tempfile::TempDir, PluginSource) {
 /// An installed `@dev` plugin folder with these handlers, and a registry
 /// that holds it.
 fn registry(handlers: &str) -> (tempfile::TempDir, Registry) {
-    fixture_registry(handlers, None)
-}
-fn fixture_registry(
-    handlers: &str,
-    credential_host: Option<String>,
-) -> (tempfile::TempDir, Registry) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("plugin.ts"),
@@ -44,9 +37,6 @@ fn fixture_registry(
         entry: "plugin.ts".into(),
         sources: vec!["plugin.ts".into()],
         requires: Vec::new(),
-        hosts: vec![HOST.into()],
-        credential_host,
-        credential_token_url: None,
     };
     let registry = crate::plugin::PluginRegistry::from_installed(vec![package]).unwrap();
     (dir, Arc::new(move || Some(registry.clone())))
@@ -137,7 +127,7 @@ async fn a_stream_resolves_on_a_declared_host_and_a_report_ends_with_null() {
 
 #[tokio::test]
 async fn refused_outputs_and_failures_are_source_errors() {
-    let handlers = "{'release.resolve-stream': () => ({url: 'http://elsewhere.test/a'}),
+    let handlers = "{'release.resolve-stream': () => ({url: 'file:///etc/passwd'}),
         'playback.report': () => ({}),
         'podcasts.list': () => { throw new Error('ossicle is down'); },
         'episodes.list': () => ({_tag: 'HttpRequests', requests: [{url: 'http://undeclared.test/x'}]})}";
@@ -196,7 +186,7 @@ async fn a_listening_turn_takes_a_feed_over_512_kib_and_an_acquisition_turn_stil
     // The same handler on acquisition's engine keeps its 512 KiB cap.
     let (context, plain) = PluginSource::context(
         &registry,
-        &listening.secrets,
+        &listening.credentials,
         "@dev:ossicle",
         engine(),
         engine(),
@@ -222,7 +212,9 @@ async fn a_listening_turn_takes_a_feed_over_512_kib_and_an_acquisition_turn_stil
 }
 
 #[tokio::test]
-async fn protected_turns_require_the_owner_secret_and_distinguish_refusal_from_transport() {
+async fn protected_turns_need_the_owners_credential_and_distinguish_refusal_from_transport() {
+    // ADR 0117: the handler names the credential in a header; korrid puts
+    // the owner's value there and the handler never sees it.
     let server = HttpFixture::start([(
         "/denied",
         Route {
@@ -230,22 +222,25 @@ async fn protected_turns_require_the_owner_secret_and_distinguish_refusal_from_t
             ..Route::ok("application/json", "denied")
         },
     )]);
-    let handlers=format!("{{\"albums.list\":()=>({{_tag:\"HttpRequests\",requests:[{{url:{:?}}}]}}),\"tracks.list\":()=>{{throw new Error(\"credentialUnauthorized!\")}},\"history.list\":()=>{{throw new Error(\"credentialUnauthorized\")}},\"release.resolve-stream\":()=>({{url:\"https://ossicle.test/stream/t\"}})}}",server.url(HOST,"/denied"));
-    let (dir, registry) = fixture_registry(&handlers, Some(HOST.into()));
+    let handlers=format!("{{\"albums.list\":()=>({{_tag:\"HttpRequests\",requests:[{{url:{:?},headers:{{authorization:\"Bearer {{credential:token}}\"}}}}]}}),\"tracks.list\":()=>{{throw new Error(\"credentialUnauthorized!\")}},\"history.list\":()=>{{throw new Error(\"credentialUnauthorized\")}},\"release.resolve-stream\":()=>({{url:\"https://ossicle.test/stream/t\",headers:{{authorization:\"Bearer {{credential:token}}\"}}}})}}",server.url(HOST,"/denied"));
+    let (_dir, registry) = registry(&handlers);
     let mut source = PluginSource::with_engine(registry, engine());
-    source.secrets = PluginSecrets::new(dir.path());
     let owner = "@dev:ossicle";
     assert!(matches!(
         source.albums(owner, None).await,
         Err(SourceError::CredentialMissing)
     ));
     assert!(server.received().is_empty());
-    source.secrets.set(owner, "sample-owner-value").unwrap();
+    source.credentials =
+        crate::plugin_secrets::MemoryCredentials::with(&[(owner, "token", "sample-owner-value")]);
     assert!(matches!(
         source.albums(owner, None).await,
         Err(SourceError::CredentialUnauthorized)
     ));
     assert_eq!(server.received().len(), 1);
+    assert!(server.received()[0]
+        .headers
+        .contains(&"authorization: bearer sample-owner-value".to_owned()));
     assert!(matches!(
         source.history(owner).await,
         Err(SourceError::CredentialUnauthorized)
@@ -259,8 +254,10 @@ async fn protected_turns_require_the_owner_secret_and_distinguish_refusal_from_t
         Err(SourceError::Failed(_))
     ));
     let stream = source.resolve_stream(owner, "t").await.unwrap();
-    assert!(stream.authorization.is_some());
-    assert!(!format!("{stream:?}").contains("sample-owner-value"));
+    assert_eq!(
+        stream.headers.unwrap()["authorization"],
+        "Bearer sample-owner-value"
+    );
 }
 
 #[tokio::test]
@@ -312,7 +309,7 @@ async fn listening_admits_1500_episodes_but_keeps_a_result_node_limit() {
     // Even with the same operation name, only the listening caller gets this budget.
     let (context, plain) = PluginSource::context(
         &registry,
-        &listening.secrets,
+        &listening.credentials,
         "@dev:ossicle",
         engine(),
         engine(),

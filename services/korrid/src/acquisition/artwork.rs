@@ -35,7 +35,7 @@ use crate::{
     },
     plugin::{deserialize_optional_non_null as non_null, PluginRegistry},
     plugin_policy::RegistrySource,
-    plugin_secrets::{PluginCredential, PluginSecrets},
+    plugin_secrets::Credentials,
 };
 
 pub use crate::script::GAME_ASSETS_CANDIDATES;
@@ -87,8 +87,8 @@ pub struct PluginGameAssetSystem {
 
 /// Legacy `GameAssetSource` without `provider`: korrid writes the owning
 /// plugin's id itself. `id` is the site's own id of the image, as text.
-/// `url` is where korrid downloads it: HTTPS, one of the plugin's `hosts`,
-/// no credentials, query or fragment.
+/// `url` is where korrid downloads it: HTTPS, a public address, no
+/// credentials, query or fragment.
 #[typeshare]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -312,13 +312,17 @@ fn owner_identity(game: &ArtworkGame) -> AssetOwnerIdentity {
     }
 }
 
-/// `<private>/<plugin id>/attempts.json`. The secret store checks the id
-/// before it becomes a path part.
+/// `<private>/<plugin id>/attempts.json`. The id is checked before it
+/// becomes a path part.
 fn attempts_path(private_root: &Path, plugin_id: &str) -> std::io::Result<PathBuf> {
-    PluginSecrets::new(private_root)
-        .plugin_folder(plugin_id)
-        .map(|folder| folder.join(ATTEMPTS_FILE))
-        .map_err(std::io::Error::other)
+    let segment = |value: &str| crate::plugin::dev::is_segment(value);
+    let valid = plugin_id.split_once(':').is_some_and(|(namespace, name)| {
+        namespace.strip_prefix('@').is_some_and(segment) && segment(name)
+    });
+    if !valid {
+        return Err(std::io::Error::other("invalid plugin id"));
+    }
+    Ok(private_root.join(plugin_id).join(ATTEMPTS_FILE))
 }
 
 fn read_attempts(private_root: &Path, plugin_id: &str) -> std::io::Result<AttemptState> {
@@ -381,14 +385,11 @@ pub(crate) fn clear_attempts_after_secret_change(
 struct ArtPlugin {
     id: String,
     context: ProviderContext,
-    credential_host: Option<String>,
-    /// Where korrid exchanges a client pair for a token (ADR 0034 amendment).
-    credential_token_url: Option<String>,
 }
 
 /// Every enabled, installed plugin with a `game-assets.candidates` handler,
 /// in plugin id order. The handler is looked for, never called.
-fn art_plugins(registry: &PluginRegistry) -> Vec<ArtPlugin> {
+fn art_plugins(registry: &PluginRegistry, credentials: &Credentials) -> Vec<ArtPlugin> {
     registry
         .enabled_plugin_ids()
         .into_iter()
@@ -401,14 +402,10 @@ fn art_plugins(registry: &PluginRegistry) -> Vec<ArtPlugin> {
                     context: ProviderContext {
                         // The operation asks about no provider.
                         provider_id: id.to_owned(),
+                        plugin_id: id.to_owned(),
                         source: Arc::new(source),
-                        hosts: Arc::new(registry.plugin_hosts(id).to_vec()),
-                        credential: None,
+                        credentials: credentials.clone(),
                     },
-                    credential_host: registry.plugin_credential_host(id).map(str::to_owned),
-                    credential_token_url: registry
-                        .plugin_credential_token_url(id)
-                        .map(str::to_owned),
                 })
         })
         .collect()
@@ -420,8 +417,11 @@ enum GameOutcome {
     Recorded(AttemptOutcome, ExternalIds),
     /// The game changed during the pass: nothing is recorded.
     Skipped,
-    /// The site refused the secret: the pass stops for this plugin.
+    /// The site refused the credential: the pass stops for this plugin.
     Unauthorized,
+    /// A request named a credential that is not set: the pass stops for
+    /// this plugin (ADR 0117).
+    Missing(String),
 }
 
 /// The time an attempt is recorded at.
@@ -436,6 +436,7 @@ pub(crate) struct ArtworkPass {
     registry_source: RegistrySource,
     engine: DownloadEngine,
     clock: Clock,
+    credentials: Credentials,
 }
 
 impl ArtworkPass {
@@ -452,7 +453,14 @@ impl ArtworkPass {
             registry_source,
             engine: DownloadEngine::default(),
             clock: Arc::new(SystemTime::now),
+            credentials: crate::plugin_secrets::AdminCredentials::from_env(),
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_credentials(mut self, credentials: Credentials) -> Self {
+        self.credentials = credentials;
+        self
     }
 
     #[cfg(test)]
@@ -482,7 +490,7 @@ impl ArtworkPass {
             return;
         };
         let _guard = self.lock();
-        for plugin in art_plugins(&registry) {
+        for plugin in art_plugins(&registry, &self.credentials) {
             let _ = retain_attempts(&self.private_root, &plugin.id, |outcome| {
                 outcome != AttemptOutcome::Transient
             });
@@ -521,7 +529,7 @@ impl ArtworkPass {
         let Ok(registry) = self.registry_source.registry() else {
             return report;
         };
-        let plugins = art_plugins(&registry);
+        let plugins = art_plugins(&registry, &self.credentials);
         if plugins.is_empty() {
             return report;
         }
@@ -544,49 +552,13 @@ impl ArtworkPass {
         report
     }
 
-    /// The plugin's secret, when it declares one. `Err` carries the
-    /// diagnostic that ends this plugin's pass: no secret, no call.
-    fn credential(
-        &self,
-        plugin: &ArtPlugin,
-    ) -> Result<Option<Arc<PluginCredential>>, ArtworkDiagnostic> {
-        let Some(host) = &plugin.credential_host else {
-            return Ok(None);
-        };
-        match PluginSecrets::new(&self.private_root).credential_declared(
-            &plugin.id,
-            host,
-            plugin.credential_token_url.as_deref(),
-        ) {
-            Ok(Some(credential)) => Ok(Some(Arc::new(credential))),
-            Ok(None) => Err(diagnostic(
-                "CredentialMissing",
-                &format!("{} needs its key. Enter it in Settings.", plugin.id),
-                None,
-            )),
-            Err(_) => Err(diagnostic(
-                "CredentialUnavailable",
-                &format!("the key of {} cannot be read", plugin.id),
-                None,
-            )),
-        }
-    }
-
     async fn plugin_pass(
         &self,
-        mut plugin: ArtPlugin,
+        plugin: ArtPlugin,
         registry: &PluginRegistry,
         games: &[ArtworkGame],
         report: &mut ArtworkReport,
     ) {
-        let credential = match self.credential(&plugin) {
-            Ok(credential) => credential,
-            Err(missing) => {
-                report.diagnostics.push(missing);
-                return;
-            }
-        };
-        plugin.context.credential = credential.clone();
         let state_unavailable = || {
             diagnostic(
                 "EnrichmentStateUnavailable",
@@ -628,30 +600,39 @@ impl ArtworkPass {
             }
             asked += 1;
             report.attempted += 1;
-            let (outcome, external_ids) =
-                match self.one_game(&plugin, registry, game, held, report).await {
-                    GameOutcome::Recorded(outcome, external_ids) => (outcome, external_ids),
-                    GameOutcome::Skipped => continue,
-                    GameOutcome::Unauthorized => {
-                        report.diagnostics.push(diagnostic(
-                            "CredentialUnauthorized",
-                            &format!("the site of {} refused its key", plugin.id),
+            let (outcome, external_ids) = match self
+                .one_game(&plugin, registry, game, held, report)
+                .await
+            {
+                GameOutcome::Recorded(outcome, external_ids) => (outcome, external_ids),
+                GameOutcome::Skipped => continue,
+                GameOutcome::Missing(name) => {
+                    report.diagnostics.push(diagnostic(
+                            "CredentialMissing",
+                            &format!(
+                                "{} needs its credential {name}: korri plugins credential set {} {name} --credential-stdin",
+                                plugin.id, plugin.id
+                            ),
                             None,
                         ));
-                        return;
-                    }
-                };
+                    return;
+                }
+                GameOutcome::Unauthorized => {
+                    report.diagnostics.push(diagnostic(
+                        "CredentialUnauthorized",
+                        &format!("the site of {} refused its key", plugin.id),
+                        None,
+                    ));
+                    return;
+                }
+            };
             let answered_at = unix_seconds((self.clock)());
             match self.record(
                 &plugin,
-                credential.as_deref(),
                 key,
                 attempt_record(game, outcome, &external_ids, answered_at),
             ) {
-                Ok(true) => {}
-                // The secret changed during the pass: what this pass learned
-                // is about the old secret.
-                Ok(false) => return,
+                Ok(()) => {}
                 Err(()) => {
                     report.diagnostics.push(state_unavailable());
                     return;
@@ -660,31 +641,13 @@ impl ArtworkPass {
         }
     }
 
-    /// Record one attempt, unless the plugin's secret changed since the pass
-    /// read it.
-    fn record(
-        &self,
-        plugin: &ArtPlugin,
-        credential: Option<&PluginCredential>,
-        key: String,
-        record: AttemptRecord,
-    ) -> Result<bool, ()> {
+    /// Record one attempt. A credential set or cleared later clears what
+    /// the pass learned (`clear_attempts_after_secret_change`).
+    fn record(&self, plugin: &ArtPlugin, key: String, record: AttemptRecord) -> Result<(), ()> {
         let _guard = self.lock();
-        if let (Some(expected), Some(host)) = (credential, &plugin.credential_host) {
-            match PluginSecrets::new(&self.private_root).credential_declared(
-                &plugin.id,
-                host,
-                plugin.credential_token_url.as_deref(),
-            ) {
-                Ok(Some(current)) if current.same_secret(expected) => {}
-                Ok(_) => return Ok(false),
-                Err(_) => return Err(()),
-            }
-        }
         let mut attempts = read_attempts(&self.private_root, &plugin.id).map_err(|_| ())?;
         attempts.attempts.insert(key, record);
-        write_attempts(&self.private_root, &plugin.id, &attempts).map_err(|_| ())?;
-        Ok(true)
+        write_attempts(&self.private_root, &plugin.id, &attempts).map_err(|_| ())
     }
 
     async fn one_game(
@@ -731,6 +694,7 @@ impl ArtworkPass {
                 result.candidates
             }
             Err(ProviderError::Unauthorized) => return GameOutcome::Unauthorized,
+            Err(ProviderError::CredentialMissing { name }) => return GameOutcome::Missing(name),
             Err(ProviderError::CredentialRepeated { host }) => {
                 // The site, not the network, is at fault, and it will be at
                 // the next rescan too. The game is on record until the
@@ -779,7 +743,7 @@ impl ArtworkPass {
             let mut downloaded = Vec::new();
             let mut complete = true;
             for candidate in wanted {
-                match self.download(plugin, candidate).await {
+                match self.download(candidate).await {
                     Ok(bytes) => downloaded.push(AssetCandidate {
                         bytes,
                         declared_width: candidate.width,
@@ -868,16 +832,11 @@ impl ArtworkPass {
         Ok(result)
     }
 
-    /// The image a candidate names. This download never carries the secret.
-    async fn download(
-        &self,
-        plugin: &ArtPlugin,
-        candidate: &GameAssetCandidate,
-    ) -> Result<Vec<u8>, Failure> {
+    /// The image a candidate names. This download never carries a
+    /// credential.
+    async fn download(&self, candidate: &GameAssetCandidate) -> Result<Vec<u8>, Failure> {
         let url = url::Url::parse(&candidate.source.url).map_err(|_| Failure::UnsafeUrl)?;
-        self.engine
-            .fetch_image(&url, &plugin.context.hosts, MAX_ASSET_BYTES)
-            .await
+        self.engine.fetch_image(&url, MAX_ASSET_BYTES).await
     }
 
     /// Under the write lock: the game must still be the one the plugin was
@@ -964,7 +923,7 @@ fn asset_diagnostic(error: &AssetError, playable_id: &str) -> ArtworkDiagnostic 
 
 fn download_diagnostic(failure: Failure, playable_id: &str) -> ArtworkDiagnostic {
     let (code, message) = match failure {
-        Failure::UnsafeUrl | Failure::UndeclaredHost => (
+        Failure::UnsafeUrl => (
             "AssetUrlRejected",
             "the asset address is not HTTPS on a host the plugin declared",
         ),

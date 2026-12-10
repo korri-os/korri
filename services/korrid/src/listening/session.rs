@@ -20,15 +20,6 @@ use super::{
     state::Kept,
 };
 
-fn headers(value: Option<reqwest::header::HeaderValue>) -> Option<BTreeMap<String, String>> {
-    value.map(|v| {
-        BTreeMap::from([(
-            "Authorization".into(),
-            v.to_str().expect("admitted ASCII bearer").to_owned(),
-        )])
-    })
-}
-
 #[path = "session_music.rs"]
 mod music;
 pub use music::MusicRequest;
@@ -555,7 +546,7 @@ impl Actor {
         let load = Command::LoadCurrent {
             id: item,
             url: stream.stream.url,
-            headers: headers(stream.authorization),
+            headers: stream.headers,
         };
         // A connection that ended before korrid heard of it: start the
         // player again, once.
@@ -748,14 +739,14 @@ impl Actor {
         else {
             return;
         };
-        if stream.authorization.is_some() && !self.player.as_ref().is_some_and(|p| p.trusted) {
+        if stream.headers.is_some() && !self.player.as_ref().is_some_and(|p| p.trusted) {
             return;
         }
         if self
             .send(Command::LoadNext {
                 id: next.clone(),
                 url: stream.stream.url,
-                headers: headers(stream.authorization),
+                headers: stream.headers,
             })
             .await
         {

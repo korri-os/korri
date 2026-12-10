@@ -10,6 +10,7 @@ use super::{
 use crate::{
     discovery::{reconcile::DiscoveryCoordinator, DiscoveryOptions},
     game_assets::{test_image, AssetAssignment},
+    plugin_secrets::{CredentialStore, MemoryCredentials},
     plugin_test_fixtures::{
         art_package, art_package_as, installed_with_art, installed_with_arts, ART_PLUGIN_ID,
     },
@@ -25,6 +26,8 @@ use std::{
 const API: &str = "api.art.test";
 const CDN: &str = "cdn.art.test";
 const SECRET: &str = "artwork-pass-test-not-a-real-secret";
+/// The credential the test plugins name (`{credential:api-key}`).
+const KEY_NAME: &str = "api-key";
 /// A second art plugin. Its id sorts before `ART_PLUGIN_ID`.
 const SECOND: &str = "@korri:igdb";
 /// The second plugin's routes on the same test site.
@@ -46,6 +49,8 @@ export const title = "Test art";
 export const providers = {{ "{id}": {{ id: "{id}", title: "Test shop" }} }};
 const API = "{api}";
 const KINDS = ["logo", "picture", "icon"];
+// ADR 0117: the plugin names its credential; korrid puts the key there.
+const KEY = {{ authorization: "Bearer {{credential:api-key}}" }};
 export const handlers = {{
   "claims.search": () => [],
   "claims.details": () => ({{}}),
@@ -66,7 +71,7 @@ export const handlers = {{
     const stored = (input.externalIds.test ?? [])[0];
     if (responses.length === 0) {{
       const url = stored === undefined ? API + "/search/" + slug : API + "/id/" + stored;
-      return {{ _tag: "HttpRequests", requests: [{{ url }}] }};
+      return {{ _tag: "HttpRequests", requests: [{{ url, headers: KEY }}] }};
     }}
     if (responses[0].status === 404) return {{ candidates: [] }};
     if (!responses[0].ok) throw new Error("search failed");
@@ -76,7 +81,7 @@ export const handlers = {{
     if (responses.length === 1) {{
       return {{
         _tag: "HttpRequests",
-        requests: KINDS.map((kind) => ({{ url: API + "/" + kind + "/" + game.id }})),
+        requests: KINDS.map((kind) => ({{ url: API + "/" + kind + "/" + game.id, headers: KEY }})),
       }};
     }}
     const candidates = [];
@@ -105,6 +110,8 @@ struct Fixture {
     discovery: DiscoveryCoordinator,
     /// Seconds since the Unix epoch, as every pass of this fixture reads it.
     now: Arc<AtomicU64>,
+    /// The device's credentials (ADR 0117), as the plugin host keeps them.
+    credentials: Arc<MemoryCredentials>,
 }
 
 fn options() -> DiscoveryOptions {
@@ -142,8 +149,12 @@ impl Fixture {
             lock,
             discovery,
             now: Arc::new(AtomicU64::new(START)),
+            credentials: Arc::new(MemoryCredentials::default()),
         };
-        fixture.secrets().set(ART_PLUGIN_ID, SECRET).unwrap();
+        fixture
+            .secrets()
+            .set(ART_PLUGIN_ID, KEY_NAME, SECRET)
+            .unwrap();
         fixture
     }
 
@@ -207,12 +218,7 @@ impl Fixture {
     fn surface(&self, title: &str) -> korri_surface_treaty::SurfaceGame {
         let registry = installed_with_art(
             self.readable.path(),
-            art_package(
-                self.readable.path(),
-                &plugin_source(ART_PLUGIN_ID, ""),
-                &[],
-                None,
-            ),
+            art_package(self.readable.path(), &plugin_source(ART_PLUGIN_ID, "")),
         );
         let state =
             crate::config::snapshot::ConfigSnapshotCoordinator::new(self.readable.path()).reload();
@@ -249,8 +255,8 @@ impl Fixture {
         .unwrap();
     }
 
-    fn secrets(&self) -> PluginSecrets {
-        PluginSecrets::new(self.private.path())
+    fn secrets(&self) -> Arc<MemoryCredentials> {
+        self.credentials.clone()
     }
 
     fn api(&self, path: &str) -> String {
@@ -262,7 +268,13 @@ impl Fixture {
     }
 
     fn pass(&self) -> ArtworkPass {
-        self.pass_with(&[API, CDN], Some(API))
+        self.pass_over(installed_with_art(
+            self.readable.path(),
+            art_package(
+                self.readable.path(),
+                &plugin_source(ART_PLUGIN_ID, &self.api("")),
+            ),
+        ))
     }
 
     fn engine(&self) -> DownloadEngine {
@@ -282,41 +294,23 @@ impl Fixture {
             RegistrySource::Selected(Arc::new(registry)),
         )
         .with_engine(self.engine())
+        .with_credentials(self.credentials.clone())
         .with_clock(move || UNIX_EPOCH + Duration::from_secs(now.load(Ordering::SeqCst)))
-    }
-
-    fn pass_with(&self, hosts: &[&str], credential_host: Option<&str>) -> ArtworkPass {
-        self.pass_over(installed_with_art(
-            self.readable.path(),
-            art_package(
-                self.readable.path(),
-                &plugin_source(ART_PLUGIN_ID, &self.api("")),
-                hosts,
-                credential_host,
-            ),
-        ))
     }
 
     /// `ART_PLUGIN_ID` and `SECOND` together, each with its secret. The
     /// second plugin's routes start with `SECOND_PREFIX`.
     fn pass_of_two(&self) -> ArtworkPass {
-        self.secrets().set(SECOND, SECRET).unwrap();
+        self.secrets().set(SECOND, KEY_NAME, SECRET).unwrap();
         let root = self.readable.path();
         self.pass_over(installed_with_arts(
             root,
             vec![
-                art_package(
-                    root,
-                    &plugin_source(ART_PLUGIN_ID, &self.api("")),
-                    &[API, CDN],
-                    Some(API),
-                ),
+                art_package(root, &plugin_source(ART_PLUGIN_ID, &self.api(""))),
                 art_package_as(
                     root,
                     SECOND,
                     &plugin_source(SECOND, &self.api(SECOND_PREFIX)),
-                    &[API, CDN],
-                    Some(API),
                 ),
             ],
         ))
@@ -328,12 +322,7 @@ impl Fixture {
             self.private.path(),
             &installed_with_art(
                 self.readable.path(),
-                art_package(
-                    self.readable.path(),
-                    &plugin_source(ART_PLUGIN_ID, ""),
-                    &[],
-                    None,
-                ),
+                art_package(self.readable.path(), &plugin_source(ART_PLUGIN_ID, "")),
             ),
         )
         .unwrap()
@@ -883,31 +872,18 @@ fn assert_no_secret_no_call(acquired: bool) {
     if acquired {
         fixture.acquire("Wario Land 4", b"acquired rom");
     }
-    fixture.secrets().clear(ART_PLUGIN_ID).unwrap();
+    fixture.secrets().clear(ART_PLUGIN_ID, KEY_NAME).unwrap();
     fixture.found("wario-land-4", 7);
 
     let report = fixture.pass().run();
 
+    // ADR 0117: the first request that names the missing credential ends
+    // the pass, before anything is sent.
     assert_eq!(codes(&report), ["CredentialMissing"]);
-    assert_eq!((report.attempted, report.stored), (0, 0));
+    assert_eq!((report.attempted, report.stored), (1, 0));
     assert!(fixture.server.received().is_empty());
     assert_eq!(fixture.outcome(&fixture.game("Wario Land 4")), None);
     assert_plain(&report);
-
-    // A plugin that declares no secret is asked without one.
-    fixture.server.route("/search/wario-land-4", status(404));
-    let report = fixture.pass_with(&[API, CDN], None).run();
-    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
-    let received = fixture.server.received();
-    assert_eq!(received.len(), 1);
-    assert!(!received[0]
-        .headers
-        .iter()
-        .any(|h| h.starts_with("authorization")));
-    assert_eq!(
-        fixture.outcome(&fixture.game("Wario Land 4")),
-        Some(AttemptOutcome::NoMatch)
-    );
 }
 
 /// A site that repeats the request's `Authorization` header in its answer
@@ -1170,7 +1146,7 @@ fn a_refused_image_alone_never_makes_a_game_transient() {
 }
 
 #[test]
-fn an_image_comes_from_a_declared_host_without_a_redirect_and_within_its_size() {
+fn an_image_comes_from_any_host_without_a_redirect_and_within_its_size() {
     let fixture = Fixture::new(&["A.gba", "B.gba", "C.gba", "D.gba", "E.gba"]);
     let one = |url: String, size: Option<(u32, u32)>| {
         let mut candidate = serde_json::json!({ "kind": "picture", "source": { "url": url } });
@@ -1180,7 +1156,7 @@ fn an_image_comes_from_a_declared_host_without_a_redirect_and_within_its_size() 
         }
         serde_json::json!([candidate])
     };
-    // A: a host the plugin did not declare.
+    // A: another host (ADR 0117: no host allow-list).
     fixture.candidates(
         "a",
         one(fixture.server.url("other.art.test", "/img/a.png"), None),
@@ -1206,7 +1182,6 @@ fn an_image_comes_from_a_declared_host_without_a_redirect_and_within_its_size() 
     assert_eq!(
         codes(&report),
         [
-            "AssetUrlRejected",
             "AssetRedirectRejected",
             "AssetTooLarge",
             "AssetInconsistentDimensions"
@@ -1214,14 +1189,14 @@ fn an_image_comes_from_a_declared_host_without_a_redirect_and_within_its_size() 
     );
     assert_plain(&report);
     let outcome = |title: &str| fixture.outcome(&fixture.game(title));
-    assert_eq!(outcome("A"), Some(AttemptOutcome::Transient));
+    assert_eq!(outcome("A"), Some(AttemptOutcome::Assigned));
     assert_eq!(outcome("B"), Some(AttemptOutcome::Transient));
     assert_eq!(outcome("C"), Some(AttemptOutcome::Transient));
     assert_eq!(outcome("D"), Some(AttemptOutcome::AssetRejected));
     assert_eq!(outcome("E"), Some(AttemptOutcome::Assigned));
-    assert_eq!(report.stored, 1);
-    // The undeclared host got no request, and the redirect was not followed.
-    assert_eq!(fixture.requests_to("/img/a.png").len(), 0);
+    assert_eq!(report.stored, 2);
+    // The other host was asked, and the redirect was not followed.
+    assert_eq!(fixture.requests_to("/img/a.png").len(), 1);
     assert_eq!(fixture.requests_to("/img/b.png").len(), 1);
 }
 
@@ -1249,26 +1224,20 @@ fn an_image_comes_over_https_only() {
         .enable_all()
         .build()
         .unwrap();
-    let hosts = vec![CDN.to_owned()];
     let fetch = |url: &str| {
-        runtime.block_on(DownloadEngine::default().fetch_image(
-            &url::Url::parse(url).unwrap(),
-            &hosts,
-            MAX_ASSET_BYTES,
-        ))
+        runtime.block_on(
+            DownloadEngine::default().fetch_image(&url::Url::parse(url).unwrap(), MAX_ASSET_BYTES),
+        )
     };
     // Refused before any lookup or request.
     assert_eq!(
         fetch(&format!("http://{CDN}/grid/1.png")),
         Err(Failure::UnsafeUrl)
     );
-    assert_eq!(
-        fetch("https://not-declared.example/grid/1.png"),
-        Err(Failure::UndeclaredHost)
-    );
+    // ADR 0117: any host, but never a private address.
     assert_eq!(
         fetch("https://127.0.0.1/grid/1.png"),
-        Err(Failure::UndeclaredHost)
+        Err(Failure::UnsafeUrl)
     );
 }
 
@@ -1381,34 +1350,6 @@ fn a_changed_rom_is_another_game_and_is_asked_about_again() {
     assert_ne!(attempt_key(&before), attempt_key(&after));
     assert_eq!(fixture.pass().run().attempted, 1);
     assert_eq!(fixture.outcome(&after), Some(AttemptOutcome::NoMatch));
-}
-
-#[test]
-fn a_secret_that_changes_during_the_pass_keeps_its_attempt_from_being_recorded() {
-    let fixture = Fixture::new(&["Wario Land 4.gba"]);
-    fixture.server.route(
-        "/search/wario-land-4",
-        Route::ok("application/json", vec![b' '; 4096]).paced(256, Duration::from_millis(40)),
-    );
-    let secrets = fixture.secrets();
-    let changing = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(150));
-        secrets.set(ART_PLUGIN_ID, "another-secret").unwrap();
-    });
-
-    let report = fixture.pass().run();
-    changing.join().unwrap();
-
-    // The answer was about the old secret: nothing is on record, so the next
-    // pass asks again with the new one.
-    assert_eq!(report.attempted, 1);
-    assert_eq!(fixture.outcome(&fixture.game("Wario Land 4")), None);
-    assert!(!fixture
-        .private
-        .path()
-        .join(ART_PLUGIN_ID)
-        .join("attempts.json")
-        .exists());
 }
 
 #[test]
@@ -1562,12 +1503,15 @@ fn library_lobby_games_get_art_without_downloads_or_installed_declarations() {
     }
     fixture.image("/img/poster.png", png(600, 900));
     assert!(!fixture.readable.path().join("cache").exists());
-    fixture.secrets().clear(ART_PLUGIN_ID).unwrap();
+    fixture.secrets().clear(ART_PLUGIN_ID, KEY_NAME).unwrap();
     let missing = fixture.pass().run();
     assert_eq!(codes(&missing), ["CredentialMissing"]);
-    assert_eq!((missing.attempted, missing.stored), (0, 0));
+    assert_eq!((missing.attempted, missing.stored), (1, 0));
     assert!(fixture.server.received().is_empty());
-    fixture.secrets().set(ART_PLUGIN_ID, SECRET).unwrap();
+    fixture
+        .secrets()
+        .set(ART_PLUGIN_ID, KEY_NAME, SECRET)
+        .unwrap();
     let report = fixture.pass().run();
     assert_eq!((report.attempted, report.stored), (2, 2));
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);

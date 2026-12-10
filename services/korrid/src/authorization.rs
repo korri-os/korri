@@ -1606,13 +1606,13 @@ mod tests {
             ),
             (
                 request(
-                    serde_json::json!({"_tag":"system.settings.credential.set","payload":{"pluginId":"@korri:steamgriddb","token":"t"}}),
+                    serde_json::json!({"_tag":"system.settings.credential.set","payload":{"pluginId":"@korri:steamgriddb","name":"api-key","token":"t"}}),
                 ),
                 Owner,
             ),
             (
                 request(
-                    serde_json::json!({"_tag":"system.settings.credential.clear","payload":{"pluginId":"@korri:steamgriddb"}}),
+                    serde_json::json!({"_tag":"system.settings.credential.clear","payload":{"pluginId":"@korri:steamgriddb","name":"api-key"}}),
                 ),
                 Owner,
             ),

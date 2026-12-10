@@ -328,6 +328,14 @@ fn inherited_listener() -> Result<std::os::unix::net::UnixListener, String> {
 fn serve_admin() -> Result<(), Refusal> {
     let peer = admin_peer_uid()?;
     let listener = inherited_listener()?;
+    let credentials = std::sync::Arc::new(korri_plugin_host::credentials::Credentials::production(
+        env::var_os("KORRI_PLUGIN_SYSTEMD_CREDS")
+            .map(std::path::PathBuf::from)
+            .ok_or("KORRI_PLUGIN_SYSTEMD_CREDS must name systemd-creds")?,
+    ));
+    // Requests that open the host take turns, as one at a time before; a
+    // credential request (ADR 0117) never waits for an install.
+    let host_turn = std::sync::Arc::new(std::sync::Mutex::new(()));
     for stream in listener.incoming() {
         let stream = match stream {
             Ok(stream) => stream,
@@ -336,15 +344,24 @@ fn serve_admin() -> Result<(), Refusal> {
                 continue;
             }
         };
-        let served = admin::serve_connection(stream, peer, |request| {
-            match open_host().and_then(|host| Ok((host, repository_configuration()?))) {
-                Ok((host, config)) => admin::handle(&host, &config, request),
-                Err(error) => admin::host_refused(error),
+        let (credentials, host_turn) = (credentials.clone(), host_turn.clone());
+        std::thread::spawn(move || {
+            let served = admin::serve_connection(stream, peer, |request| {
+                if let Some(response) = admin::credential(&credentials, &request) {
+                    return response;
+                }
+                let _turn = host_turn
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                match open_host().and_then(|host| Ok((host, repository_configuration()?))) {
+                    Ok((host, config)) => admin::handle(&host, &config, request),
+                    Err(error) => admin::host_refused(error),
+                }
+            });
+            if let Err(error) = served {
+                eprintln!("korri-plugin: admin connection: {}", error.escape_default());
             }
         });
-        if let Err(error) = served {
-            eprintln!("korri-plugin: admin connection: {}", error.escape_default());
-        }
     }
     Ok(())
 }
@@ -482,9 +499,6 @@ mod seed_tests {
             .unwrap(),
             native_units: Default::default(),
             ports: Default::default(),
-            hosts: Vec::new(),
-            credential_host: None,
-            credential_token_url: None,
             packages: Default::default(),
             files: Default::default(),
             entry: "plugin.ts".into(),

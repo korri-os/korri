@@ -103,8 +103,9 @@ The smallest version that proves the path:
 - korrid's request is `app.ai.ask` (`services/korrid/src/ai/`). It is local
   only, and surfaces cannot call it. korrid finds the one enabled plugin with
   an `ai.ask` handler and runs that handler's turns. It sends the plugin's
-  request with `Authorization: Bearer` to the plugin's `credentialHost`, over
-  HTTPS only. With two such plugins enabled, it answers
+  request with the plugin's credential in place of `{credential:api-key}`
+  in its own `authorization` header, over HTTPS to the request's own host
+  only (ADR 0117 replaced `credentialHost` the same day). With two such plugins enabled, it answers
   `AiProviderAmbiguous`: a default provider per device is not built yet.
 - The CLI command is `korri ai ask QUESTION…`.
 - The provider plugin is `@korri:chat-completions` (korri-os/plugins
@@ -112,7 +113,7 @@ The smallest version that proves the path:
 - **Address and model are constants in the plugin folder's `address.ts`,
   not settings rows** (agent's choice, logged as a guess). Main has no
   value store for a non-runner plugin's settings, and a credential goes only
-  to a host that the plugin itself declares. The repository copy holds
+  to the host of the request that names it. The repository copy holds
   placeholders. A device's copy names its own gateway.
 - AI turns may post JSON and keep the 8,192-character POST limit.
 - Proven on the AYN Thor: `korri ai ask "What is the capital of France?

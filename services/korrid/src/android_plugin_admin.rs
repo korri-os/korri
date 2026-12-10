@@ -399,6 +399,13 @@ impl AndroidPluginAdmin {
                 self.save(&state)?;
                 PluginAdminResponse::Applied(PluginChangeApplied {})
             }
+            // ADR 0117: systemd credentials need the Linux plugin host.
+            PluginAdminRequest::CredentialSet(_)
+            | PluginAdminRequest::CredentialClear(_)
+            | PluginAdminRequest::CredentialNames(_)
+            | PluginAdminRequest::CredentialValue(_) => {
+                return Err(other("plugin credentials are not kept on Android"))
+            }
             PluginAdminRequest::InspectArchive(_) | PluginAdminRequest::InstallArchive(_) => {
                 return Err(other(
                     "sideloaded archives are not supported on Android yet",

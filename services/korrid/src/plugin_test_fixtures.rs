@@ -145,9 +145,6 @@ fn core_package(root: &Path, name: &str, source: String) -> EnabledPackage {
             "settings.ts".into(),
         ],
         requires: Vec::new(),
-        hosts: vec![],
-        credential_host: None,
-        credential_token_url: None,
     }
 }
 
@@ -195,9 +192,6 @@ pub fn installed(root: &Path) -> PluginRegistry {
             "settings.ts".into(),
         ],
         requires: Vec::new(),
-        hosts: vec![],
-        credential_host: None,
-        credential_token_url: None,
     }])
     .unwrap()
 }
@@ -205,26 +199,13 @@ pub fn installed(root: &Path) -> PluginRegistry {
 /// The id of the artwork plugin fixture (ADR 0032).
 pub const ART_PLUGIN_ID: &str = "@korri:steamgriddb";
 
-/// An installed artwork plugin: `source` is its `plugin.ts`, `hosts` the
-/// hosts it may reach and `credential_host` the one that receives its secret
-/// (ADR 0034).
-pub fn art_package(
-    root: &Path,
-    source: &str,
-    hosts: &[&str],
-    credential_host: Option<&str>,
-) -> EnabledPackage {
-    art_package_as(root, ART_PLUGIN_ID, source, hosts, credential_host)
+/// An installed artwork plugin: `source` is its `plugin.ts`.
+pub fn art_package(root: &Path, source: &str) -> EnabledPackage {
+    art_package_as(root, ART_PLUGIN_ID, source)
 }
 
 /// `art_package` under another plugin id, in its own folder.
-pub fn art_package_as(
-    root: &Path,
-    id: &str,
-    source: &str,
-    hosts: &[&str],
-    credential_host: Option<&str>,
-) -> EnabledPackage {
+pub fn art_package_as(root: &Path, id: &str, source: &str) -> EnabledPackage {
     let folder = id.rsplit(':').next().unwrap_or(id);
     let package = root.join(format!("plugin-{folder}"));
     fs::create_dir_all(&package).unwrap();
@@ -241,23 +222,16 @@ pub fn art_package_as(
         entry: "plugin.ts".into(),
         sources: vec!["plugin.ts".into()],
         requires: Vec::new(),
-        hosts: hosts.iter().map(|host| (*host).to_owned()).collect(),
-        credential_host: credential_host.map(str::to_owned),
-        credential_token_url: None,
     }
 }
 
-/// `installed` beside an artwork plugin that declares a secret for
-/// `www.steamgriddb.com` and finds nothing: enough for the settings rows and
-/// the secret RPCs.
+/// `installed` beside an artwork plugin that finds nothing.
 pub fn installed_with_secret_plugin(root: &Path) -> PluginRegistry {
     installed_with_art(
         root,
         art_package(
             root,
             "export const name = 'steamgriddb'; export const title = 'SteamGridDB'; export const handlers = {'game-assets.candidates': () => ({candidates: []})};",
-            &["www.steamgriddb.com", "cdn2.steamgriddb.com"],
-            Some("www.steamgriddb.com"),
         ),
     )
 }
@@ -354,9 +328,6 @@ pub fn steam_in(root: &Path, namespace: &str, source: &str) -> PluginRegistry {
             entry: "plugin.ts".into(),
             sources: vec!["plugin.ts".into()],
             requires: vec![],
-            hosts: vec![],
-            credential_host: None,
-            credential_token_url: None,
             files: keys
                 .into_iter()
                 .map(|key| (key.into(), directory.join(key)))
@@ -380,9 +351,6 @@ pub fn steam_in(root: &Path, namespace: &str, source: &str) -> PluginRegistry {
         entry: "plugin.ts".into(),
         sources: vec!["plugin.ts".into()],
         requires,
-        hosts: vec![],
-        credential_host: None,
-        credential_token_url: None,
     });
     PluginRegistry::from_installed(dependencies).unwrap()
 }

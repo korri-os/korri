@@ -1,4 +1,5 @@
-//! Declared hosts, SSRF, text bounds and game payload rules on a real server.
+//! Any host (ADR 0117), SSRF, text bounds and game payload rules on a real
+//! server.
 use super::{
     download::{DownloadEngine, GameRequest, TextRequest, MAX_TEXT_BYTES, STAGING_PREFIX},
     http_fixture::{HttpFixture, Route},
@@ -18,25 +19,18 @@ fn engine() -> DownloadEngine {
         .with_name("private.test", "10.0.0.1".parse().unwrap())
 }
 
-fn hosts() -> Vec<String> {
-    vec![HOST.into()]
-}
-
 async fn text(
     engine: &DownloadEngine,
     url: &str,
 ) -> Result<super::download::TextResponse, Failure> {
     engine
-        .fetch_text(
-            TextRequest {
-                url: Url::parse(url).unwrap(),
-                headers: &[("accept".into(), "text/html".into())],
-                timeout: None,
-                body: None,
-                credential: None,
-            },
-            &hosts(),
-        )
+        .fetch_text(TextRequest {
+            url: Url::parse(url).unwrap(),
+            headers: &[("accept".into(), "text/html".into())],
+            timeout: None,
+            body: None,
+            credential: None,
+        })
         .await
         .map_err(transport)
 }
@@ -50,7 +44,7 @@ fn transport(failure: super::download::ChainFailure) -> Failure {
 }
 
 #[tokio::test]
-async fn provider_requests_reach_only_declared_hosts_on_every_hop() {
+async fn provider_requests_reach_any_host_on_every_hop_but_no_private_address() {
     let server = HttpFixture::start([
         (
             "/page",
@@ -73,49 +67,29 @@ async fn provider_requests_reach_only_declared_hosts_on_every_hop() {
         .headers
         .contains(&"accept: text/html".to_owned()));
 
-    // The undeclared host is refused before any connection.
-    let before = server.received().len();
+    // ADR 0117: no host allow-list. Another host answers, also after a
+    // redirect.
     assert_eq!(
-        text(&engine, &server.url(OTHER, "/page")).await.err(),
-        Some(Failure::UndeclaredHost)
+        text(&engine, &server.url(OTHER, "/page"))
+            .await
+            .unwrap()
+            .status,
+        200
     );
-    assert_eq!(server.received().len(), before);
-    // A redirect hop to an undeclared host is refused before it is followed.
-    assert_eq!(
-        text(&engine, &server.url(HOST, "/away")).await.err(),
-        Some(Failure::UndeclaredHost)
-    );
-    assert_eq!(server.received().len(), before + 1);
+    let away = text(&engine, &server.url(HOST, "/away")).await.unwrap();
+    assert_eq!(away.url, server.url(OTHER, "/page"));
 
-    // SSRF still applies to a declared name that resolves to a private address.
-    let private = vec!["private.test".to_owned()];
+    // SSRF still applies to a name that resolves to a private address.
     let refused = engine
-        .fetch_text(
-            TextRequest {
-                url: Url::parse("http://private.test/").unwrap(),
-                headers: &[],
-                timeout: None,
-                body: None,
-                credential: None,
-            },
-            &private,
-        )
+        .fetch_text(TextRequest {
+            url: Url::parse("http://private.test/").unwrap(),
+            headers: &[],
+            timeout: None,
+            body: None,
+            credential: None,
+        })
         .await;
     assert_eq!(refused.err().map(transport), Some(Failure::UnsafeUrl));
-    // An empty list means no network.
-    let none = engine
-        .fetch_text(
-            TextRequest {
-                url: Url::parse(&server.url(HOST, "/page")).unwrap(),
-                headers: &[],
-                timeout: None,
-                body: None,
-                credential: None,
-            },
-            &[],
-        )
-        .await;
-    assert_eq!(none.err().map(transport), Some(Failure::UndeclaredHost));
 }
 
 #[tokio::test]
@@ -180,7 +154,6 @@ async fn the_free_space_floor_holds_for_a_body_without_a_length() {
         engine
             .fetch_game(
                 &GameRequest::get(server.url(HOST, "/big.gb")),
-                &hosts(),
                 directory.path(),
                 |_| {}
             )
@@ -192,7 +165,6 @@ async fn the_free_space_floor_holds_for_a_body_without_a_length() {
     let fits = engine
         .fetch_game(
             &GameRequest::get(server.url(HOST, "/fits.gb")),
-            &hosts(),
             directory.path(),
             |_| {},
         )
@@ -223,7 +195,6 @@ async fn a_content_length_beyond_the_floor_fails_before_any_byte_and_2_gib_is_no
             .with_space(super::space::fixed(4095))
             .fetch_game(
                 &GameRequest::get(server.url(HOST, "/declared.gb")),
-                &hosts(),
                 directory.path(),
                 |_| progress += 1,
             )
@@ -237,7 +208,6 @@ async fn a_content_length_beyond_the_floor_fails_before_any_byte_and_2_gib_is_no
         .with_space(super::space::fixed(4 * 1024 * 1024 * 1024))
         .fetch_game(
             &GameRequest::get(server.url(HOST, "/huge.gb")),
-            &hosts(),
             directory.path(),
             |_| {},
         )
@@ -287,7 +257,6 @@ async fn game_payloads_refuse_web_pages_and_empty_bodies_and_leave_nothing() {
         let result = engine
             .fetch_game(
                 &GameRequest::get(server.url(HOST, path)),
-                &hosts(),
                 directory.path(),
                 |_| {},
             )
@@ -299,24 +268,11 @@ async fn game_payloads_refuse_web_pages_and_empty_bodies_and_leave_nothing() {
             "{path}"
         );
     }
-    assert_eq!(
-        engine
-            .fetch_game(
-                &GameRequest::get(server.url(OTHER, "/rom.gb")),
-                &hosts(),
-                directory.path(),
-                |_| {}
-            )
-            .await
-            .err(),
-        Some(Failure::UndeclaredHost)
-    );
 
     let mut progress = Vec::new();
     let staged = engine
         .fetch_game(
             &GameRequest::get(server.url(HOST, "/rom.gb")),
-            &hosts(),
             directory.path(),
             |p| progress.push(p.done),
         )
@@ -360,7 +316,7 @@ async fn a_form_post_sends_the_encoded_body_with_only_the_form_content_type() {
         ..form()
     };
     engine()
-        .fetch_game(&request, &hosts(), directory.path(), |_| {})
+        .fetch_game(&request, directory.path(), |_| {})
         .await
         .unwrap();
     let received = server.received();
@@ -380,9 +336,9 @@ async fn a_form_post_sends_the_encoded_body_with_only_the_form_content_type() {
 
 /// ADR 0030 Q2b, browser rules (RFC 9110 section 15.4): 301, 302 and 303
 /// become a GET with no body; 307 and 308 send the same POST again. Every
-/// hop stays inside the declared hosts.
+/// hop may go to any host (ADR 0117).
 #[tokio::test]
-async fn redirects_after_a_post_follow_browser_rules_and_declared_hosts() {
+async fn redirects_after_a_post_follow_browser_rules_to_any_host() {
     let server = HttpFixture::start([(
         "/file",
         Route::ok("application/octet-stream", vec![1u8; 64]),
@@ -405,7 +361,7 @@ async fn redirects_after_a_post_follow_browser_rules_and_declared_hosts() {
             ..form()
         };
         engine()
-            .fetch_game(&request, &hosts(), directory.path(), |_| {})
+            .fetch_game(&request, directory.path(), |_| {})
             .await
             .unwrap();
         let hops = &server.received()[before..];
@@ -434,14 +390,12 @@ async fn redirects_after_a_post_follow_browser_rules_and_declared_hosts() {
         url: server.url(HOST, "/away"),
         ..form()
     };
-    assert_eq!(
-        engine()
-            .fetch_game(&away, &hosts(), directory.path(), |_| {})
-            .await
-            .err(),
-        Some(Failure::UndeclaredHost)
-    );
-    assert_eq!(server.received().len(), before + 1, "the hop is never sent");
+    // ADR 0117: the hop to another host is followed.
+    engine()
+        .fetch_game(&away, directory.path(), |_| {})
+        .await
+        .unwrap();
+    assert_eq!(server.received().len(), before + 2);
 }
 
 /// Coordinator decision 2026-10-23: Cloudflare-fronted sites (coolrom.com)
@@ -473,7 +427,6 @@ async fn every_acquisition_request_and_hop_carries_korris_user_agent() {
     engine
         .fetch_game(
             &GameRequest::get(server.url(HOST, "/to-file")),
-            &hosts(),
             directory.path(),
             |_| {},
         )
@@ -493,16 +446,13 @@ async fn every_acquisition_request_and_hop_carries_korris_user_agent() {
     // A provider turn's own User-Agent replaces korrid's; it is not doubled.
     let before = server.received().len();
     engine
-        .fetch_text(
-            TextRequest {
-                url: Url::parse(&server.url(HOST, "/page")).unwrap(),
-                headers: &[("user-agent".into(), "Plugin/2".into())],
-                timeout: None,
-                body: None,
-                credential: None,
-            },
-            &hosts(),
-        )
+        .fetch_text(TextRequest {
+            url: Url::parse(&server.url(HOST, "/page")).unwrap(),
+            headers: &[("user-agent".into(), "Plugin/2".into())],
+            timeout: None,
+            body: None,
+            credential: None,
+        })
         .await
         .unwrap();
     let agents: Vec<_> = server.received()[before]
@@ -562,7 +512,6 @@ mod resume {
         let result = engine()
             .fetch_game_into(
                 &request,
-                &hosts(),
                 &staged,
                 validator.as_ref(),
                 |validator| kept.push(validator.cloned()),
@@ -743,7 +692,7 @@ async fn a_provider_download_pauses_for_a_game_and_finishes_after_it() {
         let (directory, seen) = (dir.path().to_path_buf(), seen.clone());
         tokio::spawn(async move {
             engine
-                .fetch_game(&request, &hosts(), &directory, |progress| {
+                .fetch_game(&request, &directory, |progress| {
                     seen.lock().unwrap().push((progress.done, progress.pace))
                 })
                 .await

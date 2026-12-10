@@ -1075,30 +1075,6 @@ impl PluginRegistry {
             .map(|owner| (&self.providers[id], owner.as_str()))
     }
 
-    /// The exact hosts an installed plugin may reach. A plugin without an
-    /// installed package (bundled or test composition) has no network.
-    pub fn plugin_hosts(&self, plugin_id: &str) -> &[String] {
-        self.installed
-            .get(plugin_id)
-            .map_or(&[], |package| package.hosts.as_slice())
-    }
-
-    /// The one host that receives an installed plugin's secret (ADR 0034).
-    /// `None`: the plugin declares no secret.
-    pub fn plugin_credential_host(&self, plugin_id: &str) -> Option<&str> {
-        self.installed
-            .get(plugin_id)
-            .and_then(|package| package.credential_host.as_deref())
-    }
-
-    /// The plugin's declared token address (ADR 0034 amendment): its secret
-    /// is a client ID and a client secret that korrid exchanges there.
-    pub fn plugin_credential_token_url(&self, plugin_id: &str) -> Option<&str> {
-        self.installed
-            .get(plugin_id)
-            .and_then(|package| package.credential_token_url.as_deref())
-    }
-
     pub fn plugin_source(
         &self,
         plugin_id: &str,
@@ -1282,14 +1258,6 @@ struct PluginDeclaration {
     /// ADR 0113 (`plugin_listening.rs`).
     #[serde(default)]
     listening: BTreeMap<String, listening::ListeningContribution>,
-    #[serde(default)]
-    hosts: Vec<String>,
-    #[serde(
-        rename = "credentialHost",
-        default,
-        deserialize_with = "deserialize_optional_non_null"
-    )]
-    credential_host: Option<String>,
     #[serde(default)]
     players: BTreeMap<String, listening::PlayerContribution>,
 }
@@ -1921,8 +1889,6 @@ fn normalize_plugin(
     let listening = listening::normalize(
         &id,
         declaration.listening,
-        &declaration.hosts,
-        declaration.credential_host.as_deref(),
         owner_placed,
         declaration.players,
     )?;
@@ -2351,7 +2317,6 @@ mod acquisition_provider_tests {
         // is not an acquisition provider.
         assert!(registry.providers().contains_key("@korri:plain"));
         assert!(registry.acquisition_provider("@korri:plain").is_none());
-        assert!(registry.plugin_hosts("@korri:pico8").is_empty());
     }
 
     #[test]
@@ -2606,9 +2571,6 @@ mod artifact_tests {
                 entry: "plugin.ts".into(),
                 sources: vec!["plugin.ts".into()],
                 requires: vec![],
-                hosts: vec![],
-                credential_host: None,
-                credential_token_url: None,
                 files: files
                     .iter()
                     .map(|(key, path)| ((*key).to_owned(), std::path::PathBuf::from(path)))

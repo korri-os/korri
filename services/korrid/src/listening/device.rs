@@ -83,7 +83,7 @@ fn start(
     let session = Session::spawn(Deps {
         source: Arc::new(PluginSource::new(
             registry.clone(),
-            crate::plugin_secrets::PluginSecrets::new(&state_dir),
+            crate::plugin_secrets::AdminCredentials::from_env(),
         )),
         player: Arc::new(SystemdPlayer::for_current_process(registry, socket_dir)),
         mixer: Arc::new(PipewireMixer::for_current_process()),

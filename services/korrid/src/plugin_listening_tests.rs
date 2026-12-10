@@ -74,42 +74,14 @@ fn a_listening_source_needs_its_four_handlers_a_title_and_a_matching_id() {
 }
 
 #[test]
-fn hosts_are_admitted_only_for_a_dev_plugin_and_only_as_dns_names() {
-    let hosts = "export const hosts = ['ossicle.example.net'];";
-    load("@dev", hosts).unwrap();
-    // The proof's MagicDNS name, a tailnet address (ADR 0113 build).
-    load(
-        "@dev",
-        "export const hosts = ['aka.hummingbird-lake.ts.net'];",
-    )
-    .unwrap();
-    assert!(
-        load("@dev", "export const hosts = ['aka'];").is_err(),
-        "two labels at least"
-    );
-    for namespace in ["@korri", "@simon"] {
-        let error = load(namespace, hosts).unwrap_err();
-        assert!(
-            error.contains("only an owner-placed folder may declare hosts"),
-            "{error}"
-        );
-    }
-    // A package declares hosts through its manifest, never through JS.
-    assert!(load("@korri", "export const hosts = [];").is_err());
-    for bad in [
-        "['localhost']",
-        "['10.0.0.2']",
-        "['Ossicle.example.net']",
-        "['*.example.net']",
-        "['a.example.net:8080']",
-        "['https://a.example.net']",
-        "['a.example.net', 'a.example.net']",
-        "'a.example.net'",
+fn hosts_and_credential_host_are_no_export() {
+    // ADR 0117: no network allow-lists.
+    for export in [
+        "export const hosts = ['ossicle.example.net'];",
+        "export const credentialHost = 'ossicle.example.net';",
     ] {
-        assert!(
-            load("@dev", &format!("export const hosts = {bad};")).is_err(),
-            "{bad}"
-        );
+        let error = load("@dev", export).unwrap_err();
+        assert!(error.contains("unsupported plugin export"), "{error}");
     }
 }
 
@@ -153,20 +125,4 @@ fn a_player_program_is_a_file_of_its_own_package() {
         crate::plugin_references::validate_files(declared("player/other"), &files).unwrap_err(),
         "player gst requires file player/other in its own package"
     );
-}
-
-#[test]
-fn credential_host_is_one_exact_dev_host() {
-    let hosts = "export const hosts=[\"music.example.org\"];";
-    for host in [
-        "music.example.org",
-        "other.example.org",
-        "*.example.org",
-        "10.0.0.1",
-        "music.example.org:443",
-    ] {
-        let plugin = format!("{hosts} export const credentialHost={host:?};");
-        assert_eq!(load("@dev", &plugin).is_ok(), host == "music.example.org");
-        assert!(load("@other", &plugin).is_err());
-    }
 }

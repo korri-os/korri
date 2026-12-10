@@ -1,6 +1,7 @@
 pub mod admin;
 pub mod archive;
 pub mod catalog;
+pub mod credentials;
 pub mod declaration;
 pub mod dependencies;
 pub mod firewall;

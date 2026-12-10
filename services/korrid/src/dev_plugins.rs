@@ -247,9 +247,6 @@ fn folder_package(id: String, package: PathBuf, sources: Vec<String>) -> Enabled
         files: BTreeMap::new(),
         entry: ENTRY.into(),
         requires: Vec::new(),
-        hosts: Vec::new(),
-        credential_host: None,
-        credential_token_url: None,
     }
 }
 
@@ -267,20 +264,6 @@ fn declared_paths(json: &str) -> Result<BTreeMap<String, BTreeMap<String, String
         .into_iter()
         .map(|(name, program)| (name, program.paths))
         .collect())
-}
-
-/// The DNS names the declaration's `hosts` export names (ADR 0113). The
-/// registry admits them only for an owner-placed folder and checks their shape.
-fn declared_hosts(json: &str) -> Result<(Vec<String>, Option<String>), String> {
-    #[derive(serde::Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Hosts {
-        #[serde(default)]
-        hosts: Vec<String>,
-        credential_host: Option<String>,
-    }
-    let projection: Hosts = serde_json::from_str(json).map_err(|e| format!("hosts: {e}"))?;
-    Ok((projection.hosts, projection.credential_host))
 }
 
 fn namespace_of(folder: &Path, owner: u32, namespace: Namespace) -> Result<String, String> {
@@ -318,7 +301,6 @@ fn package(
     let mut package = folder_package(id, source.clone(), sources);
     let resolved = crate::dev_plugins::folder::programs(&folder.join(PROGRAMS_FILE), owner)?;
     let json = crate::plugin::evaluate_package(&package).map_err(|e| e.to_string())?;
-    (package.hosts, package.credential_host) = declared_hosts(&json)?;
     package.files =
         crate::dev_plugins::folder::files(&package.id, declared_paths(&json)?, &resolved)?;
     Ok(package)

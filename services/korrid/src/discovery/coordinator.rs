@@ -1133,7 +1133,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         fs::write(folder.path().join("Wario Land 4.gba"), b"rom").unwrap();
         let grants = FolderSelectionGrantStore::default();
-        // The plugin declares a secret and answers with no candidates.
+        // The plugin answers with no candidates.
         let lifecycle = DiscoveryLifecycleCoordinator::new_with_registry_source(
             readable.path(),
             private.path(),
@@ -1159,23 +1159,13 @@ mod tests {
                 .collect::<Vec<_>>()
         };
 
-        // No secret, no call: the pass says so and records nothing.
-        let snapshot = lifecycle.wait_until_idle(Duration::from_secs(5));
-        assert_eq!(snapshot.state, DiscoveryPhase::Idle);
-        assert_eq!(codes(&snapshot), ["CredentialMissing"]);
-        assert!(!attempts.exists());
-
-        // With the secret, the next pass asks the plugin and records its
-        // answer in the plugin's own folder.
-        crate::plugin_secrets::PluginSecrets::new(private.path())
-            .set(PLUGIN, "lifecycle-test-not-a-real-secret")
-            .unwrap();
+        // The pass asks the plugin and records its answer in the plugin's
+        // own folder.
         lifecycle.rescan();
         let snapshot = lifecycle.wait_until_idle(Duration::from_secs(5));
         assert!(codes(&snapshot).is_empty(), "{:?}", snapshot.diagnostics);
         let recorded = fs::read_to_string(&attempts).unwrap();
         assert!(recorded.contains("\"no-match\""), "{recorded}");
-        assert!(!recorded.contains("lifecycle-test-not-a-real-secret"));
 
         // A secret change clears what the pass learned with the old one.
         lifecycle.plugin_secret_changed(PLUGIN).unwrap();

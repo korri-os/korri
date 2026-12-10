@@ -18,8 +18,6 @@ struct Manifest {
     entry: String,
     sources: Vec<String>,
     files: BTreeMap<String, PathBuf>,
-    #[serde(default)]
-    hosts: Vec<String>,
 }
 #[derive(Deserialize)]
 struct Publisher {
@@ -41,9 +39,6 @@ pub(super) fn package(variable: &str, id: &str) -> EnabledPackage {
         entry: manifest.entry,
         sources: manifest.sources,
         requires: vec![],
-        hosts: manifest.hosts,
-        credential_host: None,
-        credential_token_url: None,
     }
 }
 
@@ -62,14 +57,6 @@ async fn public_bitsy_attachment_search_acquire_route_and_native_launch() {
     assert!(std::env::var_os("DISPLAY").is_some(), "run under Xvfb");
     let provider = package("KORRI_LIVE_ITCHIO_PACKAGE", PROVIDER);
     let runner = package("KORRI_LIVE_BITSYBOX_PACKAGE", "@korri:bitsybox");
-    assert_eq!(
-        provider.hosts,
-        [
-            "itch.io",
-            "0neforgetfulbug.itch.io",
-            "itchio-mirror.cb031a832f44726753d6267436f3b414.r2.cloudflarestorage.com",
-        ]
-    );
     let runner_source = crate::script::source::SourceSnapshot::package_plugin(
         &runner.package,
         &runner.entry,

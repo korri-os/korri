@@ -68,7 +68,8 @@ craneLib.buildPackage (
         --set KORRI_PLUGIN_SYSTEMCTL ${pkgs.systemd}/bin/systemctl \
         --set KORRI_PLUGIN_IPTABLES ${pkgs.iptables}/bin/iptables \
         --set KORRI_PLUGIN_IP6TABLES ${pkgs.iptables}/bin/ip6tables \
-        --set KORRI_PLUGIN_CURL ${pkgs.curl}/bin/curl
+        --set KORRI_PLUGIN_CURL ${pkgs.curl}/bin/curl \
+        --set KORRI_PLUGIN_SYSTEMD_CREDS ${pkgs.systemd}/bin/systemd-creds
 
       # korri-publish is build-side only; it does not need systemctl.
       # The Nix binary is injected so publication does not require an ambient

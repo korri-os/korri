@@ -117,7 +117,7 @@ fn sha_hex(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
-fn package(root: &Path, name: &str, source: &str, hosts: Vec<String>) -> EnabledPackage {
+fn package(root: &Path, name: &str, source: &str) -> EnabledPackage {
     let package = root.join(format!("package-{name}"));
     fs::create_dir_all(&package).unwrap();
     fs::write(package.join("plugin.ts"), source).unwrap();
@@ -129,9 +129,6 @@ fn package(root: &Path, name: &str, source: &str, hosts: Vec<String>) -> Enabled
         entry: "plugin.ts".into(),
         sources: vec!["plugin.ts".into()],
         requires: vec![],
-        hosts,
-        credential_host: None,
-        credential_token_url: None,
     }
 }
 
@@ -227,8 +224,8 @@ fn world_gated(server: HttpFixture, pinned: Option<(&str, &str)>, games: GameAcq
     let private = dirs[1].path().to_path_buf();
     let source = PROVIDER_SOURCE.replace("SITE", server.url(HOST, "").trim_end_matches('/'));
     let registry = PluginRegistry::from_installed(vec![
-        package(dirs[2].path(), "shop", &source, vec![HOST.into()]),
-        package(dirs[2].path(), "core", &core_source(pinned), vec![]),
+        package(dirs[2].path(), "shop", &source),
+        package(dirs[2].path(), "core", &core_source(pinned)),
     ])
     .unwrap();
     // ADR 0017: the device korrid (host mode, installed library root) runs

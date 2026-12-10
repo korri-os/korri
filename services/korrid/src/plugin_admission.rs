@@ -66,11 +66,6 @@ pub(super) fn decode(
 ) -> Result<Plugin, PluginError> {
     let value: serde_json::Value = serde_json::from_str(json)?;
     script::reject_derived_ids(&value).map_err(PluginError::Evaluation)?;
-    if !owner_placed && (value.get("hosts").is_some() || value.get("credentialHost").is_some()) {
-        return Err(PluginError::Evaluation(
-            "only an owner-placed folder may declare hosts or credentialHost in JS".into(),
-        ));
-    }
     let mut declaration: PluginDeclaration = serde_json::from_value(value)?;
     declaration.namespace = namespace.to_owned();
     normalize_plugin(declaration, platform, owner_placed)

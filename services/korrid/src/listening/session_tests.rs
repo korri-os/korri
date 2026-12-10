@@ -210,9 +210,10 @@ impl Source for ConfiguredSource {
                         format!("http://ossicle.example.net{release}")
                     },
                     content_type: None,
+                    headers: None,
                 },
-                authorization: (source == "@dev:pyxis")
-                    .then(|| reqwest::header::HeaderValue::from_static("Bearer fixture")),
+                headers: (source == "@dev:pyxis")
+                    .then(|| [("Authorization".to_owned(), "Bearer fixture".to_owned())].into()),
             })
         };
         Box::pin(async move { result })

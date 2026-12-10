@@ -77,9 +77,6 @@ impl Fixture {
                 entry: "plugin.ts".into(),
                 sources: vec!["plugin.ts".into()],
                 requires: Vec::new(),
-                hosts: vec![],
-                credential_host: None,
-                credential_token_url: None,
             }],
         );
         Self { root, registry }

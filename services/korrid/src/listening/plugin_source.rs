@@ -1,10 +1,11 @@
 //! The production `Source`: each listening handler runs in request turns
-//! (ADR 0016, `acquisition::turns::run`) with the owning plugin's declared
-//! hosts. Listening turns of an owner-placed plugin may reach private and tailnet
-//! addresses, through those DNS names only (ADR 0113, build details).
+//! (ADR 0016, `acquisition::turns::run`). Listening turns of an owner-placed
+//! plugin may reach private and tailnet addresses (ADR 0113, build details;
+//! ADR 0117: no host allow-list). A request or stream header names the
+//! plugin's credentials as `{credential:<name>}`.
 
 use super::{music::*, problem::SourceError, source::Resolved};
-use crate::plugin_secrets::PluginSecrets;
+use crate::plugin_secrets::Credentials;
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
@@ -27,14 +28,14 @@ pub struct PluginSource {
     registry: Registry,
     engine: DownloadEngine,
     public: DownloadEngine,
-    secrets: PluginSecrets,
+    credentials: Credentials,
 }
 
 impl PluginSource {
-    pub fn new(registry: Registry, secrets: PluginSecrets) -> Self {
+    pub fn new(registry: Registry, credentials: Credentials) -> Self {
         Self {
             registry,
-            secrets,
+            credentials,
             // ADR 0113: listening turns may post JSON; acquisition may not.
             engine: listening_turns(DownloadEngine::for_private_network()),
             public: listening_turns(DownloadEngine::default()),
@@ -48,15 +49,15 @@ impl PluginSource {
             registry,
             engine: engine.clone(),
             public: engine,
-            secrets: PluginSecrets::new("/nonexistent"),
+            credentials: std::sync::Arc::new(crate::plugin_secrets::MemoryCredentials::default()),
         }
     }
 
-    /// The source's plugin, its hosts and the engine its turns use. Reading
-    /// the registry evaluates plugins: it runs off the async threads.
+    /// The source's plugin and the engine its turns use. Reading the
+    /// registry evaluates plugins: it runs off the async threads.
     fn context(
         registry: &Registry,
-        secrets: &PluginSecrets,
+        credentials: &Credentials,
         source_id: &str,
         private: DownloadEngine,
         public: DownloadEngine,
@@ -71,21 +72,9 @@ impl PluginSource {
         let owner_placed = registry.owner_placed(owner);
         let context = ProviderContext {
             provider_id: source_id.to_owned(),
+            plugin_id: owner.to_owned(),
             source: Arc::new(source),
-            hosts: Arc::new(registry.plugin_hosts(owner).to_vec()),
-            credential: registry
-                .plugin_credential_host(owner)
-                .map(|host| {
-                    if registry.plugin_credential_token_url(owner).is_some() {
-                        return Err(SourceError::Failed("listening needs a bearer".into()));
-                    }
-                    secrets
-                        .credential(owner, host)
-                        .map_err(|_| SourceError::Unreachable)?
-                        .map(Arc::new)
-                        .ok_or(SourceError::CredentialMissing)
-                })
-                .transpose()?,
+            credentials: credentials.clone(),
         };
         Ok((context, if owner_placed { private } else { public }))
     }
@@ -95,14 +84,14 @@ impl PluginSource {
         source_id: &str,
         operation: &'static str,
         input: I,
-        admit: impl FnOnce(&T, &[String]) -> Result<(), SourceError> + Send + 'static,
+        admit: impl FnOnce(&T) -> Result<(), SourceError> + Send + 'static,
     ) -> BoxFuture<'static, Result<T, SourceError>>
     where
         I: Fn(Vec<PluginHttpResponse>) -> serde_json::Result<String> + Send + Sync + 'static,
         T: serde::de::DeserializeOwned + Send + 'static,
     {
-        self.call_with(source_id, operation, input, move |value, ctx| {
-            admit(&value, &ctx.hosts)?;
+        self.call_with(source_id, operation, input, move |value, _| {
+            admit(&value)?;
             Ok(value)
         })
     }
@@ -119,7 +108,7 @@ impl PluginSource {
         T: serde::de::DeserializeOwned + Send + 'static,
         R: Send + 'static,
     {
-        let secrets = self.secrets.clone();
+        let credentials = self.credentials.clone();
         let (registry, private, public) = (
             self.registry.clone(),
             self.engine.clone(),
@@ -128,7 +117,7 @@ impl PluginSource {
         let source_id = source_id.to_owned();
         Box::pin(async move {
             let (context, engine) = tokio::task::spawn_blocking(move || {
-                Self::context(&registry, &secrets, &source_id, private, public)
+                Self::context(&registry, &credentials, &source_id, private, public)
             })
             .await
             .map_err(|_| SourceError::Unreachable)??;
@@ -136,6 +125,7 @@ impl PluginSource {
                 .await
                 .map_err(|error| match error {
                     ProviderError::Unauthorized => SourceError::CredentialUnauthorized,
+                    ProviderError::CredentialMissing { .. } => SourceError::CredentialMissing,
                     ProviderError::Failed(ref why)
                         if why == &format!("plugin {operation} failed: credentialUnauthorized")
                             && offers(&context.source, MUSIC) =>
@@ -238,7 +228,7 @@ impl Source for PluginSource {
             || serde_json::json!({}),
             |cursor| serde_json::json!({"cursor":cursor}),
         );
-        self.call(id, "albums.list", input(id, fields), |page: &Albums, _| {
+        self.call(id, "albums.list", input(id, fields), |page: &Albums| {
             page.albums.iter().try_for_each(Album::admit)
         })
     }
@@ -255,7 +245,7 @@ impl Source for PluginSource {
             id,
             "tracks.list",
             input(id, fields),
-            move |rows: &Vec<Track>, _| {
+            move |rows: &Vec<Track>| {
                 if rows.len() != count as usize {
                     return Err(SourceError::Failed(
                         "track list no longer matches album".into(),
@@ -270,7 +260,7 @@ impl Source for PluginSource {
             id,
             "history.list",
             input(id, NoFields {}),
-            |rows: &Vec<HistoryRow>, _| {
+            |rows: &Vec<HistoryRow>| {
                 rows.iter().try_for_each(|row| {
                     super::media::text(&row.track_id, "trackId")?;
                     if let Some(id) = &row.album_id {
@@ -286,14 +276,14 @@ impl Source for PluginSource {
         id: &str,
         event: TrackEvent,
     ) -> BoxFuture<'static, Result<(), SourceError>> {
-        self.call(id, PLAYBACK_REPORT, input(id, event), |_: &(), _| Ok(()))
+        self.call(id, PLAYBACK_REPORT, input(id, event), |_: &()| Ok(()))
     }
     fn podcasts(&self, source_id: &str) -> BoxFuture<'static, Result<Vec<Podcast>, SourceError>> {
         self.call(
             source_id,
             PODCASTS_LIST,
             input(source_id, NoFields {}),
-            |podcasts: &Vec<Podcast>, _| podcasts.iter().try_for_each(Podcast::admit),
+            |podcasts: &Vec<Podcast>| podcasts.iter().try_for_each(Podcast::admit),
         )
     }
 
@@ -312,7 +302,7 @@ impl Source for PluginSource {
                     podcast_id: podcast_id.to_owned(),
                 },
             ),
-            move |episodes: &Vec<Episode>, _| {
+            move |episodes: &Vec<Episode>| {
                 episodes
                     .iter()
                     .try_for_each(|episode| episode.admit(&asked))
@@ -335,23 +325,36 @@ impl Source for PluginSource {
                 },
             ),
             |stream: Stream, ctx| {
-                stream.admit(&ctx.hosts)?;
-                let url = super::media::web_address(&stream.url)?;
-                let authorization = ctx
-                    .credential
+                stream.admit()?;
+                // ADR 0117: the player gets the stream's headers with the
+                // plugin's credentials in place; the plugin never does.
+                let headers = stream
+                    .headers
                     .as_ref()
-                    .map(|c| {
-                        c.authorization(&url).ok_or_else(|| {
-                            SourceError::Failed(
-                                "protected stream outside its credential host".into(),
-                            )
-                        })
+                    .map(|headers| {
+                        headers
+                            .iter()
+                            .map(|(name, value)| {
+                                crate::plugin_secrets::substitute(
+                                    value,
+                                    &ctx.plugin_id,
+                                    &*ctx.credentials,
+                                )
+                                .map(|(value, _)| (name.clone(), value))
+                                .map_err(|error| match error {
+                                    crate::plugin_secrets::PluginSecretError::Missing(_) => {
+                                        SourceError::CredentialMissing
+                                    }
+                                    crate::plugin_secrets::PluginSecretError::Storage => {
+                                        SourceError::Unreachable
+                                    }
+                                    error => SourceError::Failed(error.to_string()),
+                                })
+                            })
+                            .collect::<Result<std::collections::BTreeMap<_, _>, _>>()
                     })
                     .transpose()?;
-                Ok(Resolved {
-                    stream,
-                    authorization,
-                })
+                Ok(Resolved { stream, headers })
             },
         )
     }
@@ -366,7 +369,7 @@ impl Source for PluginSource {
             source_id,
             PLAYBACK_REPORT,
             input(source_id, report),
-            |_: &(), _| Ok(()),
+            |_: &()| Ok(()),
         )
     }
 }

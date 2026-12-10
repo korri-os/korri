@@ -1,132 +1,8 @@
-use axum::{extract::State, http::StatusCode, routing::post, Json, Router};
+#[path = "support/rpc_server.rs"]
+mod rpc_server;
 use korrid::*;
-use std::{
-    collections::VecDeque,
-    io::{self, Write},
-    process::{Command, Output, Stdio},
-    sync::{Arc, Mutex},
-};
-
-#[derive(Clone)]
-struct Exchange {
-    request: RpcRequest,
-    response: serde_json::Value,
-    denied: bool,
-}
-#[derive(Clone)]
-struct Service {
-    exchanges: Arc<Mutex<VecDeque<Exchange>>>,
-    calls: Arc<Mutex<Vec<RpcRequest>>>,
-}
-struct RpcServer {
-    root: tempfile::TempDir,
-    service: Service,
-    shutdown: Option<tokio::sync::oneshot::Sender<()>>,
-    thread: Option<std::thread::JoinHandle<()>>,
-}
-impl RpcServer {
-    fn start(exchanges: Vec<Exchange>) -> Self {
-        let root = tempfile::tempdir().unwrap();
-        let listener =
-            std::os::unix::net::UnixListener::bind(root.path().join("cli.sock")).unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let service = Service {
-            exchanges: Arc::new(Mutex::new(exchanges.into())),
-            calls: Arc::new(Mutex::new(vec![])),
-        };
-        let serving = service.clone();
-        let (shutdown, stopped) = tokio::sync::oneshot::channel();
-        let thread = std::thread::spawn(move || {
-            tokio::runtime::Builder::new_multi_thread()
-                .enable_all()
-                .build()
-                .unwrap()
-                .block_on(async move {
-                    let app = Router::new()
-                        .route(
-                            "/rpc",
-                            post(
-                                |State(service): State<Service>,
-                                 Json(request): Json<RpcRequest>| async move {
-                                    service.calls.lock().unwrap().push(request.clone());
-                                    let next = service
-                                        .exchanges
-                                        .lock()
-                                        .unwrap()
-                                        .pop_front()
-                                        .expect("unexpected extra effect");
-                                    assert_eq!(
-                                        serde_json::to_value(request).unwrap(),
-                                        serde_json::to_value(next.request).unwrap()
-                                    );
-                                    (
-                                        if next.denied {
-                                            StatusCode::FORBIDDEN
-                                        } else {
-                                            StatusCode::OK
-                                        },
-                                        Json(next.response),
-                                    )
-                                },
-                            ),
-                        )
-                        .with_state(serving);
-                    axum::serve(tokio::net::UnixListener::from_std(listener).unwrap(), app)
-                        .with_graceful_shutdown(async {
-                            let _ = stopped.await;
-                        })
-                        .await
-                        .unwrap();
-                });
-        });
-        Self {
-            root,
-            service,
-            shutdown: Some(shutdown),
-            thread: Some(thread),
-        }
-    }
-    fn run(&self, args: &[&str], input: &str) -> Output {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_korri"))
-            .args(args)
-            .arg("--socket")
-            .arg(self.root.path().join("cli.sock"))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let written = child.stdin.take().unwrap().write_all(input.as_bytes());
-        let output = child.wait_with_output().unwrap();
-        if let Err(error) = written {
-            // A usage refusal may exit before consuming piped input. No other
-            // write error or child outcome may be hidden by this race handling.
-            assert_eq!(error.kind(), io::ErrorKind::BrokenPipe, "{error}");
-            assert_eq!(
-                output.status.code(),
-                Some(2),
-                "stdin closed without a usage refusal"
-            );
-        }
-        output
-    }
-    fn done(&self) {
-        assert!(self.service.exchanges.lock().unwrap().is_empty());
-    }
-}
-impl Drop for RpcServer {
-    fn drop(&mut self) {
-        let _ = self.shutdown.take().unwrap().send(());
-        self.thread.take().unwrap().join().unwrap();
-    }
-}
-fn exchange(request: RpcRequest, response: impl serde::Serialize) -> Exchange {
-    Exchange {
-        request,
-        response: serde_json::to_value(response).unwrap(),
-        denied: false,
-    }
-}
+use rpc_server::{exchange, Exchange, RpcServer};
+use std::process::{Command, Output};
 fn settings() -> SettingsSnapshot {
     SettingsSnapshot {
         revision: "exact-revision".into(),
@@ -274,6 +150,7 @@ const EARLY_REJECTIONS: &[(&[&str], &str)] = &[
             "credential",
             "set",
             "@korri:steamgriddb",
+            "api-key",
             "--json",
         ],
         MISSING_PRIVATE_INPUT,
@@ -387,6 +264,7 @@ fn plugins_credential_sends_the_secret_once_and_shows_only_its_status() {
     let server = RpcServer::start(vec![exchange(
         RpcRequest::CredentialSet(CredentialSetRequest {
             plugin_id: PLUGIN.into(),
+            name: "api-key".into(),
             token: "private-token".into(),
         }),
         configured.clone(),
@@ -398,6 +276,7 @@ fn plugins_credential_sends_the_secret_once_and_shows_only_its_status() {
                 "credential",
                 "set",
                 PLUGIN,
+                "api-key",
                 "--credential-stdin",
                 "--json",
             ],
@@ -412,17 +291,25 @@ fn plugins_credential_sends_the_secret_once_and_shows_only_its_status() {
     let server = RpcServer::start(vec![exchange(
         RpcRequest::CredentialSet(CredentialSetRequest {
             plugin_id: PLUGIN.into(),
+            name: "api-key".into(),
             token: "private-token".into(),
         }),
         configured,
     )]);
     let output = server.run(
-        &["plugins", "credential", "set", PLUGIN, "--credential-stdin"],
+        &[
+            "plugins",
+            "credential",
+            "set",
+            PLUGIN,
+            "api-key",
+            "--credential-stdin",
+        ],
         "private-token\n",
     );
     assert_eq!(output.status.code(), Some(0));
     let human = String::from_utf8(output.stdout).unwrap();
-    assert_eq!(human.trim(), "@korri:steamgriddb secret: configured");
+    assert_eq!(human.trim(), "@korri:steamgriddb credential set");
     assert!(!String::from_utf8_lossy(&output.stderr).contains("private-token"));
     server.done();
 
@@ -433,19 +320,19 @@ fn plugins_credential_sends_the_secret_once_and_shows_only_its_status() {
             id: PLUGIN.into(),
             title: "SteamGridDB".into(),
             enabled: true,
-            credential: Some(config::settings::SecretSettingStatus::NotConfigured),
+            credentials: vec!["api-key".into()],
         },
         PluginSetting {
             id: "@korri:mgba".into(),
             title: "mGBA".into(),
             enabled: true,
-            credential: None,
+            credentials: vec![],
         },
     ];
     let snapshot = RpcResponse::SettingsSnapshot(SettingsSnapshotOutcome::Ok(snapshot));
     for (plugin, words) in [
-        (PLUGIN, "@korri:steamgriddb secret: not configured"),
-        ("@korri:mgba", "@korri:mgba does not use a secret."),
+        (PLUGIN, "@korri:steamgriddb credentials: api-key"),
+        ("@korri:mgba", "@korri:mgba credentials: none set"),
         ("@gone:art", "@gone:art is not turned on on this device."),
     ] {
         let server = RpcServer::start(vec![exchange(
@@ -465,12 +352,21 @@ fn plugins_credential_sends_the_secret_once_and_shows_only_its_status() {
     let server = RpcServer::start(vec![exchange(
         RpcRequest::CredentialClear(CredentialClearRequest {
             plugin_id: PLUGIN.into(),
+            name: "api-key".into(),
         }),
         cleared.clone(),
     )]);
     assert_json(
         &server.run(
-            &["plugins", "credential", "clear", PLUGIN, "--yes", "--json"],
+            &[
+                "plugins",
+                "credential",
+                "clear",
+                PLUGIN,
+                "api-key",
+                "--yes",
+                "--json",
+            ],
             "",
         ),
         &cleared,
@@ -823,6 +719,7 @@ fn settings_hidden_terminal_input_disables_echo_restores_it_and_keeps_secrets_ou
     let server = RpcServer::start(vec![exchange(
         RpcRequest::CredentialSet(CredentialSetRequest {
             plugin_id: "@korri:steamgriddb".into(),
+            name: "api-key".into(),
             token: "private-token".into(),
         }),
         response,
@@ -1111,6 +1008,7 @@ fn settings_invalid_private_input_and_rejected_secret_arguments_are_never_echoed
             "credential",
             "set",
             "@korri:steamgriddb",
+            "api-key",
             "private-token",
             "--json",
         ],

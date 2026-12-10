@@ -2998,9 +2998,6 @@ esac
                 entry: "plugin.ts".into(),
                 sources: vec!["plugin.ts".into()],
                 requires: vec![],
-                hosts: vec![],
-                credential_host: None,
-                credential_token_url: None,
                 files: std::collections::BTreeMap::from([("run".into(), package.join("run"))]),
             },
         ])

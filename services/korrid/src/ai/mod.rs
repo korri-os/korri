@@ -1,7 +1,8 @@
 //! The AI interface (ADR 0121): a typed question in, the answer text out,
 //! or, with an answer schema, JSON that fits it. A provider plugin's `ai.ask` handler builds its vendor's
 //! request and reads its vendor's answer; korrid sends the request with the
-//! plugin's credential (ADR 0034) in request turns (ADR 0016). Providers
+//! plugin's credential in place of `{credential:<name>}` (ADR 0117) in
+//! request turns (ADR 0016). Providers
 //! enforce an answer schema unevenly, so korrid checks the answer against it
 //! itself (`schema.rs`). The question may carry attached files (their text,
 //! read by the CLI) and, for one game, the tools of `tools.rs`. korrid runs
@@ -12,6 +13,7 @@
 
 use std::sync::Arc;
 
+use crate::plugin_secrets::Credentials;
 use serde::{Deserialize, Serialize};
 
 use crate::acquisition::{
@@ -152,8 +154,10 @@ pub(crate) async fn ask(state: &crate::AppState, request: AiAskRequest) -> AiAsk
     let state = state.clone();
     let prepared = tokio::task::spawn_blocking(move || {
         let (_, registry) = state.acquisition_context()?;
-        let secrets = crate::plugin_secrets::PluginSecrets::new(state.private_state_root());
-        prepare(&registry, &secrets)
+        prepare(
+            &registry,
+            crate::plugin_secrets::AdminCredentials::from_env(),
+        )
     })
     .await
     .unwrap_or_else(|_| {
@@ -185,7 +189,7 @@ pub(crate) async fn ask(state: &crate::AppState, request: AiAskRequest) -> AiAsk
 /// caller runs this off the async threads.
 pub(crate) fn prepare(
     registry: &PluginRegistry,
-    secrets: &crate::plugin_secrets::PluginSecrets,
+    credentials: Credentials,
 ) -> Result<(ProviderContext, DownloadEngine), RpcFailure> {
     let providers: Vec<&str> = registry
         .enabled_plugin_ids()
@@ -217,29 +221,14 @@ pub(crate) fn prepare(
     let source = registry
         .plugin_source(id)
         .map_err(|error| failure("AiUnavailable", error.to_string()))?;
-    let credential = registry
-        .plugin_credential_host(id)
-        .map(|host| {
-            secrets
-                .credential_declared(id, host, registry.plugin_credential_token_url(id))
-                .map_err(|_| failure("AiUnavailable", "Korri could not read the plugin's key."))?
-                .map(Arc::new)
-                .ok_or_else(|| {
-                    failure(
-                        "CredentialMissing",
-                        format!("Set the key first: korri plugins credential set {id}"),
-                    )
-                })
-        })
-        .transpose()?;
     let context = ProviderContext {
         provider_id: id.to_owned(),
+        plugin_id: id.to_owned(),
         source: Arc::new(source),
-        hosts: Arc::new(registry.plugin_hosts(id).to_vec()),
-        credential,
+        credentials,
     };
-    // ADR 0113: an owner-placed folder may reach its declared names on
-    // private and tailnet addresses, such as the owner's AI gateway.
+    // ADR 0113: an owner-placed folder may reach private and tailnet
+    // addresses, such as the owner's AI gateway.
     let engine = if registry.owner_placed(id) {
         DownloadEngine::for_private_network()
     } else {
@@ -300,12 +289,13 @@ pub(crate) async fn converse(
                 responses,
             })
         };
-        let calls =
-            match turns::run(engine, context, AI_ASK, input, turns::decode_turn::<Reply>).await {
-                Ok(Reply::Answer(answer)) => break answer,
-                Ok(Reply::ToolCalls(calls)) => calls,
-                Err(error) => return AiAskOutcome::Err(provider_failure(error)),
-            };
+        let calls = match turns::run(engine, context, AI_ASK, input, turns::decode_turn::<Reply>)
+            .await
+        {
+            Ok(Reply::Answer(answer)) => break answer,
+            Ok(Reply::ToolCalls(calls)) => calls,
+            Err(error) => return AiAskOutcome::Err(provider_failure(error, &context.plugin_id)),
+        };
         let ToolCalls {
             tag: ToolCallsTag::ToolCalls,
             message,
@@ -359,8 +349,14 @@ pub(crate) async fn converse(
     })
 }
 
-fn provider_failure(error: ProviderError) -> RpcFailure {
+fn provider_failure(error: ProviderError, plugin_id: &str) -> RpcFailure {
     match error {
+        ProviderError::CredentialMissing { name } => failure(
+            "CredentialMissing",
+            format!(
+                "Set the key first: korri plugins credential set {plugin_id} {name} --credential-stdin"
+            ),
+        ),
         ProviderError::Unreachable(_) => failure(
             "ProviderUnreachable",
             "The AI provider is not answering. Check the address and the connection.",

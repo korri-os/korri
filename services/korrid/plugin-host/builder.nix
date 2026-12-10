@@ -23,17 +23,6 @@ let
       services ? { },
       requires ? [ ],
       ports ? { },
-      # ADR 0016: exact DNS names a provider plugin may reach. The host validates
-      # them, binds them in the approval digest and enforces them in korrid.
-      hosts ? [ ],
-      # ADR 0034: the one host, also in `hosts`, that receives the plugin's
-      # secret. korrid adds the secret itself; the plugin never sees it.
-      credentialHost ? null,
-      # ADR 0034 amendment: an https URL on one of `hosts` where korrid
-      # exchanges the secret, a client ID and a client secret, for a token
-      # (OAuth2 client credentials). korrid sends `Client-ID` and that token
-      # to `credentialHost`. Absent: the secret goes as it is.
-      credentialTokenUrl ? null,
     }:
     let
       releases = builtins.filter (item: builtins.isAttrs item && !lib.isDerivation item) requires;
@@ -85,15 +74,6 @@ let
             requires = map toString exact;
           }
           // lib.optionalAttrs (releases != [ ]) { requiresReleases = releases; }
-          // lib.optionalAttrs (hosts != [ ]) {
-            inherit hosts;
-          }
-          // lib.optionalAttrs (credentialHost != null) {
-            inherit credentialHost;
-          }
-          // lib.optionalAttrs (credentialTokenUrl != null) {
-            inherit credentialTokenUrl;
-          }
         )
       );
       validName =
@@ -148,31 +128,6 @@ let
         )
       ) releases
     ) "plugin requires must name at most 128 distinct exact outputs or repository releases";
-    assert lib.assertMsg (
-      builtins.length hosts <= 128
-      && builtins.length (lib.unique hosts) == builtins.length hosts
-      && builtins.all (
-        host:
-        builtins.isString host
-        && builtins.match "([a-z0-9]([a-z0-9-]*[a-z0-9])?[.])+[a-z0-9]([a-z0-9-]*[a-z0-9])?" host != null
-      ) hosts
-    ) "plugin hosts must name at most 128 distinct lowercase DNS names";
-    assert lib.assertMsg (
-      credentialHost == null || (builtins.isString credentialHost && builtins.elem credentialHost hosts)
-    ) "plugin credentialHost must be one of the plugin's hosts";
-    assert lib.assertMsg (
-      credentialTokenUrl == null
-      || (
-        credentialHost != null
-        && builtins.isString credentialTokenUrl
-        && (
-          let
-            parts = builtins.match "https://([a-z0-9.-]+)(/[^?#]*)?" credentialTokenUrl;
-          in
-          parts != null && builtins.elem (builtins.head parts) hosts
-        )
-      )
-    ) "plugin credentialTokenUrl must be a plain https URL on one of the plugin's hosts, with credentialHost";
     pkgs.runCommand "korri-plugin"
       {
         nativeBuildInputs = [ pkgs.python3 ];

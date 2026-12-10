@@ -408,18 +408,44 @@ pub(super) fn apply_data_disposition(
             play_log
                 .delete_person_records(old_owner_public_key)
                 .map_err(|error| error.to_string())?;
-            let secrets = crate::plugin_secrets::PluginSecrets::new(private_root);
-            for plugin_id in secrets
-                .plugins_with_a_secret()
-                .map_err(|error| error.to_string())?
-            {
-                secrets
-                    .clear(&plugin_id)
-                    .map_err(|error| error.to_string())?;
-            }
-            Ok(())
+            // ADR 0117: the plugins' credentials are the person's too.
+            let Ok(registry) = crate::plugin_policy::installed_registry() else {
+                return Ok(());
+            };
+            let ids: Vec<String> = registry
+                .registered_plugin_ids()
+                .into_iter()
+                .map(str::to_owned)
+                .collect();
+            clear_credentials(&*crate::plugin_secrets::AdminCredentials::from_env(), &ids)
         }
     }
+}
+
+/// Deletes every credential of `plugins`. A device without the plugin host
+/// keeps none.
+pub(super) fn clear_credentials(
+    store: &dyn crate::plugin_secrets::CredentialStore,
+    plugins: &[String],
+) -> Result<(), String> {
+    use crate::plugin_secrets::PluginSecretError;
+    let names = match store.names(plugins) {
+        Ok(names) => names,
+        Err(PluginSecretError::Storage)
+            if std::env::var_os(crate::plugin_repositories::SOCKET_ENV).is_none() =>
+        {
+            return Ok(())
+        }
+        Err(error) => return Err(error.to_string()),
+    };
+    for (plugin, names) in names {
+        for name in names {
+            store
+                .clear(&plugin, &name)
+                .map_err(|error| error.to_string())?;
+        }
+    }
+    Ok(())
 }
 
 async fn complete_commit(

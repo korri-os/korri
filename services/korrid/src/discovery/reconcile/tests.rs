@@ -523,9 +523,6 @@ fn ibuki_lobby_fixture() -> (
             entry: "plugin.ts".into(),
             sources: vec!["plugin.ts".into()],
             requires: Vec::new(),
-            hosts: Vec::new(),
-            credential_host: None,
-            credential_token_url: None,
         },
     ])
     .unwrap();

@@ -45,16 +45,6 @@ pub struct Report {
     pub declaration: Declaration,
     pub native_units: BTreeMap<String, crate::native_unit::NativeUnit>,
     pub ports: crate::firewall::Ports,
-    /// Exact DNS names a provider plugin may reach (ADR 0016). Empty: no network.
-    pub hosts: Vec<String>,
-    /// The one host that receives the plugin's secret (ADR 0034). Absent: the
-    /// plugin declares no secret.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub credential_host: Option<String>,
-    /// Where korrid exchanges the plugin's client ID and client secret for
-    /// a token (ADR 0034 amendment). Absent: the secret is sent as it is.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub credential_token_url: Option<String>,
     pub packages: BTreeMap<String, PathBuf>,
     pub files: BTreeMap<String, PathBuf>,
     pub entry: String,
@@ -179,20 +169,6 @@ struct Manifest {
     #[serde(default)]
     ports: crate::firewall::Ports,
     #[serde(default)]
-    hosts: Vec<String>,
-    #[serde(
-        default,
-        rename = "credentialHost",
-        deserialize_with = "required_credential_host"
-    )]
-    credential_host: Option<String>,
-    #[serde(
-        default,
-        rename = "credentialTokenUrl",
-        deserialize_with = "required_credential_host"
-    )]
-    credential_token_url: Option<String>,
-    #[serde(default)]
     requires: Vec<PathBuf>,
     #[serde(default, rename = "requiresReleases")]
     requires_releases: Vec<ReleaseRequirement>,
@@ -212,13 +188,6 @@ pub struct ReleaseRequirement {
 }
 
 fn required_release_label<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<String>, D::Error> {
-    String::deserialize(deserializer).map(Some)
-}
-
-/// `credentialHost` is one host name or absent, never `null`.
-fn required_credential_host<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<String>, D::Error> {
     String::deserialize(deserializer).map(Some)
@@ -330,13 +299,6 @@ fn parse_manifest(bytes: &[u8]) -> Result<Manifest, String> {
         crate::native_unit::validate_names(&names.keys().cloned().collect::<Vec<_>>())?;
     }
     manifest.ports.validate()?;
-    validate_hosts(&manifest.hosts)?;
-    validate_credential_host(manifest.credential_host.as_deref(), &manifest.hosts)?;
-    crate::plugin_installation::validate_credential_token_url(
-        manifest.credential_token_url.as_deref(),
-        manifest.credential_host.as_deref(),
-        &manifest.hosts,
-    )?;
     if manifest.requires.len() + manifest.requires_releases.len() > crate::dependencies::MAX_PLUGINS
     {
         return Err("too many required plugins".into());
@@ -369,64 +331,6 @@ fn parse_manifest(bytes: &[u8]) -> Result<Manifest, String> {
         return Err("plugin source inventory must be sorted and unique".into());
     }
     Ok(manifest)
-}
-
-/// The `ports` bound, applied to declared provider hosts.
-pub const MAX_HOSTS: usize = 128;
-
-/// Exact lowercase DNS names of at least two labels: no wildcard, port,
-/// scheme, trailing dot or IP literal (an all-numeric final label).
-pub fn validate_hosts(hosts: &[String]) -> Result<(), String> {
-    let valid = |host: &str| {
-        let labels: Vec<_> = host.split('.').collect();
-        host.len() <= 253
-            && labels.len() >= 2
-            && labels.iter().all(|label| {
-                let bytes = label.as_bytes();
-                !bytes.is_empty()
-                    && bytes.len() <= 63
-                    && bytes
-                        .iter()
-                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
-                    && bytes[0] != b'-'
-                    && bytes[bytes.len() - 1] != b'-'
-            })
-            && !labels[labels.len() - 1].bytes().all(|b| b.is_ascii_digit())
-    };
-    if hosts.len() > MAX_HOSTS
-        || hosts.iter().collect::<BTreeSet<_>>().len() != hosts.len()
-        || !hosts.iter().all(|host| valid(host))
-    {
-        return Err("hosts must contain at most 128 distinct lowercase DNS names of at least two labels, with no wildcard, port, scheme, trailing dot or IP literal".into());
-    }
-    Ok(())
-}
-
-/// ADR 0034: the host that receives the plugin's secret is one of the hosts
-/// the plugin may reach. korrid sends the secret to no other host.
-pub fn validate_credential_host(
-    credential_host: Option<&str>,
-    hosts: &[String],
-) -> Result<(), String> {
-    match credential_host {
-        Some(host) if !hosts.iter().any(|declared| declared == host) => {
-            Err("credentialHost must be one of the declared hosts".into())
-        }
-        _ => Ok(()),
-    }
-}
-
-/// The approval sentence for a plugin secret (ADR 0034, "Approval"): the
-/// person sees which host gets the key before approval.
-fn credential_warning(credential_host: Option<&str>, token_url: Option<&str>) -> String {
-    let token_host = token_url
-        .and_then(|url| url::Url::parse(url).ok())
-        .and_then(|url| url.host_str().map(str::to_owned));
-    match (credential_host, token_host) {
-        (Some(host), Some(token_host)) => format!(" PLUGIN SECRET: this plugin uses one secret that you enter in Settings: a client ID and a client secret, written as id:secret. Korri keeps it on this device. It sends both to {token_host} to get a token, and sends the client ID and that token only to {host}. The plugin's code never receives them."),
-        (Some(host), None) => format!(" PLUGIN SECRET: this plugin uses one secret that you enter in Settings, such as an API key. Korri keeps it on this device and sends it only to {host}. The plugin's code never receives it."),
-        (None, _) => String::new(),
-    }
 }
 
 pub fn manifest_namespace(package: &Path) -> Result<String, String> {
@@ -1376,22 +1280,6 @@ fn report_from(
     if native_units.is_empty() && !manifest.ports.is_empty() {
         return Err("ports require an active service contribution".into());
     }
-    // ADR 0016 as amended by ADR 0032: network access belongs to a plugin
-    // that korrid fetches for, a provider or an artwork plugin.
-    if !manifest.hosts.is_empty()
-        && declaration
-            .providers
-            .as_ref()
-            .is_none_or(|providers| providers.is_empty())
-        && !crate::script::has_plugin_operation_snapshot(
-            &source,
-            crate::script::GAME_ASSETS_CANDIDATES,
-        )?
-    {
-        return Err(
-            "hosts require a providers contribution or a game-assets.candidates handler".into(),
-        );
-    }
     let mut managed_names = BTreeSet::new();
     for (name, unit) in &native_units {
         let managed = crate::native_unit::managed_unit_name(name, unit.kind)?;
@@ -1409,10 +1297,6 @@ fn report_from(
         .any(|unit| unit.user.as_deref() == Some("root"));
     let mut warning = authority_warning(&native_units);
     warning.push_str(&native_rule_warning(&manifest.files)?);
-    warning.push_str(&credential_warning(
-        manifest.credential_host.as_deref(),
-        manifest.credential_token_url.as_deref(),
-    ));
     let mut report = Report {
         id,
         publisher: None,
@@ -1435,9 +1319,6 @@ fn report_from(
         declaration,
         native_units,
         ports: manifest.ports,
-        hosts: manifest.hosts,
-        credential_host: manifest.credential_host,
-        credential_token_url: manifest.credential_token_url,
         packages: manifest.packages,
         files: manifest.files,
         entry: manifest.entry,
@@ -1608,149 +1489,17 @@ mod approval_tests {
     }
 
     #[test]
-    fn a_declared_secret_names_one_declared_host_and_the_approval_says_which() {
-        let directory = tempfile::tempdir().unwrap();
-        let with_secret = |hosts: &str, credential: &str| {
-            provider_report(&provider_package(
-                directory.path(),
-                Some(&format!("{hosts},\"credentialHost\":{credential}")),
-                true,
-            ))
-        };
-        let hosts = r#"["www.steamgriddb.com","cdn2.steamgriddb.com"]"#;
-        let plain =
-            provider_report(&provider_package(directory.path(), Some(hosts), true)).unwrap();
-        assert_eq!(plain.credential_host, None);
-        assert!(!plain.warning.contains("PLUGIN SECRET"));
-        assert!(serde_json::to_value(&plain)
-            .unwrap()
-            .get("credential_host")
-            .is_none());
-
-        let secret = with_secret(hosts, r#""www.steamgriddb.com""#).unwrap();
-        assert_eq!(
-            secret.credential_host.as_deref(),
-            Some("www.steamgriddb.com")
-        );
-        assert_eq!(
-            serde_json::to_value(&secret).unwrap()["credential_host"],
-            serde_json::json!("www.steamgriddb.com")
-        );
-        // One sentence names the receiving host, and no other host.
-        assert!(
-            secret
-                .warning
-                .contains("sends it only to www.steamgriddb.com."),
-            "{}",
-            secret.warning
-        );
-        assert!(!secret.warning.contains("cdn2.steamgriddb.com"));
-        // The manifest bytes bind the declaration: a secret, or another
-        // receiving host, is another approval.
-        assert_ne!(plain.approval, secret.approval);
-        let other = with_secret(hosts, r#""cdn2.steamgriddb.com""#).unwrap();
-        assert_ne!(secret.approval, other.approval);
-
-        for invalid in [
-            // Not one of the declared hosts.
-            r#""api.example.com""#,
-            // One host, a string.
-            r#"["www.steamgriddb.com"]"#,
-            "null",
-            "true",
-            r#""""#,
-            r#""https://www.steamgriddb.com""#,
-            r#""WWW.steamgriddb.com""#,
+    fn a_manifest_with_hosts_or_a_credential_host_is_refused() {
+        // ADR 0117: no network allow-lists; a package built with them is old.
+        for extra in [
+            r#""hosts":["www.lexaloffle.com"]"#,
+            r#""credentialHost":"www.steamgriddb.com""#,
         ] {
-            assert!(with_secret(hosts, invalid).is_err(), "{invalid}");
+            let directory = tempfile::tempdir().unwrap();
+            let package = provider_package(directory.path(), Some(extra), true);
+            let error = provider_report(&package).err().expect("refused");
+            assert!(error.contains("unknown field"), "{error}");
         }
-        // A secret needs the host list it is part of.
-        let package = provider_package(directory.path(), None, true);
-        fs::write(
-            package.join("manifest.json"),
-            r#"{"publisher":{"namespace":"@test"},"entry":"plugin.ts","sources":["plugin.ts"],"credentialHost":"www.steamgriddb.com"}"#,
-        )
-        .unwrap();
-        let error = provider_report(&package).err().unwrap();
-        assert!(
-            error.contains("credentialHost must be one of the declared hosts"),
-            "{error}"
-        );
-    }
-
-    /// ADR 0034 amendment: a client pair that korrid exchanges for a token
-    /// at a declared https address on one of the plugin's hosts.
-    #[test]
-    fn a_token_address_is_a_plain_https_url_on_a_declared_host_and_the_approval_names_it() {
-        let directory = tempfile::tempdir().unwrap();
-        let hosts = r#"["api.igdb.com","id.twitch.tv","images.igdb.com"]"#;
-        let with = |extra: &str| {
-            provider_report(&provider_package(
-                directory.path(),
-                Some(&format!(
-                    "{hosts},\"credentialHost\":\"api.igdb.com\"{extra}"
-                )),
-                true,
-            ))
-        };
-        let bearer = with("").unwrap();
-        assert_eq!(bearer.credential_token_url, None);
-        assert!(serde_json::to_value(&bearer)
-            .unwrap()
-            .get("credential_token_url")
-            .is_none());
-
-        let pair = with(r#","credentialTokenUrl":"https://id.twitch.tv/oauth2/token""#).unwrap();
-        assert_eq!(
-            pair.credential_token_url.as_deref(),
-            Some("https://id.twitch.tv/oauth2/token")
-        );
-        assert!(
-            pair.warning
-                .contains("sends both to id.twitch.tv to get a token")
-                && pair
-                    .warning
-                    .contains("the client ID and that token only to api.igdb.com."),
-            "{}",
-            pair.warning
-        );
-        assert!(!pair.warning.contains("images.igdb.com"));
-        assert_ne!(bearer.approval, pair.approval);
-
-        for invalid in [
-            r#""http://id.twitch.tv/oauth2/token""#,
-            r#""https://other.example/oauth2/token""#,
-            r#""https://id.twitch.tv:8443/oauth2/token""#,
-            r#""https://id.twitch.tv/oauth2/token?client_secret=x""#,
-            r#""https://id.twitch.tv/oauth2/token#x""#,
-            r#""https://user@id.twitch.tv/oauth2/token""#,
-            r#""https://ID.twitch.tv/oauth2/token""#,
-            r#""id.twitch.tv""#,
-            "null",
-            "true",
-        ] {
-            assert!(
-                with(&format!(r#","credentialTokenUrl":{invalid}"#)).is_err(),
-                "{invalid}"
-            );
-        }
-        // A token address needs the host that receives the token.
-        let package = provider_package(directory.path(), Some(hosts), true);
-        let manifest = fs::read_to_string(package.join("manifest.json")).unwrap();
-        fs::write(
-            package.join("manifest.json"),
-            manifest.replacen(
-                "\"hosts\":",
-                "\"credentialTokenUrl\":\"https://id.twitch.tv/oauth2/token\",\"hosts\":",
-                1,
-            ),
-        )
-        .unwrap();
-        let error = provider_report(&package).err().unwrap();
-        assert!(
-            error.contains("credentialTokenUrl needs credentialHost"),
-            "{error}"
-        );
     }
 
     fn provider_package(directory: &Path, hosts: Option<&str>, providers: bool) -> PathBuf {
@@ -1766,7 +1515,7 @@ mod approval_tests {
             format!("export const name = 'shop'; {exports}"),
         )
         .unwrap();
-        let hosts = hosts.map_or(String::new(), |hosts| format!(",\"hosts\":{hosts}"));
+        let hosts = hosts.map_or(String::new(), |extra| format!(",{extra}"));
         fs::write(
             package.join("manifest.json"),
             format!("{{\"publisher\":{{\"namespace\":\"@test\"}},\"entry\":\"plugin.ts\",\"sources\":[\"plugin.ts\"]{hosts}}}"),
@@ -1820,125 +1569,6 @@ mod approval_tests {
             None,
             evaluate_package(package)?,
         )
-    }
-
-    #[test]
-    fn declared_hosts_are_validated_reported_and_bound_in_the_approval() {
-        let directory = tempfile::tempdir().unwrap();
-        let none = provider_report(&provider_package(directory.path(), None, true)).unwrap();
-        assert!(none.hosts.is_empty());
-        let one = provider_report(&provider_package(
-            directory.path(),
-            Some(r#"["www.lexaloffle.com"]"#),
-            true,
-        ))
-        .unwrap();
-        assert_eq!(one.hosts, ["www.lexaloffle.com"]);
-        assert_eq!(
-            serde_json::to_value(&one).unwrap()["hosts"],
-            serde_json::json!(["www.lexaloffle.com"])
-        );
-        let two = provider_report(&provider_package(
-            directory.path(),
-            Some(r#"["www.lexaloffle.com","hh3.gbdev.io"]"#),
-            true,
-        ))
-        .unwrap();
-        // Same path, source and declaration: only the declared hosts differ.
-        assert_ne!(none.approval, one.approval);
-        assert_ne!(one.approval, two.approval);
-
-        for invalid in [
-            r#"["*.example.com"]"#,
-            r#"["Example.com"]"#,
-            r#"["example.com."]"#,
-            r#"["example.com:443"]"#,
-            r#"["https://example.com"]"#,
-            r#"["localhost"]"#,
-            r#"["127.0.0.1"]"#,
-            r#"["[::1]"]"#,
-            r#"["-bad.example.com"]"#,
-            r#"["a.example.com","a.example.com"]"#,
-            r#"[""]"#,
-            r#"null"#,
-        ] {
-            assert!(
-                provider_report(&provider_package(directory.path(), Some(invalid), true)).is_err(),
-                "{invalid}"
-            );
-        }
-        let too_many = format!(
-            "[{}]",
-            (0..=MAX_HOSTS)
-                .map(|n| format!("\"h{n}.example.com\""))
-                .collect::<Vec<_>>()
-                .join(",")
-        );
-        assert!(
-            provider_report(&provider_package(directory.path(), Some(&too_many), true)).is_err()
-        );
-        let error = provider_report(&provider_package(
-            directory.path(),
-            Some(r#"["example.com"]"#),
-            false,
-        ))
-        .err()
-        .unwrap();
-        assert!(
-            error.contains(
-                "hosts require a providers contribution or a game-assets.candidates handler"
-            ),
-            "{error}"
-        );
-    }
-
-    /// ADR 0032: an artwork plugin exports no `providers`. Its handler is
-    /// what lets it name hosts, and a secret for one of them.
-    #[test]
-    fn an_artwork_handler_admits_hosts_without_a_providers_export() {
-        let directory = tempfile::tempdir().unwrap();
-        let package = provider_package(
-            directory.path(),
-            Some(
-                r#"["www.steamgriddb.com","cdn2.steamgriddb.com"],"credentialHost":"www.steamgriddb.com""#,
-            ),
-            false,
-        );
-        let write = |handlers: &str| {
-            fs::write(
-                package.join("plugin.ts"),
-                format!("export const name = 'steamgriddb'; {handlers}"),
-            )
-            .unwrap();
-        };
-        // The handler must not run during admission.
-        write("export const handlers = {'game-assets.candidates': () => { throw new Error('must not call'); }};");
-        let report = provider_report(&package).unwrap();
-        assert_eq!(
-            report.hosts,
-            ["www.steamgriddb.com", "cdn2.steamgriddb.com"]
-        );
-        assert_eq!(
-            report.credential_host.as_deref(),
-            Some("www.steamgriddb.com")
-        );
-        assert!(report.declaration.providers.is_none());
-        assert!(report
-            .warning
-            .contains("sends it only to www.steamgriddb.com."));
-        // Another handler, or no handler, does not.
-        for handlers in [
-            "",
-            "export const handlers = {'launch.prepare': () => ({})};",
-            "export const handlers = {'game-assets.candidate': () => ({candidates: []})};",
-        ] {
-            write(handlers);
-            let error = provider_report(&package).err().unwrap();
-            assert!(
-                error.contains("hosts require a providers contribution"),
-                "{error}"
-            );
-        }
     }
 
     #[test]

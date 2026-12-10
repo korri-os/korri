@@ -252,11 +252,9 @@ impl GameAcquisition {
         Ok((
             ProviderContext {
                 provider_id: provider_id.to_owned(),
+                plugin_id: owner.to_owned(),
                 source: Arc::new(source),
-                hosts: Arc::new(registry.plugin_hosts(owner).to_vec()),
-                // No acquisition provider uses a secret (ADR 0034 has one
-                // real case, the artwork operation).
-                credential: None,
+                credentials: crate::plugin_secrets::AdminCredentials::from_env(),
             },
             owner.to_owned(),
         ))
@@ -1029,7 +1027,7 @@ impl Pipeline {
                 _ = cancelled.changed() => return Err(AcquireJobState::Cancelled),
                 () = turn.paused() => None,
                 downloaded = self.engine.fetch_game_into(
-                    &request, &self.provider.hosts, &staged, validator.as_ref(),
+                    &request, &staged, validator.as_ref(),
                     |validator| {
                         let mut record = record.lock().expect("record mutex poisoned");
                         record.keep_validator(validator);

@@ -114,6 +114,37 @@ pub fn host_refused(error: PluginRefusal) -> PluginAdminResponse {
     PluginAdminResponse::Refused(host_failure(error))
 }
 
+/// ADR 0117: a credential request, served without the host lock so that a
+/// request header waits for no install. `None` for every other request.
+pub fn credential(
+    credentials: &crate::credentials::Credentials,
+    request: &PluginAdminRequest,
+) -> Option<PluginAdminResponse> {
+    let refused = |error: String| PluginAdminResponse::Refused(failure(CODE_REFUSED, error));
+    Some(match request {
+        PluginAdminRequest::CredentialSet(request) => credentials
+            .set(&request.plugin_id, &request.name, &request.value)
+            .map(|()| PluginAdminResponse::Applied(PluginChangeApplied {}))
+            .unwrap_or_else(refused),
+        PluginAdminRequest::CredentialClear(request) => credentials
+            .clear(&request.plugin_id, &request.name)
+            .map(|()| PluginAdminResponse::Applied(PluginChangeApplied {}))
+            .unwrap_or_else(refused),
+        PluginAdminRequest::CredentialNames(request) => request
+            .plugin_ids
+            .iter()
+            .map(|id| credentials.names(id).map(|names| (id.clone(), names)))
+            .collect::<Result<_, _>>()
+            .map(|names| PluginAdminResponse::CredentialNames(PluginCredentialNames { names }))
+            .unwrap_or_else(refused),
+        PluginAdminRequest::CredentialValue(request) => credentials
+            .value(&request.plugin_id, &request.name)
+            .map(|value| PluginAdminResponse::CredentialValue(PluginCredentialValue { value }))
+            .unwrap_or_else(refused),
+        _ => return None,
+    })
+}
+
 /// Run one request through the existing host boundary.
 pub fn handle(
     host: &Host,
@@ -208,6 +239,13 @@ pub fn handle(
             .set_enabled(&id, enabled)
             .map(|()| PluginAdminResponse::Applied(PluginChangeApplied {}))
             .map_err(host_failure),
+        PluginAdminRequest::CredentialSet(_)
+        | PluginAdminRequest::CredentialClear(_)
+        | PluginAdminRequest::CredentialNames(_)
+        | PluginAdminRequest::CredentialValue(_) => Err(failure(
+            CODE_REFUSED,
+            "credential requests do not open the plugin host".into(),
+        )),
     };
     result.unwrap_or_else(PluginAdminResponse::Refused)
 }

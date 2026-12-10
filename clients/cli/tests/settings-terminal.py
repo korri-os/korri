@@ -16,7 +16,7 @@ import time
 binary, socket, mode = sys.argv[1:]
 master, slave = pty.openpty()
 original = termios.tcgetattr(slave)
-args = [binary, "plugins", "credential", "set", "@korri:steamgriddb", "--socket", socket, "--json"]
+args = [binary, "plugins", "credential", "set", "@korri:steamgriddb", "api-key", "--socket", socket, "--json"]
 if mode == "switch-sigterm":
     args = [binary, "identity", "switch", "words", "--yes", "--socket", socket, "--json"]
 # Even explicit private stdin must not read echoed input from a terminal whose
@@ -113,7 +113,7 @@ try:
         sys.exit(0)
     assert child.returncode == 0, transcript.decode(errors="replace")
     # Prompts use stderr; the result is still exactly the existing response.
-    assert b'Plugin secret:' in transcript
+    assert b'Plugin credential:' in transcript
     result_start = transcript.index(b'{"_tag"')
     result = json.loads(transcript[result_start:].decode())
     assert result["outcome"]["_tag"] == "Ok"

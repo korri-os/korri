@@ -2,7 +2,7 @@
 //! server: never a real or paid API (ADR 0121, point 7).
 use std::path::PathBuf;
 
-use super::tests::{engine, failed, install, HOST, KEY};
+use super::tests::{engine, failed, install, HOST};
 use super::*;
 use crate::acquisition::http_fixture::{HttpFixture, Route};
 
@@ -23,7 +23,7 @@ fn handler(url: &str) -> String {
         const body = {model: 'test-model', messages};
         if (input.tools) body.tools = input.tools.map(t => ({type: 'function', function: t}));
         return {_tag: 'HttpRequests', requests: [{url: 'URL', method: 'POST', timeoutMs: 60000,
-          headers: {'content-type': 'application/json'}, body: JSON.stringify(body)}]};
+          headers: {'content-type': 'application/json', authorization: 'Bearer {credential:api-key}'}, body: JSON.stringify(body)}]};
       }
       const m = JSON.parse(input.responses[0].text).choices[0].message;
       if (m.tool_calls && m.tool_calls.length) return {_tag: 'ToolCalls', message: m,
@@ -56,9 +56,8 @@ struct Bench {
 fn bench(routes: Vec<Route>) -> Bench {
     let server = HttpFixture::start([(PATH, says("unused"))]);
     server.queue(PATH, routes);
-    let (dir, registry, secrets) = install(&handler(&server.url(HOST, PATH)));
-    secrets.set(super::tests::ID, KEY).unwrap();
-    let (context, _) = prepare(&registry, &secrets).unwrap();
+    let (dir, registry) = install(&handler(&server.url(HOST, PATH)));
+    let (context, _) = prepare(&registry, super::tests::key()).unwrap();
     let game = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(game.path().join("saves/memcard")).unwrap();
     std::fs::write(game.path().join("saves/memcard/slot1.txt"), "SLOT ONE").unwrap();

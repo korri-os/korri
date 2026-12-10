@@ -9,7 +9,8 @@ status: accepted
 This ADR **supersedes ADR 0050** (approval of plugin updates), **ADR 0016's
 host allow-list** (`hosts`) and **ADR 0034's `credentialHost`** with its
 amendment `credentialTokenUrl`. It **amends ADR 0089** (the account units
-the plugin host generates) and **ADR 0107** (point 6 and "What is built").
+the plugin host generates), **ADR 0107** (point 6 and "What is built") and
+**ADR 0114** (how korrid holds the pyxis token).
 
 ## Context
 

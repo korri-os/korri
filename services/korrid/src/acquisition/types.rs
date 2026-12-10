@@ -281,8 +281,6 @@ pub(crate) enum Failure {
     NoSpace,
     Unpack,
     Cancelled,
-    /// A request or redirect hop outside the plugin's declared hosts.
-    UndeclaredHost,
     /// A provider turn response above its 512 KiB bound (ADR 0016). Store
     /// downloads have no size cap (ADR 0030).
     TooLarge,
@@ -304,7 +302,6 @@ impl Failure {
             Self::NoSpace => "There is not enough space for this download.",
             Self::Unpack => "The downloaded files could not be unpacked.",
             Self::Cancelled => "The download was cancelled.",
-            Self::UndeclaredHost => "The download address is not allowed.",
             Self::TooLarge => "The provider sent more data than Korri accepts.",
             Self::WebPage => "The provider sent a web page instead of the game file.",
             Self::Empty => "The provider sent an empty file.",
@@ -320,9 +317,7 @@ impl Failure {
             Self::Unpack => UnpackFailed,
             Self::Cancelled => DownloadCancelled,
             // A place, name or redirect chain Korri does not accept.
-            Self::UnsafeUrl | Self::UnsafePath | Self::Redirect | Self::UndeclaredHost => {
-                DownloadAddressRefused
-            }
+            Self::UnsafeUrl | Self::UnsafePath | Self::Redirect => DownloadAddressRefused,
             Self::TooLarge => DownloadTooLarge,
             Self::WebPage => DownloadNotAFile,
             Self::Empty => DownloadEmpty,
@@ -368,7 +363,6 @@ mod failure_tests {
             (Failure::UnsafeUrl, DownloadAddressRefused),
             (Failure::UnsafePath, DownloadAddressRefused),
             (Failure::Redirect, DownloadAddressRefused),
-            (Failure::UndeclaredHost, DownloadAddressRefused),
             (Failure::TooLarge, DownloadTooLarge),
             (Failure::WebPage, DownloadNotAFile),
             (Failure::Empty, DownloadEmpty),

@@ -464,17 +464,19 @@ export interface CatalogSnapshot {
 export interface CatalogSnapshotRequest {
 }
 
-/** Delete one plugin's secret from this device (ADR 0034). */
+/** Delete one of a plugin's credentials from this device (ADR 0117). */
 export interface CredentialClearRequest {
 	pluginId: string;
+	name: string;
 }
 
 /**
- * Set one plugin's secret on this device (ADR 0034). The answer carries the
- * status, never the value.
+ * Set one of a plugin's credentials on this device (ADR 0117). The answer
+ * carries the status, never the value.
  */
 export interface CredentialSetRequest {
 	pluginId: string;
+	name: string;
 	token: string;
 }
 
@@ -545,8 +547,8 @@ export interface FinalDownload {
 /**
  * Legacy `GameAssetSource` without `provider`: korrid writes the owning
  * plugin's id itself. `id` is the site's own id of the image, as text.
- * `url` is where korrid downloads it: HTTPS, one of the plugin's `hosts`,
- * no credentials, query or fragment.
+ * `url` is where korrid downloads it: HTTPS, a public address, no
+ * credentials, query or fragment.
  */
 export interface GameAssetCandidateSource {
 	id?: string;
@@ -2049,20 +2051,15 @@ export interface PluginSetEnabledRequest {
 	enabled: boolean;
 }
 
-export enum SecretSettingStatus {
-	Configured = "Configured",
-	NotConfigured = "NotConfigured",
-}
-
 export interface PluginSetting {
 	id: string;
 	title: string;
 	enabled: boolean;
 	/**
-	 * Present when the plugin declares a secret (ADR 0034): whether the
-	 * person has set it on this device. Never the value.
+	 * The names of the plugin's credentials set on this device (ADR 0117).
+	 * Never a value.
 	 */
-	credential?: SecretSettingStatus;
+	credentials?: string[];
 }
 
 /** Named plugin settings operations share the nested settings vocabulary. */
@@ -2361,6 +2358,11 @@ export interface SelectedGameLaunchRequest {
 	 * never forwards: it answers for its own games.
 	 */
 	holder?: string;
+}
+
+export enum SecretSettingStatus {
+	Configured = "Configured",
+	NotConfigured = "NotConfigured",
 }
 
 export interface SensitiveSettingResult {
@@ -2677,6 +2679,11 @@ export interface SourceStatusRequest {
 export interface Stream {
 	url: string;
 	contentType?: string;
+	/**
+	 * Headers the player sends with its request for the stream; a value may
+	 * name the plugin's credentials as `{credential:<name>}` (ADR 0117).
+	 */
+	headers?: Record<string, string>;
 }
 
 /** The empty Ok payload of a request korrid accepted. */

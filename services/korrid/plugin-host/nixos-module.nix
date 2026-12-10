@@ -108,6 +108,8 @@ in
           # Read-only admission snapshot, never a privileged executable or socket.
           "d /run/korri-plugin-host 0755 root root -"
           "d /nix/var/nix/gcroots/korri-plugin-host 0700 root root -"
+          # ADR 0117: plugin credentials, encrypted with systemd-creds.
+          "d /etc/credstore.encrypted 0700 root root -"
           "Z /nix/var/nix/gcroots/korri-plugin-host - root root -"
         ];
         systemd.services.korri-plugin-host = {
@@ -174,6 +176,13 @@ in
             KORRI_PLUGIN_ADMIN_PEER_UID = toString korrid.uid;
           };
           serviceConfig = hardening // {
+            # ADR 0117: plugin credentials are systemd credentials. The
+            # admin server encrypts them into systemd's store, and the first
+            # encryption makes the host key in /var/lib/systemd.
+            ReadWritePaths = hardening.ReadWritePaths ++ [
+              "/etc/credstore.encrypted"
+              "/var/lib/systemd"
+            ];
             ExecStart = "${cfg.package}/bin/korri-plugin serve-admin";
             Restart = "on-failure";
             RestartSec = 1;

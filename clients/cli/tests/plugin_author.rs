@@ -474,8 +474,6 @@ fn plugin_new_builds_and_admits_the_generated_runner() {
         sources: Vec<String>,
         #[serde(default)]
         requires: Vec<PathBuf>,
-        #[serde(default)]
-        hosts: Vec<String>,
     }
     let manifest: Manifest =
         serde_json::from_slice(&fs::read(package.join("manifest.json")).unwrap()).unwrap();
@@ -489,9 +487,6 @@ fn plugin_new_builds_and_admits_the_generated_runner() {
             entry: manifest.entry,
             sources: manifest.sources,
             requires: manifest.requires,
-            hosts: manifest.hosts,
-            credential_host: None,
-            credential_token_url: None,
         },
     ])
     .unwrap();

@@ -61,9 +61,6 @@ export const systems = {
         entry: "plugin.ts".into(),
         sources: vec!["plugin.ts".into()],
         requires: vec![],
-        hosts: vec![],
-        credential_host: None,
-        credential_token_url: None,
     }])
     .unwrap()
 }

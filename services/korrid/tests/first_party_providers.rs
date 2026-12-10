@@ -35,9 +35,6 @@ fn only_pico8_is_a_search_provider() {
         providers,
         [("@korri:pico8", Some("PICO-8 BBS"), "@korri:pico8")]
     );
-    // The fixture layout carries plugin.ts only, no manifest, so hosts are
-    // not part of this snapshot (the producer's plugin.nix declares them).
-    assert!(registry.plugin_hosts("@korri:pico8").is_empty());
 }
 
 #[test]

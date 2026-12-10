@@ -4,7 +4,7 @@ use std::{net::IpAddr, time::Duration};
 
 use super::*;
 use crate::acquisition::http_fixture::{HttpFixture, Route};
-use crate::plugin_secrets::PluginSecrets;
+use crate::plugin_secrets::{Credentials, MemoryCredentials};
 
 pub(super) const HOST: &str = "gateway.test";
 pub(super) const ID: &str = "@dev:chat-completions";
@@ -24,7 +24,7 @@ fn handler(url: &str) -> String {
         "{{'ai.ask': (input) => {{
             if (input.responses.length === 0) return {{_tag: 'HttpRequests', requests: [{{
               url: '{url}', method: 'POST', timeoutMs: 60000,
-              headers: {{'content-type': 'application/json'}},
+              headers: {{'content-type': 'application/json', authorization: 'Bearer {{credential:api-key}}'}},
               body: JSON.stringify(Object.assign({{model: 'test-model', messages: [{{role: 'user', content: input.question}}]}},
                 input.schema === undefined ? {{}} : {{response_format: {{type: 'json_schema',
                   json_schema: {{name: 'answer', strict: true, schema: input.schema}}}}}})),
@@ -36,9 +36,8 @@ fn handler(url: &str) -> String {
     )
 }
 
-/// An installed plugin with these handlers and `HOST` as its credential
-/// host, and its secrets in the same temporary folder.
-pub(super) fn install(handlers: &str) -> (tempfile::TempDir, PluginRegistry, PluginSecrets) {
+/// An installed plugin with these handlers.
+pub(super) fn install(handlers: &str) -> (tempfile::TempDir, PluginRegistry) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("plugin.ts"),
@@ -52,13 +51,13 @@ pub(super) fn install(handlers: &str) -> (tempfile::TempDir, PluginRegistry, Plu
         entry: "plugin.ts".into(),
         sources: vec!["plugin.ts".into()],
         requires: Vec::new(),
-        hosts: vec![HOST.into()],
-        credential_host: Some(HOST.into()),
-        credential_token_url: None,
     };
     let registry = PluginRegistry::from_installed(vec![package]).unwrap();
-    let secrets = PluginSecrets::new(dir.path().join("private"));
-    (dir, registry, secrets)
+    (dir, registry)
+}
+
+pub(super) fn key() -> Credentials {
+    MemoryCredentials::with(&[(ID, "api-key", KEY)])
 }
 
 pub(super) fn failed(outcome: AiAskOutcome) -> RpcFailure {
@@ -77,9 +76,8 @@ async fn a_question_goes_out_as_chat_completions_with_the_key_and_the_answer_com
             r#"{"choices":[{"index":0,"message":{"role":"assistant","content":"Four."}}]}"#,
         ),
     )]);
-    let (_dir, registry, secrets) = install(&handler(&server.url(HOST, "/v1/chat/completions")));
-    secrets.set(ID, KEY).unwrap();
-    let (context, _) = prepare(&registry, &secrets).unwrap();
+    let (_dir, registry) = install(&handler(&server.url(HOST, "/v1/chat/completions")));
+    let (context, _) = prepare(&registry, key()).unwrap();
     let outcome = answer(&engine(), &context, " What is 2 + 2? ", None).await;
     let AiAskOutcome::Ok(answer) = outcome else {
         panic!("no answer: {outcome:?}");
@@ -104,12 +102,15 @@ async fn a_question_goes_out_as_chat_completions_with_the_key_and_the_answer_com
 async fn without_a_key_or_a_provider_nothing_is_sent() {
     let server =
         HttpFixture::start([("/v1/chat/completions", Route::ok("application/json", "{}"))]);
-    let (_dir, registry, secrets) = install(&handler(&server.url(HOST, "/v1/chat/completions")));
-    let missing = prepare(&registry, &secrets).map(|_| ()).unwrap_err();
+    let (_dir, registry) = install(&handler(&server.url(HOST, "/v1/chat/completions")));
+    let none_set = Arc::new(MemoryCredentials::default());
+    let (context, _) = prepare(&registry, none_set).unwrap();
+    let missing = failed(answer(&engine(), &context, "hello", None).await);
     assert_eq!(missing.code, "CredentialMissing");
-    let (_other, none, secrets) = install("{}");
+    assert!(missing.message.contains("api-key"), "{}", missing.message);
+    let (_other, none) = install("{}");
     assert_eq!(
-        prepare(&none, &secrets).map(|_| ()).unwrap_err().code,
+        prepare(&none, key()).map(|_| ()).unwrap_err().code,
         "NoAiProvider"
     );
     assert!(server.received().is_empty());
@@ -124,9 +125,8 @@ async fn a_refused_key_and_a_question_over_the_ai_post_limit_fail_plainly() {
             ..Route::ok("application/json", "{}")
         },
     )]);
-    let (_dir, registry, secrets) = install(&handler(&server.url(HOST, "/v1/chat/completions")));
-    secrets.set(ID, KEY).unwrap();
-    let (context, _) = prepare(&registry, &secrets).unwrap();
+    let (_dir, registry) = install(&handler(&server.url(HOST, "/v1/chat/completions")));
+    let (context, _) = prepare(&registry, key()).unwrap();
     let refused = failed(answer(&engine(), &context, "hello", None).await);
     assert_eq!(refused.code, "CredentialUnauthorized");
     assert_eq!(server.received().len(), 1);
@@ -158,9 +158,8 @@ async fn ask_with_schema(content: &str) -> (AiAskOutcome, serde_json::Value) {
         "/v1/chat/completions",
         Route::ok("application/json", reply.to_string()),
     )]);
-    let (_dir, registry, secrets) = install(&handler(&server.url(HOST, "/v1/chat/completions")));
-    secrets.set(ID, KEY).unwrap();
-    let (context, _) = prepare(&registry, &secrets).unwrap();
+    let (_dir, registry) = install(&handler(&server.url(HOST, "/v1/chat/completions")));
+    let (context, _) = prepare(&registry, key()).unwrap();
     let schema = city_schema();
     let outcome = answer(
         &engine(),
@@ -207,9 +206,8 @@ async fn an_answer_that_does_not_fit_or_is_not_json_is_refused() {
 async fn an_unusable_schema_is_refused_before_anything_is_sent() {
     let server =
         HttpFixture::start([("/v1/chat/completions", Route::ok("application/json", "{}"))]);
-    let (_dir, registry, secrets) = install(&handler(&server.url(HOST, "/v1/chat/completions")));
-    secrets.set(ID, KEY).unwrap();
-    let (context, _) = prepare(&registry, &secrets).unwrap();
+    let (_dir, registry) = install(&handler(&server.url(HOST, "/v1/chat/completions")));
+    let (context, _) = prepare(&registry, key()).unwrap();
     for schema in [
         serde_json::json!({"type": "nonsense"}),
         serde_json::json!({"$ref": "file:///etc/passwd"}),

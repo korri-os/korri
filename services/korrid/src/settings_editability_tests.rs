@@ -4,9 +4,8 @@ use authorization::{AuthorizationContext, Principal};
 
 const NAME: &str = config::settings::DEVICE_NAME_SETTING_ID;
 const PLUGIN: &str = plugin_test_fixtures::ART_PLUGIN_ID;
-/// The secret row of the plugin that declares a secret.
+/// ADR 0117: a plugin's credentials have no settings row.
 const CREDENTIAL: &str = "plugin-credential:%40korri%3Asteamgriddb";
-const SECRET: &str = "editability-test-credential-not-a-real-secret";
 
 fn brain_state(root: &std::path::Path, permission: SurfaceHostPermission) -> AppState {
     config::test_fixtures::gba(root);
@@ -27,17 +26,6 @@ fn brain_state(root: &std::path::Path, permission: SurfaceHostPermission) -> App
     state
 }
 
-/// The secret status of the plugin that declares a secret.
-fn credential_status(snapshot: &Value) -> &str {
-    snapshot["plugins"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|plugin| plugin["id"] == PLUGIN)
-        .and_then(|plugin| plugin["credential"].as_str())
-        .unwrap_or_else(|| panic!("{PLUGIN} has no secret status in {snapshot}"))
-}
-
 fn assert_ids(snapshot: &Value, expected: &[&str]) {
     assert_eq!(
         snapshot["editableSettingIds"],
@@ -52,17 +40,11 @@ fn assert_ids(snapshot: &Value, expected: &[&str]) {
             .unwrap()
             .contains(&plugin["id"]));
     }
-    assert!(!snapshot.to_string().contains(SECRET));
 }
 
 #[tokio::test]
 async fn host_metadata_reports_only_supported_and_authorized_handlers() {
     let fixture = Fixture::new();
-    // This device has no plugin that declares a secret. A secret left by a
-    // removed plugin is still never in a snapshot.
-    plugin_secrets::PluginSecrets::new(fixture.root.path().join("private"))
-        .set(PLUGIN, SECRET)
-        .unwrap();
     for (permission, ids) in [
         (SurfaceHostPermission::Full, vec![NAME, COUNT]),
         (SurfaceHostPermission::LocalSessions, vec![COUNT]),
@@ -106,12 +88,12 @@ async fn host_metadata_reports_only_supported_and_authorized_handlers() {
 }
 
 #[tokio::test]
-async fn brain_metadata_preserves_name_and_secret_writes_but_never_plugin_or_count_writes() {
+async fn brain_metadata_preserves_name_writes_but_never_plugin_or_count_writes() {
     let root = tempfile::tempdir().unwrap();
     let state = brain_state(root.path(), SurfaceHostPermission::Full);
     let app = surface_host_router_from_state(state);
     let before = snapshot(&app).await;
-    assert_ids(&before, &[NAME, CREDENTIAL]);
+    assert_ids(&before, &[NAME]);
     let revision = before["revision"].as_str().unwrap();
     let renamed = rpc(&app, update(revision, NAME, "metadata-device")).await;
     assert_eq!(renamed["outcome"]["_tag"], "Ok", "{renamed}");
@@ -119,7 +101,7 @@ async fn brain_metadata_preserves_name_and_secret_writes_but_never_plugin_or_cou
         renamed["outcome"]["payload"]["deviceName"],
         "metadata-device"
     );
-    assert_ids(&renamed["outcome"]["payload"], &[NAME, CREDENTIAL]);
+    assert_ids(&renamed["outcome"]["payload"], &[NAME]);
     assert_error(
         &rpc(&app, update(revision, NAME, "stale")).await,
         "SettingsConflict",
@@ -145,31 +127,6 @@ async fn brain_metadata_preserves_name_and_secret_writes_but_never_plugin_or_cou
             bytes
         );
     }
-    for (body, status) in [
-        (
-            json!({"_tag":"system.settings.credential.set","payload":{"pluginId":PLUGIN,"token":SECRET}}),
-            "Configured",
-        ),
-        (
-            json!({"_tag":"system.settings.credential.clear","payload":{"pluginId":PLUGIN}}),
-            "NotConfigured",
-        ),
-    ] {
-        let result = rpc(&app, body).await;
-        assert_eq!(result["outcome"]["_tag"], "Ok", "{result}");
-        assert_eq!(result["outcome"]["payload"]["status"], status);
-        let current = snapshot(&app).await;
-        assert_eq!(credential_status(&current), status);
-        assert_ids(&current, &[NAME, CREDENTIAL]);
-        assert!(!result.to_string().contains(SECRET));
-        assert_eq!(
-            plugin_secrets::PluginSecrets::new(root.path().join("private"))
-                .read(PLUGIN)
-                .unwrap()
-                .as_deref(),
-            (status == "Configured").then_some(SECRET)
-        );
-    }
 }
 
 #[tokio::test]
@@ -180,9 +137,6 @@ async fn restricted_brain_metadata_and_forged_ids_cannot_grant_write_permission(
     ] {
         let root = tempfile::tempdir().unwrap();
         let state = brain_state(root.path(), permission);
-        plugin_secrets::PluginSecrets::new(root.path().join("private"))
-            .set(PLUGIN, SECRET)
-            .unwrap();
         let app = surface_host_router_from_state(state);
         // Even a forged snapshot request cannot select the returned permissions.
         let forged_snapshot = rpc(
@@ -194,11 +148,7 @@ async fn restricted_brain_metadata_and_forged_ids_cannot_grant_write_permission(
         )
         .await;
         let before = &forged_snapshot["outcome"]["payload"];
-        // ADR 0034: the device shell's permission may write a plugin's
-        // secret, and nothing else in this list.
-        let may_write_secret = permission == SurfaceHostPermission::LocalSessions;
-        assert_ids(before, if may_write_secret { &[CREDENTIAL] } else { &[] });
-        assert_eq!(credential_status(before), "Configured");
+        assert_ids(before, &[]);
         let bytes = std::fs::read(root.path().join("device.yaml")).unwrap();
         let revision = before["revision"].as_str().unwrap();
         let mut refused = vec![
@@ -209,10 +159,10 @@ async fn restricted_brain_metadata_and_forged_ids_cannot_grant_write_permission(
                 "false",
             ),
         ];
-        if !may_write_secret {
+        if permission == SurfaceHostPermission::ReadOnly {
             refused.extend([
-                json!({"_tag":"system.settings.credential.set","payload":{"pluginId":PLUGIN,"token":"replacement"}}),
-                json!({"_tag":"system.settings.credential.clear","payload":{"pluginId":PLUGIN}}),
+                json!({"_tag":"system.settings.credential.set","payload":{"pluginId":PLUGIN,"name":"api-key","token":"replacement"}}),
+                json!({"_tag":"system.settings.credential.clear","payload":{"pluginId":PLUGIN,"name":"api-key"}}),
             ]);
         }
         for mut body in refused {
@@ -241,14 +191,6 @@ async fn restricted_brain_metadata_and_forged_ids_cannot_grant_write_permission(
             std::fs::read(root.path().join("device.yaml")).unwrap(),
             bytes
         );
-        assert_eq!(credential_status(&snapshot(&app).await), "Configured");
-        assert_eq!(
-            plugin_secrets::PluginSecrets::new(root.path().join("private"))
-                .read(PLUGIN)
-                .unwrap()
-                .as_deref(),
-            Some(SECRET)
-        );
     }
 }
 
@@ -275,7 +217,7 @@ async fn non_surface_host_brain_metadata_uses_dispatch_authority_not_shell_permi
         .unwrap();
         let response = serde_json::to_value(response).unwrap();
         let before = &response["outcome"]["payload"];
-        assert_ids(before, &[NAME, CREDENTIAL]);
+        assert_ids(before, &[NAME]);
         let response = dispatch(
             &state,
             &context,
@@ -290,7 +232,7 @@ async fn non_surface_host_brain_metadata_uses_dispatch_authority_not_shell_permi
         .unwrap();
         let response = serde_json::to_value(response).unwrap();
         assert_eq!(response["outcome"]["_tag"], "Ok", "{response}");
-        assert_ids(&response["outcome"]["payload"], &[NAME, CREDENTIAL]);
+        assert_ids(&response["outcome"]["payload"], &[NAME]);
     }
     // Full surface host permission never turns an untrusted peer into an owner.
     state.surface_host_access = Some(SurfaceHostAccess::new(
@@ -328,7 +270,7 @@ async fn non_surface_host_brain_metadata_uses_dispatch_authority_not_shell_permi
         for body in [
             json!({"_tag":"system.settings.snapshot","payload":{"editableSettingIds":[NAME,CREDENTIAL]}}),
             update("forged-revision", NAME, "forged"),
-            json!({"_tag":"system.settings.credential.clear","payload":{"pluginId":PLUGIN}}),
+            json!({"_tag":"system.settings.credential.clear","payload":{"pluginId":PLUGIN,"name":"api-key"}}),
         ] {
             assert!(
                 dispatch(&state, &context, serde_json::from_value(body).unwrap())

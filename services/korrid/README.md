@@ -107,9 +107,8 @@ second rollback undoes the first. The roots are Nix GC roots in the folder,
 so the pinned and previous builds survive a reboot and garbage collection.
 To remove a product plugin, delete its folder as root and rescan.
 
-A plugin folder cannot declare `services` or an `account` yet, and `ports`,
-`hosts`, `credentialHost`, `credentialTokenUrl` and `requires` are not
-accepted exports yet: such a plugin stays a plugin host package.
+A plugin folder declares `services`, `ports` and an `account` (ADR 0117); the
+plugin host runs them. `requires` is not an accepted export yet.
 
 The device must run a korrid that has `src/dev_plugins.rs`. The command
 prints the time of each step:

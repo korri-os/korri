@@ -82,6 +82,7 @@ pub mod peer_listener;
 mod peer_rpc;
 pub mod play_log;
 pub mod plugin_admin;
+mod plugin_credential_settings;
 pub mod plugin_repositories;
 pub mod plugin_secrets;
 pub mod recovery_words;
@@ -1258,10 +1259,10 @@ pub struct PluginSetting {
     pub id: String,
     pub title: String,
     pub enabled: bool,
-    /// Present when the plugin declares a secret (ADR 0034): whether the
-    /// person has set it on this device. Never the value.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub credential: Option<config::settings::SecretSettingStatus>,
+    /// The names of the plugin's credentials set on this device (ADR 0117).
+    /// Never a value.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub credentials: Vec<String>,
 }
 
 #[typeshare]
@@ -1280,13 +1281,14 @@ pub struct SettingsSnapshot {
     pub plugins: Vec<PluginSetting>,
 }
 
-/// Set one plugin's secret on this device (ADR 0034). The answer carries the
-/// status, never the value.
+/// Set one of a plugin's credentials on this device (ADR 0117). The answer
+/// carries the status, never the value.
 #[typeshare]
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CredentialSetRequest {
     pub plugin_id: String,
+    pub name: String,
     pub token: String,
 }
 
@@ -1296,17 +1298,19 @@ impl std::fmt::Debug for CredentialSetRequest {
         formatter
             .debug_struct("CredentialSetRequest")
             .field("plugin_id", &self.plugin_id)
+            .field("name", &self.name)
             .field("token", &"<redacted>")
             .finish()
     }
 }
 
-/// Delete one plugin's secret from this device (ADR 0034).
+/// Delete one of a plugin's credentials from this device (ADR 0117).
 #[typeshare]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CredentialClearRequest {
     pub plugin_id: String,
+    pub name: String,
 }
 
 #[typeshare]
@@ -2353,13 +2357,6 @@ impl AppState {
     /// Where a catalog read records which peer listed which image.
     fn art_listings(&self) -> Option<&peer_art::ArtListings> {
         self.peer_art.as_ref().map(peer_art::PeerArt::listings)
-    }
-    /// The plugins the settings of this device speak about, in either mode.
-    fn settings_registry_source(&self) -> plugin_policy::RegistrySource {
-        match &self.mode {
-            ServerMode::Brain(brain) => brain.registry_source.clone(),
-            ServerMode::Host(host) => host.settings_registry_source(),
-        }
     }
     fn record_overlay_intent(&self, outcome: &SessionTransitionOutcome) {
         if let SessionTransitionOutcome::Ok(result) = outcome {
@@ -4744,17 +4741,20 @@ async fn dispatch(
                 RpcResponse::SettingsUpdate(SettingsUpdateOutcome::Err(local_settings_required()))
             }
         },
-        // ADR 0034: a plugin's secret is set wherever the plugin runs, so
-        // both modes answer.
-        RpcRequest::CredentialSet(request) => RpcResponse::CredentialSet(set_plugin_credential(
-            state,
-            &request.plugin_id,
-            Some(&request.token),
-        )),
-        RpcRequest::AiAsk(request) => RpcResponse::AiAsk(ai::ask(state, request).await),
-        RpcRequest::CredentialClear(request) => {
-            RpcResponse::CredentialClear(set_plugin_credential(state, &request.plugin_id, None))
+        // ADR 0117: a plugin's credentials are the device's, so both modes
+        // answer.
+        RpcRequest::CredentialSet(request) => {
+            RpcResponse::CredentialSet(plugin_credential_settings::set(
+                state,
+                &request.plugin_id,
+                &request.name,
+                Some(&request.token),
+            ))
         }
+        RpcRequest::CredentialClear(request) => RpcResponse::CredentialClear(
+            plugin_credential_settings::set(state, &request.plugin_id, &request.name, None),
+        ),
+        RpcRequest::AiAsk(request) => RpcResponse::AiAsk(ai::ask(state, request).await),
         RpcRequest::IdentityStatus(_) => {
             let outcome = match &state.identity_switch {
                 Some(coordinator) => coordinator
@@ -5050,13 +5050,6 @@ async fn dispatch(
         RpcResponse::SettingsSnapshot(SettingsSnapshotOutcome::Ok(snapshot))
         | RpcResponse::SettingsUpdate(SettingsUpdateOutcome::Ok(snapshot)) => {
             snapshot.editable_setting_ids = editable_setting_ids(state, authorization);
-            snapshot
-                .editable_setting_ids
-                .extend(editable_credential_ids(
-                    state,
-                    authorization,
-                    &snapshot.plugins,
-                ));
             stream_play::person_name::device::enrich(state, authorization, snapshot).await;
         }
         _ => {}
@@ -5113,39 +5106,6 @@ fn applied(response: PluginAdminResponse) -> Option<plugin_admin::PluginChangeAp
     }
 }
 
-/// The secret row of each plugin that declares a secret, when this caller may
-/// both set and clear it. The same probe as `editable_setting_ids`, in either
-/// mode: a plugin's secret is set wherever the plugin runs (ADR 0034).
-fn editable_credential_ids(
-    state: &AppState,
-    context: &authorization::AuthorizationContext,
-    plugins: &[PluginSetting],
-) -> Vec<String> {
-    let permitted = |request: &RpcRequest| {
-        authorization::authorize(context, request).is_ok()
-            && (!matches!(
-                context,
-                authorization::AuthorizationContext::LocalSurfaceHost
-            ) || state
-                .surface_host_access
-                .as_ref()
-                .is_none_or(|access| access.permits(request)))
-    };
-    plugins
-        .iter()
-        .filter(|plugin| plugin.credential.is_some())
-        .filter(|plugin| {
-            permitted(&RpcRequest::CredentialSet(CredentialSetRequest {
-                plugin_id: plugin.id.clone(),
-                token: String::new(),
-            })) && permitted(&RpcRequest::CredentialClear(CredentialClearRequest {
-                plugin_id: plugin.id.clone(),
-            }))
-        })
-        .map(|plugin| surface::plugins::credential_setting_id(&plugin.id))
-        .collect()
-}
-
 /// Support comes from the implemented handlers, not the list of stored values.
 /// Probe the existing authorization policies without executing any write.
 fn editable_setting_ids(
@@ -5196,71 +5156,6 @@ fn editable_setting_ids(
     ids
 }
 
-/// Keep (`Some`) or delete (`None`) one plugin's secret on this device. A
-/// secret is kept only for a plugin that declares one here; a clear works for
-/// any plugin id, because removing a plugin keeps its secret (ADR 0034,
-/// "Removal"). The answer and every failure carry a status or fixed words,
-/// never the value.
-fn set_plugin_credential(
-    state: &AppState,
-    plugin_id: &str,
-    token: Option<&str>,
-) -> SensitiveSettingOutcome {
-    use plugin_secrets::PluginSecretError;
-    let failure =
-        |code: &str, message: &str| SensitiveSettingOutcome::Err(RpcFailure::new(code, message));
-    let secrets = plugin_secrets::PluginSecrets::new(state.private_state_root());
-    let result = match token {
-        Some(token) => {
-            // `Some(true)`: a client pair that korrid exchanges for a token
-            // (ADR 0034 amendment); `Some(false)`: a value sent as it is.
-            let declares_a_secret = state.settings_registry_source().registry().map(|registry| {
-                registry
-                    .plugin_credential_host(plugin_id)
-                    .map(|_| registry.plugin_credential_token_url(plugin_id).is_some())
-            });
-            match declares_a_secret {
-                Ok(Some(true)) => secrets.set_client_pair(plugin_id, token),
-                Ok(Some(false)) => secrets.set(plugin_id, token),
-                Ok(None) => {
-                    return failure("SettingsInvalid", "This plugin does not use a secret.")
-                }
-                Err(_) => {
-                    return failure(
-                        "SettingsCandidateInvalid",
-                        "Korri cannot read the plugins on this device.",
-                    )
-                }
-            }
-        }
-        None => secrets.clear(plugin_id),
-    };
-    let status = match result {
-        Ok(status) => status,
-        Err(error @ PluginSecretError::Storage) => {
-            return failure("SettingsStorageUnavailable", &error.to_string())
-        }
-        Err(error) => return failure("SettingsInvalid", &error.to_string()),
-    };
-    // ADR 0032, section 3: what an artwork pass learned with the old secret
-    // goes, except the images it stored. Where a pass can run, discovery
-    // clears under its own write lock.
-    let cleared = match state.local_library() {
-        Some(library) => library.discovery.plugin_secret_changed(plugin_id),
-        None => acquisition::artwork::clear_attempts_after_secret_change(
-            state.private_state_root(),
-            plugin_id,
-        ),
-    };
-    match cleared {
-        Ok(()) => SensitiveSettingOutcome::Ok(SensitiveSettingResult { status }),
-        Err(_) => failure(
-            "SettingsStorageUnavailable",
-            "private state root is unavailable",
-        ),
-    }
-}
-
 fn local_settings_required() -> RpcFailure {
     RpcFailure::new(
         "OperationUnsupported",
@@ -5268,33 +5163,11 @@ fn local_settings_required() -> RpcFailure {
     )
 }
 
-/// The secret status of each plugin that declares a secret, by plugin id.
-fn plugin_credentials(
-    private_state_root: &Path,
-    settings: &config::settings::ReadableSettings,
-) -> Result<
-    std::collections::BTreeMap<String, config::settings::SecretSettingStatus>,
-    config::settings::SettingsError,
-> {
-    let secrets = plugin_secrets::PluginSecrets::new(private_state_root);
-    settings
-        .plugins
-        .iter()
-        .filter(|plugin| plugin.declares_secret)
-        .map(|plugin| {
-            secrets
-                .status(&plugin.id)
-                .map(|status| (plugin.id.clone(), status))
-                .map_err(|error| config::settings::SettingsError::Storage(error.to_string()))
-        })
-        .collect()
-}
-
 fn settings_snapshot(
     settings: config::settings::ReadableSettings,
-    private_state_root: &Path,
+    _private_state_root: &Path,
 ) -> Result<SettingsSnapshot, config::settings::SettingsError> {
-    let mut credentials = plugin_credentials(private_state_root, &settings)?;
+    let mut credentials = plugin_credential_settings::names(&settings);
     Ok(SettingsSnapshot {
         revision: settings.revision,
         device_name: settings.device_name,
@@ -5306,7 +5179,7 @@ fn settings_snapshot(
             .plugins
             .into_iter()
             .map(|plugin| PluginSetting {
-                credential: credentials.remove(&plugin.id),
+                credentials: credentials.remove(&plugin.id).unwrap_or_default(),
                 id: plugin.id,
                 title: plugin.title,
                 enabled: plugin.enabled,

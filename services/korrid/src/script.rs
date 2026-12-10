@@ -405,7 +405,7 @@ fn evaluate_module(
                 | "programs" | "ports"
                 // ADR 0113: listening sources, players, and a @dev
                 // plugin's hosts (plugin_listening.rs).
-                | "listening" | "players" | "hosts" | "credentialHost" => {
+                | "listening" | "players" => {
                     data.set(name, value).map_err(|error| error.to_string())?;
                 }
                 // Handlers are callable operation code, never declaration data.

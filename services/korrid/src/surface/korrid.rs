@@ -13,9 +13,9 @@ use crate::{
     network, onboarding, plugin_admin, CatalogSnapshotOutcome, HealthOutcome,
     IdentityStatusOutcome, IdentitySwitchOutcome, LibraryFoldersSnapshotOutcome,
     LocalGamesListOutcome, OwnerBindingOutcome, PeerListOutcome, PluginChangeOutcome,
-    PluginRepositoriesOutcome, RpcFailure, RpcRequest, RpcResponse, SensitiveSettingOutcome,
-    SessionEndOutcome, SessionReserveOutcome, SessionStatusOutcome, SessionTransitionOutcome,
-    SettingsSnapshotOutcome, SettingsUpdateOutcome,
+    PluginRepositoriesOutcome, RpcFailure, RpcRequest, RpcResponse, SessionEndOutcome,
+    SessionReserveOutcome, SessionStatusOutcome, SessionTransitionOutcome, SettingsSnapshotOutcome,
+    SettingsUpdateOutcome,
 };
 
 pub type Reply = Pin<Box<dyn Future<Output = Result<RpcResponse, Refusal>> + Send>>;
@@ -379,28 +379,6 @@ impl Korrid {
                 value
             },
             SettingsUpdateOutcome
-        )
-    }
-    pub async fn set_plugin_credential(
-        &self,
-        plugin_id: String,
-        token: String,
-    ) -> SensitiveSettingOutcome {
-        call!(
-            self,
-            Mapping::SettingWrite,
-            CredentialSet,
-            crate::CredentialSetRequest { plugin_id, token },
-            SensitiveSettingOutcome
-        )
-    }
-    pub async fn clear_plugin_credential(&self, plugin_id: String) -> SensitiveSettingOutcome {
-        call!(
-            self,
-            Mapping::SettingWrite,
-            CredentialClear,
-            crate::CredentialClearRequest { plugin_id },
-            SensitiveSettingOutcome
         )
     }
     pub async fn library_folders_snapshot(&self) -> LibraryFoldersSnapshotOutcome {

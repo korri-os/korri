@@ -4,6 +4,14 @@ status: accepted
 
 # Pyxis brings library music, and korrid holds its token
 
+**Amended by ADR 0117 (2026-12-10):** the token is a systemd credential
+named `api-token`, set with `korri plugins credential set <PLUGIN_ID>
+api-token --credential-stdin`. The plugin names it in its own request and
+stream headers as `Bearer {credential:api-token}`; korrid puts the value in.
+`hosts` and `credentialHost` are gone, and the stream URL needs no host
+check. What follows about the bearer being added only on the credential host
+is superseded.
+
 **Owner decisions, 2026-12-09**, for listening slice 2. Slice 1 (ADR 0113)
 gave listening podcasts from ossicle. Slice 2 adds music from pyxis, the
 owner's music server, as a plugin in the owner's personal plugins repository.

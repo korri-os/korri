@@ -54,9 +54,6 @@ fn runtime(root: &Path, name: &str, keys: &[&str]) -> EnabledPackage {
             .map(|key| ((*key).to_owned(), root.join(format!("{name}-{key}"))))
             .collect(),
         requires: Vec::new(),
-        hosts: vec![],
-        credential_host: None,
-        credential_token_url: None,
     }
 }
 
@@ -76,9 +73,6 @@ fn installed(root: &Path) -> PluginRegistry {
             sources: vec!["plugin.ts".into()],
             files: BTreeMap::from([("steam-session".into(), root.join("steam-session"))]),
             requires: vec![fex.package.clone(), proton.package.clone()],
-            hosts: vec![],
-            credential_host: None,
-            credential_token_url: None,
         },
         fex,
         proton,

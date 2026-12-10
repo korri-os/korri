@@ -55,12 +55,18 @@ impl Module for Plugins {
             );
         command = command.subcommand(
             Command::new("credential")
-                .about("Show, set or clear the secret a plugin uses, such as an API key; never show its value")
+                .about("Show, set or clear a plugin's credentials, such as an API key (systemd credentials, ADR 0117); never show a value")
                 .subcommand_required(true)
-                .subcommand(Command::new("show").arg(Arg::new("id").value_name("PLUGIN_ID")))
+                .subcommand(
+                    Command::new("show")
+                        .about("List the names of the plugin's credentials that are set")
+                        .arg(Arg::new("id").value_name("PLUGIN_ID")),
+                )
                 .subcommand(
                     Command::new("set")
+                        .about("Set one credential; the plugin names it as {credential:NAME}")
                         .arg(Arg::new("id").value_name("PLUGIN_ID"))
+                        .arg(Arg::new("name").value_name("NAME"))
                         .arg(
                             Arg::new("credential-stdin")
                                 .long("credential-stdin")
@@ -70,8 +76,9 @@ impl Module for Plugins {
                 )
                 .subcommand(
                     Command::new("clear")
-                        .about("Remove the stored secret")
-                        .arg(Arg::new("id").value_name("PLUGIN_ID")),
+                        .about("Remove one stored credential")
+                        .arg(Arg::new("id").value_name("PLUGIN_ID"))
+                        .arg(Arg::new("name").value_name("NAME")),
                 ),
         );
         for author in plugin_author::commands() {
@@ -155,27 +162,35 @@ impl Module for Plugins {
         Ok(result(context.rpc(&request)?))
     }
 }
-/// The plugin's secret row (ADR 0034). The value goes to korrid over the
-/// selected device's RPC and is never printed; every answer is a status.
+/// A plugin's credentials (ADR 0117). A value goes to korrid over the
+/// selected device's RPC and is never printed; every answer is a status or
+/// the names that are set.
 fn credential(args: &ArgMatches, context: &Context) -> Result<Output, CliError> {
     use config::settings::SecretSettingStatus;
     let (action, args) = args
         .subcommand()
         .ok_or_else(|| CliError::usage("Choose plugins credential show, set or clear."))?;
     let plugin_id = settings_input::required(args, "id", "Exact plugin ID")?;
+    let name = || settings_input::required(args, "name", "Credential name");
     let request = match action {
         "show" => RpcRequest::SettingsSnapshot(SettingsSnapshotRequest {}),
-        "set" => RpcRequest::CredentialSet(CredentialSetRequest {
-            plugin_id: plugin_id.clone(),
-            token: settings_input::private_line(
-                args.get_flag("credential-stdin"),
-                "Plugin secret",
-            )?,
-        }),
+        "set" => {
+            let name = name()?;
+            RpcRequest::CredentialSet(CredentialSetRequest {
+                plugin_id: plugin_id.clone(),
+                name,
+                token: settings_input::private_line(
+                    args.get_flag("credential-stdin"),
+                    "Plugin credential",
+                )?,
+            })
+        }
         "clear" => {
-            prompt::confirm("Remove this plugin's stored secret?", context.yes)?;
+            let name = name()?;
+            prompt::confirm("Remove this plugin credential?", context.yes)?;
             RpcRequest::CredentialClear(CredentialClearRequest {
                 plugin_id: plugin_id.clone(),
+                name,
             })
         }
         _ => {
@@ -185,45 +200,37 @@ fn credential(args: &ArgMatches, context: &Context) -> Result<Output, CliError> 
         }
     };
     let response = context.rpc(&request)?;
-    let status = match &response {
+    let human = match &response {
         RpcResponse::SettingsSnapshot(SettingsSnapshotOutcome::Ok(settings)) => {
-            match settings
-                .plugins
-                .iter()
-                .find(|plugin| plugin.id == plugin_id)
-            {
-                Some(plugin) => match plugin.credential {
-                    Some(status) => Some(status),
-                    None => {
-                        return Ok(Output::one(
-                            response,
-                            format!("{} does not use a secret.", output::text(&plugin_id)),
-                        ))
-                    }
-                },
-                None => {
-                    return Ok(Output::one(
-                        response,
-                        format!(
-                            "{} is not turned on on this device.",
-                            output::text(&plugin_id)
-                        ),
-                    ))
+            match settings.plugins.iter().find(|plugin| plugin.id == plugin_id) {
+                Some(plugin) if plugin.credentials.is_empty() => {
+                    format!("{} credentials: none set", output::text(&plugin_id))
                 }
+                Some(plugin) => format!(
+                    "{} credentials: {}",
+                    output::text(&plugin_id),
+                    plugin
+                        .credentials
+                        .iter()
+                        .map(|name| output::text(name))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+                None => format!(
+                    "{} is not turned on on this device.",
+                    output::text(&plugin_id)
+                ),
             }
         }
         RpcResponse::CredentialSet(SensitiveSettingOutcome::Ok(result))
-        | RpcResponse::CredentialClear(SensitiveSettingOutcome::Ok(result)) => Some(result.status),
-        _ => None,
-    };
-    let human = match status {
-        Some(SecretSettingStatus::Configured) => {
-            format!("{} secret: configured", output::text(&plugin_id))
+        | RpcResponse::CredentialClear(SensitiveSettingOutcome::Ok(result)) => {
+            let state = match result.status {
+                SecretSettingStatus::Configured => "set",
+                SecretSettingStatus::NotConfigured => "not set",
+            };
+            format!("{} credential {state}", output::text(&plugin_id))
         }
-        Some(SecretSettingStatus::NotConfigured) => {
-            format!("{} secret: not configured", output::text(&plugin_id))
-        }
-        None => output::unknown("Plugin secret", &response),
+        _ => output::unknown("Plugin credential", &response),
     };
     Ok(Output::one(response, human))
 }

@@ -180,14 +180,9 @@ pub(super) const MAX_REQUESTS_PER_TURN: usize = 8;
 /// Serialized handler input, all responses included.
 pub(crate) const MAX_INPUT_BYTES: usize = 4 * 1024 * 1024;
 
-/// Request headers a provider may not set: no credentials, no host override.
-const REFUSED_HEADERS: [&str; 5] = [
-    "cookie",
-    "set-cookie",
-    "authorization",
-    "proxy-authorization",
-    "host",
-];
+/// Request headers a provider may not set: no cookies, no host override. A
+/// credential goes in any other header as `{credential:<name>}` (ADR 0117).
+const REFUSED_HEADERS: [&str; 3] = ["cookie", "set-cookie", "host"];
 
 /// Why a provider operation produced no admitted result. The string is a
 /// diagnostic for logs at debug level only; the shell gets fixed copy.
@@ -197,12 +192,14 @@ pub(crate) enum ProviderError {
     Unreachable(super::Failure),
     /// The plugin: thrown error, invalid output, undeclared host, exceeded bound.
     Failed(String),
-    /// The site answered 401 to a request that carried the plugin's secret
-    /// (ADR 0032, section 2), or, for a client pair, the token host refused
-    /// it or the site answered 401 also to a new token (ADR 0034 amendment).
-    /// The operation ends: the handler is not called again with an answer
-    /// that only says the secret is wrong.
+    /// The site answered 401 to a request that carried one of the plugin's
+    /// credentials (ADR 0032, section 2). The operation ends: the handler is
+    /// not called again with an answer that only says the credential is
+    /// wrong.
     Unauthorized,
+    /// A request named a credential that is not set on this device
+    /// (ADR 0117). `name` is the credential's name, never a value.
+    CredentialMissing { name: String },
     /// A response repeated the plugin's secret: in a header, in its body, in
     /// its final address, or in the address of a redirect, which korrid then
     /// did not follow (ADR 0034: the plugin's code never receives the secret
@@ -219,7 +216,7 @@ impl ProviderError {
                 "ProviderUnreachable",
                 "The provider is not answering. Check the connection and retry.",
             ),
-            Self::Failed(_) | Self::Unauthorized => (
+            Self::Failed(_) | Self::Unauthorized | Self::CredentialMissing { .. } => (
                 "ProviderFailed",
                 "The provider sent an answer Korri cannot use. Please retry later.",
             ),
@@ -232,15 +229,15 @@ impl ProviderError {
     }
 }
 
-/// One provider: its plugin source, its declared hosts and its id.
+/// One provider: its id, its plugin and the plugin's source.
 #[derive(Clone)]
 pub(crate) struct ProviderContext {
     pub provider_id: String,
+    pub plugin_id: String,
     pub source: std::sync::Arc<crate::script::source::SourceSnapshot>,
-    pub hosts: std::sync::Arc<Vec<String>>,
-    /// The plugin's secret, when it declares one (ADR 0034). The handler
-    /// never receives it: korrid adds it to a request to its one host.
-    pub credential: Option<std::sync::Arc<crate::plugin_secrets::PluginCredential>>,
+    /// The device's credentials (ADR 0117). The handler never receives one:
+    /// korrid puts the plugin's own in place of `{credential:<name>}`.
+    pub credentials: crate::plugin_secrets::Credentials,
 }
 
 pub(crate) enum Turn<T> {
@@ -258,17 +255,17 @@ pub(crate) async fn run<T>(
     decode: impl Fn(&str) -> serde_json::Result<Turn<T>>,
 ) -> Result<T, ProviderError> {
     // A failure text can hold what a site or the plugin wrote. With the
-    // check below none of it can hold the secret; it is taken out all the
-    // same before the text can reach a log.
-    let failed = |text: String| {
-        ProviderError::Failed(match &context.credential {
-            Some(credential) => credential.redact(&text),
-            None => text,
-        })
+    // check below none of it can hold a credential; each is taken out all
+    // the same before the text can reach a log.
+    let mut used: Vec<crate::plugin_secrets::PluginCredential> = Vec::new();
+    let redact = |used: &[crate::plugin_secrets::PluginCredential], text: String| {
+        used.iter()
+            .fold(text, |text, credential| credential.redact(&text))
     };
     let mut responses = Vec::new();
     for call in 1..=MAX_CALLS {
-        let input = input(responses.clone()).map_err(|e| failed(e.to_string()))?;
+        let input = input(responses.clone())
+            .map_err(|e| ProviderError::Failed(redact(&used, e.to_string())))?;
         if input.len() > MAX_INPUT_BYTES {
             return Err(ProviderError::Failed("handler input exceeds 4 MiB".into()));
         }
@@ -285,10 +282,10 @@ pub(crate) async fn run<T>(
         })
         .await
         .map_err(|_| ProviderError::Failed("handler call was interrupted".into()))?
-        .map_err(|failure| failed(failure.to_string()))?;
-        let requests = match decode(&output)
-            .map_err(|e| failed(format!("invalid {operation} output: {e}")))?
-        {
+        .map_err(|failure| ProviderError::Failed(redact(&used, failure.to_string())))?;
+        let requests = match decode(&output).map_err(|e| {
+            ProviderError::Failed(redact(&used, format!("invalid {operation} output: {e}")))
+        })? {
             Turn::Result(result) => return Ok(result),
             Turn::Requests(requests) => requests,
         };
@@ -302,42 +299,29 @@ pub(crate) async fn run<T>(
                 "a turn must ask for 1 to 8 requests".into(),
             ));
         }
-        let admitted = requests
+        let mut admitted = requests
             .iter()
-            .map(|request| {
-                admit(
-                    request,
-                    &context.hosts,
-                    engine.json_posts(),
-                    large_posts(engine),
-                )
-            })
+            .map(|request| admit(request, engine.json_posts(), large_posts(engine)))
             .collect::<Result<Vec<_>, _>>()?;
-        for request in admitted {
-            let mut renewed = false;
-            let response = loop {
-                let response = fetch(engine, context, &request).await?;
-                // A client pair's token can expire or be revoked: get a new
-                // one once, and ask again (ADR 0034 amendment). A Bearer
-                // secret is what the person entered, so a 401 ends at once.
-                if response.credential_sent && response.status == 401 {
-                    match context.credential.as_deref() {
-                        Some(credential) if credential.exchanges() && !renewed => {
-                            credential.drop_token();
-                            renewed = true;
-                            continue;
-                        }
-                        _ => return Err(ProviderError::Unauthorized),
-                    }
-                }
-                break response;
-            };
-            if let Some(credential) = &context.credential {
-                if repeats_secret(credential, &response) {
-                    return Err(ProviderError::CredentialRepeated {
-                        host: answering_host(&response.url),
-                    });
-                }
+        // Every credential of the turn first: a response from any request
+        // must not repeat one, also one sent by a later request.
+        let mut carried = Vec::with_capacity(admitted.len());
+        for request in &mut admitted {
+            carried.push(with_credentials(context, request).await?);
+        }
+        used.extend(carried.iter().flatten().cloned());
+        for (request, credential) in admitted.iter().zip(&carried) {
+            let response = fetch(engine, request, credential.as_ref()).await?;
+            if response.credential_sent && response.status == 401 {
+                return Err(ProviderError::Unauthorized);
+            }
+            if used
+                .iter()
+                .any(|credential| repeats_secret(credential, &response))
+            {
+                return Err(ProviderError::CredentialRepeated {
+                    host: answering_host(&response.url),
+                });
             }
             responses.push(PluginHttpResponse {
                 status: response.status,
@@ -351,52 +335,74 @@ pub(crate) async fn run<T>(
     unreachable!("the loop returns by the fourth call")
 }
 
-/// One admitted request, with the plugin's token got first when the request
-/// goes to the credential host and korrid holds none.
+/// Puts the plugin's credentials in place of each `{credential:<name>}` in
+/// an admitted request's headers (ADR 0117). The store is the plugin host's
+/// admin socket, read off the async threads.
+pub(crate) async fn with_credentials(
+    context: &ProviderContext,
+    request: &mut Admitted,
+) -> Result<Option<crate::plugin_secrets::PluginCredential>, ProviderError> {
+    if !request
+        .headers
+        .iter()
+        .any(|(_, value)| crate::plugin_secrets::names_a_credential(value))
+    {
+        return Ok(None);
+    }
+    let (store, plugin_id, url) = (
+        context.credentials.clone(),
+        context.plugin_id.clone(),
+        request.url.clone(),
+    );
+    let mut headers = std::mem::take(&mut request.headers);
+    let (headers, credential) = tokio::task::spawn_blocking(move || {
+        let credential = crate::plugin_secrets::PluginCredential::for_request(
+            &url,
+            &mut headers,
+            &plugin_id,
+            &*store,
+        );
+        (headers, credential)
+    })
+    .await
+    .map_err(|_| ProviderError::Failed("credential lookup was interrupted".into()))?;
+    request.headers = headers;
+    credential.map_err(|error| match error {
+        crate::plugin_secrets::PluginSecretError::Missing(name) => {
+            ProviderError::CredentialMissing { name }
+        }
+        crate::plugin_secrets::PluginSecretError::Storage => {
+            ProviderError::Unreachable(super::Failure::Storage)
+        }
+        error => ProviderError::Failed(error.to_string()),
+    })
+}
+
+/// One admitted request, its credential headers carried to its own host.
 async fn fetch(
     engine: &super::download::DownloadEngine,
-    context: &ProviderContext,
     request: &Admitted,
+    credential: Option<&crate::plugin_secrets::PluginCredential>,
 ) -> Result<super::download::TextResponse, ProviderError> {
-    let credential = context.credential.as_deref();
-    if let Some(credential) = credential.filter(|credential| credential.exchanges()) {
-        if engine.secret_applies(credential, &request.url) {
-            engine
-                .ensure_token(credential, &context.hosts)
-                .await
-                .map_err(|failure| match failure {
-                    super::download::TokenFailure::Refused => ProviderError::Unauthorized,
-                    super::download::TokenFailure::Transport(failure) => {
-                        ProviderError::Unreachable(failure)
-                    }
-                    super::download::TokenFailure::Invalid(reason) => {
-                        ProviderError::Failed(credential.redact(&reason))
-                    }
-                })?;
-        }
-    }
     engine
-        .fetch_text(
-            super::download::TextRequest {
-                url: request.url.clone(),
-                headers: &request.headers,
-                timeout: request.timeout,
-                body: request
-                    .body
-                    .as_ref()
-                    .map(|(content_type, text)| super::download::PostBody { content_type, text }),
-                credential,
-            },
-            &context.hosts,
-        )
+        .fetch_text(super::download::TextRequest {
+            url: request.url.clone(),
+            headers: &request.headers,
+            timeout: request.timeout,
+            body: request
+                .body
+                .as_ref()
+                .map(|(content_type, text)| super::download::PostBody { content_type, text }),
+            credential,
+        })
         .await
         .map_err(|failure| match failure {
             super::download::ChainFailure::Transport(failure) => {
                 ProviderError::Unreachable(failure)
             }
-            // The site put the secret in a redirect. korrid followed it
+            // The site put a credential in a redirect. korrid followed it
             // nowhere; for the plugin this is the same fault as a response
-            // that repeats the secret.
+            // that repeats it.
             super::download::ChainFailure::SecretInRedirect { host } => {
                 ProviderError::CredentialRepeated { host }
             }
@@ -428,9 +434,9 @@ fn answering_host(address: &str) -> String {
         .unwrap_or_else(|| "the provider".to_owned())
 }
 
-struct Admitted {
-    url: url::Url,
-    headers: Vec<(String, String)>,
+pub(crate) struct Admitted {
+    pub(crate) url: url::Url,
+    pub(crate) headers: Vec<(String, String)>,
     timeout: Option<std::time::Duration>,
     /// A POST's Content-Type, which korrid owns, and its body.
     body: Option<(&'static str, String)>,
@@ -456,15 +462,12 @@ fn large_posts(engine: &super::download::DownloadEngine) -> Option<&'static str>
 
 fn admit(
     request: &PluginHttpRequest,
-    hosts: &[String],
     json_posts: bool,
     large_posts: Option<&'static str>,
 ) -> Result<Admitted, ProviderError> {
     let failed = |reason: &str| ProviderError::Failed(reason.to_owned());
     super::claims::safe_url(&request.url).map_err(|e| failed(e.0))?;
     let mut url = url::Url::parse(&request.url).map_err(|_| failed("invalid request URL"))?;
-    super::policy::declared(&url, super::policy::Hosts::Only(hosts))
-        .map_err(|_| failed("request to an undeclared host"))?;
     if let Some(query) = &request.query {
         // Legacy withQuery uses searchParams.set: the first same-named
         // parameter takes the value in place, later ones go, new keys append.
@@ -672,10 +675,8 @@ pub(super) async fn resolve_download(
         .admit(&context.provider_id)
         .map_err(|e| ProviderError::Failed(e.0.into()))?;
     if let DownloadResolution::Final(download) = &resolution {
-        let url = url::Url::parse(&download.url)
+        url::Url::parse(&download.url)
             .map_err(|_| ProviderError::Failed("invalid download URL".into()))?;
-        super::policy::declared(&url, super::policy::Hosts::Only(&context.hosts))
-            .map_err(|_| ProviderError::Failed("download from an undeclared host".into()))?;
     }
     Ok(resolution)
 }
@@ -696,7 +697,6 @@ mod json_body_tests {
 
     #[test]
     fn listening_and_acquisition_keep_separate_bounded_text_posts() {
-        let hosts = ["ossicle.example.net".to_owned()];
         for (large, limit) in [
             (None, 8192),
             (Some("listening"), LARGE_POST_BYTES),
@@ -704,48 +704,41 @@ mod json_body_tests {
         ] {
             let mut request = post("text/plain");
             request.body = Some(PluginHttpBody::Text("X".repeat(limit)));
-            assert!(admit(&request, &hosts, large.is_some(), large).is_ok());
+            assert!(admit(&request, large.is_some(), large).is_ok());
             request.body = Some(PluginHttpBody::Text("X".repeat(limit + 1)));
-            assert!(admit(&request, &hosts, large.is_some(), large).is_err());
+            assert!(admit(&request, large.is_some(), large).is_err());
         }
     }
 
     #[test]
     fn only_a_listening_turn_sends_a_text_body_as_json() {
-        let hosts = ["ossicle.example.net".to_owned()];
         // Acquisition: text/plain only, as before.
-        assert!(admit(&post("application/json"), &hosts, false, None).is_err());
-        let text = admit(&post("text/plain"), &hosts, false, None).unwrap();
+        assert!(admit(&post("application/json"), false, None).is_err());
+        let text = admit(&post("text/plain"), false, None).unwrap();
         assert_eq!(
             text.body.unwrap().0,
             super::super::download::TEXT_CONTENT_TYPE
         );
         // Listening: the handler's application/json goes as given.
-        let json = admit(&post("application/json"), &hosts, true, Some("listening")).unwrap();
+        let json = admit(&post("application/json"), true, Some("listening")).unwrap();
         assert_eq!(json.body.unwrap().0, "application/json");
         assert!(json.headers.iter().all(|(name, _)| name != "content-type"));
-        let text = admit(&post("text/plain"), &hosts, true, Some("listening")).unwrap();
+        let text = admit(&post("text/plain"), true, Some("listening")).unwrap();
         assert_eq!(
             text.body.unwrap().0,
             super::super::download::TEXT_CONTENT_TYPE
         );
         // Anything else stays refused.
-        assert!(admit(&post("application/xml"), &hosts, true, Some("listening")).is_err());
+        assert!(admit(&post("application/xml"), true, Some("listening")).is_err());
         // ADR 0121: an AI turn sends JSON up to 1 MiB.
         let mut request = post("application/json");
         request.body = Some(PluginHttpBody::Text("X".repeat(LARGE_POST_BYTES)));
         assert_eq!(
-            admit(&request, &hosts, true, Some("AI"))
-                .unwrap()
-                .body
-                .unwrap()
-                .0,
+            admit(&request, true, Some("AI")).unwrap().body.unwrap().0,
             "application/json"
         );
         request.body = Some(PluginHttpBody::Text("X".repeat(LARGE_POST_BYTES + 1)));
-        let refused = admit(&request, &hosts, true, Some("AI"))
-            .map(|_| ())
-            .unwrap_err();
+        let refused = admit(&request, true, Some("AI")).map(|_| ()).unwrap_err();
         assert_eq!(
             refused,
             ProviderError::Failed("AI POST exceeds 1 MiB".into())
