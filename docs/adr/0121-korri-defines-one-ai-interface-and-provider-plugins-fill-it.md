@@ -78,3 +78,22 @@ talks to an AI.
   caller gets that one (owner, 2026-12-10). Choosing a model per caller or
   per kind of job waits until a second job needs a different model.
 - Game config files and file lists go to the vendor of the chosen provider.
+
+## First slice (owner, 2026-12-10)
+
+The smallest version that proves the path:
+
+- **Text in, text out.** A CLI command sends a typed question and prints the
+  answer. The slice has no files, no answer schema and no tools, so
+  korrid's request limit and timeouts stay as they are.
+- **The provider plugin holds the Chat Completions code.** It builds the
+  request and reads the answer. korrid only sends the request, with the
+  plugin's credential. This needs one small new plugin operation.
+- **Setup reuses what exists.** The gateway address and the model are the
+  provider plugin's settings. The key is the plugin's credential, set with
+  the existing credential command (ADR 0117).
+- **Done means:** on the AYN Thor, the CLI command returns an answer through
+  the owner's gateway.
+- No plugin caller, no "uses AI" approval and no korrid feature in this
+  slice. The command's name, the operation's name and the setting names are
+  not chosen yet: they come from the slice's code (AGENTS.md, schema guard).
