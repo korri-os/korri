@@ -187,6 +187,31 @@ impl Catalog {
         }
         Ok((id, albums, tracks))
     }
+    /// The artist's album list is already complete. Project each admitted
+    /// track list in album order as it arrives. Play and Shuffle use
+    /// `collection` instead: they need every album before changing the queue.
+    fn artist_page(&self, artist: &str) -> SurfaceOpenArtist {
+        let artist = artist.to_owned();
+        let (source, albums) = match self.select(&Collection::Artist(artist.clone())) {
+            Ok(selected) => selected,
+            Err(None) => return SurfaceOpenArtist::Loading { artist },
+            Err(Some(problem)) => return SurfaceOpenArtist::Problem { artist, problem },
+        };
+        let library = &self.libraries[source];
+        let mut tracks = Vec::new();
+        for album in &albums {
+            match library.ready_tracks(album) {
+                Ok(rows) => tracks.extend(rows.iter().map(Track::row)),
+                Err(None) => (),
+                Err(Some(problem)) => return SurfaceOpenArtist::Problem { artist, problem },
+            }
+        }
+        SurfaceOpenArtist::Ready {
+            artist,
+            albums: albums.into_iter().map(Album::row).collect(),
+            tracks,
+        }
+    }
     pub fn view(&self) -> MusicView {
         if self.libraries.is_empty() {
             return MusicView::default();
@@ -232,22 +257,10 @@ impl Catalog {
                         problem: p,
                     },
                 });
-        let open_artist = self.artist.as_ref().map(|artist| {
-            match self.collection(&Collection::Artist(artist.clone())) {
-                Ok((_, albums, tracks)) => SurfaceOpenArtist::Ready {
-                    artist: artist.clone(),
-                    albums: albums.into_iter().map(Album::row).collect(),
-                    tracks: tracks.into_iter().map(Track::row).collect(),
-                },
-                Err(None) => SurfaceOpenArtist::Loading {
-                    artist: artist.clone(),
-                },
-                Err(Some(p)) => SurfaceOpenArtist::Problem {
-                    artist: artist.clone(),
-                    problem: p,
-                },
-            }
-        });
+        let open_artist = self
+            .artist
+            .as_deref()
+            .map(|artist| self.artist_page(artist));
         MusicView {
             albums: shelf(albums),
             artists,

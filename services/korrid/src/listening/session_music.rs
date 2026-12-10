@@ -22,10 +22,15 @@ pub enum MusicRequest {
         next: bool,
     },
 }
+// The bound applies across artist pages, detail, history and restore, even
+// while requests from a previous library generation are finishing.
+const MAX_TRACK_READS: usize = 4;
+
 #[derive(Default)]
 pub(in crate::listening) struct Music {
     pub catalog: Catalog,
     epoch: u64,
+    active_track_reads: usize,
     pub(super) pending: Option<MusicRequest>,
     // Occurrence metadata only. Queue order and identity belong to Kept. After
     // restart, recover links only when album membership is unambiguous.
@@ -193,6 +198,10 @@ impl Actor {
         });
     }
     pub(super) async fn music_answer(&mut self, epoch: u64, update: Update) {
+        let finished_track_read = matches!(update, Update::Tracks(..));
+        if finished_track_read {
+            self.music.active_track_reads -= 1;
+        }
         let current = match &update {
             Update::Sources(..) => Some(self.music.epoch),
             Update::Albums(id, _) | Update::Tracks(id, ..) | Update::History(id, ..) => {
@@ -204,6 +213,9 @@ impl Actor {
             }
         };
         if current != Some(epoch) {
+            if finished_track_read {
+                self.need_tracks();
+            }
             return;
         }
         let libs = &mut self.music.catalog.libraries;
@@ -235,6 +247,9 @@ impl Actor {
         self.play_pending().await;
     }
     fn need_tracks(&mut self) {
+        if self.music.active_track_reads == MAX_TRACK_READS {
+            return;
+        }
         let c = &self.music.catalog;
         let collections = c
             .album
@@ -260,39 +275,32 @@ impl Actor {
                 needed.extend(albums.into_iter().map(|a| (id.to_owned(), a.id.clone())));
             }
         }
-        let mut asks = Vec::new();
         for (id, lib) in &mut self.music.catalog.libraries {
             let Read::Ready(albums) = &lib.albums else {
                 continue;
             };
             let restore = self.kept.source_id.as_ref() == Some(id)
                 && self.music.planned.len() != 1 + self.kept.queue.up_next.len();
-            for a in albums {
-                if !lib.tracks.contains_key(&a.id)
-                    && (restore
-                        || lib.needs_membership()
-                        || needed.contains(&(id.clone(), a.id.clone())))
+            let all = restore || lib.needs_membership();
+            for album in albums {
+                if lib.tracks.contains_key(&album.id)
+                    || !(all || needed.contains(&(id.clone(), album.id.clone())))
                 {
-                    asks.push((lib.epoch, id.clone(), a.clone()));
-                    lib.tracks.insert(a.id.clone(), Read::Loading);
+                    continue;
                 }
-            }
-        }
-        if asks.is_empty() {
-            return;
-        }
-        let (source, tx) = (self.deps.source.clone(), self.tx.clone());
-        tokio::spawn(async move {
-            for (epoch, id, a) in asks {
-                let rows = source.tracks(&id, &a).await;
-                if tx
-                    .send(Msg::Music(epoch, Update::Tracks(id, a.id, rows)))
-                    .is_err()
-                {
+                lib.tracks.insert(album.id.clone(), Read::Loading);
+                let (source, tx) = (self.deps.source.clone(), self.tx.clone());
+                let (epoch, id, album) = (lib.epoch, id.clone(), album.clone());
+                self.music.active_track_reads += 1;
+                tokio::spawn(async move {
+                    let rows = source.tracks(&id, &album).await;
+                    let _ = tx.send(Msg::Music(epoch, Update::Tracks(id, album.id, rows)));
+                });
+                if self.music.active_track_reads == MAX_TRACK_READS {
                     return;
                 }
             }
-        });
+        }
     }
     pub(super) async fn music_request(&mut self, request: MusicRequest) {
         match request {

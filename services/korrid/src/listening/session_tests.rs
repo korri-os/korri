@@ -42,6 +42,10 @@ struct ConfiguredSource {
     catalog_reads: Arc<Mutex<Vec<String>>>,
     failed_tracks: Arc<Mutex<Vec<String>>>,
     asked_tracks: Arc<Mutex<Vec<String>>>,
+    track_delay: Duration,
+    track_gates: BTreeMap<String, Arc<tokio::sync::Semaphore>>,
+    active_tracks: Arc<AtomicUsize>,
+    peak_tracks: Arc<AtomicUsize>,
     history_down: Arc<AtomicBool>,
     albums_down: Arc<AtomicBool>,
     events: Arc<Mutex<Vec<TrackEvent>>>,
@@ -125,7 +129,24 @@ impl Source for ConfiguredSource {
             .unwrap()
             .1
             .clone();
-        Box::pin(async move { Ok(rows) })
+        let (active, peak, delay, gate) = (
+            self.active_tracks.clone(),
+            self.peak_tracks.clone(),
+            self.track_delay,
+            self.track_gates.get(&album.id).cloned(),
+        );
+        Box::pin(async move {
+            let reading = active.fetch_add(1, Ordering::SeqCst) + 1;
+            peak.fetch_max(reading, Ordering::SeqCst);
+            if let Some(gate) = gate {
+                gate.acquire().await.unwrap().forget();
+            }
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
+            active.fetch_sub(1, Ordering::SeqCst);
+            Ok(rows)
+        })
     }
     fn history(&self, _: &str) -> BoxFuture<'static, Result<Vec<HistoryRow>, SourceError>> {
         if self.history_down.load(Ordering::SeqCst) {

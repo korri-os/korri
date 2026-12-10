@@ -32,7 +32,7 @@ async fn open_artist(b: &Bench) {
     );
     let page = b
         .until("artist tracks", |s| {
-            matches!(s.music.open_artist, Some(SurfaceOpenArtist::Ready { .. }))
+            matches!(&s.music.open_artist, Some(SurfaceOpenArtist::Ready {tracks,..}) if tracks.len()==8)
         })
         .await;
     let Some(SurfaceOpenArtist::Ready { albums, tracks, .. }) = page.music.open_artist else {
@@ -312,7 +312,7 @@ async fn reopening_or_retrying_a_failed_detail_only_reads_missing_tracks() {
             request(&b, open)
         };
         b.until("retried detail", |s| {
-            matches!(s.music.open_artist, Some(SurfaceOpenArtist::Ready { .. }))
+            matches!(&s.music.open_artist, Some(SurfaceOpenArtist::Ready {tracks,..}) if tracks.len()==8)
                 || matches!(s.music.open_album, Some(SurfaceOpenAlbum::Ready { .. }))
         })
         .await;
@@ -472,4 +472,110 @@ async fn the_dev_install_rescan_adds_and_removes_live_sources_without_rereading_
         ["@dev:pyxis-added"]
     );
     assert_eq!(b.source.reads.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn artist_latency_with_five_slow_track_reads() {
+    let mut source = library();
+    source.track_delay = Duration::from_millis(150);
+    let b = bench_in(tempfile::tempdir().unwrap(), source);
+    b.until(
+        "album shelf",
+        |s| matches!(&s.music.albums,Some(SurfaceAlbumShelf::Ready{albums}) if albums.len()==5),
+    )
+    .await;
+    let start = std::time::Instant::now();
+    request(
+        &b,
+        MusicRequest::Open(Collection::Artist("Album credit".into())),
+    );
+    let first = b
+        .until("first ready artist model", |s| {
+            matches!(s.music.open_artist, Some(SurfaceOpenArtist::Ready { .. }))
+        })
+        .await;
+    let first_at = start.elapsed();
+    let Some(SurfaceOpenArtist::Ready { albums, tracks, .. }) = first.music.open_artist else {
+        unreachable!()
+    };
+    b.until("complete artist model",|s|matches!(&s.music.open_artist,Some(SurfaceOpenArtist::Ready{tracks,..}) if tracks.len()==8)).await;
+    let peak = b.source.peak_tracks.load(Ordering::SeqCst);
+    eprintln!("artist timing: five albums, 150 ms/read; first ready {first_at:?} ({} albums, {} rows), complete {:?}, peak {peak} reads",albums.len(),tracks.len(),start.elapsed());
+    assert_eq!(albums.len(), 5);
+    assert!(tracks.is_empty());
+    assert_eq!(peak, 4);
+}
+
+#[tokio::test]
+async fn an_artist_fills_in_album_order_and_never_refetches_ready_or_loading_albums() {
+    use korri_surface_treaty::SurfaceOpenAlbum;
+    let mut source = library();
+    for id in ["new", "first", "undated", "silent"] {
+        source
+            .track_gates
+            .insert(id.into(), Arc::new(tokio::sync::Semaphore::new(0)));
+    }
+    let mut other = source.albums[0].0.clone();
+    other.id = "other".into();
+    other.artist = "Other".into();
+    other.track_count = 0;
+    source.albums.push((other, vec![]));
+    let b = bench_in(tempfile::tempdir().unwrap(), source);
+    b.until("album shelf", |s| {
+        matches!(s.music.albums, Some(SurfaceAlbumShelf::Ready { .. }))
+    })
+    .await;
+    let open = |collection| request(&b, MusicRequest::Open(collection));
+    let artist = Collection::Artist("Album credit".into());
+    open(Collection::Album("tie".into()));
+    b.until("cached album",|s|matches!(&s.music.open_album,Some(SurfaceOpenAlbum::Ready{album,..}) if album.id=="tie")).await;
+    open(artist.clone());
+    let shown = |s: &Snapshot, expected: &[&str]| matches!(&s.music.open_artist,Some(SurfaceOpenArtist::Ready{artist,albums,tracks}) if artist=="Album credit" && albums.len()==5 && tracks.iter().map(|t|t.item.item_id.as_str()).eq(expected.iter().copied()));
+    b.until("all albums and just the cached rows", |s| shown(s, &["d"]))
+        .await;
+    // The album page joins its pending artist read; the last album in
+    // display order answers before the newest. Actual empty release rows count.
+    open(Collection::Album("new".into()));
+    b.source.track_gates["silent"].add_permits(1);
+    b.until("silent album arrived", |s| shown(s, &["d", "muted"]))
+        .await;
+    b.source.track_gates["new"].add_permits(1);
+    b.until("newest album arrived", |s| {
+        shown(s, &["n", "d", "muted"])
+            && matches!(s.music.open_album, Some(SurfaceOpenAlbum::Ready { .. }))
+    })
+    .await;
+    request(
+        &b,
+        MusicRequest::Play {
+            collection: artist.clone(),
+            from: None,
+            shuffle: false,
+        },
+    );
+    b.source.track_gates["first"].add_permits(1);
+    let partial = b
+        .until("one album still pending", |s| {
+            shown(s, &["n", "e1", "b", "muted", "c", "d", "muted"])
+        })
+        .await;
+    assert!(
+        partial.now.is_none(),
+        "Play must not replace the queue with a partial artist"
+    );
+    b.source.track_gates["undated"].add_permits(1);
+    let full = ["n", "e1", "b", "muted", "c", "d", "u", "muted"];
+    b.until("complete artist and queue", |s| {
+        shown(s, &full) && s.now.is_some() && ids(&s.up_next) == ["e1", "b", "c", "d", "u"]
+    })
+    .await;
+    open(Collection::Artist("Other".into()));
+    b.until("other artist",|s|matches!(&s.music.open_artist,Some(SurfaceOpenArtist::Ready{artist,..}) if artist=="Other")).await;
+    open(artist);
+    b.until("earlier artist immediately complete", |s| shown(s, &full))
+        .await;
+    let mut reads = b.source.asked_tracks.lock().unwrap().clone();
+    reads.retain(|id| id != "other");
+    reads.sort();
+    assert_eq!(reads, ["first", "new", "silent", "tie", "undated"]);
 }

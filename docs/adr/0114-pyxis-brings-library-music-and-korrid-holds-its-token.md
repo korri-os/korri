@@ -64,6 +64,10 @@ field's producer:
   `credentialUnauthorized`, and the requests OpenAlbum, OpenArtist,
   PlayNext, AddToQueue, PlayAlbum, PlayArtist, ShuffleAlbum, ShuffleArtist,
   with PlayListening gaining an optional `albumId`. Covers stay absent.
+  `openArtist.ready` means the album list is known. `tracks` includes each
+  album's rows as soon as its read completes, in album order. An album with
+  a positive `trackCount` and no rows yet is still loading. Play and Shuffle
+  wait for the complete collection.
 - **D.** The kept record does not change. A queue holds one source.
 
 **Amended 2026-12-09:** a persistent owner-installed folder has the same host, credential and player trust as a temporary dev folder; outside these folders only a signed `@korri` player is trusted with protected loads.
