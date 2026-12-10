@@ -6,7 +6,7 @@ use crate::{
 };
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use korrid::{
-    ai::{AiAskOutcome, AiAskRequest},
+    ai::{AiAskOutcome, AiAskRequest, AiFile},
     RpcRequest, RpcResponse,
 };
 
@@ -24,6 +24,19 @@ impl Module for Ai {
                             .long("schema")
                             .value_name("FILE")
                             .help("A JSON Schema file; the answer is JSON that fits it"),
+                    )
+                    .arg(
+                        Arg::new("file")
+                            .long("file")
+                            .value_name("PATH")
+                            .action(ArgAction::Append)
+                            .help("Send this text file's contents with the question; repeatable"),
+                    )
+                    .arg(
+                        Arg::new("game")
+                            .long("game")
+                            .value_name("GAME_ID")
+                            .help("Let the model read and list inside this game's own folders"),
                     )
                     .arg(
                         Arg::new("question")
@@ -50,22 +63,45 @@ impl Module for Ai {
             .get_one::<String>("schema")
             .map(|path| read_schema(path))
             .transpose()?;
-        let response = context.rpc(&RpcRequest::AiAsk(AiAskRequest { question, schema }))?;
+        let files = args
+            .get_many::<String>("file")
+            .into_iter()
+            .flatten()
+            .map(|path| read_file(path))
+            .collect::<Result<Vec<_>, _>>()?;
+        let game = args.get_one::<String>("game").cloned();
+        let response = context.rpc(&RpcRequest::AiAsk(AiAskRequest {
+            question,
+            schema,
+            files,
+            game,
+        }))?;
         let human = match &response {
-            RpcResponse::AiAsk(AiAskOutcome::Ok(answer)) => answer
-                .json
-                .as_ref()
-                .map_or_else(
-                    || answer.answer.clone(),
-                    |json| serde_json::to_string_pretty(json).unwrap_or_default(),
-                )
-                .chars()
-                .map(|c| match c {
-                    '\n' | '\t' => c,
-                    c if c.is_control() => '\u{fffd}',
-                    c => c,
-                })
-                .collect(),
+            RpcResponse::AiAsk(AiAskOutcome::Ok(answer)) => {
+                let calls = answer.tool_calls.iter().map(|call| {
+                    format!(
+                        "tool: {} {} -> {}\n",
+                        output::text(&call.name),
+                        output::text(&call.path),
+                        output::text(&call.outcome)
+                    )
+                });
+                let text: String = answer
+                    .json
+                    .as_ref()
+                    .map_or_else(
+                        || answer.answer.clone(),
+                        |json| serde_json::to_string_pretty(json).unwrap_or_default(),
+                    )
+                    .chars()
+                    .map(|c| match c {
+                        '\n' | '\t' => c,
+                        c if c.is_control() => '\u{fffd}',
+                        c => c,
+                    })
+                    .collect();
+                calls.chain(std::iter::once(text)).collect()
+            }
             RpcResponse::AiAsk(AiAskOutcome::Err(failure)) => format!(
                 "AI: {} ({})",
                 output::text(&failure.message),
@@ -75,6 +111,17 @@ impl Module for Ai {
         };
         Ok(Output::one(response, human))
     }
+}
+
+/// The CLI reads each file as the person running it, and sends its text:
+/// korrid never opens a path the CLI names.
+fn read_file(path: &str) -> Result<AiFile, CliError> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|error| CliError::usage(format!("Cannot read {path} as text: {error}")))?;
+    Ok(AiFile {
+        name: path.to_owned(),
+        text,
+    })
 }
 
 fn read_schema(path: &str) -> Result<serde_json::Value, CliError> {

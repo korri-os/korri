@@ -41,7 +41,7 @@ fn request_wait(request: &RpcRequest, default: Duration) -> Option<Duration> {
         }
         // A model can take a while to answer (ADR 0121); the provider
         // plugin's own request timeout ends a dead request first.
-        RpcRequest::AiAsk(_) => Some(Duration::from_secs(120) + default),
+        RpcRequest::AiAsk(_) => Some(Duration::from_secs(600) + default),
         _ => Some(default),
     }
 }
