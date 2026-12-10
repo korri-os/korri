@@ -22,6 +22,8 @@ use std::{io::Read, path::Path, sync::Arc};
 /// is not caught here: the viewer then fails at start instead.
 const TREATY: &[u8] = include_bytes!("../../../../contracts/generated/viewer.ts");
 /// The generated treaty is a few KiB; the budget only bounds a hostile file.
+/// The plugin folder's treaty file (ADR 0117).
+pub(super) const TREATY_FILE: &str = "viewer/treaty";
 const TREATY_BUDGET: u64 = 1024 * 1024;
 
 fn error(message: impl ToString) -> LinuxViewerError {
@@ -59,7 +61,7 @@ pub(super) fn verify_treaty(
     read: &dyn Fn(&Path) -> std::io::Result<Vec<u8>>,
 ) -> Result<(), LinuxViewerError> {
     let id = ViewerPlugin::Korri.id();
-    let Some(path) = package.files.get("treaty") else {
+    let Some(path) = package.files.get(TREATY_FILE) else {
         return Err(error(format!(
             "korrid refuses {id}: it declares no treaty file, so its viewer contract is unknown (korrid's treaty is sha256 {})",
             sha256(TREATY)
@@ -129,7 +131,7 @@ pub fn installed_viewer(
     Arc::new(InstalledLinuxStreamViewer::new(
         Arc::new(korri),
         Arc::new(|| {
-            let packages = crate::plugin_installation::read().map_err(error)?;
+            let packages = crate::plugin_policy::installed_packages().map_err(error)?;
             select(&packages, &read_immutable)
         }),
     ))

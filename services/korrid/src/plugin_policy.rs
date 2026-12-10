@@ -37,6 +37,14 @@ pub fn installed_registry() -> Result<PluginRegistry, PluginError> {
     Ok(registry)
 }
 
+/// The plugin host's enabled packages and the product plugin folders, a
+/// folder winning an id (ADR 0107, ADR 0117): what a reader of one plugin's
+/// own files, such as the viewer, uses.
+pub fn installed_packages() -> Result<Vec<crate::plugin_installation::EnabledPackage>, String> {
+    let host = crate::plugin_installation::read()?;
+    Ok(with_folders(host, crate::dev_plugins::product_packages()).0)
+}
+
 pub(crate) fn registry_from(
     snapshot: Result<Vec<crate::plugin_installation::EnabledPackage>, String>,
     folders: Vec<crate::plugin_installation::EnabledPackage>,

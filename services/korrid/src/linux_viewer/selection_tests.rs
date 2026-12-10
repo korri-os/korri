@@ -8,7 +8,7 @@ fn package(id: &str, treaty: Option<PathBuf>) -> EnabledPackage {
         package: "/nix/store/00000000000000000000000000000000-plugin".into(),
         files: treaty
             .into_iter()
-            .map(|path| ("treaty".to_owned(), path))
+            .map(|path| (TREATY_FILE.to_owned(), path))
             .collect::<BTreeMap<_, _>>(),
         entry: "plugin.ts".into(),
         sources: vec!["plugin.ts".into()],

@@ -42,8 +42,9 @@ impl ViewerPlugin {
     fn title(self) -> &'static str {
         "Korri viewer"
     }
+    /// The plugin folder's files (ADR 0117): its one program, `viewer`.
     fn program(self) -> &'static str {
-        "viewer"
+        "viewer/viewer"
     }
 }
 
@@ -155,7 +156,7 @@ pub(super) fn immutable_file(path: &Path) -> bool {
 }
 
 fn installed_files(plugin: ViewerPlugin) -> Result<ViewerFiles, LinuxViewerError> {
-    let packages = crate::plugin_installation::read().map_err(error)?;
+    let packages = crate::plugin_policy::installed_packages().map_err(error)?;
     let package = enabled(&packages, plugin)?
         .ok_or_else(|| error(format!("{} plugin is not enabled", plugin.title())))?;
     // Selection checked this too; the package can change between the two reads.
@@ -175,8 +176,8 @@ fn installed_files(plugin: ViewerPlugin) -> Result<ViewerFiles, LinuxViewerError
     };
     Ok(ViewerFiles {
         executable: file(plugin.program())?,
-        mapping: file("mapping")?,
-        bootstrap: file("identity-bootstrap")?,
+        mapping: file("viewer/mapping")?,
+        bootstrap: file("viewer/identity-bootstrap")?,
     })
 }
 

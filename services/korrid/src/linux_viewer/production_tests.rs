@@ -33,9 +33,9 @@ fn emit_the_installed_handheld_proof_command() {
     let file =
         |name: &str| PathBuf::from(manifest["files"][name].as_str().expect("installed file"));
     let files = ViewerFiles {
-        executable: file("viewer"),
-        mapping: file("mapping"),
-        bootstrap: file("identity-bootstrap"),
+        executable: file("viewer/viewer"),
+        mapping: file("viewer/mapping"),
+        bootstrap: file("viewer/identity-bootstrap"),
     };
     let rendered: Vec<String> =
         serde_json::from_str(&required("KORRI_PROOF_RENDERED_ARGS")).unwrap();
