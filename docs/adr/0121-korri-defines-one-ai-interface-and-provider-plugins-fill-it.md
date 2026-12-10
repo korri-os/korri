@@ -138,3 +138,40 @@ The smallest version that proves the path:
   Strict mode does not carry every keyword: with `city` limited to
   `maxLength: 3`, the model answered "Paris" and korrid refused it
   (`AnswerDoesNotFitSchema`). Korri's check is the guard.
+
+## As built, slices A and B: attached files and tools, 2026-12-10
+
+- **Files.** `korri ai ask --file PATH` (repeatable). The CLI reads each file
+  as the person running it and sends `files: [{name, text}]`; korrid never
+  opens a path the CLI names, and the plugin never reads a file.
+  `@korri:chat-completions` puts each file after the question in the user
+  message (`--- File: <name> ---`).
+- **AI POST limit.** An AI turn's POST may reach 1 MiB, as listening's does
+  (`DownloadEngine::with_ai_turns`, `turns::LARGE_POST_BYTES`). Every other
+  plugin POST keeps 8,192 characters. The plugin's result string budget was
+  512 KiB for every handler, so it, not the POST limit, stopped a large
+  request; an AI turn's result now gets 2 MiB (`script::call_ai_operation`).
+- **Tools.** `korri ai ask --game GAME_ID` turns on `list_folder` and
+  `read_file`. Their roots are the game's save folder
+  (`<account>/saves/<game>`) and each release program's folder, where they
+  exist (`ai/tools.rs`, from `release_paths::Layout`). A path must be
+  absolute, hold no `..`, sit under a root as written and again after its
+  symlinks resolve. A read returns at most 64 KiB; a listing at most 500
+  entries. A refused call is a tool result the model reads (`Refused: …`),
+  not a failure of the question.
+- **The loop.** korrid declares the tools vendor-neutrally (`name`,
+  `description`, `parameters`); the plugin sends them as Chat Completions
+  `tools`. When the model answers with `tool_calls`, the plugin returns
+  `{_tag: "ToolCalls", message, calls: [{id, name, arguments}]}`. korrid runs
+  each call and calls the plugin again with `rounds: [{message, results:
+  [{id, content}]}]`; the plugin replays each round as the model's message
+  and one `tool` message per result. At most 8 rounds of at most 16 calls:
+  then `AiToolRoundsExceeded`. `--schema` checks the final answer. The answer
+  lists every call (`toolCalls`); the CLI prints them as `tool:` lines.
+- Proven on the AYN Thor through the owner's gateway (`claude-haiku-5-5`):
+  a 54,915-byte ICO input recording attached and summarised correctly in
+  2.2 s; `--game ico` with a `saveFiles` schema made 20 tool calls in 21 s
+  and named `states/pal/slot1.ics` and `achievements.toml`; asked to read
+  `/etc/passwd` and a `..` path, both calls were refused. korrid runs as its
+  own user, so some folders inside the roots (`pulse`,
+  `mesa_shader_cache`) answer "Permission denied".
