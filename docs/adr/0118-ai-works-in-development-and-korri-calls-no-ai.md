@@ -74,3 +74,13 @@ on the device.
 - Earlier answers in this interview assumed AI inside Korri. These no longer
   apply: a review in the `korri` CLI, API keys as plugin credentials, and the
   choice of an API standard.
+
+## Amendment, 2026-12-10: Korri gets an AI interface
+
+ADR 0121 corrects this ADR. "AI works in development" meant that maps come
+from development, not that Korri never calls an AI. Korri defines one AI
+interface, and provider plugins fill it. korrid features, other plugins and
+the `korri` CLI call it. The decisions above about where maps live, the four
+checks and save locations stand. The parts that ADR 0121 replaces are
+"Korri itself calls no AI", "no API key, no paid call", and the rejection of
+AI inside Korri.
