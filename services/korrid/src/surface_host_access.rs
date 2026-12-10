@@ -135,6 +135,8 @@ impl SurfaceHostPermission {
             | RpcRequest::CompanionPower(_) => false,
             // A plugin's secret is a write the device shell may make (below).
             RpcRequest::CredentialSet(_) | RpcRequest::CredentialClear(_) => false,
+            // ADR 0121: surfaces do not call the AI interface yet.
+            RpcRequest::AiAsk(_) => false,
         };
         match self {
             Self::Full => true,

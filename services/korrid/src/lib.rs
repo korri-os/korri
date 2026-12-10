@@ -10,6 +10,7 @@ mod android_network_change;
 pub use android::app as android_app;
 
 pub mod account_sign_in;
+pub mod ai;
 pub mod acquisition;
 pub mod invites;
 pub mod netplay;
@@ -1885,6 +1886,9 @@ pub enum RpcRequest {
     CredentialSet(CredentialSetRequest),
     #[serde(rename = "system.settings.credential.clear")]
     CredentialClear(CredentialClearRequest),
+    #[typeshare(skip)]
+    #[serde(rename = "app.ai.ask")]
+    AiAsk(ai::AiAskRequest),
     #[serde(rename = "system.identity.status")]
     IdentityStatus(IdentityStatusRequest),
     #[serde(rename = "system.identity.owner-binding.snapshot")]
@@ -2128,6 +2132,9 @@ pub enum RpcResponse {
     CredentialSet(SensitiveSettingOutcome),
     #[serde(rename = "system.settings.credential.clear")]
     CredentialClear(SensitiveSettingOutcome),
+    #[typeshare(skip)]
+    #[serde(rename = "app.ai.ask")]
+    AiAsk(ai::AiAskOutcome),
     #[serde(rename = "system.identity.status")]
     IdentityStatus(IdentityStatusOutcome),
     #[serde(rename = "system.identity.owner-binding.snapshot")]
@@ -4744,6 +4751,7 @@ async fn dispatch(
             &request.plugin_id,
             Some(&request.token),
         )),
+        RpcRequest::AiAsk(request) => RpcResponse::AiAsk(ai::ask(state, request).await),
         RpcRequest::CredentialClear(request) => {
             RpcResponse::CredentialClear(set_plugin_credential(state, &request.plugin_id, None))
         }

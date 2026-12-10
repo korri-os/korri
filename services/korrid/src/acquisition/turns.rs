@@ -302,7 +302,14 @@ pub(crate) async fn run<T>(
         }
         let admitted = requests
             .iter()
-            .map(|request| admit(request, &context.hosts, engine.listening_turns()))
+            .map(|request| {
+                admit(
+                    request,
+                    &context.hosts,
+                    engine.json_posts(),
+                    engine.listening_turns(),
+                )
+            })
             .collect::<Result<Vec<_>, _>>()?;
         for request in admitted {
             let mut renewed = false;
@@ -435,6 +442,7 @@ const LISTENING_POST_BYTES: usize = 1024 * 1024;
 fn admit(
     request: &PluginHttpRequest,
     hosts: &[String],
+    json_posts: bool,
     listening_turns: bool,
 ) -> Result<Admitted, ProviderError> {
     let failed = |reason: &str| ProviderError::Failed(reason.to_owned());
@@ -481,9 +489,10 @@ fn admit(
         }
         if request.method.is_some() && lower == "content-type" {
             let text = matches!(request.body, Some(PluginHttpBody::Text(_)));
-            // ADR 0113: a listening turn may send its text as JSON.
+            // ADR 0113, ADR 0121: a listening or AI turn may send its text
+            // as JSON.
             if text
-                && listening_turns
+                && json_posts
                 && value.eq_ignore_ascii_case(super::download::JSON_CONTENT_TYPE)
             {
                 text_type = super::download::JSON_CONTENT_TYPE;
@@ -678,9 +687,9 @@ mod json_body_tests {
         for (listening, limit) in [(false, 8192), (true, LISTENING_POST_BYTES)] {
             let mut request = post("text/plain");
             request.body = Some(PluginHttpBody::Text("X".repeat(limit)));
-            assert!(admit(&request, &hosts, listening).is_ok());
+            assert!(admit(&request, &hosts, listening, listening).is_ok());
             request.body = Some(PluginHttpBody::Text("X".repeat(limit + 1)));
-            assert!(admit(&request, &hosts, listening).is_err());
+            assert!(admit(&request, &hosts, listening, listening).is_err());
         }
     }
 
@@ -688,22 +697,28 @@ mod json_body_tests {
     fn only_a_listening_turn_sends_a_text_body_as_json() {
         let hosts = ["ossicle.example.net".to_owned()];
         // Acquisition: text/plain only, as before.
-        assert!(admit(&post("application/json"), &hosts, false).is_err());
-        let text = admit(&post("text/plain"), &hosts, false).unwrap();
+        assert!(admit(&post("application/json"), &hosts, false, false).is_err());
+        let text = admit(&post("text/plain"), &hosts, false, false).unwrap();
         assert_eq!(
             text.body.unwrap().0,
             super::super::download::TEXT_CONTENT_TYPE
         );
         // Listening: the handler's application/json goes as given.
-        let json = admit(&post("application/json"), &hosts, true).unwrap();
+        let json = admit(&post("application/json"), &hosts, true, true).unwrap();
         assert_eq!(json.body.unwrap().0, "application/json");
         assert!(json.headers.iter().all(|(name, _)| name != "content-type"));
-        let text = admit(&post("text/plain"), &hosts, true).unwrap();
+        let text = admit(&post("text/plain"), &hosts, true, true).unwrap();
         assert_eq!(
             text.body.unwrap().0,
             super::super::download::TEXT_CONTENT_TYPE
         );
         // Anything else stays refused.
-        assert!(admit(&post("application/xml"), &hosts, true).is_err());
+        assert!(admit(&post("application/xml"), &hosts, true, true).is_err());
+        // ADR 0121: an AI turn sends JSON within the acquisition limit.
+        let mut request = post("application/json");
+        request.body = Some(PluginHttpBody::Text("X".repeat(8192)));
+        assert_eq!(admit(&request, &hosts, true, false).unwrap().body.unwrap().0, "application/json");
+        request.body = Some(PluginHttpBody::Text("X".repeat(8193)));
+        assert!(admit(&request, &hosts, true, false).is_err());
     }
 }

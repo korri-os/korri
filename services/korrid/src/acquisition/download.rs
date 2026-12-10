@@ -23,6 +23,9 @@ pub(crate) struct DownloadEngine {
     /// ADR 0113: a turn's text body may go as `application/json` when the
     /// handler names it. Listening turns only; acquisition keeps text/plain.
     listening_turns: bool,
+    /// ADR 0121: a turn's text body may go as `application/json`, within the
+    /// acquisition POST limit. Listening turns imply it.
+    json_posts: bool,
     /// The largest turn response body. Acquisition: `MAX_TEXT_BYTES`.
     max_text_bytes: u64,
     /// ADR 0092 (#556): game and artifact downloads yield to play.
@@ -45,6 +48,7 @@ impl Default for DownloadEngine {
             retry_delay: Duration::from_secs(2),
             addresses: policy::AddressPolicy::Public,
             listening_turns: false,
+            json_posts: false,
             max_text_bytes: MAX_TEXT_BYTES,
             gate: Default::default(),
             #[cfg(test)]
@@ -282,7 +286,20 @@ impl DownloadEngine {
     /// (ossicle's `POST /rpc` takes nothing else).
     pub(crate) fn with_listening_turns(mut self) -> Self {
         self.listening_turns = true;
+        self.json_posts = true;
         self
+    }
+
+    /// ADR 0121: an AI provider's turn sends its question as JSON (Chat
+    /// Completions takes nothing else) and keeps the 8,192-character POST
+    /// limit of acquisition turns.
+    pub(crate) fn with_json_posts(mut self) -> Self {
+        self.json_posts = true;
+        self
+    }
+
+    pub(super) fn json_posts(&self) -> bool {
+        self.json_posts
     }
 
     /// ADR 0113: a listening turn's response may be as large as a handler
@@ -304,6 +321,7 @@ impl DownloadEngine {
             retry_delay: Duration::from_millis(1),
             addresses: policy::AddressPolicy::AllowLoopback,
             listening_turns: false,
+            json_posts: false,
             max_text_bytes: MAX_TEXT_BYTES,
             gate: Default::default(),
             space: None,
