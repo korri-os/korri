@@ -108,8 +108,9 @@ The smallest version that proves the path:
   only (ADR 0117 replaced `credentialHost` the same day). With two such plugins enabled, it answers
   `AiProviderAmbiguous`: a default provider per device is not built yet.
 - The CLI command is `korri ai ask QUESTION…`.
-- The provider plugin is `@korri:chat-completions` (korri-os/plugins
-  `plugins/chat-completions`), a plugin folder in the pyxis shape.
+- The provider plugin is `@korri:llm` (korri-os/plugins `plugins/llm`), a
+  plugin folder in the pyxis shape. It was renamed from
+  `@korri:chat-completions` by owner decision, 2026-12-10.
 - **Address and model are constants in the plugin folder's `address.ts`,
   not settings rows** (agent's choice, logged as a guess). Main has no
   value store for a non-runner plugin's settings, and a credential goes only
@@ -126,7 +127,7 @@ The smallest version that proves the path:
 - `app.ai.ask` takes an optional `schema` (a JSON Schema); the CLI reads it
   with `korri ai ask --schema FILE QUESTION…` and prints the checked JSON.
 - korrid hands the schema to the provider's `ai.ask` handler as
-  `input.schema`. `@korri:chat-completions` sends it as
+  `input.schema`. `@korri:llm` sends it as
   `response_format: {type: "json_schema", json_schema: {name: "answer",
   strict: true, schema}}`. The schema counts toward the 8,192-character
   POST limit.
@@ -145,7 +146,7 @@ The smallest version that proves the path:
 - **Files.** `korri ai ask --file PATH` (repeatable). The CLI reads each file
   as the person running it and sends `files: [{name, text}]`; korrid never
   opens a path the CLI names, and the plugin never reads a file.
-  `@korri:chat-completions` puts each file after the question in the user
+  `@korri:llm` puts each file after the question in the user
   message (`--- File: <name> ---`).
 - **AI POST limit.** An AI turn's POST may reach 1 MiB, as listening's does
   (`DownloadEngine::with_ai_turns`, `turns::LARGE_POST_BYTES`). Every other

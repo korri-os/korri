@@ -7,7 +7,7 @@ use crate::acquisition::http_fixture::{HttpFixture, Route};
 use crate::plugin_secrets::{Credentials, MemoryCredentials};
 
 pub(super) const HOST: &str = "gateway.test";
-pub(super) const ID: &str = "@dev:chat-completions";
+pub(super) const ID: &str = "@dev:llm";
 pub(super) const KEY: &str = "sample-gateway-key";
 
 pub(super) fn engine() -> DownloadEngine {
@@ -41,7 +41,7 @@ pub(super) fn install(handlers: &str) -> (tempfile::TempDir, PluginRegistry) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("plugin.ts"),
-        format!("export const name = 'chat-completions'; export const handlers = {handlers};"),
+        format!("export const name = 'llm'; export const handlers = {handlers};"),
     )
     .unwrap();
     let package = crate::plugin_installation::EnabledPackage {

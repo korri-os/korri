@@ -221,7 +221,7 @@ pub(crate) fn prepare(
         [] => {
             return Err(failure(
                 "NoAiProvider",
-                "No AI provider plugin is on. Install one, such as @korri:chat-completions.",
+                "No AI provider plugin is on. Install one, such as @korri:llm.",
             ))
         }
         many => {
