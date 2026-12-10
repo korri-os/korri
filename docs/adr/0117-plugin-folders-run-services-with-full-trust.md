@@ -88,6 +88,12 @@ Consequences of these spellings, also approved:
 - A plugin folder can do anything root can. The only protection is that a
   person chooses which folders a device holds. Signing and plugin sources
   stay parked (ADR 0107 point 6).
+- **A plugin host older than this ADR stops a folder's services.** It does
+  not know folders, so at a switch or boot it treats the units of a moved
+  id as those of the disabled package and stops them, with their ports. On
+  2026-12-10 the Thor lost SSH this way when another session deployed a
+  tree from before c9b080747. Never deploy a device that holds service
+  folders from an older tree; `thor-dev-switch` refuses one.
 - A unit file that is wrong fails in systemd, not in the host. The host
   reports systemd's error.
 - With the allow-lists gone, a plugin can send a secret to any host. That is

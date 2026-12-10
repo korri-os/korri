@@ -62,6 +62,16 @@ while (($#)); do
   esac
 done
 
+# ADR 0117: since c9b080747 SSH and Sunshine run as plugin folders. A plugin
+# host from an older tree stops their units at the switch (2026-12-10: the
+# Thor lost SSH this way). Refuse to deploy such a tree.
+folders_since=c9b080747f787f9854d7fa39df8f98d8b27ffb6c
+if ! git -C "${KORRI_ROOT:-.}" merge-base --is-ancestor "$folders_since" HEAD 2>/dev/null; then
+  echo "thor-dev-switch: this tree does not contain $folders_since (ADR 0117 plugin folders);" >&2
+  echo "its plugin host would stop the Thor's SSH and Sunshine folders. Rebase onto main first." >&2
+  exit 2
+fi
+
 key_file="${KORRI_CACHE_SECRET_KEY:-$HOME/.config/korri/cache-key.secret}"
 read -r -a builders <<<"${KORRI_THOR_BUILDERS:-simon@yari simon@fuji}"
 attr="nixosConfigurations.thor.config.system.build.toplevel"
