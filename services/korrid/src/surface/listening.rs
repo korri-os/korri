@@ -252,6 +252,7 @@ pub fn model_of(snapshot: &Snapshot) -> SurfaceListening {
 
 fn item(item: &snapshot::Item) -> SurfaceListeningItem {
     SurfaceListeningItem {
+        kind:item.kind,
         item_id: item.episode_id.clone(),
         album_id: item.album_id.clone(),
         title: item.title.clone(),

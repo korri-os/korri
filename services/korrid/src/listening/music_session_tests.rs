@@ -253,3 +253,11 @@ async fn history_joins_only_saved_albums_and_requires_unique_membership_when_no_
         ["first", "new"]
     );
 }
+
+#[tokio::test]
+async fn a_restored_track_on_two_albums_has_a_kind_but_no_album_link(){
+    let mut source=library();let mut duplicate=source.albums[1].1[0].clone();duplicate.album_id=source.albums[2].0.id.clone();source.albums[2].1.push(duplicate);source.albums[2].0.track_count+=1;
+    let dir=tempfile::tempdir().unwrap();let kept=Kept{source_id:Some("@dev:pyxis".into()),queue:Queue{now:Some("e1".into()),up_next:vec!["d".into()],handed_next:None},..Default::default()};kept.write(dir.path()).unwrap();
+    let b=bench_in(dir,source);let s=b.until("restored duplicate track",|s| s.now.is_some() && s.up_next.first().is_some_and(|t|t.album_id.is_some())).await;
+    let item=s.now.unwrap().item;assert_eq!(item.kind,korri_surface_treaty::SurfaceListeningKind::Track);assert_eq!(item.album_id,None);
+}

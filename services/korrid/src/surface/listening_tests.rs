@@ -40,6 +40,7 @@ impl ListeningAccess for RecordingAccess {
 
 fn item(id: &str, position: f64) -> Item {
     Item {
+        kind:korri_surface_treaty::SurfaceListeningKind::Episode,
         episode_id: id.into(),
         album_id: None,
         title: format!("Episode {id}"),

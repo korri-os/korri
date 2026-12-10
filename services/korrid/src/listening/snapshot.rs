@@ -28,6 +28,7 @@ pub struct Now {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Item {
+    pub kind:korri_surface_treaty::SurfaceListeningKind,
     pub episode_id: String,
     pub album_id: Option<String>,
     pub title: String,
@@ -72,6 +73,7 @@ pub(super) fn build(actor: &Actor) -> Snapshot {
             .unwrap_or_default()
     };
     let item = |episode: &Episode| Item {
+        kind:korri_surface_treaty::SurfaceListeningKind::Episode,
         episode_id: episode.id.clone(),
         album_id: None,
         title: episode.title.clone(),
@@ -86,6 +88,7 @@ pub(super) fn build(actor: &Actor) -> Snapshot {
         actor
             .queue_track(index, id)
             .map(|(t, album)| Item {
+                kind:korri_surface_treaty::SurfaceListeningKind::Track,
                 episode_id: t.id.clone(),
                 album_id: album.map(str::to_owned),
                 title: t.title.clone(),

@@ -77,6 +77,7 @@ impl Track {
     pub(super) fn row(&self) -> TrackRow {
         TrackRow {
             item: SurfaceListeningItem {
+                kind:korri_surface_treaty::SurfaceListeningKind::Track,
                 item_id: self.id.clone(),
                 album_id: Some(self.album_id.clone()),
                 title: self.title.clone(),
