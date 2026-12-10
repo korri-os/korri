@@ -48,11 +48,17 @@ pub struct SurfaceListeningNow {
     pub problem: Option<SurfaceListeningProblem>,
 }
 
-/// One episode as listening shows it.
+#[typeshare(serialized_as = "SurfaceListeningKindWire")]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SurfaceListeningKind { Track, Episode }
+
+/// One track or episode as listening shows it.
 #[typeshare]
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SurfaceListeningItem {
+    pub kind: SurfaceListeningKind,
     /// Opaque: hand it back unchanged in a request.
     pub item_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

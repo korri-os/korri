@@ -67,3 +67,5 @@ field's producer:
 - **D.** The kept record does not change. A queue holds one source.
 
 **Amended 2026-12-09:** a persistent owner-installed folder has the same host, credential and player trust as a temporary dev folder; outside these folders only a signed `@korri` player is trusted with protected loads.
+
+**Amended 2026-12-09:** `SurfaceListeningItem.kind` is always `track` or `episode`, from the source family even when no album link survives a restart.

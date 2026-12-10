@@ -53,3 +53,4 @@ SurfaceOpenPodcastWire = '{ state: "loading"; podcastId: string } | { state: "re
 SurfaceAlbumShelfWire = '{ state: "loading" } | { state: "ready"; albums: SurfaceListeningAlbum[] } | { state: "problem"; problem: SurfaceListeningProblem }'
 SurfaceOpenAlbumWire = '{ state: "loading"; albumId: string } | { state: "ready"; album: SurfaceListeningAlbum; tracks: SurfaceListeningTrack[] } | { state: "problem"; albumId: string; problem: SurfaceListeningProblem }'
 SurfaceOpenArtistWire = '{ state: "loading"; artist: string } | { state: "ready"; artist: string; albums: SurfaceListeningAlbum[]; tracks: SurfaceListeningTrack[] } | { state: "problem"; artist: string; problem: SurfaceListeningProblem }'
+SurfaceListeningKindWire = '"track" | "episode"'

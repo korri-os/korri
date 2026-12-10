@@ -184,6 +184,8 @@ export type SurfaceLaunchSettings = { _tag: "Closed" } | ({ _tag: "Loading" | "R
 
 export type SurfaceLevel = "media" | "game";
 
+export type SurfaceListeningKind = "track" | "episode";
+
 export type SurfaceListeningProblem = "sourceUnreachable" | "streamFailed" | "playerFailed" | "credentialMissing" | "credentialUnauthorized";
 
 /**
@@ -889,8 +891,9 @@ export interface SurfaceLaunchSettingsContent {
 	actions: SurfaceAction[];
 }
 
-/** One episode as listening shows it. */
+/** One track or episode as listening shows it. */
 export interface SurfaceListeningItem {
+	kind: SurfaceListeningKind;
 	/** Opaque: hand it back unchanged in a request. */
 	itemId: string;
 	albumId?: string;
