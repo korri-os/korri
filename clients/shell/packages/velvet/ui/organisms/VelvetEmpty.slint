@@ -101,6 +101,7 @@ export component VelvetEmpty inherits Rectangle {
         activated(target, at, released) => { root.activated(target, at, released); }
     }
     menu-pill := VelvetPill {
+        visible: !root.empty.cornered;
         x: root.width - root.pad-x - self.width;
         y: root.pad-y * 0.7;
         pill: root.empty.menu;
@@ -114,12 +115,14 @@ export component VelvetEmpty inherits Rectangle {
     // and the cluster gives it the room the chip takes at rest (VelvetChip, `least`).
     property <length> gap: Tokens.screen.small * root.u * 0.84;
     cluster := VelvetCluster {
+        visible: !root.empty.cornered;
         x: menu-pill.x - root.gap - self.width;
         y: root.pad-y * 0.7;
         cluster: root.cluster;
         room: Math.max(0px, menu-pill.x - root.gap - root.pad-x - (chip.least > 0 ? chip.least + root.gap * 1.3 : 0px));
     }
     chip := VelvetChip {
+        visible: !root.empty.cornered;
         x: Math.floor(((cluster.used > 0 ? cluster.x - root.gap * 1.3 : menu-pill.x - root.gap * 1.3) - self.width) / 1px) * 1px;
         y: Math.round(root.pad-y * 0.7 / 1px) * 1px;
         chip: root.empty.chip;

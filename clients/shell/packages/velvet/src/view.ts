@@ -339,6 +339,7 @@ function emptyView(asked: Pictures, state: State, model: Model, p: Plan, live: b
       lobbyY: lobby ? layout.lobbyY : 0,
       foot: lobby ? layout.foot : 0,
       covered: lobby && layout.covered,
+      cornered: lobby && layout.cornered,
       entered: focus === "shelves",
     },
     title: title === "" || !titled ? [] : fit.lines,

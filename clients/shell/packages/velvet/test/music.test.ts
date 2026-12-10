@@ -85,6 +85,15 @@ describe("no game at all", () => {
     expect(focusedIn(run.view.emptyButtons)?.label).toBe("Find games")
   })
 
+  test("a swipe carries the empty library's shelves a whole shelf at a time", () => {
+    const run = play(scenario("music-empty-shelves"))
+    expect(focusedIn(run.view.shelfTiles)?.focusRegion).toBe("shelf:albums")
+    run.deliver({ _tag: "Dragged", region: "shelves", by: 1 } as any)
+    expect(focusedIn(run.view.shelfTiles)?.focusRegion).toBe("shelf:artists")
+    run.deliver({ _tag: "Dragged", region: "shelves", by: -4 } as any)
+    expect(focusedIn(run.view.shelfTiles)?.focusRegion).toBe("shelf:continue")
+  })
+
   test("what plays is the chip at the Menu pill's left; Confirm opens Now playing", () => {
     const run = play(scenario("music-empty-chip"))
     expect(run.view.empty.chip.shown).toBe(true)

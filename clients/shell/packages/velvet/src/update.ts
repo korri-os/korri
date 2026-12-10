@@ -663,6 +663,9 @@ export function update(state: State, message: Message, model: Model): { state: S
         if (set !== next.set) next = { ...next, set }
       } else if ((message.region === "row" || message.region.startsWith("shelf:")) && topLayer(next, model) === "screen" && shown(next, model) === "home") {
         next = dragHome(next, message.region, message.by, model)
+      } else if ((message.region === "home" || message.region === "shelves") && topLayer(next, model) === "screen" && shown(next, model) === "home" && homeOf(next.lists, model.publishedAt).pick === undefined) {
+        // An empty library's shelves: each whole shelf a swipe carries is a press of Up or Down there (src/empty-home.ts).
+        for (let i = 0; i < Math.abs(message.by); i++) next = emptyPress(next, message.by > 0 ? "down" : "up", model).state
       } else if ((message.region === "home" || message.region === "shelves") && topLayer(next, model) === "screen" && shown(next, model) === "home") {
         next = swipeHome(next, message.region, message.by, model)
       } else if (message.region === "home" && message.by > 0 && topLayer(next, model) === "screen" && shown(next, model) === "detail" && homeStage(next)) {

@@ -59,10 +59,11 @@ export function emptyFocus(state: State, model: Model): "corner" | "buttons" | "
  * under the words (`foot`: where the words, the title and the buttons end). Where the window
  * cannot hold both, the buttons keep their least height (ui/organisms/VelvetEmpty.slint, a
  * girth of 1.4) and the lobby stands under them, cut at the foot; while the focus is in the
- * shelves it rises under the corner instead and covers the games part (`covered`), which comes
- * back with the focus, as a list scrolls to its focused row.
+ * shelves it rises to stand whole and covers the games part (`covered`), and in a window too
+ * short for it under the corner, the corner too (`cornered`); they come back with the focus,
+ * as a list scrolls to its focused row.
  */
-export function emptyLayout(p: Plan, model: Model, entered: boolean): { readonly lobbyY: number; readonly foot: number; readonly covered: boolean } {
+export function emptyLayout(p: Plan, model: Model, entered: boolean): { readonly lobbyY: number; readonly foot: number; readonly covered: boolean; readonly cornered: boolean } {
   const natural = p.height - (p.shelfRowY + p.shelfH) - p.padY * 0.3
   const corner = p.padY * 0.7 + p.small * 2.3 + p.body * 0.5
   const buttons = emptyButtons(model)
@@ -70,8 +71,8 @@ export function emptyLayout(p: Plan, model: Model, entered: boolean): { readonly
   const least = count === 0 ? 0 : count * 1.4 * p.button + (count - 1) * 0.3 * p.button
   const games = corner + least + p.padY * 0.6
   const foot = Math.max(natural, games)
-  if (!entered || natural >= games) return { lobbyY: foot, foot, covered: false }
-  return { lobbyY: Math.max(corner, natural), foot, covered: true }
+  if (!entered || natural >= games) return { lobbyY: foot, foot, covered: false, cornered: false }
+  return { lobbyY: Math.max(0, natural), foot, covered: true, cornered: natural < corner }
 }
 
 const leave = (state: State): State => ({ ...state, onMenu: false, depth: 0, listen: { ...state.listen, chip: false } })

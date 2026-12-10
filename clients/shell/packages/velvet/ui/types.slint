@@ -574,10 +574,12 @@ export struct Empty {
     // Listening's shelves stand under the words, from `lobby-y` (px) to the foot; the words end
     // at `foot`; `covered`: the shelves, entered, rose over the words (src/empty-home.ts);
     // `entered`: the focus is in them.
+    // `cornered`: in a window too short for them under the corner, they rose over it too.
     lobby: bool,
     lobby-y: float,
     foot: float,
     covered: bool,
+    cornered: bool,
     entered: bool,
 }
 
