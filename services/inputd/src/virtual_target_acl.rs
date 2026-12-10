@@ -13,7 +13,7 @@ use std::{
 use evdev::raw_stream::RawDevice;
 use korri_inputd::{
     devices::XB360_TARGET_NAME,
-    system_keys::{eligible_keys, is_uinput},
+    system_keys::{eligible_keys, is_uinput, thor_ayn},
 };
 const TARGET_KEYS: [u16; 15] = [
     0x130, 0x131, 0x133, 0x134, 0x136, 0x137, 0x13a, 0x13b, 0x13c, 0x13d, 0x13e, 0x2c0, 0x2c1,
@@ -34,6 +34,8 @@ struct Facts {
     version: u16,
     key_events: bool,
     keys: Vec<u16>,
+    /// The display key's node, which `eligible_keys` does not cover.
+    display_key: bool,
     abs: Vec<u16>,
     force_feedback: bool,
 }
@@ -46,7 +48,11 @@ enum TargetKind {
 
 impl Facts {
     fn kind(&self) -> Option<TargetKind> {
-        if self.character && !self.virtual_sysfs && self.key_events && eligible_keys(&self.keys) {
+        if self.character
+            && !self.virtual_sysfs
+            && self.key_events
+            && (eligible_keys(&self.keys) || self.display_key)
+        {
             return Some(TargetKind::SystemKeys);
         }
         if !self.character
@@ -283,6 +289,10 @@ fn open_and_validate(requested: &Path, sys_root: &Path) -> Result<HeldTarget, St
     let procfd = format!("/proc/self/fd/{fd}");
     let device = RawDevice::open(&procfd).map_err(|_| "target evdev facts are unavailable")?;
     let id = device.input_id();
+    let keys: Vec<u16> = device
+        .supported_keys()
+        .map(|v| v.iter().map(|k| k.0).collect())
+        .unwrap_or_default();
     let facts = Facts {
         character: (stat.st_mode & libc::S_IFMT) == libc::S_IFCHR,
         virtual_sysfs: is_uinput(sys_root, &sysfs),
@@ -294,10 +304,8 @@ fn open_and_validate(requested: &Path, sys_root: &Path) -> Result<HeldTarget, St
         product: id.product(),
         version: id.version(),
         key_events: device.supported_events().contains(evdev::EventType::KEY),
-        keys: device
-            .supported_keys()
-            .map(|v| v.iter().map(|k| k.0).collect())
-            .unwrap_or_default(),
+        display_key: thor_ayn(&keys, &sysfs),
+        keys,
         abs: device
             .supported_absolute_axes()
             .map(|v| v.iter().map(|a| a.0).collect())
@@ -367,6 +375,7 @@ mod tests {
             version: 1,
             key_events: true,
             keys: TARGET_KEYS.to_vec(),
+            display_key: false,
             abs: TARGET_ABS.to_vec(),
             force_feedback: true,
         }
@@ -390,6 +399,17 @@ mod tests {
             facts.character = false;
             assert_eq!(facts.kind(), None);
         }
+    }
+    #[test]
+    fn the_display_key_node_gets_a_system_key_grant() {
+        let mut facts = valid();
+        facts.virtual_sysfs = false;
+        facts.keys = vec![194]; // KEY_F24
+        assert_eq!(facts.kind(), None, "F24 alone on another node");
+        facts.display_key = true;
+        assert_eq!(facts.kind(), Some(TargetKind::SystemKeys));
+        facts.virtual_sysfs = true;
+        assert_eq!(facts.kind(), None);
     }
     #[test]
     fn physical_xbox_lookalike_is_rejected() {

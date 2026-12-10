@@ -36,7 +36,9 @@ fn ayn_node(sysfs: &Path) -> bool {
         .any(|part| part.as_os_str() == "gpio-keys-ayn")
 }
 
-fn thor_ayn(keys: &[u16], sysfs: &Path) -> bool {
+/// The device's dedicated display key node (ADR 0086). The ACL helper grants
+/// inputd read access to it as to a volume-key node.
+pub fn thor_ayn(keys: &[u16], sysfs: &Path) -> bool {
     keys == [KEY_F24] && ayn_node(sysfs)
 }
 
