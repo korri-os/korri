@@ -46,6 +46,19 @@ talks to an AI.
    and CLI proxy] for testing." Tests go through the gateway or the CLI
    proxy, and automated tests use a local fake server.
 
+8. **The first provider plugin speaks Chat Completions**
+   (`/v1/chat/completions`). It reaches the owner's gateway, OpenAI, Gemini,
+   OpenRouter, and later a local llama.cpp server. Anthropic's own API
+   ignores strict schemas in this format, so Korri's checks carry the
+   weight there.
+9. **The first tools are reading a file and listing a folder**, both only
+   inside the game's own folders, run and checked by korrid. Fetching web
+   pages is not in the first version.
+10. **The first caller is a `korri` CLI command** that asks a question and
+    prints the answer. It proves the path end to end through the gateway.
+    Settings-map proposals and save labelling follow the settings redesign
+    (ADR 0119).
+
 ## Consequences
 
 - AI proposals inside Korri come back (ADR 0101). They are still only
