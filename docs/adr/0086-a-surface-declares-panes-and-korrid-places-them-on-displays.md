@@ -112,3 +112,38 @@ device's declared companion display (the Thor's bottom panel), filling it,
 over the Floor or a game's lower pane. The AYN key's swap carries the
 companion role with the main role. A companion surface during play stays
 undesigned.
+
+## Amended 2026-12-10 — the companion display's power during play
+
+**Owner decisions, 2026-12-10.** "Not all games are single screen, so the
+home button should not be part of that. If we do some sort of screen off, it
+should be with the AYN dedicated button." And: "Ultimately I want that button
+to be like a menu, and that menu lets you choose something like turning off
+the screen. Holding the button down could be a shortcut to immediately
+toggling off the screen."
+
+- **Home never changes the companion display's power by itself.** Opening
+  the gameplay overlay on the companion display (ADR 0109) lights it if it is
+  dark. Closing the overlay gives it back exactly as it was before the open:
+  lit stays lit, dark goes back dark. korrid no longer darkens it at every
+  close.
+- **At game start, the companion display follows what the game uses.** A
+  game that draws on two displays (a stacked game that spans both panels)
+  starts with it lit. A single-screen game starts with it dark. This is the
+  rule above ("during play, the bottom display is off"), kept for
+  single-screen games only.
+- **A hold on the display key turns the companion display dark or lit**,
+  in any context, at once. The hold fires when the key has been down 500 ms,
+  not on release. korrid keeps the choice for the running launch only, so
+  the overlay's close returns to it; the next game starts from the rule
+  above. In the catalog, the next catalog placement lights the display again
+  for the Floor.
+- **Touch follows power.** While a display is dark, its declared touch
+  controller is disabled in the compositor; when it lights, the controller
+  is enabled. The device declares the controller with the display
+  (`touch`, its devicetree path); korrid finds the compositor's input from
+  that path. No code names a device.
+- **A tap on the display key opens a display menu** (Swap screens, Bottom
+  screen off or on, and so on). That menu is the next slice; until it lands,
+  the tap swaps display roles as the 2026-12-05 amendment says. The swap
+  moves into the menu with it.

@@ -304,7 +304,7 @@ Wi-Fi board file to choose.
 | Controller input | in: InputPlumber composite for model `AYN Thor`, one `xb360` target, both volume keys through DBus |
 | Wi-Fi (ath12k WCN7850), SSH plugin, USB gadget `10.42.8.1` | in |
 | Bottom screen | a Korri display (DSI-1, 1080x1240@60Hz, transform 90, at 340,1080 under the top), powered off at start like every non-main display; Korri powers it on for a lower pane or a game's overlay. Unplugged at boot (`video=DSI-1:d`) and plugged back in after the compositor starts. Its touch maps to DSI-1 through the host module's `WL_OUTPUT` rule |
-| AYN key (`KEY_F24`) | swaps display roles in korrid; inputd reads `gpio-keys-ayn` directly |
+| AYN key (`KEY_F24`) | tap: swaps display roles in korrid (the display menu replaces this next); hold 500 ms: the companion display (DSI-1) and its touch dark or lit (ADR 0086, amended 2026-12-10); inputd reads `gpio-keys-ayn` directly |
 | Back (`KEY_BACK`) | unbound |
 | Fan | in (shared curve) |
 | Audio | in: card `AYNThor`, Thor UCM profile (./audio), sink `alsa_output.platform-sound.HiFi__Speaker__sink` |
@@ -434,7 +434,8 @@ this image (commit f950545cc), Linux 7.2.
   and the Floor a few times. Also check that DSI-1 shows the overlay turned
   90: ROCKNIX PR #3507 found that Sway did not apply a transform to an
   output that started powered off, and powered it on, turned and off once at
-  start. The AYN key swaps content instead of toggling panel power (ADR 0086).
+  start. A tap on the AYN key swaps content; a hold toggles the bottom panel's
+  power and touch (ADR 0086, amended 2026-12-10).
   A stacked game stays on one panel because the panels have different widths.
 - **USB unplug.** Legacy once saw an unplug reset the USB controller and
   drop DRM master, leaving both panels black with
