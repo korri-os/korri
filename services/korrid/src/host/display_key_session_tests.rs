@@ -3,7 +3,7 @@
 use super::*;
 
 const TEST: &str =
-    "host::session_state::tests::companion::the_overlay_gives_the_companion_display_back_as_it_was";
+    "host::session_state::tests::display_key::the_overlay_gives_the_companion_display_back_as_it_was";
 
 #[test]
 fn the_overlay_gives_the_companion_display_back_as_it_was() {

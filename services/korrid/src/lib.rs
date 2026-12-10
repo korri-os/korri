@@ -3112,6 +3112,9 @@ async fn dispatch(
     if let Some(response) = netplay::receiver::dispatch(state, authorization, &request).await {
         return Ok(response);
     }
+    if let Some(response) = host::display_key::dispatch(state, &request).await {
+        return Ok(response);
+    }
     let _selection = stream_play::device::serialize_selection(state, &request).await;
     let refusal = match &state.mode {
         ServerMode::Host(host) => stream_play::rights::refusal(host, authorization, &request).await,
@@ -4537,34 +4540,6 @@ async fn dispatch(
                     .unwrap_or_else(LocalGamesListOutcome::Err),
             ),
         },
-        RpcRequest::CompanionPower(_) => {
-            use host::display_placement::CompanionPowerOutcome;
-            let result = match (&state.mode, state.rpc_surface) {
-                (ServerMode::Host(host), RpcSurface::LocalControl) => {
-                    host.toggle_companion_power().await
-                }
-                _ => Err("companion power requires the machine-local control socket".into()),
-            };
-            RpcResponse::CompanionPower(match result {
-                Ok(()) => CompanionPowerOutcome::Ok,
-                Err(message) => {
-                    CompanionPowerOutcome::Err(RpcFailure::new("PlacementFailed", message))
-                }
-            })
-        }
-        RpcRequest::DisplaySwap(_) => {
-            use host::display_placement::DisplaySwapOutcome;
-            let result = match (&state.mode, state.rpc_surface) {
-                (ServerMode::Host(host), RpcSurface::LocalControl) => host.swap_displays().await,
-                _ => Err("display swap requires the machine-local control socket".into()),
-            };
-            RpcResponse::DisplaySwap(match result {
-                Ok(()) => DisplaySwapOutcome::Ok,
-                Err(message) => {
-                    DisplaySwapOutcome::Err(RpcFailure::new("PlacementFailed", message))
-                }
-            })
-        }
         RpcRequest::DisplayIdle(_) => {
             use host::display_placement::DisplayIdleOutcome;
             let result = match &state.mode {

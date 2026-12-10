@@ -282,10 +282,7 @@ pub fn policy_for(request: &RpcRequest) -> PeerPolicy {
         | RpcRequest::LibraryFolderAdd(_)
         | RpcRequest::LibraryFolderChange(_) => PeerPolicy::OwnerDeviceOnly,
         RpcRequest::LocalGamesList(_) => PeerPolicy::OwnerDeviceOnly,
-        RpcRequest::DisplayWake(_)
-        | RpcRequest::DisplayIdle(_)
-        | RpcRequest::DisplaySwap(_)
-        | RpcRequest::CompanionPower(_) => PeerPolicy::LocalOnly,
+        RpcRequest::DisplayWake(_) | RpcRequest::DisplayIdle(_) | RpcRequest::DisplaySwap(_) | RpcRequest::CompanionPower(_) => PeerPolicy::LocalOnly,
         RpcRequest::SurfaceDisplays(_)
         | RpcRequest::SurfaceModel(_)
         | RpcRequest::SurfaceRequest(_)

@@ -1,5 +1,6 @@
 pub(crate) mod compositor_focus;
 pub mod display_placement;
+pub(crate) mod display_key;
 pub(crate) mod launch_diagnostics;
 mod save_status_projection;
 mod sway_ipc;
@@ -1794,27 +1795,6 @@ impl HostRuntime {
         })
         .await
         .map_err(host_worker_failure)?
-    }
-
-    pub(crate) async fn swap_displays(&self) -> Result<(), String> {
-        let runtime = self.clone();
-        tokio::task::spawn_blocking(move || {
-            runtime.control().map_err(|e| e.message)?.swap_displays()
-        })
-        .await
-        .map_err(|e| e.to_string())?
-    }
-
-    pub(crate) async fn toggle_companion_power(&self) -> Result<(), String> {
-        let runtime = self.clone();
-        tokio::task::spawn_blocking(move || {
-            runtime
-                .control()
-                .map_err(|e| e.message)?
-                .toggle_companion_power()
-        })
-        .await
-        .map_err(|e| e.to_string())?
     }
 
     pub(crate) async fn idle_displays(&self) -> Result<(), String> {

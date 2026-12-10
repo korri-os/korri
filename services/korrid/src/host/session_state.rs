@@ -1,7 +1,7 @@
 #[path = "catalog_placement.rs"]
 mod catalog_placement;
-#[path = "companion_power.rs"]
-mod companion_power;
+#[path = "display_key_session.rs"]
+mod display_key_session;
 #[path = "first_frame.rs"]
 mod first_frame;
 #[path = "pane_reclaim.rs"]
@@ -468,7 +468,7 @@ pub struct HostSessionControl {
     display_order: Arc<Mutex<super::display_placement::DisplayOrder>>,
     live_shape: Arc<Mutex<Option<(String, super::live_shape::LiveShape)>>>,
     display_content: Arc<Mutex<Vec<String>>>,
-    companion_choice: companion_power::CompanionChoice,
+    companion_choice: display_key_session::CompanionChoice,
     /// Frozen only while a running exact launch has observed compositor focus.
     /// Absent, the shell is never touched.
     shell: Option<ShellFreezer>,
@@ -1276,97 +1276,6 @@ impl HostSessionControl {
             .displays(displays, outputs.as_deref())
     }
 
-    pub(crate) fn swap_displays(&self) -> Result<(), String> {
-        use super::display_placement::{
-            configured_displays, watched_stack, DisplayOrder, SurfaceDisplaysRequest,
-        };
-        let mut state = self.lock_state_named("swap_displays");
-        // The peer viewer has its own window lifecycle. Do not mistake a
-        // locally idle session for permission to take focus from that viewer.
-        if self.peer_selection.active() {
-            return Ok(());
-        }
-        self.refresh_native_state_locked(&mut state);
-        let displays = configured_displays()?;
-        let Some(pair) = watched_stack(&displays) else {
-            return Ok(());
-        };
-        let control = self.compositor.as_ref().ok_or("compositor unavailable")?;
-        if !super::display_placement::both_active(&displays, pair, &control.outputs()?) {
-            return Ok(());
-        }
-        let previous = self
-            .placement_applied
-            .lock()
-            .expect("placement mutex poisoned")
-            .clone();
-        let present = |state: &mut SessionStateGuard<'_>| -> Result<(), String> {
-            match &**state {
-                ActiveState::NoActive
-                | ActiveState::Completed { .. }
-                | ActiveState::Failed { .. } => {
-                    let panes = match &previous {
-                        Some(AppliedDisplayPlacement::Catalog { panes, .. }) => panes.clone(),
-                        _ => None,
-                    };
-                    self.surface_displays_locked(
-                        state,
-                        SurfaceDisplaysRequest {
-                            panes,
-                            overlay: false,
-                            launch_id: None,
-                            check: false,
-                        },
-                    )?;
-                }
-                ActiveState::Frozen { launch_id, .. } => {
-                    self.place_overlay(launch_id, &mut TransitionTrace::default())?;
-                }
-                ActiveState::Running { launch_id, .. } => {
-                    let pids = self.backend.window_pids(launch_id).map_err(|e| e.message)?;
-                    self.ensure_display_placement(launch_id, true, &pids, &self.shell_pids()?)?;
-                }
-                _ => {}
-            }
-            Ok(())
-        };
-        if !matches!(
-            &*state,
-            ActiveState::NoActive
-                | ActiveState::Completed { .. }
-                | ActiveState::Failed { .. }
-                | ActiveState::Frozen { .. }
-                | ActiveState::Running { .. }
-        ) {
-            return Ok(());
-        }
-        let set_order = |order: DisplayOrder| {
-            *self
-                .display_order
-                .lock()
-                .expect("display order mutex poisoned") = order;
-            *self
-                .placement_applied
-                .lock()
-                .expect("placement mutex poisoned") = None;
-        };
-        let order = *self
-            .display_order
-            .lock()
-            .expect("display order mutex poisoned");
-        set_order(order.toggled());
-        if let Err(error) = present(&mut state) {
-            set_order(order);
-            if let Err(rollback) = present(&mut state) {
-                return Err(format!(
-                    "{error}; restoring display order failed: {rollback}"
-                ));
-            }
-            return Err(error);
-        }
-        Ok(())
-    }
-
     pub(crate) fn idle_displays(&self) -> Result<(), String> {
         // Use the same transition lock as launch and stream registration. An idle
         // timeout cannot race the wake-before-capture handoff.
@@ -1509,7 +1418,9 @@ impl HostSessionControl {
         self.wake_occupied_displays(&displays, &occupied)
     }
 
-    fn launch_placement(
+    /// The game's own placement, before the person's companion choice
+    /// (`display_key_session::launch_placement`).
+    fn game_placement(
         &self,
         launch_id: &str,
         displays: &[super::display_placement::Display],
@@ -1517,33 +1428,20 @@ impl HostSessionControl {
         use super::display_placement::{
             assign_game, configured_displays, watched_stack, Placement,
         };
-        let mut plan = match self.backend.placement(launch_id).map_err(|e| e.message)? {
-            Some(mut plan) => {
-                if watched_stack(&configured_displays()?).is_some() {
-                    assign_game(&mut plan, displays)?;
-                }
-                plan
+        if let Some(mut plan) = self.backend.placement(launch_id).map_err(|e| e.message)? {
+            if watched_stack(&configured_displays()?).is_some() {
+                assign_game(&mut plan, displays)?;
             }
-            None => {
-                let main = displays.iter().find(|d| d.main).ok_or("no main display")?;
-                Placement {
-                    layout: None,
-                    global: false,
-                    width: main.width,
-                    height: main.height,
-                    outputs: vec![main.name.clone()],
-                }
-            }
-        };
-        // ADR 0086 (amended 2026-12-10): `outputs` are the outputs this game
-        // lights. The person's hold on the display key overrides the
-        // companion display's part for this launch only.
-        companion_power::lit_outputs(
-            &mut plan.outputs,
-            super::display_placement::companion_display(displays).map(|d| d.name.as_str()),
-            self.companion_lit(launch_id),
-        );
-        Ok(plan)
+            return Ok(plan);
+        }
+        let main = displays.iter().find(|d| d.main).ok_or("no main display")?;
+        Ok(Placement {
+            layout: None,
+            global: false,
+            width: main.width,
+            height: main.height,
+            outputs: vec![main.name.clone()],
+        })
     }
 
     fn ensure_display_placement(
@@ -4651,8 +4549,8 @@ mod tests {
     mod reattach {
         include!("session_reattach_tests.rs");
     }
-    mod companion {
-        include!("companion_power_tests.rs");
+    mod display_key {
+        include!("display_key_session_tests.rs");
     }
 
     #[test]
