@@ -38,11 +38,12 @@ let
     "fbneo"
     "pcsx-rearmed"
     # Owner decision 2026-10-21: the acquisition plugins ship on every product
-    # device. PICO-8 BBS searches the Lexaloffle BBS (declared host); Homebrew
-    # Hub and RetroBrews declare games with pinned artifacts (ADR 0013/0014).
-    # Their runners (FAKE-08, Gambatte, mGBA, Nestopia) are selected above.
-    # Inclusion does not make them required plugins.
-    "pico8"
+    # device. Homebrew Hub and RetroBrews declare games with pinned artifacts
+    # (ADR 0013/0014). Their runners (FAKE-08, Gambatte, mGBA, Nestopia) are
+    # selected above. Inclusion does not make them required plugins.
+    # TEMPORARY (2026-12-10): PICO-8 BBS is out until the pinned catalog
+    # carries a release without `hosts` (ADR 0117), which the plugin host now
+    # refuses. Put "pico8" back here with that pin; the owner decision stands.
     "homebrewhub"
     "retrobrews"
     # ADR 0089: the private network ships on every product device, disabled
