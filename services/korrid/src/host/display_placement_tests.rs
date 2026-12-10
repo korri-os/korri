@@ -86,6 +86,25 @@ fn the_overlay_lies_over_the_game_only_without_a_companion() {
     assert!(!over_game(false, &surface_rectangles(&with, None)));
 }
 #[test]
+fn only_an_overlay_over_the_game_needs_the_paused_frame() {
+    let with = displays();
+    let both = r#"[{"name":"DSI-2","active":true},{"name":"DSI-1","active":true}]"#;
+    // A powered-off companion is still active in Sway: Leave powers it on.
+    let off = r#"[{"name":"DSI-2","active":true,"power":false},{"name":"DSI-1","active":true,"power":false}]"#;
+    assert!(!overlay_lies_over_game(&with, Some(both)));
+    assert!(!overlay_lies_over_game(&with, Some(off)));
+    // Sway without the companion output, or unreadable: over the game.
+    assert!(overlay_lies_over_game(
+        &with,
+        Some(r#"[{"name":"DSI-2","active":true}]"#)
+    ));
+    assert!(overlay_lies_over_game(&with, None));
+    let mut without = displays();
+    without[1].companion = false;
+    assert!(overlay_lies_over_game(&without, Some(both)));
+    assert!(overlay_lies_over_game(&with[..1], Some(both)));
+}
+#[test]
 fn the_companion_is_asked_as_a_role_and_follows_the_swap() {
     let ds = displays();
     let active = r#"[{"name":"DSI-2","active":true},{"name":"DSI-1","active":true}]"#;

@@ -306,6 +306,45 @@ async fn an_absent_session_exits_the_overlay_without_a_problem() {
     assert_eq!(script.lock().unwrap().calls.len(), 1);
 }
 
+/// The guide button resumes through inputd, not through the overlay: the
+/// overlay then reads a running launch. That is a resume that worked, so it
+/// keeps its window for the next Home and reports nothing ("Couldn't resume"
+/// showed at every open on the Thor, 2026-12-10).
+#[cfg(not(target_os = "android"))]
+#[tokio::test]
+async fn a_launch_resumed_elsewhere_keeps_the_overlay_without_a_problem() {
+    use crate::surface::overlay::OverlayController;
+    let (korrid, script) = super::acquisition_gate::scripted();
+    super::acquisition_gate::push(
+        &script,
+        "app.session.status",
+        json!({ "_tag": "Ok", "payload": { "active": {
+            "launchId": "L1", "gameId": "g00001", "title": "Game 00001",
+            "phase": "running", "initialHandoff": "observed" } } }),
+    );
+    let exits = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let observed = exits.clone();
+    let overlay = OverlayController::new(
+        "L1".into(),
+        None,
+        None,
+        korrid,
+        Arc::new(|| {}),
+        Box::new(move |exit| observed.lock().unwrap().push(exit)),
+    );
+    let before = overlay.model();
+
+    overlay.refresh().await;
+
+    assert!(exits.lock().unwrap().is_empty());
+    assert_eq!(overlay.model().status, before.status);
+    assert!(!matches!(
+        overlay.model().status,
+        SurfaceStatus::Problem { .. }
+    ));
+    assert_eq!(script.lock().unwrap().calls.len(), 1);
+}
+
 #[tokio::test]
 async fn failed_status_exits_the_overlay_with_the_failure_for_the_catalog_notice() {
     use crate::surface::overlay::{OverlayController, OverlayExit};

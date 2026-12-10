@@ -144,8 +144,10 @@ records it as the `paused_frame` phase.
 
 ## Not done
 
-- On a device with a companion display, the capture is not needed; korrid
-  still takes it. The placement may skip it once it knows the overlay goes to
-  the companion display.
+- Done 2026-12-10: on a device with a companion display, the overlay fills
+  a window of its own and does not show the still, so Leave skips the
+  capture there (`display_placement::overlay_lies_over_game`) and the
+  overlay carries no `pausedFrame`. On the Thor this took 0.1 to 0.3 s off
+  every Leave.
 - ADR 0053 says Linux stops freezing the game later. Then the still is the
   frame at Home, not a frozen frame; it stays a correct backdrop.

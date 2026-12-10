@@ -561,6 +561,14 @@ pub fn overlay_display(displays: &[Display]) -> Option<&Display> {
     companion_display(displays).or_else(|| displays.iter().find(|d| d.main))
 }
 
+/// ADR 0109, ADR 0110: whether the overlay of a Leave will lie over the game.
+/// Only then does it need the still of the paused frame: on the companion
+/// display it fills a window of its own. `outputs` is Sway's `get_outputs`,
+/// read as the overlay placement reads it (`place_surface_timed`).
+pub(crate) fn overlay_lies_over_game(displays: &[Display], outputs: Option<&str>) -> bool {
+    companion_display(&present_displays(displays, outputs)).is_none()
+}
+
 /// Every output power transition uses the same content assignment.
 pub(crate) fn power_commands(displays: &[Display], occupied: &[String]) -> Vec<String> {
     displays

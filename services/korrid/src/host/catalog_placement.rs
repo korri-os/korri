@@ -10,6 +10,28 @@ impl HostSessionControl {
         displays.into_iter().find(|d| d.main).map(|d| d.name)
     }
 
+    /// ADR 0110: Leave holds the game's last frame for an overlay that lies
+    /// over the game. An overlay on the companion display (ADR 0109) does not
+    /// show it, so Leave skips the capture there: 0.1 to 0.3 s of every
+    /// Leave on the Thor. Never fails Leave; no-op without KORRID_GRIM.
+    pub(super) fn hold_paused_frame(&self, launch_id: &str) {
+        let over_game = match self.placement_displays() {
+            Ok(displays) => {
+                let outputs = self.compositor.as_ref().and_then(|c| c.outputs().ok());
+                super::super::display_placement::overlay_lies_over_game(
+                    &displays,
+                    outputs.as_deref(),
+                )
+            }
+            Err(_) => true,
+        };
+        if over_game {
+            crate::paused_frame::capture(launch_id, || self.main_display_name());
+        } else {
+            crate::paused_frame::frames().forget(launch_id);
+        }
+    }
+
     /// A catalog receipt holds only for the exact window it placed. A window
     /// the same process maps in its place is placed again.
     pub(super) fn cached_catalog_rectangles(

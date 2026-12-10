@@ -529,11 +529,18 @@ impl OverlayController {
             self.stale();
             return;
         }
-        if active.phase.as_deref() == Some("focus-failed")
-            || (!cfg!(target_os = "android") && active.phase.as_deref() == Some("running"))
-        {
+        if active.phase.as_deref() == Some("focus-failed") {
             self.lock().sticky = false;
             self.could_not_resume();
+            return;
+        }
+        // On Linux a running launch was resumed: by the guide button through
+        // inputd, or by Resume here. That worked. The overlay keeps its window
+        // and its model for the next Home, and reports nothing: a problem here
+        // showed "Couldn't resume" at every open (Thor, 2026-12-10). A game
+        // that did not come forward reads "focus-failed" above.
+        if !cfg!(target_os = "android") && active.phase.as_deref() == Some("running") {
+            self.lock().sticky = false;
             return;
         }
         let listed = self.korrid.session_controls(self.launch_id.clone()).await;
