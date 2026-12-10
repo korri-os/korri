@@ -83,7 +83,10 @@ PRODUCT_PREFIXES = (
     "clients/shell/nix/",
     "services/inputd/nix/",
 )
-PRODUCT_INPUTS = {"services/korrid/nixos-module.nix"}
+PRODUCT_INPUTS = {
+    "services/korrid/nixos-module.nix",
+    "services/korrid/nixos-module-options.nix",
+}
 # The file-size ratchet and its own test, run only by the policy lane.
 SIZE_CHECK_INPUTS = {
     ".size-baseline",
