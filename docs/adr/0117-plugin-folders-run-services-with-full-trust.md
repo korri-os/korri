@@ -95,6 +95,12 @@ Consequences of these spellings, also approved:
   2026-12-10 the Thor lost SSH this way when another session deployed a
   tree from before c9b080747. Never deploy a device that holds service
   folders from an older tree; `thor-dev-switch` refuses one.
+- **One receipt the host cannot read never stops the restore** (#680).
+  On 2026-12-10 aka's restore-all aborted on four disabled providers whose
+  old manifests carried `hosts`. The host now leaves such a plugin out of
+  the pass, with the plugins that require it, logs `restore left out <id>:
+  <why>`, and restores the rest. The plugin left out is not published and
+  nothing of it is stopped or released.
 - A unit file that is wrong fails in systemd, not in the host. The host
   reports systemd's error.
 - With the allow-lists gone, a plugin can send a secret to any host. That is

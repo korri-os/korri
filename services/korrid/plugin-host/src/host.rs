@@ -3,6 +3,7 @@ use crate::plugin_admin::{PluginRefusal as Refusal, PluginRefusalCategory as Cat
 mod archive_tests;
 mod folders;
 mod graph_update;
+mod left_out;
 #[cfg(test)]
 mod published_tests;
 
@@ -2485,7 +2486,7 @@ impl Host {
         // Assess every selected graph before any native stop, denial or repair.
         // Unknown relationships refuse the pass with authority removed;
         // filesystem enumeration is never a native lifecycle order.
-        let receipts = self.receipts()?;
+        let mut receipts = self.receipts()?;
         let mut released = std::collections::BTreeSet::new();
         for receipt in &receipts {
             if matches!(receipt.desired, Desired::Removed { .. })
@@ -2494,6 +2495,13 @@ impl Host {
             {
                 released.insert(receipt.package.clone());
             }
+        }
+        // #680, ADR 0117: one receipt whose package this host cannot read,
+        // such as an old manifest with `hosts`, leaves that plugin out of the
+        // pass, with the plugins that require it. It never stops the others.
+        let left_out = self.leave_out_unreadable(&mut receipts, &released);
+        for (id, _, why) in &left_out {
+            eprintln!("korri-plugin: restore left out {id}: {why}");
         }
         let mut edges = BTreeMap::new();
         let order = crate::dependencies::dependency_order_with::<Refusal>(
@@ -2561,7 +2569,10 @@ impl Host {
             }
         }
         let mut quiesced = std::collections::BTreeSet::new();
-        let mut blocked = std::collections::BTreeSet::new();
+        let mut blocked: std::collections::BTreeSet<PathBuf> = left_out
+            .into_iter()
+            .map(|(_, package, _)| package)
+            .collect();
         for path in order.iter().rev().filter(|path| stop.contains(*path)) {
             let Some(receipt) = receipts.iter().find(|r| r.package == *path) else {
                 continue;
@@ -3547,7 +3558,7 @@ mod tests {
         assert!(host.status(&optional.id).unwrap().is_none());
     }
 
-    fn published(host: &Host) -> (Vec<u8>, Vec<String>) {
+    pub(super) fn published(host: &Host) -> (Vec<u8>, Vec<String>) {
         let bytes = fs::read(&host.paths.registry_path).unwrap();
         let ids = serde_json::from_slice::<Vec<crate::plugin_installation::EnabledPackage>>(&bytes)
             .unwrap()
@@ -6068,7 +6079,10 @@ mod tests {
     }
 
     #[test]
-    fn unknown_restore_relationships_withdraw_projection_without_native_effects_or_root_loss() {
+    fn unknown_restore_relationships_leave_the_plugin_out_without_native_effects_or_root_loss() {
+        // #680, ADR 0117: a plugin whose relationships cannot be read is left
+        // out of the pass (it is not published), and nothing of it is stopped
+        // or released; the rest of the pass goes on.
         let root = tempfile::tempdir().unwrap();
         let nix = cleanup_program(root.path(), "exit 0");
         let dependency = report("@runtime:d", "unknown-d");
@@ -6083,9 +6097,9 @@ mod tests {
         host.set_enabled(&parent.id, true).unwrap();
         runtime.reports.borrow_mut().remove(&parent.package);
         runtime.events.borrow_mut().clear();
-        assert!(host.restore_all().unwrap_err().contains("cannot discover"));
-        assert!(!host.paths.registry_path.exists());
-        assert!(stops(&runtime).is_empty());
+        host.restore_all().unwrap();
+        assert!(!published(&host).1.contains(&parent.id));
+        assert!(!stops(&runtime).iter().any(|stop| stop.contains(&parent.id)));
         assert!(runtime.running.borrow().contains(&parent.id));
         assert!(runtime.running.borrow().contains(&dependency.id));
         for report in [&parent, &dependency] {
