@@ -119,3 +119,22 @@ The smallest version that proves the path:
   Answer in one word."` answered "Paris" in 0.98 s. The answer came through
   the owner's gateway (`https://ai.hummingbird-lake.ts.net`, key
   `korri@thor`, model `claude-haiku-5-5`, Claude subscription).
+
+## As built, slice 2: answer schema, 2026-12-10
+
+- `app.ai.ask` takes an optional `schema` (a JSON Schema); the CLI reads it
+  with `korri ai ask --schema FILE QUESTION…` and prints the checked JSON.
+- korrid hands the schema to the provider's `ai.ask` handler as
+  `input.schema`. `@korri:chat-completions` sends it as
+  `response_format: {type: "json_schema", json_schema: {name: "answer",
+  strict: true, schema}}`. The schema counts toward the 8,192-character
+  POST limit.
+- korrid checks every answer itself with the `boon` crate (draft 2020-12, no
+  loader: a `$ref` outside the schema fails). Codes: `InvalidSchema` before
+  anything is sent, `AnswerNotJson`, `AnswerDoesNotFitSchema`.
+- Proven on the AYN Thor through the owner's gateway (`claude-haiku-5-5`).
+  The gateway honoured strict mode: asked for "one plain English sentence,
+  not JSON", the model still returned `{"city":"Paris","country":"France"}`.
+  Strict mode does not carry every keyword: with `city` limited to
+  `maxLength: 3`, the model answered "Paris" and korrid refused it
+  (`AnswerDoesNotFitSchema`). Korri's check is the guard.
