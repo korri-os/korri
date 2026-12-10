@@ -3,36 +3,36 @@
 //! menu replaces it; a hold turns the companion display and its touch dark or
 //! lit. Only the machine-local control socket reaches them.
 use super::display_placement::{CompanionPowerOutcome, DisplaySwapOutcome};
-use crate::{AppState, RpcFailure, RpcRequest, RpcResponse, RpcSurface, ServerMode};
+use crate::{AppState, RpcFailure, RpcResponse, RpcSurface, ServerMode};
 
-pub(crate) async fn dispatch(state: &AppState, request: &RpcRequest) -> Option<RpcResponse> {
-    let host = match (&state.mode, state.rpc_surface) {
-        (ServerMode::Host(host), RpcSurface::LocalControl) => Some(host),
-        _ => None,
+fn local_host(state: &AppState) -> Result<&super::HostRuntime, String> {
+    match (&state.mode, state.rpc_surface) {
+        (ServerMode::Host(host), RpcSurface::LocalControl) => Ok(host),
+        _ => Err("the display key requires the machine-local control socket".into()),
+    }
+}
+
+/// `app.displays.swap`: the tap.
+pub(crate) async fn swap(state: &AppState) -> RpcResponse {
+    let result = match local_host(state) {
+        Ok(host) => host.swap_displays().await,
+        Err(refused) => Err(refused),
     };
-    let refused = "the display key requires the machine-local control socket";
-    Some(match request {
-        RpcRequest::DisplaySwap(_) => {
-            let result = match host {
-                Some(host) => host.swap_displays().await,
-                None => Err(refused.into()),
-            };
-            RpcResponse::DisplaySwap(match result {
-                Ok(()) => DisplaySwapOutcome::Ok,
-                Err(message) => DisplaySwapOutcome::Err(failure(message)),
-            })
-        }
-        RpcRequest::CompanionPower(_) => {
-            let result = match host {
-                Some(host) => host.toggle_companion_power().await,
-                None => Err(refused.into()),
-            };
-            RpcResponse::CompanionPower(match result {
-                Ok(()) => CompanionPowerOutcome::Ok,
-                Err(message) => CompanionPowerOutcome::Err(failure(message)),
-            })
-        }
-        _ => return None,
+    RpcResponse::DisplaySwap(match result {
+        Ok(()) => DisplaySwapOutcome::Ok,
+        Err(message) => DisplaySwapOutcome::Err(failure(message)),
+    })
+}
+
+/// `app.displays.companion.toggle`: the hold.
+pub(crate) async fn companion_power(state: &AppState) -> RpcResponse {
+    let result = match local_host(state) {
+        Ok(host) => host.toggle_companion_power().await,
+        Err(refused) => Err(refused),
+    };
+    RpcResponse::CompanionPower(match result {
+        Ok(()) => CompanionPowerOutcome::Ok,
+        Err(message) => CompanionPowerOutcome::Err(failure(message)),
     })
 }
 
