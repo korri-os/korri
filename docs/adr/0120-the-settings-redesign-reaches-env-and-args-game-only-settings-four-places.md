@@ -59,6 +59,17 @@ can be set only for that game and for one launch.
 12. **JSON is the first new file format**, after TOML and INI. It needs the
     same careful write and one-launch undo.
 
+13. **A map row can always write a fixed value** that is not one of Korri's
+    settings, and it is checked like any row. ICO ignores Korri's render
+    scale, aspect and MSAA unless its file says `preset = "custom"`, so
+    ICO's map writes that at every launch. This replaces ADR 0100's rule in
+    ICO's launcher.
+14. **A one-launch value may be written to a file inside the save folder
+    when the file is in no synced save location**, such as ICO's
+    `config.toml`. Before, korrid refused every one-launch write inside the
+    save folder, so that temporary values never reach synced saves. korrid
+    must check, through symlinks, that the file is in no save location.
+
 ## Consequences
 
 - A row that targets an environment variable or an argument has no file to
