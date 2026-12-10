@@ -1202,3 +1202,131 @@ async fn library_paths_resolve_each_key_for_the_owner() {
     let unknown = rpc(&app, "app.library.paths", json!({"gameId": "nope"})).await;
     assert_eq!(unknown["payload"]["code"], "GameNotFound", "{unknown}");
 }
+
+/// ADR 0100/0111: `app.library.program` over the real host `/rpc` adds a
+/// release's program with its place args and `paths.save`, answers with the
+/// paths view, refuses as a library load does or when the runtime user
+/// cannot run the program, and `clear` removes what it added. The rest of
+/// the file is unchanged.
+#[tokio::test]
+async fn library_program_writes_a_release_program_through_korrid() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let package = tempfile::tempdir().unwrap();
+    let steam = crate::plugin_test_fixtures::steam(package.path());
+    fs::create_dir_all(root.path().join("catalog")).unwrap();
+    fs::write(root.path().join("device.yaml"), "{}\n").unwrap();
+    let library = root.path().join("catalog/library.yaml");
+    let release = |id: &str, hash: char| {
+        format!("      - id: {id}\n        system: ps2\n        identity: {{kind: hash, value: 'sha256:{}'}}\n", hash.to_string().repeat(64))
+    };
+    let original = format!(
+        "library:\n  ico:\n    title: ICO\n    releases:\n{}  dread:\n    title: Dread\n    # a person's note\n    releases:\n{}{}",
+        release("sces-50760", 'a'),
+        release("one", 'b'),
+        release("two", 'c'),
+    );
+    fs::write(&library, &original).unwrap();
+    let programs = root.path().join("programs");
+    fs::create_dir(&programs).unwrap();
+    let program = programs.join("ico");
+    fs::write(&program, "#!/bin/sh\n").unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let program = program.display().to_string();
+    let app = library_router(root.path(), steam);
+    let yaml = || -> serde_yaml::Value {
+        serde_yaml::from_str(&fs::read_to_string(&library).unwrap()).unwrap()
+    };
+
+    let set = json!({"gameId": "ico", "change": {"_tag": "set", "program": program,
+        "args": ["--disc", "{content}"], "save": "{saves}/memcard"}});
+    let found = rpc(&app, "app.library.program", set).await;
+    assert_eq!(found["_tag"], "Ok", "{found}");
+    assert_eq!(found["payload"]["releases"][0]["program"], program.as_str());
+    assert_eq!(
+        found["payload"]["releases"][0]["paths"][0]["written"],
+        "{saves}/memcard"
+    );
+    let written = yaml()["library"]["ico"]["releases"][0].clone();
+    assert_eq!(written["program"], program.as_str());
+    assert_eq!(
+        written["args"],
+        serde_yaml::from_str::<serde_yaml::Value>("{append: ['--disc', '{content}']}").unwrap()
+    );
+    assert_eq!(written["paths"]["save"], "{saves}/memcard");
+    assert_eq!(
+        yaml()["library"]["dread"],
+        serde_yaml::from_str::<serde_yaml::Value>(&original).unwrap()["library"]["dread"]
+    );
+
+    // A game with several releases needs one named, and lists them.
+    let dread = json!({"gameId": "dread", "change": {"_tag": "set", "program": program}});
+    let refused = rpc(&app, "app.library.program", dread.clone()).await;
+    assert_eq!(refused["payload"]["code"], "ReleaseRequired", "{refused}");
+    assert_eq!(
+        refused["payload"]["message"],
+        "dread has several releases: one, two. Choose one with --release <id>."
+    );
+    let mut named = dread.clone();
+    named["releaseId"] = json!("three");
+    let refused = rpc(&app, "app.library.program", named).await;
+    assert_eq!(refused["payload"]["code"], "ReleaseNotFound", "{refused}");
+
+    // The refusals of a library load, with its code and message: the same
+    // candidate written by hand fails the load with the same words.
+    let before = fs::read_to_string(&library).unwrap();
+    let bad =
+        json!({"gameId": "ico", "change": {"_tag": "set", "program": program, "save": "memcard"}});
+    let refused = rpc(&app, "app.library.program", bad).await;
+    assert_eq!(
+        refused["payload"]["code"], "LocalConfigReloadFailed",
+        "{refused}"
+    );
+    assert_eq!(fs::read_to_string(&library).unwrap(), before);
+    let mut by_hand = yaml();
+    by_hand["library"]["ico"]["releases"][0]["paths"]["save"] = "memcard".into();
+    fs::write(&library, serde_yaml::to_string(&by_hand).unwrap()).unwrap();
+    let load = rpc(&app, "app.library.paths", json!({"gameId": "ico"})).await;
+    assert_eq!(load["payload"]["code"], "LocalConfigReloadFailed", "{load}");
+    assert_eq!(load["payload"]["message"], refused["payload"]["message"]);
+    fs::write(&library, &before).unwrap();
+    let relative = json!({"gameId": "ico", "change": {"_tag": "set", "program": "programs/ico"}});
+    let refused = rpc(&app, "app.library.program", relative).await;
+    assert!(
+        refused["payload"]["message"]
+            .as_str()
+            .unwrap()
+            .ends_with("program must be an absolute path without `..`"),
+        "{refused}"
+    );
+
+    // A missing or non-executable program is refused, and nothing changes.
+    let missing =
+        json!({"gameId": "ico", "change": {"_tag": "set", "program": "/nonexistent/ico"}});
+    let refused = rpc(&app, "app.library.program", missing).await;
+    assert_eq!(
+        refused["payload"]["code"], "ProgramUnavailable",
+        "{refused}"
+    );
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o644)).unwrap();
+    let plain = json!({"gameId": "ico", "change": {"_tag": "set", "program": program}});
+    let refused = rpc(&app, "app.library.program", plain).await;
+    assert!(
+        refused["payload"]["message"]
+            .as_str()
+            .unwrap()
+            .ends_with("it may not execute the file"),
+        "{refused}"
+    );
+    assert_eq!(fs::read_to_string(&library).unwrap(), before);
+
+    let clear = json!({"gameId": "ico", "change": {"_tag": "clear"}});
+    let found = rpc(&app, "app.library.program", clear.clone()).await;
+    assert_eq!(found["payload"]["releases"], json!([]), "{found}");
+    let cleared = yaml()["library"]["ico"]["releases"][0].clone();
+    for key in ["program", "paths", "args"] {
+        assert!(cleared.get(key).is_none(), "{key}: {cleared:?}");
+    }
+    let refused = rpc(&app, "app.library.program", clear).await;
+    assert_eq!(refused["payload"]["code"], "NoReleaseProgram", "{refused}");
+}

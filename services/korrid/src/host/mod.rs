@@ -278,7 +278,7 @@ pub struct HostRuntime {
         std::sync::OnceLock<Result<Arc<save_status_projection::SaveStatusProjection>, RpcFailure>>,
     >,
     private_state_root: PathBuf,
-    route_write_lock: Arc<std::sync::Mutex<()>>,
+    pub(crate) route_write_lock: Arc<std::sync::Mutex<()>>,
     /// The active session's title, found once per launch. See
     /// `shared_play::ActiveTitle`.
     active_title: Arc<std::sync::Mutex<Option<shared_play::ActiveTitle>>>,

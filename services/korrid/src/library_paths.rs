@@ -136,40 +136,57 @@ fn view(release: &str, program: &str, paths: &ReleasePaths, layout: &Layout) -> 
     }
 }
 
+/// The paths of `game_id`'s release programs on this host, for the device
+/// owner's account.
+pub(crate) fn on_host(
+    host: &crate::host::HostRuntime,
+    game_id: &str,
+) -> Result<LibraryPaths, RpcFailure> {
+    let root = host.route_root()?;
+    let account = crate::saves::account_root(root, &host.launch_person()?)
+        .map_err(|message| RpcFailure::new("DeviceNeedsOwner", message))?;
+    let state = crate::config::snapshot::ConfigSnapshotCoordinator::new(root).reload();
+    if let Some(diagnostic) = &state.diagnostic {
+        return Err(crate::snapshot_diagnostic_failure(diagnostic));
+    }
+    // Without the plugin registry no route names a game file, so only
+    // `{content-dir}` and `{game-dir}` go unresolved.
+    match host.route_registry() {
+        Ok(registry) => on_device(root, &state.snapshot, &registry, &account, game_id),
+        Err(_) => read(&state.snapshot, &account, game_id, |_| None),
+    }
+}
+
+/// Runs `work` on a host's blocking worker, as the library calls do.
+pub(crate) async fn on_host_worker<T: Send + 'static>(
+    state: &crate::AppState,
+    work: impl FnOnce(crate::host::HostRuntime) -> Result<T, RpcFailure> + Send + 'static,
+) -> Result<T, RpcFailure> {
+    let crate::ServerMode::Host(host) = &state.mode else {
+        return Err(crate::installed_routes_unsupported());
+    };
+    let host = host.clone();
+    tokio::task::spawn_blocking(move || work(host))
+        .await
+        .unwrap_or_else(|error| {
+            Err(RpcFailure::new(
+                "HostControlFailed",
+                format!("host control worker failed: {error}"),
+            ))
+        })
+}
+
+impl From<Result<LibraryPaths, RpcFailure>> for LibraryPathsOutcome {
+    fn from(result: Result<LibraryPaths, RpcFailure>) -> Self {
+        match result {
+            Ok(value) => Self::Ok(value),
+            Err(error) => Self::Err(error),
+        }
+    }
+}
+
 /// The `app.library.paths` response on this device.
 pub(crate) async fn respond(state: &crate::AppState, request: LibraryPathsRequest) -> RpcResponse {
-    let result = match &state.mode {
-        crate::ServerMode::Host(host) => {
-            let host = host.clone();
-            tokio::task::spawn_blocking(move || {
-                let root = host.route_root()?;
-                let account = crate::saves::account_root(root, &host.launch_person()?)
-                    .map_err(|message| RpcFailure::new("DeviceNeedsOwner", message))?;
-                let state = crate::config::snapshot::ConfigSnapshotCoordinator::new(root).reload();
-                if let Some(diagnostic) = &state.diagnostic {
-                    return Err(crate::snapshot_diagnostic_failure(diagnostic));
-                }
-                // Without the plugin registry no route names a game file, so
-                // only `{content-dir}` and `{game-dir}` go unresolved.
-                match host.route_registry() {
-                    Ok(registry) => {
-                        on_device(root, &state.snapshot, &registry, &account, &request.game_id)
-                    }
-                    Err(_) => read(&state.snapshot, &account, &request.game_id, |_| None),
-                }
-            })
-            .await
-            .unwrap_or_else(|error| {
-                Err(RpcFailure::new(
-                    "HostControlFailed",
-                    format!("host control worker failed: {error}"),
-                ))
-            })
-        }
-        _ => Err(crate::installed_routes_unsupported()),
-    };
-    RpcResponse::LibraryPaths(match result {
-        Ok(value) => LibraryPathsOutcome::Ok(value),
-        Err(error) => LibraryPathsOutcome::Err(error),
-    })
+    let result = on_host_worker(state, move |host| on_host(&host, &request.game_id)).await;
+    RpcResponse::LibraryPaths(result.into())
 }

@@ -58,6 +58,7 @@ impl SurfaceHostPermission {
             | RpcRequest::SavesCheck(_)
             | RpcRequest::LudusaviLocations(_)
             | RpcRequest::LibraryPaths(_)
+            | RpcRequest::LibraryProgram(_)
             | RpcRequest::WifiScan(_)
             | RpcRequest::WifiConnect(_)
             | RpcRequest::WifiConnectHidden(_)

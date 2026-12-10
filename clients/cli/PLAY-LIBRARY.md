@@ -14,6 +14,15 @@ A refused remote operation needs SSH or local access, not another endpoint.
 - `korri library games list`
 - `korri library paths <game>`: each `paths` key of the game's release
   program, as written and as it resolves on this device (a read; local only)
+- `korri library program <game> <path> [--release <id>] [--save <path>] [-- <args>…]`:
+  adds or replaces the release's `program` (ADR 0100), sets its place
+  `args.append` to what follows `--` (tokens such as `{content}` allowed) and
+  `paths.save` to `--save`, then prints the `library paths` view. korrid checks
+  the entry as a library load does and refuses a program the runtime user
+  cannot run. A game with several releases needs `--release`. Put every flag
+  before `--`. Local only.
+- `korri library program <game> --clear [--release <id>]`: removes the
+  release's `program`, `paths` and place `args`
 - `korri library attention list|assign <item> <system>|ignore <item> --yes`
 - `korri get <game> [--provider <provider-id>] [--id <claim-id>]`
 - `korri get search <query> [--provider <provider-id>]`

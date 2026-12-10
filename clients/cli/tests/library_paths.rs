@@ -1,7 +1,9 @@
 //! ADR 0100: `korri library paths GAME` reads korrid's `app.library.paths`
-//! and shows each key's written form and the folder it names.
+//! and shows each key's written form and the folder it names;
+//! `korri library program` writes through `app.library.program` and shows
+//! the same view.
 use axum::{extract::State, routing::post, Json, Router};
-use korrid::{library_paths::*, *};
+use korrid::{library_paths::*, library_program::*, *};
 use std::{
     collections::VecDeque,
     process::{Command, Output},
@@ -13,6 +15,15 @@ type Shared = Arc<Mutex<(Vec<RpcRequest>, VecDeque<RpcResponse>)>>;
 /// Runs the CLI against a korrid stand-in that answers `responses` in order
 /// and records each request.
 fn run(responses: Vec<RpcResponse>, args: &[&str]) -> (Output, Vec<RpcRequest>) {
+    run_in(None, responses, args)
+}
+
+/// As `run`, from the working folder `cwd`.
+fn run_in(
+    cwd: Option<&std::path::Path>,
+    responses: Vec<RpcResponse>,
+    args: &[&str],
+) -> (Output, Vec<RpcRequest>) {
     let root = tempfile::tempdir().unwrap();
     let listener = std::os::unix::net::UnixListener::bind(root.path().join("cli.sock")).unwrap();
     listener.set_nonblocking(true).unwrap();
@@ -45,10 +56,15 @@ fn run(responses: Vec<RpcResponse>, args: &[&str]) -> (Output, Vec<RpcRequest>) 
                     .unwrap();
             })
     });
-    let output = Command::new(env!("CARGO_BIN_EXE_korri"))
-        .args(args)
+    let mut command = Command::new(env!("CARGO_BIN_EXE_korri"));
+    if let Some(cwd) = cwd {
+        command.current_dir(cwd);
+    }
+    let output = command
+        // Before the arguments: everything after `--` is the program's.
         .arg("--socket")
         .arg(root.path().join("cli.sock"))
+        .args(args)
         .output()
         .unwrap();
     stop.send(()).unwrap();
@@ -210,5 +226,142 @@ fn library_paths_show_a_cwd_in_the_games_own_folder() {
         refused.as_str(),
     ] {
         assert!(human.contains(line), "{line}\n{human}");
+    }
+}
+
+fn ico_program(paths: Vec<PathView>) -> RpcResponse {
+    RpcResponse::LibraryProgram(LibraryPathsOutcome::Ok(LibraryPaths {
+        game_id: "ico".into(),
+        releases: vec![ReleasePathsView {
+            release_id: "sces-50760".into(),
+            program: "/var/lib/korri/programs/ico/ico".into(),
+            paths,
+            problem: None,
+        }],
+    }))
+}
+
+/// `korri library program` sends the program, the place args after `--`
+/// with their tokens, `--save` and `--release` to korrid, and prints the
+/// game's paths view from korrid's answer.
+#[test]
+fn library_program_sets_the_program_and_shows_the_paths() {
+    let saved = ico_program(vec![path(
+        "save",
+        "{saves}/memcard",
+        false,
+        "/var/lib/korri/users/k/saves/ico/memcard",
+    )]);
+    let (output, calls) = run(
+        vec![games(), saved],
+        &[
+            "library",
+            "program",
+            "ICO",
+            "/var/lib/korri/programs/ico/ico",
+            "--release",
+            "sces-50760",
+            "--save",
+            "{saves}/memcard",
+            "--",
+            "--fullscreen",
+            "{content}",
+        ],
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let RpcRequest::LibraryProgram(request) = &calls[1] else {
+        panic!("{calls:?}");
+    };
+    assert_eq!(
+        request,
+        &LibraryProgramRequest {
+            game_id: "ico".into(),
+            release_id: Some("sces-50760".into()),
+            change: LibraryProgramChange::Set {
+                program: "/var/lib/korri/programs/ico/ico".into(),
+                args: Some(vec!["--fullscreen".into(), "{content}".into()]),
+                save: Some("{saves}/memcard".into()),
+            },
+        }
+    );
+    let human = String::from_utf8_lossy(&output.stdout);
+    for line in [
+        "program: /var/lib/korri/programs/ico/ico",
+        "  save:  \"{saves}/memcard\"  ->  /var/lib/korri/users/k/saves/ico/memcard",
+    ] {
+        assert!(human.contains(line), "{line}\n{human}");
+    }
+
+    // A relative program is this folder's; without `--` the place args stay.
+    let folder = tempfile::tempdir().unwrap();
+    let (output, calls) = run_in(
+        Some(folder.path()),
+        vec![games(), ico_program(vec![])],
+        &["library", "program", "ico", "bin/ico"],
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let expected = folder.path().join("bin/ico").display().to_string();
+    assert!(
+        matches!(&calls[1], RpcRequest::LibraryProgram(LibraryProgramRequest {
+            release_id: None,
+            change: LibraryProgramChange::Set { program, args: None, save: None },
+            ..
+        }) if *program == expected),
+        "{calls:?}"
+    );
+}
+
+/// `--clear` asks korrid to remove the release's program; korrid's
+/// refusal is printed and fails the command; a program and `--clear`
+/// together, or neither, is a usage error that reaches no korrid.
+#[test]
+fn library_program_clears_and_reports_refusals() {
+    let cleared = RpcResponse::LibraryProgram(LibraryPathsOutcome::Ok(LibraryPaths {
+        game_id: "ico".into(),
+        releases: vec![],
+    }));
+    let (output, calls) = run(
+        vec![games(), cleared],
+        &["library", "program", "ico", "--clear"],
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(matches!(
+        &calls[1],
+        RpcRequest::LibraryProgram(LibraryProgramRequest {
+            change: LibraryProgramChange::Clear,
+            ..
+        })
+    ));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("No release of ico names a program."));
+
+    let refused = RpcResponse::LibraryProgram(LibraryPathsOutcome::Err(RpcFailure::new(
+        "ReleaseRequired",
+        "ico has several releases: a, b. Choose one with --release <id>.",
+    )));
+    let (output, _) = run(
+        vec![games(), refused],
+        &["library", "program", "ico", "/opt/ico"],
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("ico has several releases: a, b."),
+        "{output:?}"
+    );
+
+    for args in [
+        &["library", "program", "ico", "/opt/ico", "--clear"][..],
+        &["library", "program", "ico"][..],
+        &[
+            "library",
+            "program",
+            "ico",
+            "--clear",
+            "--save",
+            "{saves}/x",
+        ][..],
+    ] {
+        let (output, calls) = run(vec![], args);
+        assert_eq!(output.status.code(), Some(2), "{args:?} {output:?}");
+        assert!(calls.is_empty(), "{calls:?}");
     }
 }

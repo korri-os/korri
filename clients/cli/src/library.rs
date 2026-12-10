@@ -177,6 +177,46 @@ impl Module for Library {
                     .arg(required("game").value_name("GAME")),
             )
             .subcommand(
+                Command::new("program")
+                    .about("Add, replace or clear the program of a game's release, then show its paths")
+                    .arg(required("game").value_name("GAME"))
+                    .arg(
+                        Arg::new("program")
+                            .value_name("PROGRAM")
+                            .help("The program's path on this device")
+                            .required_unless_present("clear"),
+                    )
+                    .arg(
+                        Arg::new("release")
+                            .long("release")
+                            .value_name("RELEASE_ID")
+                            .help("The release to change, when the game has several"),
+                    )
+                    .arg(
+                        Arg::new("save")
+                            .long("save")
+                            .value_name("PATH")
+                            .help("Set paths.save, such as {saves}/memcard")
+                            .conflicts_with("clear"),
+                    )
+                    .arg(
+                        Arg::new("clear")
+                            .long("clear")
+                            .action(clap::ArgAction::SetTrue)
+                            .help("Remove the release's program, paths and place args")
+                            .conflicts_with("program"),
+                    )
+                    .arg(
+                        Arg::new("args")
+                            .value_name("ARGS")
+                            .help("Set the release's place args.append; tokens such as {content} are allowed")
+                            .num_args(0..)
+                            .last(true)
+                            .allow_hyphen_values(true)
+                            .conflicts_with("clear"),
+                    ),
+            )
+            .subcommand(
                 Command::new("attention")
                     .subcommand_required(true)
                     .subcommand(Command::new("list"))
@@ -192,6 +232,9 @@ impl Module for Library {
         let (area, args) = args.subcommand().expect("required subcommand");
         if area == "paths" {
             return paths(args, context);
+        }
+        if area == "program" {
+            return program(args, context);
         }
         let (action, args) = args.subcommand().expect("required subcommand");
         let request = match (area, action) {
@@ -306,6 +349,51 @@ fn paths(args: &ArgMatches, context: &Context) -> Result<Output, CliError> {
     };
     let response = context.rpc(&RpcRequest::LibraryPaths(LibraryPathsRequest { game_id }))?;
     let RpcResponse::LibraryPaths(LibraryPathsOutcome::Ok(found)) = &response else {
+        return Ok(finish(response));
+    };
+    let human = paths_text(found);
+    Ok(Output::one(response, human))
+}
+
+/// `korri library program GAME PROGRAM [-- ARGS…]` and `--clear`: a write
+/// through korrid's `app.library.program`, which answers with the game's
+/// `korri library paths` view.
+fn program(args: &ArgMatches, context: &Context) -> Result<Output, CliError> {
+    use korrid::{library_paths::*, library_program::*};
+    if context.device.is_some() {
+        return Err(CliError::usage(
+            "Game programs stay local. Use SSH or local access on the selected device.",
+        ));
+    }
+    let change = if args.get_flag("clear") {
+        LibraryProgramChange::Clear
+    } else {
+        let program = std::path::PathBuf::from(value(args, "program"));
+        let program = if program.is_absolute() {
+            program
+        } else {
+            std::env::current_dir()
+                .map_err(|_| CliError::usage("Cannot resolve this program. Use an absolute path."))?
+                .join(program)
+        };
+        LibraryProgramChange::Set {
+            program: program.to_string_lossy().into_owned(),
+            args: args
+                .get_many::<String>("args")
+                .map(|values| values.cloned().collect()),
+            save: args.get_one::<String>("save").cloned(),
+        }
+    };
+    let game_id = match game(context, &value(args, "game"), args.get_flag("json"))? {
+        Ok(game_id) => game_id,
+        Err(response) => return Ok(finish(response)),
+    };
+    let response = context.rpc(&RpcRequest::LibraryProgram(LibraryProgramRequest {
+        game_id,
+        release_id: args.get_one::<String>("release").cloned(),
+        change,
+    }))?;
+    let RpcResponse::LibraryProgram(LibraryPathsOutcome::Ok(found)) = &response else {
         return Ok(finish(response));
     };
     let human = paths_text(found);

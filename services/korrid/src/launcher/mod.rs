@@ -4,6 +4,7 @@ pub(crate) mod native_config_transaction;
 mod native_ini;
 mod native_toml;
 pub mod plugin_launch;
+pub(crate) mod program_access;
 pub(crate) mod redaction;
 pub mod runtime;
 pub mod sandbox;

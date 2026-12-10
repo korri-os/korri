@@ -25,6 +25,7 @@ mod launch_handoff_tests;
 pub mod launch_settings;
 pub(crate) mod launch_timeline;
 pub mod library_paths;
+pub mod library_program;
 pub mod listening;
 pub mod ludusavi;
 
@@ -92,6 +93,7 @@ pub mod surface;
 pub mod surface_host_access;
 pub mod surface_host_input;
 
+use game_routes::snapshot_diagnostic_failure;
 pub use play_log::{PlayEntry, PlayLog};
 use plugin_admin::{PluginAdminRequest, PluginAdminResponse};
 use surface_host_access::{SurfaceHostAccess, SurfaceHostPermission};
@@ -1738,6 +1740,9 @@ pub enum RpcRequest {
     #[typeshare(skip)]
     #[serde(rename = "app.library.paths")]
     LibraryPaths(library_paths::LibraryPathsRequest),
+    #[typeshare(skip)]
+    #[serde(rename = "app.library.program")]
+    LibraryProgram(library_program::LibraryProgramRequest),
     #[serde(rename = "app.saves.choose")]
     SavesChoose(saves::types::SavePickRequest),
     #[serde(rename = "app.saves.restore")]
@@ -1981,6 +1986,9 @@ pub enum RpcResponse {
     #[typeshare(skip)]
     #[serde(rename = "app.library.paths")]
     LibraryPaths(library_paths::LibraryPathsOutcome),
+    #[typeshare(skip)]
+    #[serde(rename = "app.library.program")]
+    LibraryProgram(library_paths::LibraryPathsOutcome),
     #[serde(rename = "app.saves.choose")]
     SavesChoose(saves::types::SaveHistoryOutcome),
     #[serde(rename = "app.saves.restore")]
@@ -2518,27 +2526,6 @@ fn correlate_overlay_status_for(
         SessionStatusOutcome::Err(_) => {}
     }
     outcome
-}
-
-fn snapshot_diagnostic_failure(diagnostic: &config::snapshot::SnapshotDiagnostic) -> RpcFailure {
-    RpcFailure::new(
-        snapshot_diagnostic_code(diagnostic.code),
-        diagnostic.message.clone(),
-    )
-}
-
-fn snapshot_diagnostic_code(code: config::snapshot::SnapshotDiagnosticCode) -> &'static str {
-    match code {
-        config::snapshot::SnapshotDiagnosticCode::LocalConfigReloadFailed => {
-            "LocalConfigReloadFailed"
-        }
-        config::snapshot::SnapshotDiagnosticCode::LocalConfigUnsupported => {
-            "LocalConfigUnsupported"
-        }
-        config::snapshot::SnapshotDiagnosticCode::LocalConfigUnauthorized => {
-            "LocalConfigUnauthorized"
-        }
-    }
 }
 
 fn route_diagnostic_failure(diagnostic: &config::resolver::RouteDiagnostic) -> RpcFailure {
@@ -3213,6 +3200,7 @@ async fn dispatch(
         }
         RpcRequest::LudusaviLocations(request) => ludusavi::respond(state, request).await,
         RpcRequest::LibraryPaths(request) => library_paths::respond(state, request).await,
+        RpcRequest::LibraryProgram(request) => library_program::respond(state, request).await,
         RpcRequest::SavesChoose(request) => {
             let result = match &state.mode {
                 ServerMode::Host(host) => host.save_pick(request, false).await,

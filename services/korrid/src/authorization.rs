@@ -243,7 +243,8 @@ pub fn policy_for(request: &RpcRequest) -> PeerPolicy {
         | RpcRequest::SavesRestore(_)
         | RpcRequest::SavesCheck(_)
         | RpcRequest::LudusaviLocations(_)
-        | RpcRequest::LibraryPaths(_) => PeerPolicy::LocalOnly,
+        | RpcRequest::LibraryPaths(_)
+        | RpcRequest::LibraryProgram(_) => PeerPolicy::LocalOnly,
         RpcRequest::AcquisitionStatus(_)
         | RpcRequest::AcquisitionStart(_)
         | RpcRequest::AcquisitionDownload(_)
@@ -277,7 +278,9 @@ pub fn policy_for(request: &RpcRequest) -> PeerPolicy {
         | RpcRequest::LaunchProfileSave(_)
         | RpcRequest::LaunchProfileRemove(_)
         | RpcRequest::LaunchProfileSelect(_)
-        | RpcRequest::SelectedGameLaunch(_) => PeerPolicy::OwnerDeviceOnly,
+        | RpcRequest::SelectedGameLaunch(_)
+        | RpcRequest::LibraryFolderAdd(_)
+        | RpcRequest::LibraryFolderChange(_) => PeerPolicy::OwnerDeviceOnly,
         RpcRequest::LocalGamesList(_) => PeerPolicy::OwnerDeviceOnly,
         RpcRequest::DisplayWake(_) | RpcRequest::DisplayIdle(_) | RpcRequest::DisplaySwap(_) => PeerPolicy::LocalOnly,
         RpcRequest::SurfaceDisplays(_)
@@ -287,9 +290,6 @@ pub fn policy_for(request: &RpcRequest) -> PeerPolicy {
         | RpcRequest::SurfaceDeclare(_) => PeerPolicy::LocalSurfaceHostOnly,
         RpcRequest::Health(_) => PeerPolicy::OwnerDeviceOnly,
         RpcRequest::LibraryFoldersSnapshot(_) => PeerPolicy::OwnerDeviceOnly,
-        RpcRequest::LibraryFolderAdd(_) | RpcRequest::LibraryFolderChange(_) => {
-            PeerPolicy::OwnerDeviceOnly
-        }
         RpcRequest::AttentionList(_)
         | RpcRequest::AttentionAssign(_)
         | RpcRequest::AttentionIgnore(_) => PeerPolicy::OwnerDeviceOnly,

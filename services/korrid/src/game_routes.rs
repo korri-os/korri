@@ -281,3 +281,26 @@ mod launch_failure_tests {
         }
     }
 }
+
+pub(crate) fn snapshot_diagnostic_failure(
+    diagnostic: &crate::config::snapshot::SnapshotDiagnostic,
+) -> RpcFailure {
+    RpcFailure::new(
+        snapshot_diagnostic_code(diagnostic.code),
+        diagnostic.message.clone(),
+    )
+}
+
+fn snapshot_diagnostic_code(code: crate::config::snapshot::SnapshotDiagnosticCode) -> &'static str {
+    match code {
+        crate::config::snapshot::SnapshotDiagnosticCode::LocalConfigReloadFailed => {
+            "LocalConfigReloadFailed"
+        }
+        crate::config::snapshot::SnapshotDiagnosticCode::LocalConfigUnsupported => {
+            "LocalConfigUnsupported"
+        }
+        crate::config::snapshot::SnapshotDiagnosticCode::LocalConfigUnauthorized => {
+            "LocalConfigUnauthorized"
+        }
+    }
+}
