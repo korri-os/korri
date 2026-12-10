@@ -488,6 +488,7 @@ impl LinuxStreamViewer for ShapeControls {
                         .controls
                         .push(korri_surface_treaty::SurfaceGameplayControl {
                             id: Self::id(&cache),
+                            role: None,
                             label: "Portrait".into(),
                             description: None,
                             enabled: !cache.busy && resizable,

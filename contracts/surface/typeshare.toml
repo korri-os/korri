@@ -30,6 +30,7 @@ SurfaceStatusWire = '{ _tag: "Browsing" } | { _tag: "Busy"; kicker: string; deta
 SurfaceGameplayControlInteractionWire = '{ kind: "command" } | { kind: "toggle"; value: boolean; trueLabel: string; falseLabel: string } | { kind: "choice"; value: string; options: SurfaceSettingChoice[] } | { kind: "range"; value: number; min: number; max: number; step: number }'
 SurfacePresentationWire = "SurfaceCatalogPresentation | SurfaceGameplayOverlayPresentation"
 SurfaceGameplayControlValueWire = '{ kind: "toggle"; value: boolean } | { kind: "choice"; value: string } | { kind: "range"; value: number }'
+SurfaceGameplayControlRoleWire = '"resume" | "open-korri" | "end" | "disconnect"'
 SurfaceRunnerChoiceWire = '{ _tag: "Closed" } | ({ _tag: "Loading" | "Ready" | "Stale" | "Conflict" | "Error" | "Busy" | "Warnings" } & SurfaceRunnerChoiceContent)'
 SurfaceLaunchSettingsWire = '{ _tag: "Closed" } | ({ _tag: "Loading" | "Ready" } & SurfaceLaunchSettingsContent) | ({ _tag: "Conflict" | "Error"; message: string } & SurfaceLaunchSettingsContent)'
 SurfaceNetworkConnectionWire = '{ _tag: "Offline" } | { _tag: "Wired" } | { _tag: "Wifi"; ssid: string; strengthPercent?: number }'

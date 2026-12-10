@@ -37,7 +37,23 @@ fn presentation_strips_authority_and_omits_disabled_controls() {
             .collect::<Vec<_>>(),
         vec!["overlay:resume", "overlay:end", "overlay:open-korri"]
     );
+    // Each overlay-owned control names what it does (ADR 0115).
+    assert_eq!(
+        value["controls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|control| control["role"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        vec!["resume", "end", "open-korri"]
+    );
     assert_eq!(value["groups"].as_array().unwrap().len(), 1);
+    // A plugin's control has no role.
+    assert!(value["groups"][0]["controls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|control| control.get("role").is_none()));
     assert_eq!(
         value["groups"][0]["controls"][1]["interaction"],
         json!({ "kind": "range", "value": 1.0, "min": 0.5, "max": 2.0, "step": 0.5 })

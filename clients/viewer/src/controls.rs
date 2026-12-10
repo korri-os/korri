@@ -334,6 +334,7 @@ pub fn list(prefix: &str, values: Values, offer: Offer) -> Vec<SurfaceGameplayCo
         .filter(|control| control.offered(offer))
         .map(|control| SurfaceGameplayControl {
             id: format!("{prefix}{}", control.wire()),
+            role: None,
             label: control.label().into(),
             description: None,
             enabled: true,

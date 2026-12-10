@@ -88,6 +88,12 @@ export type SurfaceGameDownload = SurfaceDownloadState & { bytes?: number };
  */
 export type SurfaceGameplayControlInteraction = { kind: "command" } | { kind: "toggle"; value: boolean; trueLabel: string; falseLabel: string } | { kind: "choice"; value: string; options: SurfaceSettingChoice[] } | { kind: "range"; value: number; min: number; max: number; step: number };
 
+/**
+ * What an overlay-owned control does (ADR 0115), so a surface can draw it
+ * without reading its label. Only the overlay's own controls have one.
+ */
+export type SurfaceGameplayControlRole = "resume" | "open-korri" | "end" | "disconnect";
+
 export type SurfaceGameplayControlValue = { kind: "toggle"; value: boolean } | { kind: "choice"; value: string } | { kind: "range"; value: number };
 
 export type SurfaceIdentityDisposition = "transfer" | "delete";
@@ -647,6 +653,11 @@ export interface SurfaceGame {
 export interface SurfaceGameplayControl {
 	/** Opaque within the current gameplay-overlay model. */
 	id: string;
+	/**
+	 * Present on the overlay's own controls (`controls`), absent on a
+	 * group's controls. A surface may draw a role; the `label` still names it.
+	 */
+	role?: SurfaceGameplayControlRole;
 	label: string;
 	description?: string;
 	enabled: boolean;
@@ -680,7 +691,8 @@ export interface SurfaceGameplayOverlayPresentation {
 	title?: string;
 	/**
 	 * Overlay-owned controls (Resume, End, Disconnect, Open Korri), before plugin
-	 * groups. Hosts publish only the controls this session supports; ids are opaque.
+	 * groups. Hosts publish only the controls this session supports; ids are opaque,
+	 * and each control's `role` says which one it is (ADR 0115).
 	 */
 	controls: SurfaceGameplayControl[];
 	groups: SurfaceGameplayControlGroup[];

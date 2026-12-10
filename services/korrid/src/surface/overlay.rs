@@ -17,9 +17,9 @@ use std::{
 
 use korri_surface_treaty::{
     SurfaceAttempt, SurfaceCatalog, SurfaceFailure, SurfaceGameplayControl,
-    SurfaceGameplayControlGroup, SurfaceGameplayControlInteraction, SurfaceGameplayControlValue,
-    SurfaceGameplayOverlayKind, SurfaceGameplayOverlayPresentation, SurfaceModel,
-    SurfacePresentation, SurfaceSettingChoice, SurfaceSettingsStatus, SurfaceStatus,
+    SurfaceGameplayControlGroup, SurfaceGameplayControlInteraction, SurfaceGameplayControlRole,
+    SurfaceGameplayControlValue, SurfaceGameplayOverlayKind, SurfaceGameplayOverlayPresentation,
+    SurfaceModel, SurfacePresentation, SurfaceSettingChoice, SurfaceSettingsStatus, SurfaceStatus,
 };
 
 use super::{failure::reported, korrid::Korrid, Notify};
@@ -38,12 +38,14 @@ const STATUS_TIMEOUT: Duration = Duration::from_millis(2000);
 
 fn core_control(
     id: &str,
+    role: SurfaceGameplayControlRole,
     label: &str,
     description: Option<&str>,
     destructive: bool,
 ) -> SurfaceGameplayControl {
     SurfaceGameplayControl {
         id: id.into(),
+        role: Some(role),
         label: label.into(),
         description: description.map(Into::into),
         enabled: true,
@@ -60,19 +62,38 @@ fn core_controls() -> Vec<SurfaceGameplayControl> {
 
 fn core_controls_for(stream_viewer: bool) -> Vec<SurfaceGameplayControl> {
     let mut controls = vec![
-        core_control(OVERLAY_RESUME_CONTROL_ID, "Resume", None, false),
+        core_control(
+            OVERLAY_RESUME_CONTROL_ID,
+            SurfaceGameplayControlRole::Resume,
+            "Resume",
+            None,
+            false,
+        ),
         core_control(
             OVERLAY_END_CONTROL_ID,
+            SurfaceGameplayControlRole::End,
             "End",
             Some("Unsaved progress will be lost."),
             true,
         ),
-        core_control(OVERLAY_OPEN_KORRI_CONTROL_ID, "Open Korri", None, false),
+        core_control(
+            OVERLAY_OPEN_KORRI_CONTROL_ID,
+            SurfaceGameplayControlRole::OpenKorri,
+            "Open Korri",
+            None,
+            false,
+        ),
     ];
     if stream_viewer {
         controls.insert(
             2,
-            core_control(OVERLAY_DISCONNECT_CONTROL_ID, "Disconnect", None, false),
+            core_control(
+                OVERLAY_DISCONNECT_CONTROL_ID,
+                SurfaceGameplayControlRole::Disconnect,
+                "Disconnect",
+                None,
+                false,
+            ),
         );
     }
     controls
@@ -121,6 +142,7 @@ fn presentation_interaction(
 fn presentation_control(control: &SessionControl) -> SurfaceGameplayControl {
     SurfaceGameplayControl {
         id: control.id.clone(),
+        role: None,
         label: control.label.clone(),
         description: control.description.clone(),
         enabled: control.enabled,
@@ -902,6 +924,33 @@ pub async fn focused_overlay_session(
 mod live_overlay_tests {
     use super::*;
 
+    #[test]
+    fn a_stream_viewer_s_disconnect_has_its_role() {
+        let roles: Vec<_> = core_controls_for(true)
+            .into_iter()
+            .map(|control| (control.id, control.role))
+            .collect();
+        assert_eq!(
+            roles,
+            [
+                (
+                    OVERLAY_RESUME_CONTROL_ID,
+                    SurfaceGameplayControlRole::Resume
+                ),
+                (OVERLAY_END_CONTROL_ID, SurfaceGameplayControlRole::End),
+                (
+                    OVERLAY_DISCONNECT_CONTROL_ID,
+                    SurfaceGameplayControlRole::Disconnect
+                ),
+                (
+                    OVERLAY_OPEN_KORRI_CONTROL_ID,
+                    SurfaceGameplayControlRole::OpenKorri
+                ),
+            ]
+            .map(|(id, role)| (id.to_string(), Some(role)))
+        );
+    }
+
     #[tokio::test]
     async fn viewer_controls_apply_locally_read_back_and_never_invoke_streamed_session() {
         use crate::linux_viewer::{
@@ -912,6 +961,7 @@ mod live_overlay_tests {
         viewer.set_snapshot(Some(ViewerSnapshot {
             controls: vec![SurfaceGameplayControl {
                 id: "viewer:launch:1:1:fill".into(),
+                role: None,
                 label: "Crop to fill".into(),
                 description: None,
                 enabled: true,

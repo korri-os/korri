@@ -32,12 +32,32 @@ pub enum SurfaceGameplayControlInteraction {
     },
 }
 
+/// What an overlay-owned control does (ADR 0115), so a surface can draw it
+/// without reading its label. Only the overlay's own controls have one.
+#[typeshare(serialized_as = "SurfaceGameplayControlRoleWire")]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SurfaceGameplayControlRole {
+    /// Close the overlay and go back to the game.
+    Resume,
+    /// Leave the game paused and show Korri.
+    OpenKorri,
+    /// End the session.
+    End,
+    /// Stop watching a stream; the game keeps running on its device.
+    Disconnect,
+}
+
 #[typeshare]
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SurfaceGameplayControl {
     /// Opaque within the current gameplay-overlay model.
     pub id: String,
+    /// Present on the overlay's own controls (`controls`), absent on a
+    /// group's controls. A surface may draw a role; the `label` still names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<SurfaceGameplayControlRole>,
     pub label: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
@@ -84,7 +104,8 @@ pub struct SurfaceGameplayOverlayPresentation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     /// Overlay-owned controls (Resume, End, Disconnect, Open Korri), before plugin
-    /// groups. Hosts publish only the controls this session supports; ids are opaque.
+    /// groups. Hosts publish only the controls this session supports; ids are opaque,
+    /// and each control's `role` says which one it is (ADR 0115).
     pub controls: Vec<SurfaceGameplayControl>,
     pub groups: Vec<SurfaceGameplayControlGroup>,
     /// Who plays on this session's stream: person names, or device labels
@@ -140,4 +161,52 @@ pub enum SurfaceGameplayControlValue {
     Toggle { value: bool },
     Choice { value: String },
     Range { value: f64 },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    // The JSON that typeshare.toml's `SurfaceGameplayControlRoleWire` spells.
+    #[test]
+    fn a_role_is_kebab_case_and_absent_without_one() {
+        let roles = [
+            (SurfaceGameplayControlRole::Resume, "resume"),
+            (SurfaceGameplayControlRole::OpenKorri, "open-korri"),
+            (SurfaceGameplayControlRole::End, "end"),
+            (SurfaceGameplayControlRole::Disconnect, "disconnect"),
+        ];
+        for (role, wire) in roles {
+            assert_eq!(serde_json::to_value(role).unwrap(), json!(wire));
+            assert_eq!(
+                serde_json::from_value::<SurfaceGameplayControlRole>(json!(wire)).unwrap(),
+                role
+            );
+        }
+        let control = |role| SurfaceGameplayControl {
+            id: "c".into(),
+            role,
+            label: "C".into(),
+            description: None,
+            enabled: true,
+            disabled_reason: None,
+            destructive: false,
+            dismiss_on_success: true,
+            interaction: SurfaceGameplayControlInteraction::Command,
+        };
+        let plain = serde_json::to_value(control(None)).unwrap();
+        assert!(plain.get("role").is_none());
+        assert_eq!(
+            serde_json::from_value::<SurfaceGameplayControl>(plain)
+                .unwrap()
+                .role,
+            None
+        );
+        assert_eq!(
+            serde_json::to_value(control(Some(SurfaceGameplayControlRole::OpenKorri))).unwrap()
+                ["role"],
+            json!("open-korri")
+        );
+    }
 }
