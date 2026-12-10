@@ -6,12 +6,16 @@ status: accepted
 
 **Owner decisions, 2026-12-10.**
 
-For now, AI work on games happens only in development. Agents with frontier
-models, such as a development session, write settings maps and save
-locations. The owner reviews them, and they ship with Korri as data, not
-code. Korri on a device makes no AI call: it has no API key, no paid call and
-no "Auto configure" action. This amends ADR 0101, which put an AI action
-inside Korri.
+For now, Korri on a device makes no AI call: it has no API key, no paid call
+and no "Auto configure" action. This amends ADR 0101, which put an AI action
+inside Korri. A game's settings map and save locations live in its library
+entry, as ADR 0101 decided. The owner, a family member or their own agent
+(with a frontier model) writes them there. Korri hosts and ships no maps.
+Owner: "I actually don't think I want to host any mappings ... What I do want
+to maximize on my end is essentially maximizing variety in validation and
+development so that every game has the maximum opportunity to be configured
+through Korri." Korri's part is the format, the file writers, the conversion
+steps and the checks.
 
 Owner on local models: "I'm going to take local models off the table and
 we're going to use frontier models for now ... setting ourselves up for
@@ -29,6 +33,9 @@ on the device.
   now. It needs an API route out of korrid, a larger request limit than the
   plugin request path's 8,192 characters, a stored API key, and owner
   approval for each paid run.
+- A collection of maps that Korri hosts and ships, written by agents in
+  development. This was rejected: hosting maps is a large undertaking that
+  the owner does not want.
 - AI both in development and on the device. This was rejected for now: it
   means two routes, and a rule for when they disagree.
 - Local models, either behind the four plain checks or through an untested
@@ -40,8 +47,13 @@ on the device.
 
 ## Consequences
 
-- Only games that an agent or the owner has worked on get maps and AI-found
-  save locations. A new game waits for a development session.
+- Only games that someone has written an entry for get maps. Until library
+  sync exists (ADR 0018), a map exists only on the device where it was
+  written.
+- To give every game the best chance, Korri invests first in two things
+  (owner, 2026-12-10): a test set of real config files from many games, so
+  that the file writers and checks meet variety; and more file formats than
+  TOML and INI (for example JSON, XML and Unity's `user.reg`).
 - AI proposes only two things: settings-map rows and save locations. AI
   never decides what syncs. The owner accepts each proposed save location
   (confirming ADR 0101).
