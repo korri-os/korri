@@ -209,6 +209,8 @@ describe("what More did", () => {
     expect(run.view.sheet.title).toBe("Now playing")
     const entry = (run.view.sheetRows as any[]).find(row => row.label === "First Stall")
     expect([entry.value, entry.mark]).toEqual(["Plays next", "check"])
+    // It opened on that entry, so the list shows it; Pause is up from there.
+    expect(entry.focused).toBe(true)
     tick(run, 5)
     const later = (run.view.sheetRows as any[]).find(row => row.label === "First Stall")
     expect(later.mark).toBe("none")

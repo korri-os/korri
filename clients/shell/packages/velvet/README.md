@@ -410,7 +410,7 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   on the Thor). Play next and Add to queue close the More, and the track's row says "Plays
   next" or "Added to Up next" with a tick in place of its length for five seconds; Up next
   marks the entry the same way until Now playing has shown it for five seconds (at most a
-  minute after the press). Where no track of a page can play, Play and Shuffle are dim, send
+  minute after the press), and Now playing opens on that entry then, not on Pause. Where no track of a page can play, Play and Shuffle are dim, send
   nothing, and a line over the rows says why (parent, 2026-12-09). Up next holds one kind at a
   time (contract section 5): More on a track while it holds podcasts sends nothing, says that
   Play starts a new queue, and offers Play. An artist's page lists their albums newest first

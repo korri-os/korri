@@ -156,7 +156,9 @@ export function musicScenarios(base: MusicBase): Scenario[] {
     { name: "music-track-added", models: [tracks({ openAlbum: openAlbum("night-market") })], steps: [...toAlbums, "confirm", "right", "down", "options", "down", "confirm"] },
     {
       name: "music-sheet-queued",
-      models: [tracks({ openAlbum: openAlbum("night-market") }), tracks({ openAlbum: openAlbum("night-market"), upNext: [item(byId("night-market"), 1), ...upNext] })],
+      // korrid's next model: the track first in Up next (the first two tracks lead it, so the one More was
+      // pressed on leads it in one window and with a window each, where the focus lands on the first track).
+      models: [tracks({ openAlbum: openAlbum("night-market") }), tracks({ openAlbum: openAlbum("night-market"), upNext: [item(byId("night-market"), 0), item(byId("night-market"), 1), ...upNext] })],
       steps: [...toAlbums, "confirm", "right", "down", "options", "confirm", "model 1", "back", "back", "up", "up", "confirm"],
     },
     // A track's More: Play next and Add to queue; refused while Up next holds podcasts.

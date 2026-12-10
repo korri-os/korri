@@ -266,7 +266,8 @@ export function nowSheet(state: State, model: Model): PanelSpec {
   // A track's album, where korrid could name it (contract section 4: omitted when it cannot).
   const albumId = isTrack(now.item) ? now.item.albumId : undefined
   if (albumId !== undefined) rows.push({ id: "l:album", kind: "row", label: "Go to album", mark: "more", press: seq(CLOSE, openAlbum(albumId)) })
-  return { ...base, rows, first: rows.some(row => row.id === TRANSPORT) ? TRANSPORT : "l:key:toggle" }
+  // It opens on Pause; on the entry More just sent while Up next marks it, so the list shows it (owner, 2026-12-09).
+  return { ...base, rows, first: marked >= 0 ? `l:up:${marked}` : rows.some(row => row.id === TRANSPORT) ? TRANSPORT : "l:key:toggle" }
 }
 
 // ---- Pages ----
