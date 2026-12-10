@@ -264,14 +264,31 @@ async fn protected_turns_require_the_owner_secret_and_distinguish_refusal_from_t
 }
 
 #[tokio::test]
-async fn page_two_posts_the_full_measured_library_cursor(){
+async fn page_two_posts_the_full_measured_library_cursor() {
     // First cursor in the owner's 370-album library (2026-12-09).
-    let cursor="C".repeat(262_602);
-    let server=HttpFixture::start([("/first",Route::ok("application/json",serde_json::json!({"albums":[],"cursor":cursor}).to_string())),("/second",Route::ok("application/json",r#"{"albums":[]}"#))]);
-    let handlers=format!(r#"{{'albums.list': i => i.responses.length ? JSON.parse(i.responses[0].text) : ({{_tag:'HttpRequests',requests:[{{url:i.cursor ? '{second}' : '{first}',method:'POST',headers:{{'content-type':'application/json'}},body:JSON.stringify({{cursor:i.cursor}})}}]}})}}"#,first=server.url(HOST,"/first"),second=server.url(HOST,"/second"));
-    let (_dir,source)=source(&handlers);
-    let page=source.albums("@dev:ossicle",None).await.unwrap();
-    let second=source.albums("@dev:ossicle",page.cursor).await.unwrap();
-    assert!(second.cursor.is_none());let requests=server.received();assert_eq!(requests.len(),2);assert_eq!(requests[1].path,"/second");
-    let posted:serde_json::Value=serde_json::from_slice(&requests[1].body).unwrap();assert!(posted["cursor"]==cursor);
+    let cursor = "C".repeat(262_602);
+    let server = HttpFixture::start([
+        (
+            "/first",
+            Route::ok(
+                "application/json",
+                serde_json::json!({"albums":[],"cursor":cursor}).to_string(),
+            ),
+        ),
+        ("/second", Route::ok("application/json", r#"{"albums":[]}"#)),
+    ]);
+    let handlers = format!(
+        r#"{{'albums.list': i => i.responses.length ? JSON.parse(i.responses[0].text) : ({{_tag:'HttpRequests',requests:[{{url:i.cursor ? '{second}' : '{first}',method:'POST',headers:{{'content-type':'application/json'}},body:JSON.stringify({{cursor:i.cursor}})}}]}})}}"#,
+        first = server.url(HOST, "/first"),
+        second = server.url(HOST, "/second")
+    );
+    let (_dir, source) = source(&handlers);
+    let page = source.albums("@dev:ossicle", None).await.unwrap();
+    let second = source.albums("@dev:ossicle", page.cursor).await.unwrap();
+    assert!(second.cursor.is_none());
+    let requests = server.received();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1].path, "/second");
+    let posted: serde_json::Value = serde_json::from_slice(&requests[1].body).unwrap();
+    assert!(posted["cursor"] == cursor);
 }

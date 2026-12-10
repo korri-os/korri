@@ -215,6 +215,12 @@ mod tests {
     #[test]
     fn wire_shapes_match_the_typescript_mappings() {
         assert_eq!(serde_json::to_value(SurfaceLevel::Media).unwrap(), json!("media"));
+        for kind in ["track", "episode"] {
+            let wire = json!({"kind":kind,"itemId":"same","title":"One","by":"Two","positionSeconds":0.0});
+            let item: SurfaceListeningItem = serde_json::from_value(wire.clone()).unwrap();
+            assert_eq!(serde_json::to_value(item).unwrap(), wire);
+        }
+        assert!(serde_json::from_value::<SurfaceListeningItem>(json!({"itemId":"same","title":"One","by":"Two","positionSeconds":0.0})).is_err());
         assert_eq!(
             serde_json::to_value(SurfaceListeningProblem::SourceUnreachable).unwrap(),
             json!("sourceUnreachable")

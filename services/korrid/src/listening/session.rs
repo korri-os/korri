@@ -12,11 +12,11 @@ use tokio::sync::{mpsc, watch};
 use super::{
     mixer::{Lookup, Mixer},
     player::{Connection, Heard, PlayerHost},
+    problem::{Problem, SourceError},
     queue::{self, Queue},
     report::{Cadence, Clock},
     snapshot::{self, Snapshot},
     source::{Episode, Podcast, Report, Source},
-    problem::{Problem, SourceError},
     state::Kept,
 };
 
@@ -916,7 +916,10 @@ impl Actor {
     }
 
     fn crawl(&mut self) {
-        if !self.crawling { self.music_crawl();self.podcast_crawl(); }
+        if !self.crawling {
+            self.music_crawl();
+            self.podcast_crawl();
+        }
     }
 
     fn podcast_crawl(&mut self) {

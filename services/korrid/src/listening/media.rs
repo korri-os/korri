@@ -1,7 +1,7 @@
 //! Release schema and admission rules shared by tracks and episodes.
-use typeshare::typeshare;
-use serde::{Deserialize,Serialize};
 use super::problem::SourceError;
+use serde::{Deserialize, Serialize};
+use typeshare::typeshare;
 
 /// An id or a title longer than this is an invalid output.
 const MAX_TEXT_CHARS: usize = 2048;
@@ -83,4 +83,3 @@ impl Release {
         Ok(())
     }
 }
-

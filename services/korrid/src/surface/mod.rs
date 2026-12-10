@@ -457,7 +457,11 @@ impl SurfaceHub {
                 self.preferences.remember(surface_id, &key, &value)?;
             }
             // Listening answers also while the gameplay overlay is open.
-            other => if let Err(other)=self.root().listening.try_perform(other){self.root().perform(other)},
+            other => {
+                if let Err(other) = self.root().listening.try_perform(other) {
+                    self.root().perform(other)
+                }
+            }
         }
         Ok(())
     }

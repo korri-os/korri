@@ -2,7 +2,7 @@
 //! only a unique membership can supply a missing album link.
 use super::{
     music::{Album, HistoryRow, Track},
-    problem::{Problem,SourceError},
+    problem::{Problem, SourceError},
 };
 use korri_surface_treaty::{
     SurfaceAlbumShelf as Shelf, SurfaceListeningAlbum as AlbumRow, SurfaceListeningItem,
@@ -77,7 +77,7 @@ impl Track {
     pub(super) fn row(&self) -> TrackRow {
         TrackRow {
             item: SurfaceListeningItem {
-                kind:korri_surface_treaty::SurfaceListeningKind::Track,
+                kind: korri_surface_treaty::SurfaceListeningKind::Track,
                 item_id: self.id.clone(),
                 album_id: Some(self.album_id.clone()),
                 title: self.title.clone(),

@@ -97,32 +97,60 @@ impl Actor {
             }
         });
     }
-    fn album_read(&self,id:String){
-        let (epoch,source,tx)=(self.music.epoch,self.deps.source.clone(),self.tx.clone());
-        tokio::spawn(async move{let rows=albums(source.as_ref(),&id).await;let _=tx.send(Msg::Music(epoch,Update::Albums(id,rows)));});
+    fn album_read(&self, id: String) {
+        let (epoch, source, tx) = (self.music.epoch, self.deps.source.clone(), self.tx.clone());
+        tokio::spawn(async move {
+            let rows = albums(source.as_ref(), &id).await;
+            let _ = tx.send(Msg::Music(epoch, Update::Albums(id, rows)));
+        });
     }
     /// Retry failed reads in place. A refresh of a healthy library still
     /// re-discovers its sources and reads fresh release formats.
-    pub(super) fn refresh_music(&mut self){
-        let mut albums=Vec::new();let mut histories=Vec::new();let mut busy_or_failed=false;
-        for (id,lib) in &mut self.music.catalog.libraries {
-            busy_or_failed |= !matches!(lib.albums,Read::Ready(_)) || !matches!(lib.history,Read::Ready(_)) || lib.tracks.values().any(|r|!matches!(r,Read::Ready(_)));
-            if matches!(lib.albums,Read::Problem(_)){lib.albums=Read::Loading;albums.push(id.clone());}
-            if matches!(lib.history,Read::Problem(_)){lib.history=Read::Loading;histories.push(id.clone());}
-            lib.tracks.retain(|_,r|!matches!(r,Read::Problem(_)));
+    pub(super) fn refresh_music(&mut self) {
+        let mut albums = Vec::new();
+        let mut histories = Vec::new();
+        let mut busy_or_failed = false;
+        for (id, lib) in &mut self.music.catalog.libraries {
+            busy_or_failed |= !matches!(lib.albums, Read::Ready(_))
+                || !matches!(lib.history, Read::Ready(_))
+                || lib.tracks.values().any(|r| !matches!(r, Read::Ready(_)));
+            if matches!(lib.albums, Read::Problem(_)) {
+                lib.albums = Read::Loading;
+                albums.push(id.clone());
+            }
+            if matches!(lib.history, Read::Problem(_)) {
+                lib.history = Read::Loading;
+                histories.push(id.clone());
+            }
+            lib.tracks.retain(|_, r| !matches!(r, Read::Problem(_)));
         }
-        if !busy_or_failed{self.music_crawl();return;}
-        for id in albums {self.album_read(id);}
-        for id in histories {self.history_read(id);}
+        if !busy_or_failed {
+            self.music_crawl();
+            return;
+        }
+        for id in albums {
+            self.album_read(id);
+        }
+        for id in histories {
+            self.history_read(id);
+        }
         self.need_tracks();
     }
-    fn reopen(&mut self,collection:Collection){
-        let c=&mut self.music.catalog;
-        if let Ok((source,albums))=c.select(&collection){
-            let source=source.to_owned();let ids:BTreeSet<_>=albums.iter().map(|a|a.id.clone()).collect();
-            c.libraries.get_mut(&source).unwrap().tracks.retain(|id,r| !(ids.contains(id) && matches!(r,Read::Problem(_))));
+    fn reopen(&mut self, collection: Collection) {
+        let c = &mut self.music.catalog;
+        if let Ok((source, albums)) = c.select(&collection) {
+            let source = source.to_owned();
+            let ids: BTreeSet<_> = albums.iter().map(|a| a.id.clone()).collect();
+            c.libraries
+                .get_mut(&source)
+                .unwrap()
+                .tracks
+                .retain(|id, r| !(ids.contains(id) && matches!(r, Read::Problem(_))));
         }
-        match collection {Collection::Album(id)=>c.album=Some(id),Collection::Artist(id)=>c.artist=Some(id)}
+        match collection {
+            Collection::Album(id) => c.album = Some(id),
+            Collection::Artist(id) => c.artist = Some(id),
+        }
     }
     fn history_read(&mut self, id: String) {
         let Some(lib) = self.music.catalog.libraries.get_mut(&id) else {
@@ -158,7 +186,6 @@ impl Actor {
                         .libraries
                         .insert(id.clone(), Default::default());
                     self.album_read(id);
-                });
                 }
             }
             Update::Albums(id, rows) => {

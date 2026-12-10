@@ -37,10 +37,10 @@ const SOURCE: &str = "@dev:ossicle";
 #[derive(Clone, Default)]
 struct ConfiguredSource {
     albums: Vec<(Album, Vec<Track>)>,
-    failed_tracks:Arc<Mutex<Vec<String>>>,
-    asked_tracks:Arc<Mutex<Vec<String>>>,
-    history_down:Arc<AtomicBool>,
-    albums_down:Arc<AtomicBool>,
+    failed_tracks: Arc<Mutex<Vec<String>>>,
+    asked_tracks: Arc<Mutex<Vec<String>>>,
+    history_down: Arc<AtomicBool>,
+    albums_down: Arc<AtomicBool>,
     events: Arc<Mutex<Vec<TrackEvent>>>,
     player_id: Option<String>,
     podcasts: Vec<Podcast>,
@@ -69,7 +69,9 @@ impl Source for ConfiguredSource {
         _: &str,
         cursor: Option<String>,
     ) -> BoxFuture<'static, Result<Albums, SourceError>> {
-        if self.albums_down.load(Ordering::SeqCst) {return Box::pin(async{Err(SourceError::Unreachable)});}
+        if self.albums_down.load(Ordering::SeqCst) {
+            return Box::pin(async { Err(SourceError::Unreachable) });
+        }
         let i: usize = cursor.map_or(0, |s| s.parse().unwrap());
         let albums = vec![self.albums[i].0.clone()];
         let cursor = (i + 1 < self.albums.len()).then(|| (i + 1).to_string());
@@ -81,7 +83,9 @@ impl Source for ConfiguredSource {
         album: &Album,
     ) -> BoxFuture<'static, Result<Vec<Track>, SourceError>> {
         self.asked_tracks.lock().unwrap().push(album.id.clone());
-        if self.failed_tracks.lock().unwrap().contains(&album.id) {return Box::pin(async{Err(SourceError::Unreachable)});}
+        if self.failed_tracks.lock().unwrap().contains(&album.id) {
+            return Box::pin(async { Err(SourceError::Unreachable) });
+        }
         let rows = self
             .albums
             .iter()
@@ -92,7 +96,9 @@ impl Source for ConfiguredSource {
         Box::pin(async move { Ok(rows) })
     }
     fn history(&self, _: &str) -> BoxFuture<'static, Result<Vec<HistoryRow>, SourceError>> {
-        if self.history_down.load(Ordering::SeqCst){return Box::pin(async{Err(SourceError::CredentialUnauthorized)});}
+        if self.history_down.load(Ordering::SeqCst) {
+            return Box::pin(async { Err(SourceError::CredentialUnauthorized) });
+        }
         let rows = self
             .events
             .lock()

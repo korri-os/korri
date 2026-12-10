@@ -3,12 +3,12 @@
 //! wire shapes are the four handlers' results; `Source` is the seam the
 //! session reads through, so tests answer without a plugin.
 
-use super::media::{text,seconds,web_address,Release,ReleaseFormat};
-use super::problem::SourceError;
+use super::media::{seconds, text, web_address, Release, ReleaseFormat};
 use super::music::{Album, Albums, HistoryRow, Track, TrackEvent};
+use super::problem::SourceError;
 use futures::future::BoxFuture;
-use typeshare::typeshare;
 use serde::{Deserialize, Serialize};
+use typeshare::typeshare;
 
 pub const PODCASTS_LIST: &str = "podcasts.list";
 pub const EPISODES_LIST: &str = "episodes.list";
@@ -70,8 +70,8 @@ pub struct Stream {
 
 /// `playback.report` input fields beside `sourceId` and `responses`.
 #[typeshare]
-#[derive(Clone,Debug, PartialEq, Serialize)]
-#[serde(rename_all="camelCase")]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Report {
     pub episode_id: String,
     pub seconds: f64,

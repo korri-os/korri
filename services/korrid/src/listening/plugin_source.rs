@@ -3,7 +3,7 @@
 //! hosts. Listening turns of an owner-placed plugin may reach private and tailnet
 //! addresses, through those DNS names only (ADR 0113, build details).
 
-use super::{problem::SourceError, music::*, source::Resolved};
+use super::{music::*, problem::SourceError, source::Resolved};
 use crate::plugin_secrets::PluginSecrets;
 use std::sync::Arc;
 
@@ -11,8 +11,8 @@ use futures::future::BoxFuture;
 use serde::Serialize;
 
 use super::source::{
-    Episode, Podcast, Report, Source, Stream, EPISODES_LIST, PLAYBACK_REPORT,
-    PODCASTS_LIST, RELEASE_RESOLVE_STREAM,
+    Episode, Podcast, Report, Source, Stream, EPISODES_LIST, PLAYBACK_REPORT, PODCASTS_LIST,
+    RELEASE_RESOLVE_STREAM,
 };
 use crate::acquisition::{
     turns::{self, PluginHttpResponse, ProviderContext, ProviderError},
@@ -365,7 +365,7 @@ impl Source for PluginSource {
         self.call(
             source_id,
             PLAYBACK_REPORT,
-            input(source_id,report),
+            input(source_id, report),
             |_: &(), _| Ok(()),
         )
     }

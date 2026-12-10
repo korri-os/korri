@@ -10,8 +10,8 @@ use tokio::sync::watch;
 
 use super::*;
 use crate::listening::{
-    session::{Level, Request},
     problem::Problem,
+    session::{Level, Request},
     snapshot::{Item, Now, OpenPodcast, PodcastFacts, Snapshot},
     state::Levels,
 };
@@ -21,7 +21,7 @@ struct RecordingAccess {
     snapshot: watch::Sender<Snapshot>,
     requests: Mutex<Vec<Request>>,
     games: AtomicUsize,
-    refreshes:AtomicUsize,
+    refreshes: AtomicUsize,
 }
 
 impl ListeningAccess for RecordingAccess {
@@ -37,12 +37,14 @@ impl ListeningAccess for RecordingAccess {
     fn game_changed(&self) {
         self.games.fetch_add(1, Ordering::SeqCst);
     }
-    fn refresh(&self) {self.refreshes.fetch_add(1,Ordering::SeqCst);}
+    fn refresh(&self) {
+        self.refreshes.fetch_add(1, Ordering::SeqCst);
+    }
 }
 
 fn item(id: &str, position: f64) -> Item {
     Item {
-        kind:korri_surface_treaty::SurfaceListeningKind::Episode,
+        kind: korri_surface_treaty::SurfaceListeningKind::Episode,
         episode_id: id.into(),
         album_id: None,
         title: format!("Episode {id}"),
@@ -160,7 +162,7 @@ async fn the_nine_requests_reach_the_session_and_a_change_republishes() {
         snapshot: watch::channel(Snapshot::default()).0,
         requests: Mutex::new(Vec::new()),
         games: AtomicUsize::new(0),
-        refreshes:Default::default(),
+        refreshes: Default::default(),
     });
     let notified = Arc::new(AtomicUsize::new(0));
     let count = notified.clone();
@@ -198,7 +200,10 @@ async fn the_nine_requests_reach_the_session_and_a_change_republishes() {
     for request in requests.clone() {
         listening.try_perform(request).unwrap();
     }
-    assert_eq!(listening.try_perform(SurfaceRequest::Retry),Err(SurfaceRequest::Retry));
+    assert_eq!(
+        listening.try_perform(SurfaceRequest::Retry),
+        Err(SurfaceRequest::Retry)
+    );
     assert_eq!(
         *access.requests.lock().unwrap(),
         [
@@ -247,20 +252,60 @@ async fn the_nine_requests_reach_the_session_and_a_change_republishes() {
     assert!(listening.model().is_some());
     // A host without listening publishes none and takes no request.
     let none = Listening::new(None, Arc::new(|| {}));
-    none.perform(SurfaceRequest::PauseListening);
+    none.try_perform(SurfaceRequest::PauseListening).unwrap();
     assert!(none.model().is_none());
 }
 
 #[tokio::test]
-async fn retry_and_reload_reach_listening_while_the_gameplay_overlay_is_open(){
-    use crate::surface::{tests::{idle_outcomes,in_memory_korrid},SurfaceHub};
-    use std::time::Duration;
+async fn retry_and_reload_reach_listening_while_the_gameplay_overlay_is_open() {
+    use crate::surface::{
+        tests::{idle_outcomes, in_memory_korrid},
+        SurfaceHub,
+    };
     use serde_json::json;
-    let mut outcomes=idle_outcomes(1);let frozen=json!({"launchId":"L1","gameId":"g00000","title":"Game 00000","phase":"frozen","initialHandoff":"observed"});
-    outcomes.insert("app.session.status".into(),json!({"_tag":"Ok","payload":{"active":frozen,"overlay":frozen}}));outcomes.insert("app.session.controls".into(),json!({"_tag":"Ok","payload":{"launchId":"L1","title":"Game 00000","groups":[]}}));
-    let access=Arc::new(RecordingAccess{snapshot:watch::channel(Snapshot::default()).0,requests:Default::default(),games:Default::default(),refreshes:Default::default()});
-    let dir=tempfile::tempdir().unwrap();let intent=crate::overlay_intent::OverlayIntent::default();let hub=SurfaceHub::new(in_memory_korrid(Arc::new(Mutex::new(outcomes))).with_listening(access.clone()),dir.path().join("private"),intent.subscribe(),Arc::default());
-    hub.model("velvet").unwrap();*intent.lock().unwrap()=Some("L1".into());
-    tokio::time::timeout(Duration::from_secs(5),async{loop{if matches!(hub.model("velvet").unwrap().presentation,korri_surface_treaty::SurfacePresentation::GameplayOverlay(_)){break;}tokio::time::sleep(Duration::from_millis(10)).await;}}).await.unwrap();
-    for (count,req) in [(1,SurfaceRequest::Retry),(2,SurfaceRequest::Reload)]{assert!(hub.root().overlay().is_some());hub.request("velvet",req).unwrap();assert_eq!(access.refreshes.load(Ordering::SeqCst),count);}
+    use std::time::Duration;
+    let mut outcomes = idle_outcomes(1);
+    let frozen = json!({"launchId":"L1","gameId":"g00000","title":"Game 00000","phase":"frozen","initialHandoff":"observed"});
+    outcomes.insert(
+        "app.session.status".into(),
+        json!({"_tag":"Ok","payload":{"active":frozen,"overlay":frozen}}),
+    );
+    outcomes.insert(
+        "app.session.controls".into(),
+        json!({"_tag":"Ok","payload":{"launchId":"L1","title":"Game 00000","groups":[]}}),
+    );
+    let access = Arc::new(RecordingAccess {
+        snapshot: watch::channel(Snapshot::default()).0,
+        requests: Default::default(),
+        games: Default::default(),
+        refreshes: Default::default(),
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let intent = crate::overlay_intent::OverlayIntent::default();
+    let hub = SurfaceHub::new(
+        in_memory_korrid(Arc::new(Mutex::new(outcomes))).with_listening(access.clone()),
+        dir.path().join("private"),
+        intent.subscribe(),
+        Arc::default(),
+    );
+    hub.model("velvet").unwrap();
+    *intent.lock().unwrap() = Some("L1".into());
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if matches!(
+                hub.model("velvet").unwrap().presentation,
+                korri_surface_treaty::SurfacePresentation::GameplayOverlay(_)
+            ) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    for (count, req) in [(1, SurfaceRequest::Retry), (2, SurfaceRequest::Reload)] {
+        assert!(hub.root().overlay().is_some());
+        hub.request("velvet", req).unwrap();
+        assert_eq!(access.refreshes.load(Ordering::SeqCst), count);
+    }
 }

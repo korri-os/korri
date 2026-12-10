@@ -430,7 +430,7 @@ struct Admitted {
 // The first cursor for 370 saved albums is 262,602 ASCII characters. Leave
 // room for the enclosing RPC and larger libraries; the 4 MiB input and JS
 // output budgets still apply independently.
-const LISTENING_POST_BYTES:usize=1024*1024;
+const LISTENING_POST_BYTES: usize = 1024 * 1024;
 
 fn admit(
     request: &PluginHttpRequest,
@@ -482,7 +482,9 @@ fn admit(
         if request.method.is_some() && lower == "content-type" {
             let text = matches!(request.body, Some(PluginHttpBody::Text(_)));
             // ADR 0113: a listening turn may send its text as JSON.
-            if text && listening_turns && value.eq_ignore_ascii_case(super::download::JSON_CONTENT_TYPE)
+            if text
+                && listening_turns
+                && value.eq_ignore_ascii_case(super::download::JSON_CONTENT_TYPE)
             {
                 text_type = super::download::JSON_CONTENT_TYPE;
                 continue;
@@ -515,7 +517,9 @@ fn admit(
                 return Err(failed("download body needs method POST"));
             }
             if listening_turns {
-                if text.len()>LISTENING_POST_BYTES { return Err(failed("listening POST exceeds 1 MiB")); }
+                if text.len() > LISTENING_POST_BYTES {
+                    return Err(failed("listening POST exceeds 1 MiB"));
+                }
             } else {
                 super::claims::safe_text(text).map_err(|error| failed(error.0))?;
             }
@@ -669,14 +673,14 @@ mod json_body_tests {
     }
 
     #[test]
-    fn listening_and_acquisition_keep_separate_bounded_text_posts(){
-        let hosts=["ossicle.example.net".to_owned()];
-        for (listening,limit) in [(false,8192),(true,LISTENING_POST_BYTES)] {
-            let mut request=post("text/plain");
-            request.body=Some(PluginHttpBody::Text("X".repeat(limit)));
-            assert!(admit(&request,&hosts,listening).is_ok());
-            request.body=Some(PluginHttpBody::Text("X".repeat(limit+1)));
-            assert!(admit(&request,&hosts,listening).is_err());
+    fn listening_and_acquisition_keep_separate_bounded_text_posts() {
+        let hosts = ["ossicle.example.net".to_owned()];
+        for (listening, limit) in [(false, 8192), (true, LISTENING_POST_BYTES)] {
+            let mut request = post("text/plain");
+            request.body = Some(PluginHttpBody::Text("X".repeat(limit)));
+            assert!(admit(&request, &hosts, listening).is_ok());
+            request.body = Some(PluginHttpBody::Text("X".repeat(limit + 1)));
+            assert!(admit(&request, &hosts, listening).is_err());
         }
     }
 

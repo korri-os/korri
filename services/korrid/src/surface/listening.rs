@@ -91,16 +91,18 @@ impl Listening {
     }
 
     /// Retry and Reload: read the sources again where they failed.
-    pub fn refresh_for(&self,request:&SurfaceRequest) {
-        if !matches!(request,SurfaceRequest::Retry|SurfaceRequest::Reload){return;}
+    pub fn refresh_for(&self, request: &SurfaceRequest) {
+        if !matches!(request, SurfaceRequest::Retry | SurfaceRequest::Reload) {
+            return;
+        }
         if let Some(access) = &self.access {
             access.refresh();
         }
     }
 
     /// The same translation decides ownership and which request reaches the actor.
-    pub fn try_perform(&self,request:SurfaceRequest)->Result<(),SurfaceRequest>{
-        let request=match request {
+    pub fn try_perform(&self, request: SurfaceRequest) -> Result<(), SurfaceRequest> {
+        let request = match request {
             SurfaceRequest::OpenAlbum { album_id } => {
                 Request::Music(MusicRequest::Open(Collection::Album(album_id)))
             }
@@ -163,7 +165,9 @@ impl Listening {
             },
             other => return Err(other),
         };
-        if let Some(access)=&self.access{access.perform(request);}
+        if let Some(access) = &self.access {
+            access.perform(request);
+        }
         Ok(())
     }
 }
@@ -227,7 +231,7 @@ pub fn model_of(snapshot: &Snapshot) -> SurfaceListening {
 
 fn item(item: &snapshot::Item) -> SurfaceListeningItem {
     SurfaceListeningItem {
-        kind:item.kind,
+        kind: item.kind,
         item_id: item.episode_id.clone(),
         album_id: item.album_id.clone(),
         title: item.title.clone(),

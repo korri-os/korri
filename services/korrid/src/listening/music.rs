@@ -1,7 +1,10 @@
 //! Strict results of the music handler family (ADR 0114).
-use super::{media::{seconds,text,web_address,Release},problem::SourceError};
-use typeshare::typeshare;
+use super::{
+    media::{seconds, text, web_address, Release},
+    problem::SourceError,
+};
 use serde::{Deserialize, Serialize};
+use typeshare::typeshare;
 
 #[typeshare]
 #[derive(Clone, Debug, Deserialize, PartialEq)]
