@@ -1365,6 +1365,41 @@ and tailnet addresses (ADR 0113). The plugin's
 `timeoutMs` bounds the wait. The RPC is `app.ai.ask { question }`, answered
 with `{ pluginId, answer }`, and `korri ai ask QUESTION` prints the answer.
 
+#### Plugins as callers (ADR 0121, slice E)
+
+A plugin that calls the AI interface declares it with
+`export const usesAi = true`. Installing the plugin folder accepts that, as
+it accepts everything else in the folder (ADR 0117). korrid gives the AI
+interface only to such a plugin (`ai::may_call`, `AiNotDeclared`); the
+provider is the device's one enabled `ai.ask` plugin, as above. The
+calling plugin still performs no effects: it returns the question as
+`{ _tag: "AiAsk", question, schema?, game }` (the fields of `app.ai.ask`),
+and korrid asks it and calls the plugin again with the answer.
+
+The first caller is save detection (ADR 0122,
+`services/korrid/src/save_detection/`):
+
+| Handler | Input | Result |
+|---|---|---|
+| `saves.detect` | `{ gameId, saves }` | `{ _tag: "AiAsk", question, schema, game }`; `game` must be `gameId` |
+| `saves.detect` | `{ gameId, saves, answer }` | `{ saveLocations: [{ path, kind, why }] }` |
+
+`saves` is the game's save folder on the device, symlinks resolved; the
+AI's tools are the game's read and list tools (`korri ai ask --game`).
+`answer` is the checked JSON answer (or the answer text without a schema).
+`path` is `{saves}/…`; korrid leaves out anything else, `{saves}/.layer`
+and `{saves}/.layer-work`. `kind` is `save`, `savestate` or `screenshot`.
+korrid runs the one enabled plugin with this handler after each session
+of a release program whose `paths` names no `save`, `states` or
+`screenshots` and that the person has not marked "no saves". The run is
+in the background; the session's end and its save snapshot never wait for
+it. korrid keeps the result as the game's pending proposal in
+`<private-state-root>/save-detection.json`, replacing the last one, until
+the person decides each location with `korri saves accept|reject` (RPC
+`app.saves.detection`, local only). Accepting writes the location into the
+release's `paths` with the library's checks; a second path of one key
+makes the key a list.
+
 ### Artwork
 
 ADR 0032 records the decision. ADR 0091 replaced its fixed roles with three

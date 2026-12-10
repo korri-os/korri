@@ -64,3 +64,48 @@ gives them a foundation.
   A game that writes its saves beside its program keeps them in the layer,
   and a proposal cannot narrow them. The plugin must propose only folders
   outside the layer.
+
+## As built, 2026-12-10 (spike)
+
+Names below come from the code; the owner reviews them (AGENTS.md, schema
+guard).
+
+- **Slice E of ADR 0121.** A plugin declares `export const usesAi = true`.
+  Installing the folder accepts it with the rest of the folder (ADR 0117
+  has no separate approval). korrid gives the AI interface only to such a
+  plugin (`ai::may_call`, code `AiNotDeclared`). The provider is the
+  device's one enabled `ai.ask` plugin (`@korri:llm`).
+- **The plugin** is `@korri:save-detection` (korri-os/plugins
+  `plugins/save-detection`), first-party and effect-free. Its handler
+  `saves.detect` returns the spike's question and answer schema as
+  `{_tag: "AiAsk", question, schema, game}`; korrid asks the provider with
+  the game's read and list tools (as `korri ai ask --game`), then calls the
+  handler again with the answer. The handler returns
+  `{saveLocations: [{path, kind, why}]}`, each path as `{saves}/…`. It
+  leaves out paths outside the save folder, inside `{saves}/.layer` or
+  `{saves}/.layer-work`, and file names that say settings (`config`,
+  `settings`, `options`, `.ini`, `.cfg`, …). korrid drops anything not under
+  `{saves}/` or inside the layer again.
+- **Trigger.** When a session's journal completes, korrid sends the game and
+  release on a channel and goes on (`HostSessionControl::notify_session_end`).
+  A background task (`save_detection::start`) runs the plugin when the
+  release has `program`, its `paths` has no `save`, `states` or
+  `screenshots`, and the game has no "no saves" mark; one run per game at
+  a time. A failure is a journal line (`korrid save detection: …`).
+- **Pending proposals** are kept in `<private-state-root>/save-detection.json`
+  on the device, never synced: `{games: {<gameId>: {noSaves?, proposal?:
+  {releaseId?, pluginId, locations: [{path, kind, why}]}}}}`. A new run
+  replaces the game's proposal. A proposal with no locations is the
+  model's "nothing here yet"; it does not stop the runs.
+- **The "no saves" mark** is `noSaves: true` in that file, per game, on the
+  device (`korri saves no-saves GAME_ID`, `--clear` removes it). It drops
+  the game's proposal and stops the runs.
+- **CLI.** `korri saves proposals`, `korri saves accept GAME_ID PATH`,
+  `korri saves reject GAME_ID PATH`, `korri saves no-saves GAME_ID
+  [--clear]`, over the local-only RPC `app.saves.detection` (`_tag`
+  `List`, `Accept`, `Reject`, `NoSaves`). Accepting writes the path under
+  the key of its kind (`save`, `states`, `screenshots`) in the proposal's
+  release `paths`, through the library writer (`library_program::edit`)
+  with every check of a library load; a second path for one key makes it
+  a list. A path that is a file is refused (`SaveLocationIsFile`): a save
+  location is a whole folder.
