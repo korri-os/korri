@@ -28,6 +28,28 @@ real entries (AGENTS.md, schema guard).
    system editors show the full list. Today every game page shows all 30
    shared settings, and 15 of them have no translator anywhere.
 
+6. **A conversion step can join two settings into one value**, such as
+   width and height into `1920x1080`. At least seven games on aka take their
+   size this way (`TLG_RESOLUTION`, `GR2_DISPLAY_SIZE`, `BB_MONITOR_SIZE`,
+   `GRR_DISPLAY_SIZE`, `HOS_WINDOW_SIZE`, `DOTHEROES_WINDOW_SIZE`, and THPS
+   Flick-it's argument).
+7. **An unset window size follows the display** (ADR 0056 kept). A map row
+   then replaces the hand-written `{display-width}x{display-height}` values.
+8. **The shared list stays in Korri's code.** A game-only setting becomes
+   shared through a commit, when the owner decides.
+9. **One-launch values stay as built.** They hold for one launch and are
+   undone afterwards, and in-game menu changes survive. Every new file
+   format needs the same undo.
+10. **Device-only settings stay.** Render scale, window mode, vsync, frame
+    limit and renderer never leave the device when sync arrives.
+
+Agent's choice (not an owner decision, 2026-12-10): a runner's own settings
+and a game-only setting are two kinds with one editor behaviour. Both are
+shown only where they apply, and neither is translated. A runner's own
+setting is declared by its plugin and can be set in any of the four places,
+for that runner only. A game-only setting is declared in the game's entry and
+can be set only for that game and for one launch.
+
 ## Consequences
 
 - A row that targets an environment variable or an argument has no file to
