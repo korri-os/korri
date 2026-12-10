@@ -1688,6 +1688,9 @@ pub enum RpcRequest {
     #[serde(rename = "app.displays.idle")]
     DisplayIdle(host::display_placement::DisplayIdleRequest),
     #[typeshare(skip)]
+    #[serde(rename = "app.displays.companion.toggle")]
+    CompanionPower(host::display_placement::CompanionPowerRequest),
+    #[typeshare(skip)]
     #[serde(rename = "app.displays.swap")]
     DisplaySwap(host::display_placement::DisplaySwapRequest),
     #[serde(rename = "app.displays.wake")]
@@ -1942,6 +1945,9 @@ pub enum RpcRequest {
 pub enum RpcResponse {
     #[serde(rename = "app.displays.idle")]
     DisplayIdle(host::display_placement::DisplayIdleOutcome),
+    #[typeshare(skip)]
+    #[serde(rename = "app.displays.companion.toggle")]
+    CompanionPower(host::display_placement::CompanionPowerOutcome),
     #[typeshare(skip)]
     #[serde(rename = "app.displays.swap")]
     DisplaySwap(host::display_placement::DisplaySwapOutcome),
@@ -4531,6 +4537,21 @@ async fn dispatch(
                     .unwrap_or_else(LocalGamesListOutcome::Err),
             ),
         },
+        RpcRequest::CompanionPower(_) => {
+            use host::display_placement::CompanionPowerOutcome;
+            let result = match (&state.mode, state.rpc_surface) {
+                (ServerMode::Host(host), RpcSurface::LocalControl) => {
+                    host.toggle_companion_power().await
+                }
+                _ => Err("companion power requires the machine-local control socket".into()),
+            };
+            RpcResponse::CompanionPower(match result {
+                Ok(()) => CompanionPowerOutcome::Ok,
+                Err(message) => {
+                    CompanionPowerOutcome::Err(RpcFailure::new("PlacementFailed", message))
+                }
+            })
+        }
         RpcRequest::DisplaySwap(_) => {
             use host::display_placement::DisplaySwapOutcome;
             let result = match (&state.mode, state.rpc_surface) {

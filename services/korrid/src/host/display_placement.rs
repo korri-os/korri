@@ -708,6 +708,19 @@ pub enum DisplaySwapOutcome {
     Err(crate::RpcFailure),
 }
 
+/// ADR 0086 (amended 2026-12-10): the hold on the display key turns the
+/// companion display and its touch dark or lit.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompanionPowerRequest {}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(tag = "_tag", content = "payload")]
+pub enum CompanionPowerOutcome {
+    Ok,
+    Err(crate::RpcFailure),
+}
+
 #[typeshare::typeshare]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

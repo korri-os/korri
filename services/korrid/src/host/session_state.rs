@@ -1,5 +1,7 @@
 #[path = "catalog_placement.rs"]
 mod catalog_placement;
+#[path = "companion_power.rs"]
+mod companion_power;
 #[path = "first_frame.rs"]
 mod first_frame;
 #[path = "pane_reclaim.rs"]
@@ -466,6 +468,7 @@ pub struct HostSessionControl {
     display_order: Arc<Mutex<super::display_placement::DisplayOrder>>,
     live_shape: Arc<Mutex<Option<(String, super::live_shape::LiveShape)>>>,
     display_content: Arc<Mutex<Vec<String>>>,
+    companion_choice: companion_power::CompanionChoice,
     /// Frozen only while a running exact launch has observed compositor focus.
     /// Absent, the shell is never touched.
     shell: Option<ShellFreezer>,
@@ -540,6 +543,7 @@ impl HostSessionControl {
             display_order: Arc::new(Mutex::new(Default::default())),
             live_shape: Arc::new(Mutex::new(None)),
             display_content: Arc::new(Mutex::new(Vec::new())),
+            companion_choice: Arc::new(Mutex::new(None)),
             shell: None,
             native_input: None,
         }
@@ -1513,20 +1517,33 @@ impl HostSessionControl {
         use super::display_placement::{
             assign_game, configured_displays, watched_stack, Placement,
         };
-        if let Some(mut plan) = self.backend.placement(launch_id).map_err(|e| e.message)? {
-            if watched_stack(&configured_displays()?).is_some() {
-                assign_game(&mut plan, displays)?;
+        let mut plan = match self.backend.placement(launch_id).map_err(|e| e.message)? {
+            Some(mut plan) => {
+                if watched_stack(&configured_displays()?).is_some() {
+                    assign_game(&mut plan, displays)?;
+                }
+                plan
             }
-            return Ok(plan);
-        }
-        let main = displays.iter().find(|d| d.main).ok_or("no main display")?;
-        Ok(Placement {
-            layout: None,
-            global: false,
-            width: main.width,
-            height: main.height,
-            outputs: vec![main.name.clone()],
-        })
+            None => {
+                let main = displays.iter().find(|d| d.main).ok_or("no main display")?;
+                Placement {
+                    layout: None,
+                    global: false,
+                    width: main.width,
+                    height: main.height,
+                    outputs: vec![main.name.clone()],
+                }
+            }
+        };
+        // ADR 0086 (amended 2026-12-10): `outputs` are the outputs this game
+        // lights. The person's hold on the display key overrides the
+        // companion display's part for this launch only.
+        companion_power::lit_outputs(
+            &mut plan.outputs,
+            super::display_placement::companion_display(displays).map(|d| d.name.as_str()),
+            self.companion_lit(launch_id),
+        );
+        Ok(plan)
     }
 
     fn ensure_display_placement(
@@ -4633,6 +4650,9 @@ mod tests {
     use super::*;
     mod reattach {
         include!("session_reattach_tests.rs");
+    }
+    mod companion {
+        include!("companion_power_tests.rs");
     }
 
     #[test]

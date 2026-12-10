@@ -131,7 +131,8 @@ impl SurfaceHostPermission {
             | RpcRequest::PluginSetEnabled(_)
             | RpcRequest::SessionViewerDisplay(_)
             | RpcRequest::SessionViewerResize(_)
-            | RpcRequest::DisplaySwap(_) => false,
+            | RpcRequest::DisplaySwap(_)
+            | RpcRequest::CompanionPower(_) => false,
             // A plugin's secret is a write the device shell may make (below).
             RpcRequest::CredentialSet(_) | RpcRequest::CredentialClear(_) => false,
         };

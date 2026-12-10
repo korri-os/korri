@@ -1805,6 +1805,18 @@ impl HostRuntime {
         .map_err(|e| e.to_string())?
     }
 
+    pub(crate) async fn toggle_companion_power(&self) -> Result<(), String> {
+        let runtime = self.clone();
+        tokio::task::spawn_blocking(move || {
+            runtime
+                .control()
+                .map_err(|e| e.message)?
+                .toggle_companion_power()
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+
     pub(crate) async fn idle_displays(&self) -> Result<(), String> {
         let runtime = self.clone();
         tokio::task::spawn_blocking(move || {
