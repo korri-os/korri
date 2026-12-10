@@ -327,7 +327,7 @@ export function podcastPage(id: string, model: Model): PanelSpec {
 export const podcastBeside = (p: Plan): boolean => p.panelBeside && (p.width - 2 * p.padX) * 0.34 >= p.button * 7.6
 
 /** Whether a page is listening's: it closes when Korri publishes no listening. */
-export const listenPage = (page: { readonly p: string }): boolean => ["podcasts", "podcast", "music", "album", "artist"].includes(page.p)
+export const listenPage = (page: { readonly p: string }): boolean => ["podcasts", "podcast", "music", "album", "artist", "track"].includes(page.p)
 
 // ---- The gameplay overlay ----
 

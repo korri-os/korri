@@ -29,7 +29,7 @@ import { badgeModules, QUIET, qrPath } from "./account"
 import { asideOf, cinemaOf, KEY_WORD_PAD, plan, TYPE_FLOOR, type Plan } from "./plan"
 import { NONE as NONE_ACT, type PageSize, type PanelSpec, type RowSpec, type State } from "./types"
 import { headBeside, panelFocus, panelStacks, split, takesFocus, topLayer } from "./update"
-import { emptyAt, emptyButtons, emptyExits, emptyFocus, emptyLayout, emptyLobby, emptyShelves } from "./empty-home"
+import { emptyAt, emptyButtons, emptyCovered, emptyExits, emptyFocus, emptyLayout, emptyLobby, emptyShelves } from "./empty-home"
 import { caps } from "./phrases"
 import { hintsFor, hintsOf, hintStrip, SHEET_ACTIONS } from "./hints"
 import { asideView, greyed, posterWidth, recedes, type AsideView } from "./aside"
@@ -303,6 +303,8 @@ function emptyView(asked: Pictures, state: State, model: Model, p: Plan, live: b
   const lobby = emptyShelves(model).length > 0
   const focus = emptyFocus(state, model)
   const layout = emptyLayout(p, model, focus === "shelves")
+  // Under the risen shelves the buttons (and in a short window the corner) are not drawn: no targets there.
+  const hidden = emptyCovered(state, model)
   const buttons = emptyButtons(model)
   const at = emptyAt(state, model)
   const title = catalog._tag === "Error" ? "The library did not open" : catalog._tag === "Empty" ? "The stage is yours" : ""
@@ -328,11 +330,11 @@ function emptyView(asked: Pictures, state: State, model: Model, p: Plan, live: b
       shown: true,
       titleSize: fit.size,
       stack,
-      menu: pill("Menu", "menu", "menu", live && focus === "corner" && !onChip(state, model), { icon: "menu", quiet: true }),
+      menu: hidden.corner ? { ...NO_PILL, focusId: "" } : pill("Menu", "menu", "menu", live && focus === "corner" && !onChip(state, model), { icon: "menu", quiet: true }),
       // The empty places are decoration: the shelves take their room.
       ghosts: catalog._tag === "Empty" && !lobby,
       // What plays, at the Menu pill's left, as on home's Stage; no chip while nothing does.
-      chip: chipView(asked, state, model, p, live && focus === "corner"),
+      chip: hidden.corner ? NO_CHIP : chipView(asked, state, model, p, live && focus === "corner"),
       // Where the line cannot hold the chip at rest beside the Menu pill, the pill keeps its icon alone.
       menuBare: cornerFit(p, undefined, nowOf(model) !== undefined).menuBare,
       lobby,
@@ -344,7 +346,7 @@ function emptyView(asked: Pictures, state: State, model: Model, p: Plan, live: b
     },
     title: title === "" || !titled ? [] : fit.lines,
     lines: lines.length <= most ? lines : [...lines.slice(0, most - 1), `${lines[most - 1]!.replace(/[\s.,;:]+$/, "")}…`],
-    buttons: buttons.map((button, index): PillView => pill(button.label, "empty", button.id, live && focus === "buttons" && index === at, { icon: button.icon, quiet: index > 0 })),
+    buttons: hidden.buttons ? [] : buttons.map((button, index): PillView => pill(button.label, "empty", button.id, live && focus === "buttons" && index === at, { icon: button.icon, quiet: index > 0 })),
   }
 }
 
@@ -430,7 +432,8 @@ function stageWindow(state: State, model: Model) {
   // The detail, with its keyboard over it. An aside stands on the Floor (src/aside.ts): it never
   // covers the game, and the Stage stays lit with the button that opened it marked.
   if (what === "detail") return onStage(state, model, size, top === "sheet" ? { stage: true, elsewhere: true, layersOff: true } : { stage: true })
-  if (what === "home" && lists.pick === undefined) return onStage(state, model, size, { stage: true })
+  // No game: the empty library is the Stage's page; a sheet over it (the house menu) is the Floor's.
+  if (what === "home" && lists.pick === undefined) return onStage(state, model, size, top === "sheet" ? { stage: true, elsewhere: true, layersOff: true } : { stage: true })
   // A listening item on a lobby shelf (an episode, a podcast, an album, an artist): the Stage shows it whole.
   const heard = what === "home" && top === "screen" ? lobbyListen(state, model) : undefined
   if (heard !== undefined) return onStage(state, model, size, { stage: true, elsewhere: true, layersOff: true, heard })
@@ -456,7 +459,9 @@ function floorWindow(state: State, model: Model) {
   const top = topLayer(state, model)
   const what = shown(state, model)
   const lists = homeOf(state.lists, model.publishedAt)
-  if (what === "home" && lists.pick === undefined) return whole(state, model, size, { pane: "floor", floor: true, elsewhere: true, blank: true, layersOff: true, veil: FLOOR_VEIL })
+  // No game: the Floor is dark while the empty library holds the focus on the Stage; a sheet
+  // over it (Now playing and its transport, the house menu) stands here, as with a game.
+  if (what === "home" && lists.pick === undefined && top !== "sheet") return whole(state, model, size, { pane: "floor", floor: true, elsewhere: true, blank: true, layersOff: true, veil: FLOOR_VEIL })
   // The detail stands on the Stage: the Floor keeps the row or the set it came from.
   // An aside over the detail fills the Floor and is about the detail's game: it keeps it.
   const behind: State = what === "detail" && top !== "sheet" ? { ...state, detail: undefined, onMenu: false } : state

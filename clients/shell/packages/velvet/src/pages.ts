@@ -34,7 +34,7 @@ import { codeSlot, CODE_MODULE_PX, plan, type Plan } from "./plan"
 import { installSheet, installsLater, installsPage, laterRow, OPEN_INSTALLS } from "./installs"
 import { INSTALLS } from "./phrases"
 import { dockRow, dockRows, nowSheet, podcastPage, podcastsPage } from "./listening"
-import { albumPage, artistPage, libraryPage, trackSheet } from "./music"
+import { albumPage, artistPage, libraryPage, trackKey, trackPanel, trackSheet } from "./music"
 
 const run = (actionId: string): Act => send({ _tag: "RunAction", actionId })
 const head = (id: string, label: string): RowSpec => ({ id, kind: "head", label })
@@ -424,6 +424,8 @@ export function pagePanel(page: PageRef, state: State, model: Model): PanelSpec 
       return albumPage(page.id, model)
     case "artist":
       return artistPage(page.name, model)
+    case "track":
+      return trackPanel(page.itemId, page.albumId, model, trackKey(page.itemId, page.albumId))
   }
 }
 

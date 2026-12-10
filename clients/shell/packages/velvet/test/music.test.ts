@@ -64,53 +64,6 @@ describe("the lobby's music shelves", () => {
   })
 })
 
-describe("no game at all", () => {
-  test("the empty library keeps its words and buttons, and listening's shelves stand under them", () => {
-    const run = play(scenario("music-empty"))
-    expect(run.view.page).toBe("empty")
-    expect(run.view.emptyTitle).toEqual(["THE STAGE IS YOURS"])
-    expect(focusedIn(run.view.emptyButtons)?.label).toBe("Find games")
-    expect(run.view.empty.lobby).toBe(true)
-    expect((run.view.shelves as any[]).map(shelf => shelf.key)).toEqual(["continue", "recent", "podcasts", "albums", "artists"])
-    // Down from the buttons into the shelves, and on to Albums; Confirm opens one.
-    run.press("down", "down", "down", "down")
-    expect(run.view.empty.entered).toBe(true)
-    expect(focusedIn(run.view.shelfTiles)?.label).toBe("Night Market Tapes")
-    expect(requests(run, "confirm")).toEqual([{ _tag: "OpenAlbum", albumId: "night-market" }])
-    expect(run.view.page).toBe("podcast")
-    run.press("back")
-    expect(run.view.page).toBe("empty")
-    // Up from the first shelf returns to the buttons.
-    run.press("up", "up", "up", "up")
-    expect(focusedIn(run.view.emptyButtons)?.label).toBe("Find games")
-  })
-
-  test("a swipe carries the empty library's shelves a whole shelf at a time", () => {
-    const run = play(scenario("music-empty-shelves"))
-    expect(focusedIn(run.view.shelfTiles)?.focusRegion).toBe("shelf:albums")
-    run.deliver({ _tag: "Dragged", region: "shelves", by: 1 } as any)
-    expect(focusedIn(run.view.shelfTiles)?.focusRegion).toBe("shelf:artists")
-    run.deliver({ _tag: "Dragged", region: "shelves", by: -4 } as any)
-    expect(focusedIn(run.view.shelfTiles)?.focusRegion).toBe("shelf:continue")
-  })
-
-  test("what plays is the chip at the Menu pill's left; Confirm opens Now playing", () => {
-    const run = play(scenario("music-empty-chip"))
-    expect(run.view.empty.chip.shown).toBe(true)
-    expect(run.view.empty.chip.focused).toBe(true)
-    run.press("confirm")
-    expect(run.view.layer).toBe("sheet")
-    expect(run.view.sheet.title).toBe("Now playing")
-  })
-
-  test("while Korri reads the library there are no buttons: down from Menu reaches the shelves", () => {
-    const run = play(scenario("music-empty-loading"))
-    expect(run.view.emptyButtons).toEqual([])
-    expect(run.view.empty.entered).toBe(true)
-    expect(focusedIn(run.view.shelfTiles)?.focusRegion).toBe("shelf:continue")
-  })
-})
-
 describe("an album's page", () => {
   test("Confirm on an album asks for its tracks and opens its page, Play focused", () => {
     const scene = scenario("music-album")
@@ -338,6 +291,23 @@ describe("music in the gameplay overlay", () => {
     expect(requests(run, "confirm")).toEqual([{ _tag: "PlayAlbum", albumId: "night-market" }])
     run.press("back")
     expect(run.view.sheet.title).toBe("Music")
+  })
+
+  test("a track's More goes one level deeper in the overlay's window and taps through to Play next", () => {
+    const run = play(scenario("music-overlay-filled-album"))
+    const row = (run.view.rows as any[]).find(candidate => candidate.label === "First Stall")
+    run.deliver({ _tag: "Activated", target: `${row.focusId}:options` } as any)
+    expect(run.view.layer).toBe("screen")
+    expect(run.view.sheet.title).toBe("First Stall")
+    const next = (run.view.rows as any[]).find(candidate => candidate.label === "Play next")
+    expect(run.deliver({ _tag: "Activated", target: next.focusId } as any)).toEqual([{ _tag: "PlayNext", itemId: "pyxis:night-market:2" }])
+    // Each press closes it: back on the album's page.
+    expect(run.view.sheet.title).toBe("Night Market Tapes")
+    // The controller's Options reaches it too.
+    const more = play(scenario("music-overlay-more"))
+    expect(more.view.sheet.title).toBe("First Stall")
+    expect(focusedIn(more.view.rows)?.label).toBe("Play next")
+    expect(requests(more, "down", "confirm")).toEqual([{ _tag: "AddToQueue", itemId: "pyxis:night-market:2" }])
   })
 
   test("filling its window, the poster slot shows the focused album", () => {

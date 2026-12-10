@@ -207,20 +207,28 @@ export function tapHome(state: State, target: string, model: Model): Step | unde
     const next: State = { ...state, onMenu: false, depth: 1, rowAt: at }
     return item.kind === "game" && !had ? stay(next) : pressHome(next, "confirm", model)
   }
-  if (target.startsWith("shelf:")) {
-    const cut = target.lastIndexOf(":")
-    const key = target.slice(6, cut)
-    const at = Number(target.slice(cut + 1))
-    const shelf = shelvesOf(state.lists, model, lobbySlots(state, model)).find(candidate => candidate.key === key)
-    const item = shelf?.items[at]
-    if (shelf === undefined || item === undefined) return undefined
-    const had = !state.onMenu && state.depth === 2 && state.shelf === key && columnOf(state, shelf) === at
-    const next: State = { ...state, onMenu: false, depth: 2, shelf: key, columns: { ...state.columns, [key]: at } }
-    // A game or a listening item takes the focus on the first tap and opens on the second; Try again acts at once.
-    return (item.kind === "game" || (isListen(item) && item.kind !== "retry")) && !had ? stay(next) : pressHome(next, "confirm", model)
-  }
-  return undefined
+  const hit = shelfHit(target, shelvesOf(state.lists, model, lobbySlots(state, model)))
+  if (hit === undefined) return undefined
+  const had = !state.onMenu && state.depth === 2 && state.shelf === hit.shelf.key && columnOf(state, hit.shelf) === hit.at
+  const next: State = { ...state, onMenu: false, depth: 2, shelf: hit.shelf.key, columns: { ...state.columns, [hit.shelf.key]: hit.at } }
+  return had || tapActs(hit.item) ? pressHome(next, "confirm", model) : stay(next)
 }
+
+/** The shelf tile a finger landed on (`shelf:<key>:<at>`) among `shelves`: home's lobby, an empty library's (src/empty-home.ts). */
+export function shelfHit(target: string, shelves: readonly ShelfSpec[]): { readonly shelf: ShelfSpec; readonly at: number; readonly item: ShelfItem } | undefined {
+  if (!target.startsWith("shelf:")) return undefined
+  const cut = target.lastIndexOf(":")
+  const shelf = shelves.find(candidate => candidate.key === target.slice(6, cut))
+  const at = Number(target.slice(cut + 1))
+  const item = shelf?.items[at]
+  return shelf === undefined || item === undefined ? undefined : { shelf, at, item }
+}
+
+/**
+ * Whether one tap on a shelf's tile acts (ADR 0055): a way in and Try again do; a game or a
+ * listening item takes the focus on the first tap and opens on the second.
+ */
+export const tapActs = (item: ShelfItem): boolean => !(item.kind === "game" || (isListen(item) && item.kind !== "retry"))
 
 // ---- The home: view ----
 

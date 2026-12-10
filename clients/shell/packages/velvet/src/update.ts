@@ -35,8 +35,8 @@ import { lastAttempt, rejectedEntry, sameAttempt } from "./settings"
 import type { Act, ButtonSpec, Direction, KeyboardState, PageSize, PanelSpec, PanelState, Request, RowSpec, State } from "./types"
 import { hintStrip } from "./hints"
 import { keysPress, keysTap, LISTEN_START, listenPage, nowOf, OPEN_NOW, podcastBeside, settleListen } from "./listening"
-import { settleTrackSheet } from "./music"
-import { emptyPress, emptyShelves, emptyTap } from "./empty-home"
+import { settleTrackSheet, trackKey } from "./music"
+import { emptyPress, emptyShelves, emptySwipe, emptyTap } from "./empty-home"
 
 export const MOTION_KEY = "velvet.motion"
 /** The tap target that is the Back button (ADR 0055: a touch screen has none). */
@@ -231,6 +231,10 @@ export function perform(state: State, act: Act | undefined, model: Model, out: R
     case "ask":
       return act.ask.buttons.length === 0 ? { ...state, ask: undefined } : { ...state, ask: { spec: act.ask, at: 0 } }
     case "sheet": {
+      // The overlay draws no sheet: a track's More goes one level deeper in its window instead.
+      if (act.sheet === "track" && act.itemId !== undefined && model.presentation.kind === "gameplay-overlay") {
+        return perform(state, { t: "open", page: { p: "track", itemId: act.itemId, ...(act.albumId === undefined ? {} : { albumId: act.albumId }) } }, model, out)
+      }
       const { [`sheet:${act.sheet}`]: _dropped, ...panels } = state.panels
       // A sheet opens with each row of keys on its first key (Now playing: Pause).
       const about = { ...(act.installId === undefined ? {} : { installId: act.installId }), ...(act.itemId === undefined ? {} : { itemId: act.itemId }), ...(act.albumId === undefined ? {} : { albumId: act.albumId }) }
@@ -280,7 +284,8 @@ export function perform(state: State, act: Act | undefined, model: Model, out: R
 }
 
 export const pageKey = (page: State["pages"][number]): string =>
-  page.p === "provider" || page.p === "podcast" || page.p === "album" ? `page:${page.p}:${page.id}` : page.p === "artist" ? `page:artist:${page.name}` : `page:${page.p}`
+  page.p === "provider" || page.p === "podcast" || page.p === "album" ? `page:${page.p}:${page.id}`
+    : page.p === "artist" ? `page:artist:${page.name}` : page.p === "track" ? trackKey(page.itemId, page.albumId) : `page:${page.p}`
 
 // ---- The curtain ----
 
@@ -664,8 +669,8 @@ export function update(state: State, message: Message, model: Model): { state: S
       } else if ((message.region === "row" || message.region.startsWith("shelf:")) && topLayer(next, model) === "screen" && shown(next, model) === "home") {
         next = dragHome(next, message.region, message.by, model)
       } else if ((message.region === "home" || message.region === "shelves") && topLayer(next, model) === "screen" && shown(next, model) === "home" && homeOf(next.lists, model.publishedAt).pick === undefined) {
-        // An empty library's shelves: each whole shelf a swipe carries is a press of Up or Down there (src/empty-home.ts).
-        for (let i = 0; i < Math.abs(message.by); i++) next = emptyPress(next, message.by > 0 ? "down" : "up", model).state
+        // An empty library: a swipe up enters its shelves, wherever they stand (src/empty-home.ts).
+        next = emptySwipe(next, message.region, message.by, model)
       } else if ((message.region === "home" || message.region === "shelves") && topLayer(next, model) === "screen" && shown(next, model) === "home") {
         next = swipeHome(next, message.region, message.by, model)
       } else if (message.region === "home" && message.by > 0 && topLayer(next, model) === "screen" && shown(next, model) === "detail" && homeStage(next)) {

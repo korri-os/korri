@@ -122,6 +122,7 @@ export function musicScenarios(base: MusicBase): Scenario[] {
     { name: "music-empty-shelves", models: [{ ...base.empty, listening: music() }], steps: ["down", "down", "down", "down"] },
     { name: "music-empty-chip", models: [{ ...base.empty, listening: music({ now: playing, upNext }) }], steps: ["up"] },
     { name: "music-empty-loading", models: [{ ...base.loading, listening: music() }], steps: ["down"] },
+    { name: "music-empty-token", models: [{ ...base.empty, listening: music({ albums: problem("credentialMissing"), recentlyPlayed: problem("credentialMissing"), artists: [] }) }], steps: [] },
     // The lobby's shelves, after Continue listening: Recently played, Podcasts, Albums, Artists.
     { name: "music-lobby-recent", models: [home()], steps: toRecent },
     { name: "music-lobby-albums", models: [home()], steps: toAlbums },
@@ -179,6 +180,8 @@ export function musicScenarios(base: MusicBase): Scenario[] {
     { name: "music-overlay-music", models: [base.session(true, { listening: music({ now: undefined, upNext: [] }) })], steps: [...base.toDock, "confirm"] },
     { name: "music-overlay-filled-music", models: [base.session(false, { listening: music({ now: undefined, upNext: [] }) })], steps: [...base.toDock, "confirm", "down", "down"] },
     { name: "music-overlay-album", models: [base.session(true, { listening: music({ now: undefined, upNext: [], openAlbum: openAlbum("night-market") }) })], steps: [...base.toDock, "confirm", "confirm"] },
+    // In a game a track's More goes one level deeper in the overlay's window (it has no sheets).
+    { name: "music-overlay-more", models: [base.session(false, { listening: music({ now: undefined, upNext: [], openAlbum: openAlbum("night-market") }) })], steps: [...base.toDock, "confirm", "confirm", "down", "down", "down", "options"] },
     { name: "music-overlay-filled-album", models: [base.session(false, { listening: music({ now: undefined, upNext: [], openAlbum: openAlbum("night-market") }) })], steps: [...base.toDock, "confirm", "confirm", "down", "down"] },
   ]
 }

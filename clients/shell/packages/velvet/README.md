@@ -421,9 +421,14 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   has no options button, and a tap on the row plays it. With no game at all (an empty library, one Korri still reads or could not read),
   the house keeps its words and buttons and stands listening's shelves under them, one shelf
   high at the foot, with the chip at the Menu pill's left (`src/empty-home.ts`); no game pick is
-  invented. Down from the buttons enters the shelves; where the window cannot hold both, the
-  shelves stand under the buttons, cut at the foot, and rise over the words while the focus is
-  in them. With a window each that page is the Stage's, and the Floor stays dark. Not yet: every album and artist of a
+  invented. Down from the buttons, or a swipe up over the words, enters the shelves; where the
+  window cannot hold both, the shelves stand under the buttons (below the foot in a tiny one)
+  and rise over the words, and in a tiny window over the corner too, while the focus is in
+  them. Up out of the first shelf goes to what the layout still draws (the buttons, else the
+  corner, else nowhere: Back brings the words back), and the plan's exits say the same
+  (`waysOf`); hidden buttons send no targets. With a window each the page is the Stage's and
+  the Floor is dark, but Now playing and the house menu opened over it stand on the Floor. In
+  the gameplay overlay, which has no sheets, a track's More is a page one level deeper. Not yet: every album and artist of a
   large library is a row of Music and a tile place on its shelf.
 - Failures (workflow surface-error-catalogs): Korri sends what was tried
   (`Problem.attempt`) and why (`failure`, `Ended.end`, `SaveCheck.warnings`,

@@ -328,6 +328,8 @@ export type PageRef =
   | { readonly p: "music" }
   | { readonly p: "album"; readonly id: string }
   | { readonly p: "artist"; readonly name: string }
+  /** A track's More as a page: in the gameplay overlay, one level deeper there (it has no sheets). */
+  | { readonly p: "track"; readonly itemId: string; readonly albumId?: string }
 
 /** "listening": what plays now (src/listening.ts). "track": a track's More (src/music.ts). */
 export type SheetKind = "menu" | "sort" | "actions" | "install" | "listening" | "track"

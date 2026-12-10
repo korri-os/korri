@@ -14,7 +14,7 @@
  * Its view is src/view.ts's (`emptyView`); its shelves are drawn by home's (`shelvesView`).
  */
 import type { SurfaceButton, SurfaceModel as Model } from "../../../../../contracts/generated/surface"
-import { shelvesView, shelfAt, shelfRegion, type Step } from "./browse"
+import { shelfAt, shelfHit, shelfRegion, shelfShown, shelvesView, tapActs, type Step } from "./browse"
 import { lineMove } from "./focus"
 import type { ShelfSpec } from "./lists"
 import { cornerPress, nowOf } from "./listening"
@@ -120,8 +120,12 @@ function shelvesStep(state: State, button: SurfaceButton, model: Model, shelves:
       const next = lineMove(column, shelf.items.length, button === "left" ? -1 : 1)
       return { state: next === undefined ? state : { ...state, columns: { ...state.columns, [shelf.key]: next } } }
     }
-    case "up":
-      return { state: index === 0 ? upFrom(state, model, true) : { ...state, shelf: shelves[index - 1]!.key } }
+    case "up": {
+      if (index > 0) return { state: { ...state, shelf: shelves[index - 1]!.key } }
+      // Out of the first shelf to what the layout still draws (`waysOf`, as the plan says).
+      const above = waysOf(state, model).aboveShelves
+      return { state: above === "buttons" ? leave(state) : above === "corner" ? { ...leave(state), onMenu: true, listen: { ...state.listen, chip: nowOf(model) !== undefined } } : state }
+    }
     case "down":
       return { state: index >= shelves.length - 1 ? state : { ...state, shelf: shelves[index + 1]!.key } }
     case "back":
@@ -148,37 +152,101 @@ export function emptyPress(state: State, button: SurfaceButton, model: Model): S
   }
 }
 
-/** A finger on an empty library: a button acts; a shelf's item takes the focus, and opens on a second tap. */
+/**
+ * A finger on an empty library: a button acts; a shelf's tile as on home's lobby (src/browse.ts,
+ * `shelfHit` and `tapActs`): Try again at once, an item on the second tap.
+ */
 export function emptyTap(state: State, target: string, model: Model): Step | undefined {
   const index = emptyButtons(model).findIndex(button => button.id === target)
   if (index >= 0) return { state: { ...leave(state), panels: { ...state.panels, empty: { focus: target, at: index } } }, act: emptyButtons(model)[index]!.act }
-  if (!target.startsWith("shelf:")) return undefined
-  const cut = target.lastIndexOf(":")
-  const key = target.slice(6, cut)
-  const at = Number(target.slice(cut + 1))
   const shelves = emptyShelves(model)
-  const shelf = shelves.find(candidate => candidate.key === key)
-  if (shelf === undefined || shelf.items[at] === undefined) return undefined
-  const had = emptyFocus(state, model) === "shelves" && state.shelf === key && (state.columns[key] ?? 0) === at
-  const next: State = { ...leave(state), depth: 2, shelf: key, columns: { ...state.columns, [key]: at } }
-  return had ? shelvesStep(next, "confirm", model, shelves) : { state: next }
+  const hit = shelfHit(target, shelves)
+  if (hit === undefined) return undefined
+  const key = hit.shelf.key
+  const had = emptyFocus(state, model) === "shelves" && state.shelf === key && (state.columns[key] ?? 0) === hit.at
+  const next: State = { ...leave(state), depth: 2, shelf: key, columns: { ...state.columns, [key]: hit.at } }
+  return had || tapActs(hit.item) ? shelvesStep(next, "confirm", model, shelves) : { state: next }
 }
 
-/** The exits of an empty library's regions (contract 8.4): the corner, the buttons, the shelf in sight. */
-export function emptyExits(state: State, model: Model): Record<string, Record<string, { to: string; entry: string }>> {
-  const buttons = emptyButtons(model).length > 0
+/**
+ * A finger swiped an empty library (`dragged`): up ("home", 1) from above the shelves enters
+ * them, even where they wait below the window's foot (pages/VelvetHouse.slint takes the swipe
+ * there); in them each whole shelf is a press of Up or Down ("shelves"), and down from the
+ * first ("home", -1) is Back, which brings the words and the buttons back.
+ */
+export function emptySwipe(state: State, region: string, by: number, model: Model): State {
   const shelves = emptyShelves(model)
-  const exits: Record<string, Record<string, { to: string; entry: string }>> = {}
-  const shelf = shelves[shelfAt(state, shelves)]
-  const lobby = shelf === undefined ? undefined : shelfRegion(shelf.key)
-  const chip = nowOf(model) !== undefined
-  const below = buttons ? "empty" : lobby
-  if (below !== undefined) {
-    exits.menu = { down: { to: below, entry: "remembered" }, ...(chip ? { left: { to: "chip", entry: "first" } } : {}) }
-    if (chip) exits.chip = { down: { to: below, entry: "remembered" }, right: { to: "menu", entry: "first" } }
+  if (shelves.length === 0) return state
+  if (emptyFocus(state, model) !== "shelves") return region === "home" && by > 0 ? toShelves(state, shelves) : state
+  if (region === "home") return by < 0 ? shelvesStep(state, "back", model, shelves).state : state
+  let next = state
+  for (let i = 0; i < Math.abs(by); i++) next = shelvesStep(next, by > 0 ? "down" : "up", model, shelves).state
+  return next
+}
+
+type Exit = { readonly to: string; readonly entry: string }
+
+/** Where an empty library's regions lead now, one answer for the presses and the plan (contract 8.4). */
+interface Ways {
+  /** The corner and the buttons are drawn (not under the risen shelves). */
+  readonly corner: boolean
+  readonly buttons: boolean
+  /** Under the corner: the buttons where there are any, else the shelves. */
+  readonly belowCorner?: "buttons" | "shelves"
+  /** Up out of the first shelf: the buttons, the corner, or nowhere (Back returns). */
+  readonly aboveShelves?: "buttons" | "corner"
+}
+
+/**
+ * Where the focus may go in an empty library's layout now (`emptyLayout`): risen shelves cover
+ * the buttons (and, in a window too short, the corner), so Up out of the first shelf goes to
+ * what is still drawn, or nowhere, and Back brings them back.
+ */
+function waysOf(state: State, model: Model): Ways {
+  const shelves = emptyShelves(model).length > 0
+  const buttons = emptyButtons(model).length > 0
+  const entered = emptyFocus(state, model) === "shelves"
+  const layout = shelves ? emptyLayout(plan(state.size.width, state.size.height), model, entered) : { covered: false, cornered: false }
+  const drawnButtons = buttons && !layout.covered
+  const drawnCorner = !layout.cornered
+  return {
+    corner: drawnCorner, buttons: drawnButtons,
+    ...(buttons ? { belowCorner: "buttons" as const } : shelves ? { belowCorner: "shelves" as const } : {}),
+    ...(drawnButtons ? { aboveShelves: "buttons" as const } : drawnCorner ? { aboveShelves: "corner" as const } : {}),
   }
-  if (buttons) exits.empty = { up: { to: chip ? "chip" : "menu", entry: "first" }, ...(lobby === undefined ? {} : { down: { to: lobby, entry: "remembered" } }) }
-  if (lobby !== undefined) exits[lobby] = { up: { to: buttons ? "empty" : chip ? "chip" : "menu", entry: buttons ? "remembered" : "first" } }
+}
+
+/** Whether the risen shelves cover the buttons, and the corner: their targets are not drawn then. */
+export function emptyCovered(state: State, model: Model): { readonly buttons: boolean; readonly corner: boolean } {
+  const ways = waysOf(state, model)
+  return { buttons: emptyButtons(model).length > 0 && !ways.buttons, corner: !ways.corner }
+}
+
+/** The exits of an empty library's regions (contract 8.4): what the presses do, to targets that are drawn. */
+export function emptyExits(state: State, model: Model): Record<string, Record<string, Exit>> {
+  const ways = waysOf(state, model)
+  const shelves = emptyShelves(model)
+  const exits: Record<string, Record<string, Exit>> = {}
+  const at = shelfAt(state, shelves)
+  const entered = emptyFocus(state, model) === "shelves"
+  const shown = (index: number) => index >= 0 && index < shelves.length && shelfShown(entered ? 2 : 1, index, at, true)
+  const lobby = shelves[at] === undefined ? undefined : shelfRegion(shelves[at]!.key)
+  const chip = nowOf(model) !== undefined
+  const top: Exit = { to: chip ? "chip" : "menu", entry: "first" }
+  const below = ways.belowCorner === "buttons" ? (ways.buttons ? "empty" : undefined) : lobby
+  if (ways.corner) {
+    exits.menu = { ...(below === undefined ? {} : { down: { to: below, entry: "remembered" } }), ...(chip ? { left: { to: "chip", entry: "first" } } : {}) }
+    if (chip) exits.chip = { ...(below === undefined ? {} : { down: { to: below, entry: "remembered" } }), right: { to: "menu", entry: "first" } }
+  }
+  if (ways.buttons) exits.empty = { ...(ways.corner ? { up: top } : {}), ...(lobby === undefined ? {} : { down: { to: lobby, entry: "remembered" } }) }
+  shelves.forEach((shelf, index) => {
+    if (!shown(index)) return
+    const up: Exit | undefined = index > 0
+      ? shown(index - 1) ? { to: shelfRegion(shelves[index - 1]!.key), entry: "remembered" } : undefined
+      : ways.aboveShelves === "buttons" ? { to: "empty", entry: "remembered" } : ways.aboveShelves === "corner" ? top : undefined
+    const down: Exit | undefined = shown(index + 1) ? { to: shelfRegion(shelves[index + 1]!.key), entry: "remembered" } : undefined
+    exits[shelfRegion(shelf.key)] = { ...(up === undefined ? {} : { up }), ...(down === undefined ? {} : { down }) }
+  })
   return exits
 }
 

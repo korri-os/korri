@@ -366,14 +366,21 @@ export function trackOf(model: Model, itemId: string | undefined, albumId: strin
   return undefined
 }
 
+/** A track's More as an overlay page's key (a sheet's is "sheet:track"). */
+export const trackKey = (itemId: string, albumId: string | undefined): string => `page:track:${itemId}:${albumId ?? ""}`
+
+/** A track's More as Velvet's sheet (src/pages.ts): the track `state.sheet` names. */
+export const trackSheet = (state: State, model: Model): PanelSpec => trackPanel(state.sheet?.itemId, state.sheet?.albumId, model, "sheet:track")
+
 /**
  * A track's More: Play next (first in Up next) and Add to queue (last). While Up next holds
- * the other kind, both are dim, nothing is sent, the sheet says why, and Play stands first.
+ * the other kind, both are dim, nothing is sent, the panel says why, and Play stands first. A
+ * sheet at home; a page one level deeper in the gameplay overlay, which has no sheets (each
+ * press closes it: CLOSE leaves the sheet or the page).
  */
-export function trackSheet(state: State, model: Model): PanelSpec {
-  const albumId = state.sheet?.albumId
-  const track = trackOf(model, state.sheet?.itemId, albumId)
-  const base = { key: "sheet:track", buttons: [], back: CLOSE }
+export function trackPanel(itemId: string | undefined, albumId: string | undefined, model: Model, key: string): PanelSpec {
+  const track = trackOf(model, itemId, albumId)
+  const base = { key, buttons: [], back: CLOSE }
   if (track === undefined) return { ...base, title: "More", rows: [note("k:gone", "This track is no longer here.")] }
   const item = track.item
   const now = nowOf(model)?.item

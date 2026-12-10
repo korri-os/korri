@@ -1,7 +1,8 @@
 // VelvetHouse: the house with no game on its stage: an empty library (the
 // invitation), a library still being read, or one Korri could not read; under
 // its words, listening's shelves where there are any (src/empty-home.ts), one
-// shelf high at the foot, the focused one in sight.
+// shelf high at the foot, the focused one in sight. A swipe up over the words
+// enters them; inside, the lobby's own swipe moves them.
 
 import { Tokens } from "../ui/tokens.slint";
 import { Empty, Pill, Cluster, Shelf, Tile } from "../ui/types.slint";
@@ -20,16 +21,30 @@ export component VelvetHouse inherits Rectangle {
     in property <int> shelf-at;
     in property <bool> inert;
     callback dragged(region: string, by: int);
-    VelvetEmpty {
-        width: parent.width;
-        height: parent.height;
-        empty: root.empty;
-        cluster: root.cluster;
-        title: root.title;
-        lines: root.lines;
-        buttons: root.buttons;
-        inert: root.inert;
-        activated(target, at, released) => { root.activated(target, at, released); }
+    // A swipe up anywhere on the words enters listening's shelves (`dragged("home", 1)`), even
+    // where they wait below the window's foot (a short window): touch reaches them without a
+    // shelf in sight. A tap still reaches the buttons under the finger.
+    entry := SwipeGestureHandler {
+        width: root.width;
+        height: root.height;
+        enabled: root.empty.lobby && !root.empty.entered && !root.inert;
+        handle-swipe-up: true;
+        swiped => {
+            if (self.current-position.y < self.pressed-position.y) {
+                root.dragged("home", 1);
+            }
+        }
+        VelvetEmpty {
+            width: parent.width;
+            height: parent.height;
+            empty: root.empty;
+            cluster: root.cluster;
+            title: root.title;
+            lines: root.lines;
+            buttons: root.buttons;
+            inert: root.inert;
+            activated(target, at, released) => { root.activated(target, at, released); }
+        }
     }
     if root.empty.lobby: VelvetLobby {
         x: 0;
