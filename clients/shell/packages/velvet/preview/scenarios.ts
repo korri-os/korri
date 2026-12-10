@@ -591,7 +591,7 @@ const scenarios: Scenario[] = [
   { name: "listen-overlay-filled-empty", models: [session(korri.overlay.plain, false, true, { listening: listening({ now: undefined, upNext: [] }) })], steps: toDock },
   { name: "overlay-filled-no-card", models: [overlay({ ...korri.overlay.plain, overGame: false }, { listening: listening({ now: undefined, upNext: [] }) })], steps: [] },
   // Library music (ADR 0114): preview/music.ts.
-  ...musicScenarios({ ready, listening, session: (overGame, more) => session(korri.overlay.plain, overGame, true, more), toListening, toDock }),
+  ...musicScenarios({ ready, empty: { ...base, catalog: { _tag: "Empty" } }, loading: { ...base, catalog: { _tag: "Loading" } }, listening, session: (overGame, more) => session(korri.overlay.plain, overGame, true, more), toListening, toDock }),
 ]
 
 const out = join(here, "scenarios")

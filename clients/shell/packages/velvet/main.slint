@@ -189,8 +189,12 @@ export component Surface inherits Window {
         title: root.empty-title;
         lines: root.empty-lines;
         buttons: root.empty-buttons;
+        shelves: root.shelves;
+        shelf-tiles: root.shelf-tiles;
+        shelf-at: root.shelf-at;
         inert: root.layer != "screen" || root.elsewhere;
         activated(target, at, released) => { root.activated(target, at, released); }
+        dragged(region, by) => { root.dragged(region, by); }
     }
     if root.paged && root.page == "set" && root.set.shown: VelvetSet {
         y: 0;

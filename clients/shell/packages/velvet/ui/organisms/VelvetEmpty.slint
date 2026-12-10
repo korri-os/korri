@@ -3,6 +3,11 @@
 // focused, Open settings beside it, and three empty places waiting under a
 // warm light. The same frame says what Korri said when the library could
 // not be read (with Try again), and holds still while it is being read.
+//
+// Where listening has shelves (src/empty-home.ts), the page draws them under
+// the words (pages/VelvetHouse.slint, from `empty.lobby-y`): the words, the
+// buttons and the title stand above it, the empty places give way, and what
+// plays is the chip at the Menu pill's left, as on home's Stage.
 
 import { Tokens } from "../tokens.slint";
 import { Empty, Pill, Cluster } from "../types.slint";
@@ -11,6 +16,7 @@ import { VelvetGhost } from "../atoms/VelvetGhost.slint";
 import { VelvetPill } from "../atoms/VelvetPill.slint";
 import { VelvetWords } from "../atoms/VelvetWords.slint";
 import { VelvetButtons } from "../molecules/VelvetButtons.slint";
+import { VelvetChip } from "../molecules/VelvetChip.slint";
 import { VelvetCluster } from "VelvetCluster.slint";
 
 export component VelvetEmpty inherits Rectangle {
@@ -37,7 +43,9 @@ export component VelvetEmpty inherits Rectangle {
     // The column stands under the corner (the Menu pill and the cluster), never under them: the
     // words give way first (src/view.ts sends what fits), then the buttons' padding.
     property <length> corner-foot: pad-y * 0.7 + Tokens.screen.small * u * 2.3 + body * 0.5;
-    property <length> room: self.height - corner-foot - pad-y * 0.6;
+    // The foot of the words: the window's, or the top of listening's shelves under them.
+    property <length> foot: root.empty.lobby ? root.empty.foot * u : self.height;
+    property <length> room: root.foot - corner-foot - pad-y * 0.6;
     property <length> button: Tokens.screen.button * u;
     property <length> pills-whole: buttons.length == 0 ? 0px : empty.stack ? buttons.length * button * 2.8 - button * 0.5 : button * 2.3;
     property <float> girth: pills-whole <= room ? 2.3 : Math.max(1.4, ((room + button * 0.3) / Math.max(1, empty.stack ? buttons.length : 1) - button * 0.3) / button);
@@ -45,7 +53,7 @@ export component VelvetEmpty inherits Rectangle {
     property <length> block: title-block + (lines.length > 0 ? body * 1.1 + lines.length * body * 1.3 : 0px) + (buttons.length > 0 ? (title-block > 0 || lines.length > 0 ? body * 1.4 : 0px) + pills.block : 0px);
     // The empty places are decoration: they give way when the words and the buttons need their room.
     property <bool> ghosts-fit: wide ? !empty.stack : corner-foot + block + body * 0.6 <= ghosts-y;
-    property <length> top: wide || !empty.ghosts || !ghosts-fit ? Math.max(corner-foot, Math.min((self.height - block) / 2, self.height - pad-y * 0.6 - block)) : Math.max(corner-foot, (ghosts-y - block) / 2);
+    property <length> top: wide || !empty.ghosts || !ghosts-fit ? Math.max(corner-foot, Math.min((root.foot - block) / 2, root.foot - pad-y * 0.6 - block)) : Math.max(corner-foot, (ghosts-y - block) / 2);
     if root.empty.ghosts: Rectangle {
         // The cone of warm light over the empty places. On whole pixels: a part that starts
         // on a fraction of one and runs past the window's edge leaves its last column undrawn.
@@ -65,6 +73,7 @@ export component VelvetEmpty inherits Rectangle {
         }
     }
     title := VelvetCaps {
+        visible: !root.empty.covered;
         x: root.pad-x;
         y: root.top;
         width: root.text-w;
@@ -72,6 +81,7 @@ export component VelvetEmpty inherits Rectangle {
         size: root.empty.title-size * root.u;
     }
     for line[n] in root.lines: VelvetWords {
+        visible: !root.empty.covered;
         x: root.pad-x;
         y: root.top + root.title-block + root.body * 1.1 + n * root.body * 1.3;
         width: root.text-w;
@@ -80,6 +90,7 @@ export component VelvetEmpty inherits Rectangle {
         size: root.body;
     }
     pills := VelvetButtons {
+        visible: !root.empty.covered;
         x: root.pad-x;
         y: root.top + root.block - self.block;
         width: root.empty.stack ? root.width - 2 * root.pad-x : root.width - 2 * root.pad-x;
@@ -93,16 +104,27 @@ export component VelvetEmpty inherits Rectangle {
         x: root.width - root.pad-x - self.width;
         y: root.pad-y * 0.7;
         pill: root.empty.menu;
+        bare: root.empty.menu-bare;
         size: Tokens.screen.small * root.u;
         inert: root.inert;
         activated(target, at, released) => { root.activated(target, at, released); }
     }
     // Beside the Menu pill, as on home (C26): it ends where the pill's focus ring starts,
-    // less a gap, so it never runs under the pill, at any size.
-    VelvetCluster {
-        x: menu-pill.x - Tokens.screen.small * root.u * 0.84 - self.width;
+    // less a gap, so it never runs under the pill, at any size. What plays stands at its left,
+    // and the cluster gives it the room the chip takes at rest (VelvetChip, `least`).
+    property <length> gap: Tokens.screen.small * root.u * 0.84;
+    cluster := VelvetCluster {
+        x: menu-pill.x - root.gap - self.width;
         y: root.pad-y * 0.7;
         cluster: root.cluster;
-        room: Math.max(0px, menu-pill.x - Tokens.screen.small * root.u * 0.84 - root.pad-x);
+        room: Math.max(0px, menu-pill.x - root.gap - root.pad-x - (chip.least > 0 ? chip.least + root.gap * 1.3 : 0px));
+    }
+    chip := VelvetChip {
+        x: Math.floor(((cluster.used > 0 ? cluster.x - root.gap * 1.3 : menu-pill.x - root.gap * 1.3) - self.width) / 1px) * 1px;
+        y: Math.round(root.pad-y * 0.7 / 1px) * 1px;
+        chip: root.empty.chip;
+        room: Math.max(0px, (cluster.used > 0 ? cluster.x : menu-pill.x) - root.gap * 1.3 - root.pad-x);
+        inert: root.inert;
+        activated(target, at, released) => { root.activated(target, at, released); }
     }
 }

@@ -1,9 +1,12 @@
 // VelvetHouse: the house with no game on its stage: an empty library (the
-// invitation), a library still being read, or one Korri could not read.
+// invitation), a library still being read, or one Korri could not read; under
+// its words, listening's shelves where there are any (src/empty-home.ts), one
+// shelf high at the foot, the focused one in sight.
 
 import { Tokens } from "../ui/tokens.slint";
-import { Empty, Pill, Cluster } from "../ui/types.slint";
+import { Empty, Pill, Cluster, Shelf, Tile } from "../ui/types.slint";
 import { VelvetEmpty } from "../ui/organisms/VelvetEmpty.slint";
+import { VelvetLobby } from "../ui/organisms/VelvetLobby.slint";
 
 export component VelvetHouse inherits Rectangle {
     callback activated(target: string, at: float, released: bool);
@@ -12,7 +15,11 @@ export component VelvetHouse inherits Rectangle {
     in property <[string]> title;
     in property <[string]> lines;
     in property <[Pill]> buttons;
+    in property <[Shelf]> shelves;
+    in property <[Tile]> shelf-tiles;
+    in property <int> shelf-at;
     in property <bool> inert;
+    callback dragged(region: string, by: int);
     VelvetEmpty {
         width: parent.width;
         height: parent.height;
@@ -23,5 +30,18 @@ export component VelvetHouse inherits Rectangle {
         buttons: root.buttons;
         inert: root.inert;
         activated(target, at, released) => { root.activated(target, at, released); }
+    }
+    if root.empty.lobby: VelvetLobby {
+        x: 0;
+        y: root.empty.lobby-y * Tokens.unit;
+        width: parent.width;
+        height: Math.max(0px, parent.height - self.y);
+        shelves: root.shelves;
+        tiles: root.shelf-tiles;
+        shelf-at: root.shelf-at;
+        entered: root.empty.entered;
+        inert: root.inert;
+        activated(target, at, released) => { root.activated(target, at, released); }
+        dragged(region, by) => { root.dragged(region, by); }
     }
 }

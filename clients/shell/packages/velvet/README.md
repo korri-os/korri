@@ -54,6 +54,7 @@ the tests, and the freshness of `logic.js`, the scenarios and the previews.
 | `src/browse.ts`, `src/detail-view.ts`, `src/set-window.ts`, `src/lists.ts` | Home, the row, the lobby, a set; the detail; a set's window over its query; the lists home keeps over the one catalog window. |
 | `src/listening.ts`, `src/listen-view.ts` | Listening (ADR 0106, ADR 0113): what each part does (home's chip and corner, Now playing, the podcasts and a podcast's pages, the overlay's Sound group and dock), and their views. |
 | `src/music.ts` | Library music (ADR 0114) and the lobby's listening shelves: Recently played, Albums, Artists; an album's and an artist's pages, track rows, a track's More, the overlay's Music page. |
+| `src/empty-home.ts` | The library with no game (empty, being read, unread): its buttons, and listening's shelves and the chip with it, with no game pick invented. |
 | `src/pages.ts`, `src/overlay.ts`, `src/settings.ts`, `src/curtain.ts`, `src/keys.ts` | Every other screen Korri publishes, as one list page (the gameplay overlay's in `src/overlay.ts`); status and questions as the curtain; the keyboard. |
 | `src/account.ts`, `docs/account-code.md` | Korri's account sign-ins (ADR 0089): one card for any entry, its words and buttons by state, and the QR code's ink in the "Pleats" style; the QR brief it follows. |
 | `src/art.ts`, `src/poster.ts`, `src/colour.ts` | Which picture a tile shows, the pixel budget, which no-art card a game gets, the stage light. |
@@ -417,7 +418,12 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   shows the focused album or artist whole, and an open page's head; a track's More stands
   on the Floor. While touch is in use a row with options of its own draws a labelled target for
   them at its right (`<row id>:options`): More on a track, Remove on an Up next item; a finger
-  has no options button, and a tap on the row plays it. Not yet: every album and artist of a
+  has no options button, and a tap on the row plays it. With no game at all (an empty library, one Korri still reads or could not read),
+  the house keeps its words and buttons and stands listening's shelves under them, one shelf
+  high at the foot, with the chip at the Menu pill's left (`src/empty-home.ts`); no game pick is
+  invented. Down from the buttons enters the shelves; where the window cannot hold both, the
+  shelves stand under the buttons, cut at the foot, and rise over the words while the focus is
+  in them. With a window each that page is the Stage's, and the Floor stays dark. Not yet: every album and artist of a
   large library is a row of Music and a tile place on its shelf.
 - Failures (workflow surface-error-catalogs): Korri sends what was tried
   (`Problem.attempt`) and why (`failure`, `Ended.end`, `SaveCheck.warnings`,

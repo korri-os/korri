@@ -567,6 +567,18 @@ export struct Empty {
     stack: bool,
     menu: Pill,
     ghosts: bool,
+    // What plays, at the Menu pill's left (src/empty-home.ts); not shown while nothing does.
+    // `menu-bare`: the Menu pill keeps its icon alone, where the line cannot hold the chip too.
+    chip: Chip,
+    menu-bare: bool,
+    // Listening's shelves stand under the words, from `lobby-y` (px) to the foot; the words end
+    // at `foot`; `covered`: the shelves, entered, rose over the words (src/empty-home.ts);
+    // `entered`: the focus is in them.
+    lobby: bool,
+    lobby-y: float,
+    foot: float,
+    covered: bool,
+    entered: bool,
 }
 
 // A notice that takes no focus: an invite, a save still to sync.

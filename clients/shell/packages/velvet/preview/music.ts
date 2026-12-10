@@ -19,6 +19,9 @@ export interface Scenario {
 export interface MusicBase {
   /** The library home over which listening is published. */
   readonly ready: object
+  /** A library with no game in it, and one Korri still reads: no game pick. */
+  readonly empty: object
+  readonly loading: object
   /** Slice 1's listening (a podcast episode plays), with these fields over it. */
   readonly listening: (more?: object) => object
   /** The gameplay overlay over Ember Road: over the game or filling its window. */
@@ -113,6 +116,12 @@ export function musicScenarios(base: MusicBase): Scenario[] {
   const artist = (name: string, more: object = {}) => home({ openArtist: openArtist(name), ...more })
   const problem = (code: string) => ({ state: "problem", problem: code })
   return [
+    // No game at all: the empty library's words and buttons, listening's shelves under them,
+    // and the chip at the Menu pill's left (review, 2026-12-09).
+    { name: "music-empty", models: [{ ...base.empty, listening: music() }], steps: [] },
+    { name: "music-empty-shelves", models: [{ ...base.empty, listening: music() }], steps: ["down", "down", "down", "down"] },
+    { name: "music-empty-chip", models: [{ ...base.empty, listening: music({ now: playing, upNext }) }], steps: ["up"] },
+    { name: "music-empty-loading", models: [{ ...base.loading, listening: music() }], steps: ["down"] },
     // The lobby's shelves, after Continue listening: Recently played, Podcasts, Albums, Artists.
     { name: "music-lobby-recent", models: [home()], steps: toRecent },
     { name: "music-lobby-albums", models: [home()], steps: toAlbums },

@@ -323,34 +323,10 @@ export function homeView(asked: Pictures, state: State, model: Model, plan: Plan
   if (depth < 2) fillRow()
   const shelfAtNow = shelfAt(state, shelves)
   const now = nowOf(state, model, shelves, plan)
-  // The shelves' tiles, the focused shelf first.
-  const tiles: TileView[] = []
-  // Only what is on the stage is sent: the shelves in sight, and on each the tiles in sight.
-  // Every tile keeps its place in the list all the same, so a view row is always the same
-  // tile and nothing slides from one tile's place to another's; a tile out of sight is its
-  // place and no more (`shown: false`, no focus target).
-  const across = Math.ceil((plan.width - plan.padX) / (plan.shelfH * TILE_RATIO + plan.shelfGap)) + 1
-  const starts: number[] = []
-  shelves.forEach((shelf, index) => {
-    starts.push(tiles.length)
-    for (let at = 0; at < shelf.items.length; at++) tiles.push(NO_TILE)
-  })
-  for (const index of nearest(shelves.length, shelfAtNow)) {
-    if (!shelfShown(depth, index, shelfAtNow, plan.peekY > 0)) continue
-    const shelf = shelves[index]!
-    const region = shelfRegion(shelf.key)
-    const column = columnOf(state, shelf)
-    const first = state.scrolled?.[region] ?? column
-    for (const at of nearest(shelf.items.length, column)) {
-      if (at !== column && Math.abs(at - first) > across) continue
-      const id = `${region}:${at}`
-      const focused = live && !state.onMenu && depth === 2 && index === shelfAtNow && column === at
-      const marked = !focused && depth === 2 && index === shelfAtNow && column === at
-      tiles[starts[index]! + at] = shelfTile(asked, shelf.items[at]!, region, id, focused, at, standingOf(index, depth !== 2 || index !== shelfAtNow), plan.shelfH, marked)
-    }
-  }
+  const lobby = shelvesView(asked, state, shelves, plan, live, depth, plan.peekY > 0)
   if (depth >= 2) fillRow()
-  const heads = shelves.map(shelf => ({ key: shelf.key, label: shelf.label, at: state.scrolled?.[shelfRegion(shelf.key)] ?? columnOf(state, shelf), count: shelf.items.length, widest: widestCount(shelf), note: shelf.note ?? "" }))
+  const heads = lobby.heads
+  const tiles = lobby.tiles
   const rowAt = Math.max(0, Math.min(state.rowAt, Math.max(0, row.length - 1)))
   return {
     home: {
@@ -367,6 +343,41 @@ export function homeView(asked: Pictures, state: State, model: Model, plan: Plan
     shelves: heads,
     shelfTiles: tiles,
   }
+}
+
+/**
+ * The shelves' heads and tiles, the focused shelf first, at a home `depth` (2: the focus is in
+ * them). Only what is on the stage is sent: the shelves in sight, and on each the tiles in
+ * sight. Every tile keeps its place in the list all the same, so a view row is always the same
+ * tile and nothing slides from one tile's place to another's; a tile out of sight is its place
+ * and no more (`shown: false`, no focus target). Home's lobby, and an empty library's
+ * listening shelves (src/empty-home.ts).
+ */
+export function shelvesView(asked: Pictures, state: State, shelves: readonly ShelfSpec[], plan: Plan, live: boolean, depth: number, peek: boolean) {
+  const shelfAtNow = shelfAt(state, shelves)
+  const tiles: TileView[] = []
+  const across = Math.ceil((plan.width - plan.padX) / (plan.shelfH * TILE_RATIO + plan.shelfGap)) + 1
+  const starts: number[] = []
+  shelves.forEach(shelf => {
+    starts.push(tiles.length)
+    for (let at = 0; at < shelf.items.length; at++) tiles.push(NO_TILE)
+  })
+  for (const index of nearest(shelves.length, shelfAtNow)) {
+    if (!shelfShown(depth, index, shelfAtNow, peek)) continue
+    const shelf = shelves[index]!
+    const region = shelfRegion(shelf.key)
+    const column = columnOf(state, shelf)
+    const first = state.scrolled?.[region] ?? column
+    for (const at of nearest(shelf.items.length, column)) {
+      if (at !== column && Math.abs(at - first) > across) continue
+      const id = `${region}:${at}`
+      const focused = live && !state.onMenu && depth === 2 && index === shelfAtNow && column === at
+      const marked = !focused && depth === 2 && index === shelfAtNow && column === at
+      tiles[starts[index]! + at] = shelfTile(asked, shelf.items[at]!, region, id, focused, at, standingOf(index, depth !== 2 || index !== shelfAtNow), plan.shelfH, marked)
+    }
+  }
+  const heads = shelves.map(shelf => ({ key: shelf.key, label: shelf.label, at: state.scrolled?.[shelfRegion(shelf.key)] ?? columnOf(state, shelf), count: shelf.items.length, widest: widestCount(shelf), note: shelf.note ?? "" }))
+  return { heads, tiles, at: shelfAtNow }
 }
 
 // The order for a count and a place, kept by both (a view asks for the same few again and again).

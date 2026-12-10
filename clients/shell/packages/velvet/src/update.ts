@@ -36,6 +36,7 @@ import type { Act, ButtonSpec, Direction, KeyboardState, PageSize, PanelSpec, Pa
 import { hintStrip } from "./hints"
 import { keysPress, keysTap, LISTEN_START, listenPage, nowOf, OPEN_NOW, podcastBeside, settleListen } from "./listening"
 import { settleTrackSheet } from "./music"
+import { emptyPress, emptyShelves, emptyTap } from "./empty-home"
 
 export const MOTION_KEY = "velvet.motion"
 /** The tap target that is the Back button (ADR 0055: a touch screen has none). */
@@ -452,45 +453,6 @@ function pressed(state: State, button: SurfaceButton, model: Model, out: Request
   return done(pressHome(state, button, model))
 }
 
-// ---- The library with no pick: empty, loading, or unread ----
-
-export interface EmptyButton {
-  readonly id: string
-  readonly label: string
-  readonly icon: string
-  readonly act: Act
-}
-
-/** What an empty library offers: Find games, then Open settings; a library Korri could not read offers Try again. */
-export function emptyButtons(model: Model): readonly EmptyButton[] {
-  const settings: EmptyButton = { id: "e:settings", label: "Open settings", icon: "gear", act: { t: "open", page: { p: "settings" } } }
-  if (model.catalog._tag === "Error") return [{ id: "e:reload", label: "Try again", icon: "again", act: { t: "send", requests: [{ _tag: "Reload" }] } }, settings]
-  if (model.catalog._tag === "Loading") return []
-  return [
-    ...(model.store === undefined ? [] : [{ id: "e:find", label: "Find games", icon: "plus", act: { t: "seq", acts: [{ t: "send", requests: [{ _tag: "OpenStore" }] }, { t: "open", page: { p: "store" } }] } } as EmptyButton]),
-    settings,
-  ]
-}
-
-export const emptyAt = (state: State, model: Model): number => Math.max(0, Math.min(state.panels.empty?.at ?? 0, emptyButtons(model).length - 1))
-
-function emptyPress(state: State, button: SurfaceButton, model: Model): Step {
-  const buttons = emptyButtons(model)
-  const p = plan(state.size.width, state.size.height)
-  if (state.onMenu || buttons.length === 0) {
-    if (button === "confirm") return { state: { ...state, onMenu: true }, act: { t: "sheet", sheet: "menu" } }
-    if ((button === "down" || button === "back") && buttons.length > 0) return { state: { ...state, onMenu: false } }
-    return { state }
-  }
-  const at = emptyAt(state, model)
-  if (button === "confirm") return { state, act: buttons[at]!.act }
-  const stacked = pillsStack(buttons, p)
-  if (button === "up" && (!stacked || at === 0)) return { state: { ...state, onMenu: true } }
-  const along = stacked ? (button === "up" ? -1 : button === "down" ? 1 : 0) : button === "left" ? -1 : button === "right" ? 1 : 0
-  if (along !== 0 && buttons[at + along] !== undefined) return { state: { ...state, panels: { ...state.panels, empty: { focus: buttons[at + along]!.id, at: at + along } } } }
-  return { state }
-}
-
 // ---- Taps ----
 
 function activated(state: State, target: string, at: number | undefined, released: boolean, model: Model, out: Request[]): State {
@@ -528,10 +490,8 @@ function activated(state: State, target: string, at: number | undefined, release
     return done(pressDetail({ ...state, onMenu: false, detail: { ...state.detail, at: index } }, "confirm", model, p))
   }
   if (what === "set" && state.set !== undefined) return done(tapSet(state, state.set, target, model))
-  if (homeOf(state.lists, model.publishedAt).pick === undefined) {
-    const index = emptyButtons(model).findIndex(button => button.id === target)
-    return index < 0 ? state : perform({ ...state, onMenu: false, panels: { ...state.panels, empty: { focus: target, at: index } } }, emptyButtons(model)[index]!.act, model, out)
-  }
+  // An empty library: its buttons, and listening's shelves under them (src/empty-home.ts).
+  if (homeOf(state.lists, model.publishedAt).pick === undefined) return done(emptyTap(state, target, model))
   return done(tapHome(state, target, model))
 }
 
@@ -615,7 +575,9 @@ function settle(state: State, model: Model, out: Request[], tick: boolean): Stat
   const shelves = shelvesOf(next.lists, model, lobbySlots(next, model))
   if (next.depth === 2 && shelves.length === 0) next = { ...next, depth: 1 }
   if (next.depth === 2 && shelves.length > 0 && !shelves.some(shelf => shelf.key === next.shelf)) next = { ...next, shelf: shelves[0]!.key }
-  if (homeOf(next.lists, model.publishedAt).pick === undefined && next.depth !== 0) next = { ...next, depth: 0 }
+  // With no game the home has no Stage and no row: its depth is 0, or 2 in listening's shelves
+  // under an empty library's words (src/empty-home.ts).
+  if (homeOf(next.lists, model.publishedAt).pick === undefined && next.depth !== 0 && !(next.depth === 2 && emptyShelves(model).length > 0)) next = { ...next, depth: 0 }
   // Home opens on the Stage: the detail of the game in front of the person, Play focused,
   // once the row has it (owner, 2026-11-13: Confirm on home plays).
   // The Stage over home's row always shows the game the row lights, as the lists settle too.

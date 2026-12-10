@@ -18,7 +18,7 @@ import type { SurfaceModel as Model } from "../../../../../contracts/generated/s
 import { gameCard, marqueeOf, NO_IMAGE, NO_MARQUEE, NO_TILE, pictures, stageOf, take, type Pictures, type StageView } from "./art"
 import { detailGame, focusedGame, homeExits, homeStage, homeView, litGame, lobbyListen, NO_PILL, pill, pillsStack, setExits, setView, stageCinema, type PillView } from "./browse"
 import { chipView, cornerFit, dockView, exploredItem, heardStage, heardView, keyPills, NO_CHIP, NO_DOCK, NO_HEARD, NO_NOW, nowHead, nowSheetWidth, pageHeard, podcastBox, type Heard } from "./listen-view"
-import { DOCK, onChip, TRANSPORT } from "./listening"
+import { DOCK, nowOf, onChip, TRANSPORT } from "./listening"
 import { clusterOf, NO_CLUSTER } from "./cluster"
 import { curtainLayout, curtainOf, FULL_LAUNCH, headingLines, launchFit, launchLogoBox, launchTitleRoom, asksInAside, type CurtainSpec } from "./curtain"
 import { breakLines, fitCaps, textWidth } from "./fit"
@@ -28,7 +28,8 @@ import { entryHeading, pageTitle, screenPanel, sheetPanel, shown, stepWords } fr
 import { badgeModules, QUIET, qrPath } from "./account"
 import { asideOf, cinemaOf, KEY_WORD_PAD, plan, TYPE_FLOOR, type Plan } from "./plan"
 import { NONE as NONE_ACT, type PageSize, type PanelSpec, type RowSpec, type State } from "./types"
-import { emptyAt, emptyButtons, headBeside, panelFocus, panelStacks, split, takesFocus, topLayer } from "./update"
+import { headBeside, panelFocus, panelStacks, split, takesFocus, topLayer } from "./update"
+import { emptyAt, emptyButtons, emptyExits, emptyFocus, emptyLayout, emptyLobby, emptyShelves } from "./empty-home"
 import { caps } from "./phrases"
 import { hintsFor, hintsOf, hintStrip, SHEET_ACTIONS } from "./hints"
 import { asideView, greyed, posterWidth, recedes, type AsideView } from "./aside"
@@ -296,8 +297,12 @@ function noticeView(state: State, model: Model) {
   return { shown: true, title: `${invite.personName} plays ${invite.gameTitle}`, words: `On ${invite.deviceLabel}. Open the menu to join.` }
 }
 
-function emptyView(state: State, model: Model, p: Plan, live: boolean) {
+function emptyView(asked: Pictures, state: State, model: Model, p: Plan, live: boolean) {
   const catalog = model.catalog
+  // Listening's shelves stand under the words, one shelf high at the window's foot (src/empty-home.ts).
+  const lobby = emptyShelves(model).length > 0
+  const focus = emptyFocus(state, model)
+  const layout = emptyLayout(p, model, focus === "shelves")
   const buttons = emptyButtons(model)
   const at = emptyAt(state, model)
   const title = catalog._tag === "Error" ? "The library did not open" : catalog._tag === "Empty" ? "The stage is yours" : ""
@@ -311,7 +316,7 @@ function emptyView(state: State, model: Model, p: Plan, live: boolean) {
   // short, and none where there is no room for one; the title is set in what the buttons
   // leave (on fewer lines, smaller, to the type floor), and gives way last.
   const pills = buttons.length === 0 ? 0 : stack ? buttons.length * p.button * 2.8 - p.button * 0.5 : p.button * 2.3
-  const room = p.height - (p.padY * 0.7 + p.small * 2.3 + p.body * 0.5) - p.padY * 0.6
+  const room = (lobby ? layout.foot : p.height) - (p.padY * 0.7 + p.small * 2.3 + p.body * 0.5) - p.padY * 0.6
   const titleRoom = Math.max(0, room - pills - p.body * 1.4)
   const fit = fitCaps(title, width, Math.min(p.title * 2.2, titleRoom), Math.max(TYPE_FLOOR, Math.min(p.title, p.height * 0.11)), TYPE_FLOOR)
   const titleBlock = fit.lines.length === 0 ? 0 : (fit.lines.length - 1) * fit.size * 0.98 + fit.size * 0.8
@@ -323,12 +328,22 @@ function emptyView(state: State, model: Model, p: Plan, live: boolean) {
       shown: true,
       titleSize: fit.size,
       stack,
-      menu: pill("Menu", "menu", "menu", live && (state.onMenu || buttons.length === 0), { icon: "menu", quiet: true }),
-      ghosts: catalog._tag === "Empty",
+      menu: pill("Menu", "menu", "menu", live && focus === "corner" && !onChip(state, model), { icon: "menu", quiet: true }),
+      // The empty places are decoration: the shelves take their room.
+      ghosts: catalog._tag === "Empty" && !lobby,
+      // What plays, at the Menu pill's left, as on home's Stage; no chip while nothing does.
+      chip: chipView(asked, state, model, p, live && focus === "corner"),
+      // Where the line cannot hold the chip at rest beside the Menu pill, the pill keeps its icon alone.
+      menuBare: cornerFit(p, undefined, nowOf(model) !== undefined).menuBare,
+      lobby,
+      lobbyY: lobby ? layout.lobbyY : 0,
+      foot: lobby ? layout.foot : 0,
+      covered: lobby && layout.covered,
+      entered: focus === "shelves",
     },
     title: title === "" || !titled ? [] : fit.lines,
     lines: lines.length <= most ? lines : [...lines.slice(0, most - 1), `${lines[most - 1]!.replace(/[\s.,;:]+$/, "")}…`],
-    buttons: buttons.map((button, index): PillView => pill(button.label, "empty", button.id, live && !state.onMenu && index === at, { icon: button.icon, quiet: index > 0 })),
+    buttons: buttons.map((button, index): PillView => pill(button.label, "empty", button.id, live && focus === "buttons" && index === at, { icon: button.icon, quiet: index > 0 })),
   }
 }
 
@@ -555,7 +570,7 @@ function whole(state: State, model: Model, size: Size, part: Part) {
   const stage: StageView = aside !== undefined && recedes(aside.form) && top === "sheet" ? { ...lit0, light: greyed(lit0.light) } : lit0
   const exits = top !== "screen" || part.elsewhere === true ? {}
     : page === "home" || (page === "detail" && homeStage(state)) ? homeExits(state, model, p.peekY > 0)
-      : page === "empty" ? (emptyButtons(model).length > 0 ? { menu: { down: { to: "empty", entry: "remembered" } }, empty: { up: { to: "menu", entry: "first" } } } : {})
+      : page === "empty" ? emptyExits(state, model)
         : page === "set" && state.set !== undefined ? setExits(state.set, model)
           : (page === "list" || page === "podcast") && panel !== undefined ? panelExits(panel, p) : {}
   // Home's Menu pill stands beside the cluster, on the Stage (it moved there with the pick's
@@ -570,7 +585,8 @@ function whole(state: State, model: Model, size: Size, part: Part) {
   // The Stage names the game: no name line under the row's focused tile.
   const home = page === "home" ? homeView(asked, state, model, p, live && state.detail === undefined, false) : undefined
   const set = page === "set" && state.set !== undefined ? setView(asked, state, state.set, model, p, live) : undefined
-  const empty = page === "empty" ? emptyView(state, model, p, live) : undefined
+  const empty = page === "empty" ? emptyView(asked, state, model, p, live) : undefined
+  const emptyShelvesView = page === "empty" ? emptyLobby(asked, state, model, p, live) : undefined
   const list = (page === "list" || page === "podcast") && panel !== undefined ? pageView(asked, panel, state, p, live) : undefined
   // What plays: the chip at the Menu pill's left, in the Stage's corner, clear of the Stage's mark (src/listen-view.ts).
   const chip = chipShown ? chipView(asked, state, model, p, live, detail?.detail.mark) : NO_CHIP
@@ -604,10 +620,10 @@ function whole(state: State, model: Model, size: Size, part: Part) {
     cluster: !clustered || (aside !== undefined && aside.form !== "fill") ? NO_CLUSTER : clusterOf(model),
     home: home === undefined ? OFF : home.home,
     homeRow: home?.row ?? NONE,
-    shelves: home?.shelves ?? NONE,
-    shelfTiles: home?.shelfTiles ?? NONE,
+    shelves: home?.shelves ?? emptyShelvesView?.heads ?? NONE,
+    shelfTiles: home?.shelfTiles ?? emptyShelvesView?.tiles ?? NONE,
     // The focused shelf stands alone too, for the lobby's track (see `setFirstRow`).
-    shelfAt: home?.home.shelfAt ?? 0,
+    shelfAt: home?.home.shelfAt ?? emptyShelvesView?.at ?? 0,
     // And how deep home is: the page, the row's tiles and the lobby all move by it.
     homeDepth: home?.home.depth ?? 0,
     set: set?.set ?? OFF,
