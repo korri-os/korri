@@ -29,6 +29,23 @@ talks to an AI.
    do not ask before each paid run. This replaces, for these calls, the
    earlier rule that each paid run needs the owner's approval.
 
+5. **korrid runs the conversation.** A provider plugin only describes its
+   vendor's request and answer format. korrid sends every request, runs
+   every tool the model asks for under its own checks, and sends the result
+   back, until the model answers. AGENTS.md already decides this: logic
+   that could run anywhere performs no effects, and korrid performs them.
+6. **A provider is a request dialect, an address and a key.** The owner
+   reaches Claude and Codex through his own AI gateway, which uses his
+   subscriptions. The gateway serves the vendors' own dialects
+   (`/v1/chat/completions`, `/v1/responses`, `/v1/messages`) behind one
+   bearer key, and it does not translate between them. A regular API
+   account is the same dialect at the vendor's address. Both must work
+   (owner, 2026-12-10).
+7. **No test calls a pay-per-token API.** Owner: "I refuse to run any tests
+   that cost pure API calls ... I would prefer to use those [the gateway
+   and CLI proxy] for testing." Tests go through the gateway or the CLI
+   proxy, and automated tests use a local fake server.
+
 ## Consequences
 
 - AI proposals inside Korri come back (ADR 0101). They are still only
@@ -38,9 +55,8 @@ talks to an AI.
   `{credential:<name>}`).
 - Providers enforce answer schemas differently, so Korri checks every
   answer. A settings-map row still passes the four checks of ADR 0118.
-- Tools mean an agent loop: the model asks for a file, something reads it
-  and sends it back, until the model answers. Which side runs that loop and
-  sends the network calls is not decided yet.
+- korrid's request path needs work before the first call: its 8,192-character
+  body limit, longer timeouts for slow answers, and the tool loop.
 - A plugin that calls the interface needs a permission for it, because a
   call costs money and sends data to a third party.
 - Game config files and file lists go to the vendor of the chosen provider.
