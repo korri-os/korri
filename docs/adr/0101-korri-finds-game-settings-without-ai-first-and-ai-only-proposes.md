@@ -171,3 +171,10 @@ field and no correction store.
   game launches as, so it does not choose where to write.
 - **Read.** `app.ludusavi.locations` (local only, like `app.saves.history`)
   and `korri library games locations <GAME_ID>`.
+
+## Amendment, 2026-12-10: AI works in development
+
+ADR 0118 moves the AI step out of Korri. Agents in development write maps
+and save locations, which ship with Korri as data. Korri on a device has no
+"auto configure" action and makes no AI call. ADR 0119 redesigns the
+settings model before any map ships.
