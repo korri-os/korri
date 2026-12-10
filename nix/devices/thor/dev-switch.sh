@@ -79,9 +79,14 @@ for _ in 1 2 3 4 5; do
 done
 if [[ "$port" == 22 ]]; then host_key_alias=$host; else host_key_alias="[$host]:$port"; fi
 thor_ssh=(ssh -o BatchMode=yes -o ConnectTimeout=10 -o "HostKeyAlias=$host_key_alias" -p "$port" "root@$address")
-# Nix reads the SSH port from the store URL's authority (Nix 2.34).
-thor_store="ssh-ng://root@$address:$port"
-export NIX_SSHOPTS="${NIX_SSHOPTS:+$NIX_SSHOPTS }-o HostKeyAlias=$host_key_alias"
+# Nix reads the SSH port from the store URL's authority (Nix 2.34). The
+# Thor's store carries its own known host key: NIX_SSHOPTS reaches every
+# ssh-ng connection, and an exported HostKeyAlias made the builder's
+# connection check yari's key against the Thor's, which refused it
+# (2026-12-10).
+thor_known=$(ssh-keygen -F "$host_key_alias" 2>/dev/null | awk '!/^#/ { print $2 " " $3; exit }')
+[[ -n "$thor_known" ]] || { echo "no known host key for $host_key_alias in ~/.ssh/known_hosts" >&2; exit 1; }
+thor_store="ssh-ng://root@$address:$port?base64-ssh-public-host-key=$(printf '%s' "$thor_known" | base64 -w0)"
 
 run_start=$(date +%s.%N)
 step_start=$run_start
