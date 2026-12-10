@@ -186,6 +186,9 @@ pub(crate) fn write(
         .and_then(Value::as_mapping_mut)
         .ok_or_else(|| failure(SettingsError::Invalid("the release is not a record".into())))?;
     edit_release(release, &request.change).map_err(failure)?;
+    if let Some(library) = document.get_mut("library") {
+        config::library::compact_library(library);
+    }
     let candidate = serde_yaml::to_string(&Value::Mapping(document))
         .map_err(|error| failure(SettingsError::Candidate(error.to_string())))?;
 

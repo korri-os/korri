@@ -1221,7 +1221,7 @@ async fn library_program_writes_a_release_program_through_korrid() {
         format!("      - id: {id}\n        system: ps2\n        identity: {{kind: hash, value: 'sha256:{}'}}\n", hash.to_string().repeat(64))
     };
     let original = format!(
-        "library:\n  ico:\n    title: ICO\n    releases:\n{}  dread:\n    title: Dread\n    # a person's note\n    releases:\n{}{}",
+        "library:\n  ico:\n    args: {{prepend: [], append: []}}\n    profiles: {{}}\n    title: ICO\n    releases:\n{}  dread:\n    title: Dread\n    # a person's note\n    releases:\n{}{}",
         release("sces-50760", 'a'),
         release("one", 'b'),
         release("two", 'c'),
@@ -1246,6 +1246,12 @@ async fn library_program_writes_a_release_program_through_korrid() {
     assert_eq!(
         found["payload"]["releases"][0]["paths"][0]["written"],
         "{saves}/memcard"
+    );
+    // korrid writes no empty defaults (it wrote them before 2026-12-09).
+    let text = fs::read_to_string(&library).unwrap();
+    assert!(
+        !text.contains("prepend") && !text.contains("profiles"),
+        "{text}"
     );
     let written = yaml()["library"]["ico"]["releases"][0].clone();
     assert_eq!(written["program"], program.as_str());

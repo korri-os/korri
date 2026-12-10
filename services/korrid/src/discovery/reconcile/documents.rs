@@ -64,11 +64,10 @@ impl Documents {
             self.library.clone()
         } else {
             let mut document = parse_mapping(&self.library)?;
-            document.insert(
-                "library".into(),
-                serde_yaml::to_value(&after.library)
-                    .map_err(|e| DiscoveryError::Candidate(e.to_string()))?,
-            );
+            let mut library = serde_yaml::to_value(&after.library)
+                .map_err(|e| DiscoveryError::Candidate(e.to_string()))?;
+            config::library::compact_library(&mut library);
+            document.insert("library".into(), library);
             serialize_mapping(document)?
         };
         Ok(Self { device, library })

@@ -114,3 +114,40 @@ fn unchanged_publication_preserves_comments_order_and_file_times() {
     assert_eq!(Documents::read(root.path()).unwrap(), current);
     assert!(!state_file(private.path(), REPAIR_FILE).exists());
 }
+/// A discovery publication that changes the library writes no empty
+/// defaults (`args: {prepend: [], append: []}`, `profiles: {}`), and the
+/// file reads back as the same library.
+#[test]
+fn a_changed_library_is_written_without_empty_defaults() {
+    let (root, private, _, _) = fixture();
+    let release = format!("      - id: gba\n        system: gba\n        identity: {{kind: hash, value: 'sha256:{}'}}\n        args:\n          prepend: []\n          append: []\n", "a".repeat(64));
+    fs::write(
+        root.path().join(LIBRARY_FILE_NAME),
+        format!("library:\n  game:\n    args:\n      prepend: []\n      append: []\n    profiles: {{}}\n    title: Game\n    releases:\n{release}"),
+    )
+    .unwrap();
+    let current = Documents::read(root.path()).unwrap();
+    let before = current.validate().unwrap();
+    let mut after = before.clone();
+    after.library.get_mut("game").unwrap().title = Some("Game II".into());
+    let candidate = current.with_snapshot(&before, &after).unwrap();
+    for empty in ["prepend", "append", "args", "profiles"] {
+        assert!(
+            !candidate.library.contains(empty),
+            "{empty}\n{}",
+            candidate.library
+        );
+    }
+    current
+        .commit(
+            candidate,
+            root.path(),
+            private.path(),
+            &mut PrivateState::default(),
+        )
+        .unwrap();
+    assert_eq!(
+        Documents::read(root.path()).unwrap().validate().unwrap(),
+        after
+    );
+}

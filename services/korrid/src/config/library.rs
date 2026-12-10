@@ -181,6 +181,70 @@ pub struct LibraryReleasePayload {
     pub inheritable: InheritableLayer,
 }
 
+/// Drops, from a `library` mapping about to be written to
+/// `catalog/library.yaml`, every key that holds its empty default: a place's
+/// `args` lists and an `args` left empty, a game's `profiles: {}`, and the
+/// `settings: {}` of runner, family, modifier and service records. Reading
+/// gives the same records with or without them (each field defaults to
+/// empty), so only the file's size changes. The typed serialization keeps
+/// them, so art fingerprints (`discovery::reconcile::artwork_games`, ADR
+/// 0091), which hash it, do not change.
+pub(crate) fn compact_library(library: &mut serde_yaml::Value) {
+    use serde_yaml::Value;
+    fn records<'a>(
+        parent: &'a mut serde_yaml::Mapping,
+        name: &str,
+    ) -> Vec<&'a mut serde_yaml::Mapping> {
+        match parent.get_mut(name).and_then(Value::as_mapping_mut) {
+            Some(map) => map.values_mut().filter_map(Value::as_mapping_mut).collect(),
+            None => Vec::new(),
+        }
+    }
+    fn drop_empty(map: &mut serde_yaml::Mapping, name: &str) {
+        let empty = match map.get(name) {
+            Some(Value::Mapping(inner)) => inner.is_empty(),
+            Some(Value::Sequence(inner)) => inner.is_empty(),
+            _ => false,
+        };
+        if empty {
+            map.remove(name);
+        }
+    }
+    fn place(map: &mut serde_yaml::Mapping) {
+        if let Some(args) = map.get_mut("args").and_then(Value::as_mapping_mut) {
+            drop_empty(args, "prepend");
+            drop_empty(args, "append");
+        }
+        drop_empty(map, "args");
+        for name in ["modifiers", "services"] {
+            for record in records(map, name) {
+                drop_empty(record, "settings");
+            }
+        }
+        for name in ["runners", "families"] {
+            for record in records(map, name) {
+                place(record);
+                drop_empty(record, "settings");
+            }
+        }
+    }
+    let Some(games) = library.as_mapping_mut() else {
+        return;
+    };
+    for game in games.values_mut().filter_map(Value::as_mapping_mut) {
+        place(game);
+        for profile in records(game, "profiles") {
+            place(profile);
+        }
+        drop_empty(game, "profiles");
+        if let Some(releases) = game.get_mut("releases").and_then(Value::as_sequence_mut) {
+            for release in releases.iter_mut().filter_map(Value::as_mapping_mut) {
+                place(release);
+            }
+        }
+    }
+}
+
 /// The runner a release `program` implies.
 pub const PROGRAM_RUNNER: &str = "@korri:native/program";
 
@@ -329,3 +393,7 @@ impl std::ops::DerefMut for LibraryItemPayload {
         &mut self.place
     }
 }
+
+#[cfg(test)]
+#[path = "library_compact_tests.rs"]
+mod compact_tests;

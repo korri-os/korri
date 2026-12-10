@@ -49,6 +49,9 @@ fn edit(
     }
     let mut document = settings::parse_mapping(text)?;
     change(&mut document, &current)?;
+    if let Some(library) = document.get_mut("library").filter(|_| !device) {
+        schema::library::compact_library(library);
+    }
     *text = serde_yaml::to_string(&Value::Mapping(document))
         .map_err(|e| SettingsError::Candidate(e.to_string()))?;
     let candidate = text.clone();
