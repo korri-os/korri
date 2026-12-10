@@ -40,6 +40,39 @@ pub trait PluginAccountAccess: Send + Sync {
     /// Blocking: whether that unit is active.
     fn active(&self, service: &str) -> bool;
     fn hosts(&self) -> Arc<dyn AccountHosts>;
+    /// Blocking: the account sign-ins of the product plugin folders, which
+    /// are on while they are on the device (ADR 0117). A folder wins over a
+    /// plugin host package with its id.
+    fn folder_accounts(&self) -> Vec<(String, PluginAccount)> {
+        let Ok(registry) = crate::plugin_policy::installed_registry() else {
+            return Vec::new();
+        };
+        crate::dev_plugins::product_packages()
+            .into_iter()
+            .filter_map(|package| {
+                let account = registry.plugin(&package.id)?.account()?;
+                let logo = account.logo.as_ref().and_then(|key| package.files.get(key));
+                Some((
+                    package.id.clone(),
+                    PluginAccount {
+                        title: account.title.clone(),
+                        offer: account.offer.clone(),
+                        logo: logo.map(|path| path.display().to_string()),
+                    },
+                ))
+            })
+            .collect()
+    }
+}
+
+/// The plugin host's selection and the product plugin folders, for the
+/// presence poll: a folder added or removed changes the folder root.
+fn presence_with_folders(access: &dyn PluginAccountAccess) -> String {
+    use std::os::unix::fs::MetadataExt;
+    let folders = std::fs::metadata(crate::dev_plugins::PRODUCT_DIRECTORY)
+        .map(|metadata| format!("{}.{}", metadata.mtime(), metadata.mtime_nsec()))
+        .unwrap_or_default();
+    format!("{}|{folders}", access.presence())
 }
 
 /// A QR session lasts at most this long.
@@ -128,7 +161,9 @@ impl PluginAccounts {
             let mut checked = Instant::now();
             loop {
                 let reader = Arc::clone(&access);
-                if let Ok(now) = tokio::task::spawn_blocking(move || reader.presence()).await {
+                if let Ok(now) =
+                    tokio::task::spawn_blocking(move || presence_with_folders(&*reader)).await
+                {
                     if seen.as_ref() != Some(&now) {
                         seen = Some(now);
                         Arc::clone(&this).refresh().await;
@@ -174,6 +209,11 @@ impl PluginAccounts {
             // Nothing is known: the list stays as it was.
             return;
         };
+        let access = Arc::clone(self.access.as_ref().expect("checked above"));
+        let folders = tokio::task::spawn_blocking(move || access.folder_accounts())
+            .await
+            .unwrap_or_default();
+        let folder_ids: Vec<String> = folders.iter().map(|(id, _)| id.clone()).collect();
         let installs = repositories
             .repository_installs
             .into_iter()
@@ -185,6 +225,8 @@ impl PluginAccounts {
                     .map(|install| (install.id, install.enabled, install.account)),
             )
             .filter_map(|(id, enabled, account)| Some((id, enabled, account?)))
+            .filter(|(id, _, _)| !folder_ids.contains(id))
+            .chain(folders.into_iter().map(|(id, account)| (id, true, account)))
             // Steam has its own entry.
             .filter(|(id, _, _)| !crate::steam_engine::is_steam_plugin(id))
             .collect::<Vec<_>>();
@@ -568,9 +610,13 @@ mod tests {
         hosts: Arc<ProcessHosts>,
         active: Arc<AtomicBool>,
         presence: Arc<Mutex<String>>,
+        folders: Vec<(String, PluginAccount)>,
     }
 
     impl PluginAccountAccess for Access {
+        fn folder_accounts(&self) -> Vec<(String, PluginAccount)> {
+            self.folders.clone()
+        }
         fn presence(&self) -> String {
             self.presence.lock().unwrap().clone()
         }
@@ -597,6 +643,15 @@ mod tests {
     }
 
     fn fake(temp: &std::path::Path, body: &str, enabled: bool) -> Fake {
+        fake_with_folders(temp, body, enabled, Vec::new())
+    }
+
+    fn fake_with_folders(
+        temp: &std::path::Path,
+        body: &str,
+        enabled: bool,
+        folders: Vec<(String, PluginAccount)>,
+    ) -> Fake {
         let enabled = Arc::new(AtomicBool::new(enabled));
         let refuse = Arc::new(AtomicBool::new(false));
         let active = Arc::new(AtomicBool::new(enabled.load(Ordering::SeqCst)));
@@ -661,6 +716,7 @@ mod tests {
             }),
             active: Arc::clone(&active),
             presence: Arc::clone(&presence),
+            folders,
         }));
         let mut accounts = PluginAccounts::new(korrid, Arc::new(|| {}));
         Arc::get_mut(&mut accounts).unwrap().service_wait = Duration::from_secs(2);
@@ -747,6 +803,43 @@ done"#;
             matches!(s, SurfaceAccountState::SignedOut { kicker: None, .. })
         })
         .await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_plugin_folders_account_is_on_and_wins_over_the_package_with_its_id() {
+        // ADR 0117: the package with this id is off, and a folder supplies it.
+        let temp = tempfile::tempdir().unwrap();
+        let folder = PluginAccount {
+            title: "Tailscale (folder)".into(),
+            offer: None,
+            logo: None,
+        };
+        let fake = fake_with_folders(temp.path(), HOST, false, vec![(ID.into(), folder)]);
+        fake.active.store(true, Ordering::SeqCst);
+        Arc::clone(&fake.accounts).refresh().await;
+        let snapshot = fake.accounts.snapshot();
+        assert_eq!(snapshot.len(), 1);
+        assert_eq!(snapshot[0].title, "Tailscale (folder)");
+        until(&fake.accounts, |s| {
+            matches!(
+                s,
+                SurfaceAccountState::SignedOut {
+                    kicker: Some(_),
+                    ..
+                }
+            )
+        })
+        .await;
+        // Sign in needs no enable: the folder is on.
+        assert!(fake.accounts.act(&state::action_id(state::SIGN_IN, ID)));
+        until(&fake.accounts, |s| {
+            matches!(s, SurfaceAccountState::SignedIn { .. })
+        })
+        .await;
+        assert!(
+            !fake.enabled.load(Ordering::SeqCst),
+            "the package stays off"
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]
