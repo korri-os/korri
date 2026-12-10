@@ -255,7 +255,7 @@ pub fn publisher_bindings(path: &Path) -> Result<PublisherBindings, String> {
     let bindings: PublisherBindings = serde_json::from_slice(&read_regular(path, 64 * 1024)?)
         .map_err(|error| format!("invalid publisher bindings: {error}"))?;
     for (namespace, binding) in &bindings {
-        crate::declaration::validate_id(&format!("{namespace}:binding"))?;
+        crate::trust::publisher_namespace(namespace).map_err(|refusal| refusal.message)?;
         validate_cache_source(&binding.cache_url)?;
         public_key_bytes(&binding.public_key)?;
     }

@@ -160,16 +160,22 @@ fn a_rebound_namespace_key_is_refused() {
     let (a, b) = (fixture_with(&nar, "", true), fixture_with(&nar, "", true));
     let dir = tempfile::tempdir().unwrap();
     let admin = admin(dir.path(), a.archive.clone(), &a.sha256, "aarch64-android");
-    let trust = |key: &str| {
+    let trust = |namespace: &str, key: &str| {
         admin.handle(PluginAdminRequest::TrustPublisher(
             PluginTrustPublisherRequest {
-                namespace: "@korri".into(),
+                namespace: namespace.into(),
                 public_key: key.into(),
             },
         ))
     };
-    trust(&a.key).unwrap();
-    assert_eq!(trust(&b.key).unwrap_err().code, CODE_PUBLISHER_KEY_CHANGED);
+    trust("@korri", &a.key).unwrap();
+    assert_eq!(
+        trust("@korri", &b.key).unwrap_err().code,
+        CODE_PUBLISHER_KEY_CHANGED
+    );
+    // `@dev` belongs to development plugin folders, never to a publisher.
+    let reserved = trust("@dev", &a.key).unwrap_err();
+    assert_eq!(reserved.code, CODE_NAMESPACE_TAKEN, "{reserved:?}");
 }
 
 /// End to end over HTTPS against a real served catalog (aka's tailnet test

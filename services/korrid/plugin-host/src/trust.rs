@@ -28,6 +28,29 @@ pub fn fingerprint(key: &str) -> Result<String, Refusal> {
     ))
 }
 
+/// Plugin folders on a development device load as `@dev:<name>` (korrid
+/// `dev_plugins`, `korri-plugin-dev`). No publisher may bind, pin or
+/// install plugins in it, so a `@dev` plugin is never a published one.
+pub const DEV_NAMESPACE: &str = "@dev";
+
+/// Refuses the reserved `@dev` namespace with the reason.
+pub fn refuse_reserved(namespace: &str) -> Result<(), Refusal> {
+    if namespace != DEV_NAMESPACE {
+        return Ok(());
+    }
+    Err(Refusal::new(
+        Category::NamespaceTaken,
+        "namespace @dev is reserved for plugin folders on a development device (korri-plugin-dev); publish the plugin under its own namespace, such as @korri",
+    ))
+}
+
+/// A publisher namespace that a person may bind or pin: a valid one that
+/// is not `@dev`.
+pub fn publisher_namespace(namespace: &str) -> Result<(), Refusal> {
+    crate::declaration::validate_id(&format!("{namespace}:pin"))?;
+    refuse_reserved(namespace)
+}
+
 pub fn publisher(
     namespace: &str,
     state: PluginPublisherState,
@@ -50,6 +73,7 @@ pub fn inspect(
     pins: &Pins,
 ) -> Result<PluginPublisher, Refusal> {
     use PluginPublisherState::*;
+    refuse_reserved(namespace)?;
     let bound = bindings.get(namespace).map(|b| b.public_key.as_str());
     let pinned = pins.get(namespace).map(|b| b.public_key.as_str());
     let Some(key) = release_key else {
@@ -113,6 +137,42 @@ pub fn require_trusted(publisher: &PluginPublisher) -> Result<(), Refusal> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `@dev` is the namespace of development plugin folders: no signed or
+    /// unsigned package (a catalog install or a sideload), pin or config
+    /// binding may hold it. `@devices` and `@korri` are ordinary.
+    #[test]
+    fn the_dev_namespace_is_reserved_for_plugin_folders() {
+        let key = "label:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+        let bindings = BTreeMap::new();
+        let pins = Pins::new();
+        for release_key in [Some(key), None] {
+            let refusal = inspect("@dev", release_key, &bindings, &pins).unwrap_err();
+            assert_eq!(refusal.category, Category::NamespaceTaken);
+            let reason = refusal.message.as_str();
+            assert!(reason.starts_with("namespace @dev is reserved"), "{reason}");
+        }
+        assert!(inspect("@devices", Some(key), &bindings, &pins).is_ok());
+        assert_eq!(
+            publisher_namespace("@dev").unwrap_err().category,
+            Category::NamespaceTaken
+        );
+        publisher_namespace("@korri").unwrap();
+        assert!(publisher_namespace("dev").is_err());
+
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("publishers.json");
+        let binding = |namespace: &str| {
+            let cache = "https://cache.example/";
+            serde_json::json!({ namespace: { "publicKey": key, "cacheUrl": cache } })
+        };
+        std::fs::write(&file, binding("@dev").to_string()).unwrap();
+        let error = package::publisher_bindings(&file).unwrap_err();
+        assert!(error.starts_with("namespace @dev is reserved"), "{error}");
+        std::fs::write(&file, binding("@korri").to_string()).unwrap();
+        package::publisher_bindings(&file).unwrap();
+    }
+
     #[test]
     fn first_trust_key_change_bound_and_unsigned_are_distinct() {
         let a = "label:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";

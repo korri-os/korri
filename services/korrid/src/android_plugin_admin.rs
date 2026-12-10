@@ -218,6 +218,13 @@ impl AndroidPluginAdmin {
             PluginAdminRequest::TrustPublisher(request) => {
                 nixfree_install::public_key_bytes(&request.public_key)
                     .map_err(|_| other("publisher needs a full Nix public key"))?;
+                if request.namespace == crate::dev_plugins::NAMESPACE {
+                    // As the Linux plugin host (`trust::refuse_reserved`).
+                    return Err(refused(
+                        PluginRefusalCategory::NamespaceTaken,
+                        "namespace @dev is reserved for plugin folders on a development device (korri-plugin-dev); publish the plugin under its own namespace, such as @korri",
+                    ));
+                }
                 match state.publishers.get(&request.namespace) {
                     Some(existing) if existing != &request.public_key => {
                         return Err(refused(

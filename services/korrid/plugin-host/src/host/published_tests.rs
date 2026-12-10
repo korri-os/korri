@@ -83,3 +83,23 @@ fn published_catalog_install_and_same_release_update() {
     // This is a same-release update, NOT a changed-output upgrade. There is no
     // published direction-compatible predecessor; do not fabricate one here.
 }
+
+/// The host refuses to pin a key for `@dev`, the namespace of development
+/// plugin folders, and records nothing.
+#[test]
+fn a_person_cannot_trust_a_publisher_for_the_dev_namespace() {
+    let root = tempfile::tempdir().unwrap();
+    let host = Host::for_test(
+        root.path(),
+        "/unavailable-nix".into(),
+        LifecyclePolicy::new(Vec::new()).unwrap(),
+        TestRuntime::default(),
+    )
+    .unwrap();
+    let key = "label:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+    let refusal = host.trust_publisher("@dev", key).unwrap_err();
+    assert_eq!(refusal.category, Category::NamespaceTaken, "{refusal}");
+    assert!(refusal.message.contains("korri-plugin-dev"), "{refusal}");
+    assert!(host.pins().unwrap().is_empty());
+    host.trust_publisher("@korri", key).unwrap();
+}

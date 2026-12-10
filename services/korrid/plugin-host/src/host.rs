@@ -969,7 +969,7 @@ impl Host {
 
     pub fn trust_publisher(&self, namespace: &str, public_key: &str) -> Result<(), Refusal> {
         self.graph_update_pending()?;
-        validate_id(&format!("{namespace}:pin"))?;
+        crate::trust::publisher_namespace(namespace)?;
         package::public_key_bytes(public_key)?;
         if self.publishers.contains_key(namespace) {
             return Err(format!("publisher {namespace} is config-bound").into());
