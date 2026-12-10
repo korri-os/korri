@@ -238,7 +238,7 @@ export function nowSheet(state: State, model: Model): PanelSpec {
     rows.push({
       id: `l:up:${at}`, kind: "row", label: item.title, note: `${lengthOf(item) === "" ? "" : `${lengthOf(item)}. `}Options removes it from Up next.`,
       press: send({ _tag: "JumpListening", itemId: item.itemId }),
-      options: send({ _tag: "RemoveFromUpNext", itemId: item.itemId }),
+      options: send({ _tag: "RemoveFromUpNext", itemId: item.itemId }), optionsLabel: "Remove",
     })
   }
   rows.push({ id: "l:apart", kind: "space", label: "" })

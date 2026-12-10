@@ -56,6 +56,7 @@ function rowView(row: RowSpec, region: string, focus: string, live: boolean): Ro
     kind: row.kind, label: row.label, value: row.value ?? "", note: row.note ?? "", mark: row.mark ?? "none", signal: row.bars !== undefined, bars: row.bars ?? 0,
     dim: row.dim === true, danger: row.danger === true, share: row.share ?? 0, tier: row.tier ?? "", icon: row.icon ?? "", held: false, line: row.line ?? "",
     number: row.number ?? "", numbered: row.numbered === true,
+    more: row.options === undefined ? "" : row.optionsLabel ?? "",
   }
   return takesFocus(row) ? { ...base, focusId: row.id, focused: live && row.id === focus, focusRegion: region } : { ...base, focusId: "" }
 }

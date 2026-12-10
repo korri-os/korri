@@ -218,7 +218,7 @@ export function trackRow(track: SurfaceListeningTrack, at: number, model: Model,
     ...(place.numbered ? { numbered: true, number: track.trackNumber === undefined ? "" : String(track.trackNumber) } : {}),
     ...(line === "" ? {} : { line }),
     ...(sounding(model, item, albumId) ? { mark: "sound" as const } : {}),
-    ...(track.playable ? { press: playTrack(item, albumId), options: moreOf(item, albumId) } : { dim: true, rests: true, note: UNPLAYABLE }),
+    ...(track.playable ? { press: playTrack(item, albumId), options: moreOf(item, albumId), optionsLabel: "More" } : { dim: true, rests: true, note: UNPLAYABLE }),
   }
 }
 

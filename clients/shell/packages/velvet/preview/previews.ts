@@ -394,6 +394,9 @@ const one = (component: string, props: string) => `${component} { ${props} }`
   // A track: its number in a column, its length; dim where no release plays; its credit where it is not the album's.
   const focusedRow = (scene: string) => (view(scene).listRows as any[]).find(row => row.focused === true)
   rowFile.states.push(rowState("Track", focusedRow("music-album-tracks")), rowState("TrackUnplayable", focusedRow("music-album-unplayable")), rowState("TrackCredit", focusedRow("music-album-compilation")))
+  // While touch is in use a track's row draws its own More (a finger has no options button).
+  const rest = (view("music-album-tracks").listRows as any[]).find(row => row.focused !== true && row.more !== "")
+  rowFile.states.push({ name: "TrackTouch", body: one("VelvetRow", `x: Tokens.screen.pad-x * ${U}; y: parent.height / 2 - self.height / 2; width: Math.min(parent.width - 2 * self.x, Tokens.screen.page-w * ${U}); it: ${m(rest)}; touch: true;`) })
   const sheetFile = files.find(file => file.component === "VelvetSheet")!
   const made = hintsOf(now.hints)
   sheetFile.states.push({ name: "NowPlaying", body: one("VelvetSheet", `${FILL} sheet: ${o(now.sheet)}; rows: ${o(now.sheetRows)}; now: ${o(now.listen)}; keys: ${o(keys)}; foot: parent.height - Tokens.screen.height * ${U}; hints-shown: true; hints: ${o(made.hints)}; hints-least-w: ${o(made.leastW)};`) })

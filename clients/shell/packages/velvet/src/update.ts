@@ -179,6 +179,9 @@ function panelTap(state: State, panel: PanelSpec, target: string, at: number | u
   // One key of a row of keys (`<row id>:<n>`).
   const key = keysTap(panel.rows, target)
   if (key !== undefined) return { state: { ...state, panels: { ...state.panels, [panel.key]: { focus: key.row.id, at: panel.rows.filter(takesFocus).indexOf(key.row) } } }, act: key.act }
+  // A row's own target for its options (`<row id>:options`): what the options button does there.
+  const owner = target.endsWith(":options") ? panel.rows.find(candidate => candidate.id === target.slice(0, -8) && candidate.options !== undefined) : undefined
+  if (owner !== undefined) return { state: { ...state, panels: { ...state.panels, [panel.key]: { focus: owner.id, at: panel.rows.filter(takesFocus).indexOf(owner) } } }, act: owner.options }
   const row = panel.rows.find(candidate => candidate.id === target && takesFocus(candidate))
   if (row !== undefined) {
     const next: State = { ...state, panels: { ...state.panels, [panel.key]: { focus: row.id, at: panel.rows.filter(takesFocus).indexOf(row) } } }

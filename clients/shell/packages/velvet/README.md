@@ -415,8 +415,10 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   Artists, Podcasts as rows; Albums says when there are none), and an album or an artist one
   level deeper there; the poster slot shows the focused album. With a window each the Stage
   shows the focused album or artist whole, and an open page's head; a track's More stands
-  on the Floor. Not yet: Options has no touch path (Up next's Remove has the same gap), and
-  every album and artist of a large library is a row of Music and a tile place on its shelf.
+  on the Floor. While touch is in use a row with options of its own draws a labelled target for
+  them at its right (`<row id>:options`): More on a track, Remove on an Up next item; a finger
+  has no options button, and a tap on the row plays it. Not yet: every album and artist of a
+  large library is a row of Music and a tile place on its shelf.
 - Failures (workflow surface-error-catalogs): Korri sends what was tried
   (`Problem.attempt`) and why (`failure`, `Ended.end`, `SaveCheck.warnings`,
   `Busy.failure`) as codes with display-safe values, and Velvet writes every

@@ -42,7 +42,7 @@ export component Played inherits VelvetPreview {
 }
 
 export component Track inherits VelvetPreview {
-    VelvetRow { x: Tokens.screen.pad-x * Tokens.unit; y: parent.height / 2 - self.height / 2; width: Math.min(parent.width - 2 * self.x, Tokens.screen.page-w * Tokens.unit); it: { kind: "row", label: "Rain on the Awning", value: "4:35", mark: "none", number: "3", numbered: true, focus-id: "t:2:pyxis:night-market:3", focused: true }; }
+    VelvetRow { x: Tokens.screen.pad-x * Tokens.unit; y: parent.height / 2 - self.height / 2; width: Math.min(parent.width - 2 * self.x, Tokens.screen.page-w * Tokens.unit); it: { kind: "row", label: "Rain on the Awning", value: "4:35", mark: "none", number: "3", numbered: true, more: "More", focus-id: "t:2:pyxis:night-market:3", focused: true }; }
 }
 
 export component TrackUnplayable inherits VelvetPreview {
@@ -50,5 +50,9 @@ export component TrackUnplayable inherits VelvetPreview {
 }
 
 export component TrackCredit inherits VelvetPreview {
-    VelvetRow { x: Tokens.screen.pad-x * Tokens.unit; y: parent.height / 2 - self.height / 2; width: Math.min(parent.width - 2 * self.x, Tokens.screen.page-w * Tokens.unit); it: { kind: "row", label: "Origami Tide", value: "3:21", mark: "none", line: "Juniper Vale", number: "1", numbered: true, focus-id: "t:0:pyxis:paper-moons:1", focused: true }; }
+    VelvetRow { x: Tokens.screen.pad-x * Tokens.unit; y: parent.height / 2 - self.height / 2; width: Math.min(parent.width - 2 * self.x, Tokens.screen.page-w * Tokens.unit); it: { kind: "row", label: "Origami Tide", value: "3:21", mark: "none", line: "Juniper Vale", number: "1", numbered: true, more: "More", focus-id: "t:0:pyxis:paper-moons:1", focused: true }; }
+}
+
+export component TrackTouch inherits VelvetPreview {
+    VelvetRow { x: Tokens.screen.pad-x * Tokens.unit; y: parent.height / 2 - self.height / 2; width: Math.min(parent.width - 2 * self.x, Tokens.screen.page-w * Tokens.unit); it: { kind: "row", label: "Lanterns On", value: "2:13", mark: "none", number: "1", numbered: true, more: "More", focus-id: "t:0:pyxis:night-market:1" }; touch: true; }
 }

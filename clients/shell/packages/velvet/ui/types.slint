@@ -246,6 +246,9 @@ export struct Row {
     // column, so its titles share one edge where a track has no number (src/music.ts).
     number: string,
     numbered: bool,
+    // The words of the row's own target for its options (a track's "More", an Up next item's
+    // "Remove"), drawn while touch is in use (a finger has no options button); "": none.
+    more: string,
 }
 
 // A key of the keyboard.

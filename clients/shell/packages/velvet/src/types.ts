@@ -220,6 +220,11 @@ export interface RowSpec {
   /** What the options button does on this row (an Up next item: remove it). */
   readonly options?: Act
   /**
+   * The words of the row's own target for that act, for a finger (no options button there):
+   * "More" on a track, "Remove" on an Up next item (ui/molecules/VelvetRow.slint).
+   */
+  readonly optionsLabel?: string
+  /**
    * "keys": one focus stop of buttons side by side, drawn by its own part and not as a row
    * (the now-playing transport, the overlay's listening dock). Left and right move among
    * them; Confirm presses the focused one. `keyFirst`: where the focus lands on it first.

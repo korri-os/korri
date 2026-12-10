@@ -27,6 +27,10 @@
 // that line (a started episode). Such a row's value stands at the right of its
 // second line, so its label has the whole first line ("2D ago ▬▬▬ 47 min left").
 //
+// A row with options of its own (a track's More, an Up next item's Remove)
+// draws a small labelled target for them at its right while touch is in use:
+// a finger has no options button, and a tap on the row does what Confirm does.
+//
 // A numbered row (a track) keeps a column before its label for its printed
 // number, right-aligned, quiet; its label, its second line and its note start
 // after it, so every title of the list shares one edge.
@@ -81,8 +85,13 @@ export component VelvetRow inherits Rectangle {
     property <length> words-w: root.width - 2 * root.pad - root.lead;
     property <length> gap: root.size * 0.6;
     property <length> value-size: Math.max(Tokens.type-floor, root.size * 0.9);
-    // What else stands on the label's line: the signal's bars and the mark.
-    property <length> trail: (it.signal ? root.size * 0.9 * 1.2 + root.gap : 0px) + (it.mark != "none" && it.mark != "" ? root.size * 0.9 + root.gap : 0px);
+    // The row's own target for its options, while touch is in use (`more` names it). `touch`
+    // follows the house; a preview sets it.
+    in property <bool> touch: Tokens.touching;
+    property <bool> optioned: it.more != "" && it.kind == "row" && root.touch;
+    property <length> more-w: root.optioned ? more-measure.preferred-width + root.size * 1.1 : 0px;
+    // What else stands on the label's line: the signal's bars, the mark and the options' target.
+    property <length> trail: (it.signal ? root.size * 0.9 * 1.2 + root.gap : 0px) + (it.mark != "none" && it.mark != "" ? root.size * 0.9 + root.gap : 0px) + (root.optioned ? root.more-w + root.gap : 0px);
     // A track (`numbered`) keeps its length on its title's line; its second line is its credit alone.
     property <bool> valued: it.kind == "row" && it.value != "" && (!root.subbed || it.numbered);
     out property <bool> stacked: valued && label-measure.preferred-width + root.gap + value-measure.preferred-width + root.trail > root.words-w;
@@ -339,6 +348,29 @@ export component VelvetRow inherits Rectangle {
                     opacity: root.it.mark == "off" ? 0.4 : 1;
                 }
             }
+            if root.optioned: Rectangle {
+                horizontal-stretch: 0;
+                width: root.more-w;
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: parent.width;
+                    height: root.size * 1.5;
+                    border-radius: self.height / 2;
+                    border-width: Tokens.thin;
+                    border-color: root.lit ? Tokens.ink-quiet : Tokens.light-20;
+                    Text {
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.it.more;
+                        color: root.ink;
+                        font-family: Tokens.text;
+                        font-weight: Tokens.text-weight;
+                        font-size: root.value-size;
+                        vertical-alignment: center;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
         }
     }
     // The value under its label, where it does not stand whole beside it.
@@ -371,6 +403,13 @@ export component VelvetRow inherits Rectangle {
         font-weight: Tokens.strong-weight;
         font-size: root.size;
         wrap: word-wrap;
+    }
+    more-measure := Text {
+        visible: false;
+        text: root.it.more;
+        font-family: Tokens.text;
+        font-weight: Tokens.text-weight;
+        font-size: root.value-size;
     }
     value-measure := Text {
         visible: false;
@@ -452,6 +491,16 @@ export component VelvetRow inherits Rectangle {
         range: root.it.kind == "range";
         track-start: root.track-x;
         track-end: root.track-x + root.track-w;
+        activated(target, at, released) => { root.activated(target, at, released); }
+    }
+    // Over the row's own tap, the options' target takes a finger the row's height (its drawn
+    // pill is smaller): `<focus id>:options` does what the options button does on the row.
+    if root.optioned: VelvetTap {
+        x: root.width - root.pad - root.more-w - root.size * 0.3;
+        y: 0;
+        width: root.more-w + root.pad + root.size * 0.3;
+        height: parent.height;
+        target: root.target && !root.inert ? root.it.focus-id + ":options" : "";
         activated(target, at, released) => { root.activated(target, at, released); }
     }
 }

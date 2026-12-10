@@ -177,6 +177,22 @@ describe("an artist's page", () => {
 })
 
 describe("a track's More", () => {
+  test("a finger reaches More on a track's own target, and Remove on an Up next item's", () => {
+    const run = play(scenario("music-album-tracks"))
+    const row = (run.view.listRows as any[]).find(candidate => candidate.label === "First Stall")
+    expect(row.more).toBe("More")
+    run.deliver({ _tag: "Activated", target: `${row.focusId}:options` } as any)
+    expect(run.view.layer).toBe("sheet")
+    expect(run.view.sheet.title).toBe("First Stall")
+    expect(run.view.touching).toBe(true)
+    const sheet = play(scenario("music-sheet-repeat"))
+    const second = (sheet.view.sheetRows as any[]).filter(candidate => candidate.label === "Postcard from the Harbour Wall")[1]
+    expect(second.more).toBe("Remove")
+    expect(sheet.deliver({ _tag: "Activated", target: `${second.focusId}:options` } as any)).toEqual([{ _tag: "RemoveFromUpNext", itemId: "pyxis:night-market:5" }])
+    // A dim track has no options, so no target for them.
+    expect((play(scenario("music-album-unplayable")).view.listRows as any[]).find(candidate => candidate.label === "Awake").more).toBe("")
+  })
+
   test("Options opens Play next and Add to queue; each sends the track's id and closes", () => {
     const run = play(scenario("music-track-more"))
     expect(run.view.layer).toBe("sheet")
