@@ -156,6 +156,34 @@ pub(crate) fn write(
     request: &LibraryProgramRequest,
     user: &RuntimeUser,
 ) -> Result<(), RpcFailure> {
+    edit(
+        root,
+        private_root,
+        lock,
+        &request.game_id,
+        |game| release_index(&request.game_id, game, request),
+        |release| edit_release(release, &request.change),
+        || match &request.change {
+            LibraryProgramChange::Set { program, .. } => check_executable(Path::new(program), user)
+                .map_err(|message| RpcFailure::new("ProgramUnavailable", message)),
+            LibraryProgramChange::Clear => Ok(()),
+        },
+    )
+}
+
+/// Changes one release's own record of `game_id` in `root`'s
+/// `catalog/library.yaml`: `pick` chooses the release, `edit` changes it,
+/// the candidate is checked as a library load checks it, then `check` runs
+/// and the file is replaced atomically if no one changed it meanwhile.
+pub(crate) fn edit(
+    root: &Path,
+    private_root: &Path,
+    lock: &Mutex<()>,
+    game_id: &str,
+    pick: impl FnOnce(&config::library::LibraryItemPayload) -> Result<usize, RpcFailure>,
+    edit: impl FnOnce(&mut Mapping) -> Result<(), SettingsError>,
+    check: impl FnOnce() -> Result<(), RpcFailure>,
+) -> Result<(), RpcFailure> {
     let failure = crate::game_routes::settings_failure;
     let _guard = lock.lock().expect("library write lock poisoned");
     crate::discovery::reconcile::reject_pending_publication(private_root).map_err(|error| {
@@ -168,24 +196,24 @@ pub(crate) fn write(
     let games = settings::read_fixed(root, LIBRARY_FILE_NAME).map_err(failure)?;
     let current = config::decode_config_documents(&device, &games)
         .map_err(|error| RpcFailure::new("LocalConfigReloadFailed", error.to_string()))?;
-    let game = current.library.get(&request.game_id).ok_or_else(|| {
+    let game = current.library.get(game_id).ok_or_else(|| {
         RpcFailure::new(
             "GameNotFound",
             "This game is not in the library. Check the game ID with `korri library games list`.",
         )
     })?;
-    let index = release_index(&request.game_id, game, request)?;
+    let index = pick(game)?;
 
     let mut document = settings::parse_mapping(&games).map_err(failure)?;
     let release = settings::mapping_at(&mut document, "library")
         .ok()
-        .and_then(|library| library.get_mut(key(&request.game_id)))
+        .and_then(|library| library.get_mut(key(game_id)))
         .and_then(|game| game.get_mut("releases"))
         .and_then(Value::as_sequence_mut)
         .and_then(|releases| releases.get_mut(index))
         .and_then(Value::as_mapping_mut)
         .ok_or_else(|| failure(SettingsError::Invalid("the release is not a record".into())))?;
-    edit_release(release, &request.change).map_err(failure)?;
+    edit(release).map_err(failure)?;
     if let Some(library) = document.get_mut("library") {
         config::library::compact_library(library);
     }
@@ -198,10 +226,7 @@ pub(crate) fn write(
         .map_err(|error| RpcFailure::new("LocalConfigReloadFailed", error.to_string()))?;
     config::classify_snapshot_support(&snapshot)
         .map_err(|error| RpcFailure::new("LocalConfigUnsupported", error.to_string()))?;
-    if let LibraryProgramChange::Set { program, .. } = &request.change {
-        check_executable(Path::new(program), user)
-            .map_err(|message| RpcFailure::new("ProgramUnavailable", message))?;
-    }
+    check()?;
     settings::write_atomically(
         &root.join(LIBRARY_FILE_NAME),
         candidate.as_bytes(),
