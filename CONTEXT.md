@@ -449,10 +449,6 @@ _Avoid_: engine plugin, engine profile
 Comparing a game's config locations before and after a session to find which keys a person changed in the game's own menu.
 _Avoid_: config sniffing, learn mode
 
-**Auto configure**:
-A person's request for AI to propose a game's settings map and its save locations. Nothing changes until the person accepts.
-_Avoid_: AI setup, smart settings
-
 **Launch service**:
 A program that runs beside the game on the same device, such as the streaming host, whose settings are launch settings and take effect before the game starts.
 _Avoid_: daemon, companion, sidecar
