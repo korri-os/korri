@@ -1,9 +1,11 @@
-//! The AI interface, first slice (ADR 0121): a typed question in, the
-//! answer text out. A provider plugin's `ai.ask` handler builds its vendor's
+//! The AI interface (ADR 0121): a typed question in, the answer text out,
+//! or, with an answer schema, JSON that fits it. A provider plugin's `ai.ask` handler builds its vendor's
 //! request and reads its vendor's answer; korrid sends the request with the
-//! plugin's credential (ADR 0034) in request turns (ADR 0016). No files, no
-//! answer schema, no tools: the acquisition POST limit (8,192 characters)
-//! and the plugin's own `timeoutMs` stay as they are.
+//! plugin's credential (ADR 0034) in request turns (ADR 0016). Providers
+//! enforce an answer schema unevenly, so korrid checks the answer against it
+//! itself (`schema.rs`). No files, no tools: the acquisition POST limit
+//! (8,192 characters, the schema included) and the plugin's own `timeoutMs`
+//! stay as they are.
 
 use std::sync::Arc;
 
@@ -24,6 +26,9 @@ pub const AI_ASK: &str = "ai.ask";
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AiAskRequest {
     pub question: String,
+    /// A JSON Schema the answer must fit. With one, the answer is JSON.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema: Option<serde_json::Value>,
 }
 
 /// The answer, and the plugin that gave it.
@@ -32,6 +37,10 @@ pub struct AiAskRequest {
 pub struct AiAnswer {
     pub plugin_id: String,
     pub answer: String,
+    /// The answer as JSON, present when the request had a schema; korrid
+    /// checked that it fits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub json: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -46,6 +55,8 @@ pub enum AiAskOutcome {
 #[serde(rename_all = "camelCase")]
 struct AskInput<'a> {
     question: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    schema: Option<&'a serde_json::Value>,
     responses: Vec<PluginHttpResponse>,
 }
 
@@ -64,7 +75,15 @@ pub(crate) async fn ask(state: &crate::AppState, request: AiAskRequest) -> AiAsk
         ))
     });
     match prepared {
-        Ok((context, engine)) => answer(&engine, &context, &request.question).await,
+        Ok((context, engine)) => {
+            answer(
+                &engine,
+                &context,
+                &request.question,
+                request.schema.as_ref(),
+            )
+            .await
+        }
         Err(failure) => AiAskOutcome::Err(failure),
     }
 }
@@ -137,27 +156,43 @@ pub(crate) fn prepare(
     Ok((context, engine.with_json_posts()))
 }
 
-/// Run the plugin's `ai.ask` turns to its answer text.
+/// Run the plugin's `ai.ask` turns to its answer text, and with a schema,
+/// check that the answer is JSON that fits it.
 pub(crate) async fn answer(
     engine: &DownloadEngine,
     context: &ProviderContext,
     question: &str,
+    schema: Option<&serde_json::Value>,
 ) -> AiAskOutcome {
     let question = question.trim().to_owned();
     if question.is_empty() {
         return AiAskOutcome::Err(failure("InvalidQuestion", "Type a question."));
     }
+    // A schema Korri cannot use is refused before anything is sent.
+    let checker = match schema.map(schema::AnswerSchema::compile).transpose() {
+        Ok(checker) => checker,
+        Err(failure) => return AiAskOutcome::Err(failure),
+    };
+    let sent = schema.cloned();
     let input = move |responses| {
         serde_json::to_string(&AskInput {
             question: &question,
+            schema: sent.as_ref(),
             responses,
         })
     };
     match turns::run(engine, context, AI_ASK, input, turns::decode_turn::<String>).await {
-        Ok(answer) => AiAskOutcome::Ok(AiAnswer {
-            plugin_id: context.provider_id.clone(),
-            answer,
-        }),
+        Ok(answer) => {
+            let json = match checker.map(|checker| checker.check(&answer)).transpose() {
+                Ok(json) => json,
+                Err(failure) => return AiAskOutcome::Err(failure),
+            };
+            AiAskOutcome::Ok(AiAnswer {
+                plugin_id: context.provider_id.clone(),
+                answer,
+                json,
+            })
+        }
         Err(error) => AiAskOutcome::Err(match error {
             ProviderError::Unreachable(_) => failure(
                 "ProviderUnreachable",
@@ -177,9 +212,11 @@ pub(crate) async fn answer(
     }
 }
 
-fn failure(code: &str, message: impl Into<String>) -> RpcFailure {
+pub(crate) fn failure(code: &str, message: impl Into<String>) -> RpcFailure {
     RpcFailure::new(code, message)
 }
+
+mod schema;
 
 #[cfg(test)]
 mod tests;

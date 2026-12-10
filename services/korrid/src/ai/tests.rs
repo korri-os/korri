@@ -25,7 +25,9 @@ fn handler(url: &str) -> String {
             if (input.responses.length === 0) return {{_tag: 'HttpRequests', requests: [{{
               url: '{url}', method: 'POST', timeoutMs: 60000,
               headers: {{'content-type': 'application/json'}},
-              body: JSON.stringify({{model: 'test-model', messages: [{{role: 'user', content: input.question}}]}}),
+              body: JSON.stringify(Object.assign({{model: 'test-model', messages: [{{role: 'user', content: input.question}}]}},
+                input.schema === undefined ? {{}} : {{response_format: {{type: 'json_schema',
+                  json_schema: {{name: 'answer', strict: true, schema: input.schema}}}}}})),
             }}]}};
             const r = input.responses[0];
             if (!r.ok) throw new Error('chat completions HTTP ' + r.status);
@@ -78,7 +80,7 @@ async fn a_question_goes_out_as_chat_completions_with_the_key_and_the_answer_com
     let (_dir, registry, secrets) = install(&handler(&server.url(HOST, "/v1/chat/completions")));
     secrets.set(ID, KEY).unwrap();
     let (context, _) = prepare(&registry, &secrets).unwrap();
-    let outcome = answer(&engine(), &context, " What is 2 + 2? ").await;
+    let outcome = answer(&engine(), &context, " What is 2 + 2? ", None).await;
     let AiAskOutcome::Ok(answer) = outcome else {
         panic!("no answer: {outcome:?}");
     };
@@ -125,17 +127,95 @@ async fn a_refused_key_and_a_question_over_the_post_limit_fail_plainly() {
     let (_dir, registry, secrets) = install(&handler(&server.url(HOST, "/v1/chat/completions")));
     secrets.set(ID, KEY).unwrap();
     let (context, _) = prepare(&registry, &secrets).unwrap();
-    let refused = failed(answer(&engine(), &context, "hello").await);
+    let refused = failed(answer(&engine(), &context, "hello", None).await);
     assert_eq!(refused.code, "CredentialUnauthorized");
     assert_eq!(server.received().len(), 1);
     // The acquisition POST limit (8,192 characters) stays for this slice.
     let long = "x".repeat(8_200);
-    let refused = failed(answer(&engine(), &context, &long).await);
+    let refused = failed(answer(&engine(), &context, &long, None).await);
     assert_eq!(refused.code, "ProviderFailed");
     assert!(refused.message.contains("8192"), "{}", refused.message);
     assert_eq!(server.received().len(), 1);
     assert_eq!(
-        failed(answer(&engine(), &context, "  ").await).code,
+        failed(answer(&engine(), &context, "  ", None).await).code,
         "InvalidQuestion"
     );
+}
+
+fn city_schema() -> serde_json::Value {
+    serde_json::json!({
+        "type": "object",
+        "properties": {"city": {"type": "string"}, "country": {"type": "string"}},
+        "required": ["city", "country"],
+        "additionalProperties": false
+    })
+}
+
+/// Ask with `city_schema` against a fake server whose model says `content`.
+async fn ask_with_schema(content: &str) -> (AiAskOutcome, serde_json::Value) {
+    let reply = serde_json::json!({"choices": [{"index": 0, "message": {"role": "assistant", "content": content}}]});
+    let server = HttpFixture::start([(
+        "/v1/chat/completions",
+        Route::ok("application/json", reply.to_string()),
+    )]);
+    let (_dir, registry, secrets) = install(&handler(&server.url(HOST, "/v1/chat/completions")));
+    secrets.set(ID, KEY).unwrap();
+    let (context, _) = prepare(&registry, &secrets).unwrap();
+    let schema = city_schema();
+    let outcome = answer(
+        &engine(),
+        &context,
+        "Where is the Eiffel Tower?",
+        Some(&schema),
+    )
+    .await;
+    let received = server.received();
+    assert_eq!(received.len(), 1);
+    (outcome, serde_json::from_slice(&received[0].body).unwrap())
+}
+
+#[tokio::test]
+async fn an_answer_that_fits_the_schema_comes_back_as_json() {
+    let (outcome, body) = ask_with_schema(r#"{"city":"Paris","country":"France"}"#).await;
+    assert_eq!(
+        body["response_format"],
+        serde_json::json!({"type": "json_schema", "json_schema": {"name": "answer", "strict": true, "schema": city_schema()}})
+    );
+    let AiAskOutcome::Ok(answer) = outcome else {
+        panic!("no answer: {outcome:?}");
+    };
+    assert_eq!(
+        answer.json,
+        Some(serde_json::json!({"city": "Paris", "country": "France"}))
+    );
+}
+
+#[tokio::test]
+async fn an_answer_that_does_not_fit_or_is_not_json_is_refused() {
+    let (outcome, _) = ask_with_schema(r#"{"city":"Paris","population":2100000}"#).await;
+    let refused = failed(outcome);
+    assert_eq!(
+        refused.code, "AnswerDoesNotFitSchema",
+        "{}",
+        refused.message
+    );
+    let (outcome, _) = ask_with_schema("Paris, France.").await;
+    assert_eq!(failed(outcome).code, "AnswerNotJson");
+}
+
+#[tokio::test]
+async fn an_unusable_schema_is_refused_before_anything_is_sent() {
+    let server =
+        HttpFixture::start([("/v1/chat/completions", Route::ok("application/json", "{}"))]);
+    let (_dir, registry, secrets) = install(&handler(&server.url(HOST, "/v1/chat/completions")));
+    secrets.set(ID, KEY).unwrap();
+    let (context, _) = prepare(&registry, &secrets).unwrap();
+    for schema in [
+        serde_json::json!({"type": "nonsense"}),
+        serde_json::json!({"$ref": "file:///etc/passwd"}),
+    ] {
+        let refused = failed(answer(&engine(), &context, "q", Some(&schema)).await);
+        assert_eq!(refused.code, "InvalidSchema", "{}", refused.message);
+    }
+    assert!(server.received().is_empty());
 }
