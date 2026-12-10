@@ -57,9 +57,14 @@ on the device.
 - AI proposes only two things: settings-map rows and save locations. AI
   never decides what syncs. The owner accepts each proposed save location
   (confirming ADR 0101).
-- Every map row passes four plain checks: the key exists, one key serves one
-  setting, the type fits, and the conversion runs. A failing AI row is
-  refused. A failing hand-written row is kept with a warning.
+- Korri checks every map row in four ways: the key is in the game's file,
+  no two settings write the same key, the value's type fits, and the
+  conversion works. Korri cannot tell who wrote a row, so one rule holds for
+  every row (owner, 2026-12-10). When an entry is saved, a failing row
+  refuses the save. A key that is not in the file yet only warns, because a
+  game can write a key after its first run. At each launch, a row whose key
+  is missing from the live file is skipped with a warning, and the game
+  starts.
 - Config files and file lists go to the frontier model's vendor during
   development. Any run on a paid API needs the owner's approval first
   (standing decision).
