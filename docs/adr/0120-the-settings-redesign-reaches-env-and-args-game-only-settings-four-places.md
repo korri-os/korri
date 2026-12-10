@@ -33,8 +33,10 @@ real entries (AGENTS.md, schema guard).
    size this way (`TLG_RESOLUTION`, `GR2_DISPLAY_SIZE`, `BB_MONITOR_SIZE`,
    `GRR_DISPLAY_SIZE`, `HOS_WINDOW_SIZE`, `DOTHEROES_WINDOW_SIZE`, and THPS
    Flick-it's argument).
-7. **An unset window size follows the display** (ADR 0056 kept). A map row
-   then replaces the hand-written `{display-width}x{display-height}` values.
+7. **An unset window size follows the main display**, the one the game
+   starts on (ADR 0056 kept; ADR 0086's main display). A map row then
+   replaces the hand-written `{display-width}x{display-height}` values. A
+   game meant to span two screens has its size set by hand.
 8. **The shared list stays in Korri's code.** A game-only setting becomes
    shared through a commit, when the owner decides.
 9. **One-launch values stay as built.** They hold for one launch and are
@@ -49,6 +51,13 @@ shown only where they apply, and neither is translated. A runner's own
 setting is declared by its plugin and can be set in any of the four places,
 for that runner only. A game-only setting is declared in the game's entry and
 can be set only for that game and for one launch.
+
+11. **A map belongs to a release**, beside the release's program (ADR 0100).
+    A new build of a program can rename keys, and two releases of one game
+    can run different programs (the PS2 ICO image in an emulator, or
+    ico-pc). A game with two releases has two maps.
+12. **JSON is the first new file format**, after TOML and INI. It needs the
+    same careful write and one-launch undo.
 
 ## Consequences
 
