@@ -28,10 +28,29 @@ pub(crate) fn admit_evaluated(
         .id
         .split_once(':')
         .ok_or_else(|| PluginError::InvalidPluginId(package.id.clone()))?;
-    let declaration: serde_json::Value = serde_json::from_str(json)?;
-    crate::plugin_references::validate_files(declaration, &package.files)
+    let mut declaration: serde_json::Value = serde_json::from_str(json)?;
+    crate::plugin_references::validate_files(declaration.clone(), &package.files)
         .map_err(PluginError::Evaluation)?;
-    let plugin = decode(namespace, json, host_platform(), owner_placed)?;
+    // ADR 0117: a folder's `<program>/<path key>` service becomes its unit's
+    // name, the name the plugin host runs it under.
+    if let Some(services) = declaration.get_mut("services") {
+        let named: Vec<String> = serde_json::from_value(services.clone())?;
+        let units = crate::plugin_references::service_units(&named, &package.files)
+            .map_err(PluginError::Evaluation)?;
+        *services = serde_json::json!(units);
+    }
+    // ADR 0117: the plugin host opens a folder's ports; korrid checks only
+    // their shape.
+    if let Some(ports) = declaration.as_object_mut().and_then(|d| d.remove("ports")) {
+        serde_json::from_value::<Ports>(ports)
+            .map_err(|e| PluginError::Evaluation(format!("ports: {e}")))?;
+    }
+    let plugin = decode(
+        namespace,
+        &declaration.to_string(),
+        host_platform(),
+        owner_placed,
+    )?;
     if plugin.id != package.id {
         return Err(PluginError::InvalidPluginId(package.id.clone()));
     }
@@ -55,4 +74,15 @@ pub(super) fn decode(
     let mut declaration: PluginDeclaration = serde_json::from_value(value)?;
     declaration.namespace = namespace.to_owned();
     normalize_plugin(declaration, platform, owner_placed)
+}
+
+/// The NixOS firewall option names, as `plugin.nix` wrote them
+/// (`plugin-host/src/firewall.rs` `Ports`).
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Ports {
+    #[serde(default, rename = "allowedTCPPorts")]
+    _tcp: Vec<u16>,
+    #[serde(default, rename = "allowedUDPPorts")]
+    _udp: Vec<u16>,
 }

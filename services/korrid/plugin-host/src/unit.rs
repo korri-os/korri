@@ -4,6 +4,9 @@ use crate::{
 };
 use std::{collections::BTreeSet, fs, path::PathBuf, time::Duration};
 
+mod folder;
+pub use folder::substitute;
+
 pub struct Units {
     pub systemctl: PathBuf,
     pub unit_directory: PathBuf,
@@ -13,7 +16,7 @@ pub struct Units {
 
 /// One unit the host writes for a plugin: its source and the host's policy
 /// drop-in, which starts with the owner marker.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct ManagedUnit {
     name: String,
     source: String,
@@ -52,13 +55,13 @@ impl Units {
             let units = match managed_units(report) {
                 Ok(units) => units,
                 Err(error) => {
-                    results.push(Err(self.cleanup_failed(report, error)));
+                    results.push(Err(self.cleanup_failed(&report.id, error)));
                     continue;
                 }
             };
-            if let Err(error) = self.write(report, &units) {
-                let error = self.discard_after(report, &units, error);
-                results.push(Err(self.cleanup_failed(report, error)));
+            if let Err(error) = self.write(&report.id, &units) {
+                let error = self.discard_after(&report.id, &units, error);
+                results.push(Err(self.cleanup_failed(&report.id, error)));
                 continue;
             }
             results.push(Ok(()));
@@ -70,34 +73,39 @@ impl Units {
         if let Err(error) = self.checked(["daemon-reload"]) {
             for (index, _) in &staged {
                 let report = reports[*index];
-                results[*index] = Err(self.cleanup_failed(report, error.clone()));
+                results[*index] = Err(self.cleanup_failed(&report.id, error.clone()));
             }
             return results;
         }
         for (index, units) in &staged {
             let report = reports[*index];
-            if let Err(error) = self.activate(report, units) {
-                results[*index] = Err(self.cleanup_failed(report, error));
+            if let Err(error) = self.activate(&report.id, &report.ports, units) {
+                results[*index] = Err(self.cleanup_failed(&report.id, error));
             }
         }
         results
     }
 
-    fn discard_after(&self, report: &Report, units: &[ManagedUnit], error: String) -> String {
-        match self.discard_written(&report.id, units) {
+    fn discard_after(&self, id: &str, units: &[ManagedUnit], error: String) -> String {
+        match self.discard_written(id, units) {
             Ok(()) => error,
             Err(cleanup) => format!("{error}; staged-unit cleanup failed: {cleanup}"),
         }
     }
 
-    fn cleanup_failed(&self, report: &Report, error: String) -> String {
-        match self.stop(&report.id, false) {
+    fn cleanup_failed(&self, id: &str, error: String) -> String {
+        match self.stop(id, false) {
             Ok(()) => error,
             Err(cleanup) => format!("{error}; activation cleanup failed: {cleanup}"),
         }
     }
 
-    fn activate(&self, report: &Report, units: &[ManagedUnit]) -> Result<(), String> {
+    fn activate(
+        &self,
+        id: &str,
+        ports: &crate::firewall::Ports,
+        units: &[ManagedUnit],
+    ) -> Result<(), String> {
         let connection = zbus::blocking::connection::Builder::system()
             .map_err(|e| e.to_string())?
             .method_timeout(Duration::from_secs(10))
@@ -135,16 +143,19 @@ impl Units {
         }
         // Do not expose a competing listener while activation is pending.
         // Every approved unit must be active before the host opens ports.
-        self.firewall.apply(&report.id, &report.ports)?;
+        self.firewall.apply(id, ports)?;
         Ok(())
     }
 
     pub fn matches_running(&self, report: &Report) -> Result<bool, String> {
-        let units = managed_units(report)?;
+        self.units_match_running(&report.id, &managed_units(report)?)
+    }
+
+    fn units_match_running(&self, id: &str, units: &[ManagedUnit]) -> Result<bool, String> {
         if units.is_empty() {
             return Ok(true);
         }
-        if self.read_owned_units(&report.id)?
+        if self.read_owned_units(id)?
             != units
                 .iter()
                 .map(|unit| unit.name.clone())
@@ -152,7 +163,7 @@ impl Units {
         {
             return Ok(false);
         }
-        for unit in &units {
+        for unit in units {
             if unit.upheld()
                 && fs::read_link(self.uphold(&unit.name)).ok() != Some(uphold_target(&unit.name))
             {
@@ -330,20 +341,19 @@ impl Units {
         Ok(())
     }
 
-    fn write(&self, report: &Report, units: &[ManagedUnit]) -> Result<(), String> {
+    fn write(&self, id: &str, units: &[ManagedUnit]) -> Result<(), String> {
         storage::directory(&self.ownership_directory)?;
         for unit in units {
             let runtime_present = path_present(&self.unit_path(&unit.name))?
                 || path_present(&self.drop_in(&unit.name))?
                 || path_present(&self.uphold(&unit.name))?;
             if runtime_present {
-                self.require_owned_unit(&report.id, &unit.name)
-                    .map_err(|_| {
-                        format!(
-                            "native unit {} already exists and is not owned by {}",
-                            unit.name, report.id
-                        )
-                    })?;
+                self.require_owned_unit(id, &unit.name).map_err(|_| {
+                    format!(
+                        "native unit {} already exists and is not owned by {id}",
+                        unit.name
+                    )
+                })?;
             } else if process::run(
                 &self.systemctl,
                 ["cat", unit.name.as_str()],
@@ -363,7 +373,7 @@ impl Units {
             .collect::<Vec<_>>()
             .join("\n");
         ownership.push('\n');
-        storage::write_atomic(&self.ownership_path(&report.id), ownership.as_bytes())?;
+        storage::write_atomic(&self.ownership_path(id), ownership.as_bytes())?;
         for unit in units {
             let drop_in = self.drop_in(&unit.name);
             storage::directory(drop_in.parent().ok_or("invalid drop-in path")?)?;
@@ -684,22 +694,47 @@ fn account_units(report: &Report) -> Result<Vec<ManagedUnit>, String> {
                     .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
         })
         .ok_or("the service's runtime directory must be one plain name")?;
-    let base = crate::plugin_references::account_unit(&report.id);
-    let owner = owner_marker(&report.id);
+    let credentials: Vec<String> = service
+        .credentials
+        .iter()
+        .map(|credential| format!("LoadCredential={credential}"))
+        .collect();
+    Ok(account_pair(
+        &report.id,
+        &service_name,
+        &identity,
+        program,
+        runtime_directory,
+        &credentials,
+    ))
+}
+
+/// ADR 0089's account socket and its service template, for `id`'s program
+/// beside `service_name`: the identity lines, the service's runtime
+/// directory name and its credential directives come from the caller.
+fn account_pair(
+    id: &str,
+    service_name: &str,
+    identity: &str,
+    program: &str,
+    runtime_directory: &str,
+    credentials: &[String],
+) -> Vec<ManagedUnit> {
+    let base = crate::plugin_references::account_unit(id);
+    let owner = owner_marker(id);
     let policy = format!("{owner}# {ACCOUNT_POLICY}\n");
     let socket = format!(
         "[Unit]\nDescription=Account sign-in for {id}\n\n[Socket]\nListenStream={path}\nSocketUser={KORRID_USER}\nSocketGroup={KORRID_GROUP}\nSocketMode=0600\nAccept=yes\nMaxConnections=2\nRemoveOnStop=yes\n",
-        id = report.id,
-        path = crate::plugin_references::account_socket(&report.id).display(),
+        path = crate::plugin_references::account_socket(id).display(),
     );
     let mut template = format!(
         "[Unit]\nDescription=Account sign-in for {id}\nRequisite={service_name}\nAfter={service_name}\n\n[Service]\nType=simple\nExecStart={program}\nStandardInput=socket\nStandardOutput=socket\nStandardError=journal\nRuntimeMaxSec={ACCOUNT_RUNTIME_MAX}\nRestart=no\nKillMode=control-group\nTimeoutStopSec=10\n{identity}Environment=RUNTIME_DIRECTORY=/run/{runtime_directory}\nUMask=0077\nNoNewPrivileges=yes\nProtectSystem=strict\nProtectHome=yes\nPrivateTmp=yes\nPrivateDevices=yes\nDevicePolicy=closed\nProtectKernelTunables=yes\nProtectKernelModules=yes\nProtectKernelLogs=yes\nProtectControlGroups=yes\nProtectProc=invisible\nRestrictSUIDSGID=yes\nRestrictRealtime=yes\nRestrictNamespaces=yes\nLockPersonality=yes\nRestrictAddressFamilies=AF_UNIX\nSystemCallFilter=@system-service\nCapabilityBoundingSet=\nAmbientCapabilities=\n",
-        id = report.id,
     );
-    for credential in &service.credentials {
-        template.push_str(&format!("LoadCredential={credential}\n"));
+    for credential in credentials {
+        template.push_str(credential);
+        template.push('\n');
     }
-    Ok(vec![
+    vec![
         ManagedUnit {
             name: format!("{base}.socket"),
             source: socket,
@@ -712,7 +747,7 @@ fn account_units(report: &Report) -> Result<Vec<ManagedUnit>, String> {
             policy,
             template: true,
         },
-    ])
+    ]
 }
 
 fn uphold_target(unit: &str) -> PathBuf {
@@ -919,7 +954,7 @@ mod tests {
         fs::write(units.unit_path(name), &managed[0].source).unwrap();
         storage::directory(units.drop_in(name).parent().unwrap()).unwrap();
         fs::write(units.drop_in(name), owner_marker(&report.id)).unwrap();
-        units.write(&report, &managed).unwrap();
+        units.write(&report.id, &managed).unwrap();
         assert_eq!(
             fs::read_link(units.uphold(name)).unwrap(),
             PathBuf::from("../korri-sunshine.service")
@@ -939,7 +974,7 @@ mod tests {
         );
         // Enabled staging clears the transient stop barrier and does not
         // create a second relation or replace a peer's file.
-        units.write(&report, &managed).unwrap();
+        units.write(&report.id, &managed).unwrap();
         assert_eq!(
             fs::read_to_string(units.drop_in(name)).unwrap(),
             enabled_policy
@@ -1095,7 +1130,7 @@ mod tests {
         fs::create_dir(&units.unit_directory).unwrap();
         let report = account_report(TAILSCALED);
         let managed = managed_units(&report).unwrap();
-        units.write(&report, &managed).unwrap();
+        units.write(&report.id, &managed).unwrap();
         assert_eq!(
             units.read_owned_units(&report.id).unwrap(),
             managed.iter().map(|u| u.name.clone()).collect::<Vec<_>>()

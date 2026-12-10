@@ -60,6 +60,63 @@ pub fn account_service(services: &[String]) -> Option<String> {
     })
 }
 
+/// ADR 0117: a plugin folder names a service as `<program>/<path key>`, a
+/// systemd unit file in its own program's build; the unit's name is the
+/// file's name. `None` for a plugin host package's service, which names its
+/// unit directly. A folder service is a `.service` or `.socket` with a
+/// lowercase name, never a template.
+pub fn service_unit(
+    service: &str,
+    files: &BTreeMap<String, std::path::PathBuf>,
+) -> Result<Option<(String, std::path::PathBuf)>, String> {
+    if !service.contains('/') {
+        return Ok(None);
+    }
+    let file = files
+        .get(service)
+        .filter(|_| !service.contains('@'))
+        .ok_or_else(|| format!("service {service} requires file {service} in its own package"))?;
+    let name = file
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    let base = name
+        .strip_suffix(".service")
+        .or_else(|| name.strip_suffix(".socket"))
+        .unwrap_or_default();
+    let valid = !base.is_empty()
+        && base.len() <= 64
+        && base
+            .bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        && base
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_.".contains(&b));
+    if !valid {
+        return Err(format!(
+            "service {service} must be a unit file named <name>.service or <name>.socket"
+        ));
+    }
+    Ok(Some((name.to_owned(), file.clone())))
+}
+
+/// The declaration's services as systemd unit names: a folder's
+/// `<program>/<path key>` becomes its unit file's name (`service_unit`).
+pub fn service_units(
+    services: &[String],
+    files: &BTreeMap<String, std::path::PathBuf>,
+) -> Result<Vec<String>, String> {
+    services
+        .iter()
+        .map(|service| {
+            Ok(service_unit(service, files)?
+                .map(|(name, _)| name)
+                .unwrap_or_else(|| service.clone()))
+        })
+        .collect()
+}
+
 fn copy_is_valid(text: &str, max: usize) -> bool {
     !text.trim().is_empty() && text.len() <= max && !text.chars().any(char::is_control)
 }
@@ -190,6 +247,41 @@ pub fn validate_files(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_folder_service_is_a_unit_file_of_its_own_program() {
+        let files = BTreeMap::from([
+            (
+                "tailscale/unit".into(),
+                std::path::PathBuf::from("/nix/store/x/lib/systemd/system/tailscaled.service"),
+            ),
+            (
+                "tailscale/daemon".into(),
+                std::path::PathBuf::from("/nix/store/x/bin/tailscaled"),
+            ),
+            (
+                "tailscale/template".into(),
+                std::path::PathBuf::from("/nix/store/x/lib/systemd/system/t@.service"),
+            ),
+        ]);
+        assert_eq!(
+            service_units(&["tailscale/unit".into(), "korri-ssh".into()], &files).unwrap(),
+            ["tailscaled.service", "korri-ssh"]
+        );
+        assert_eq!(
+            account_service(&service_units(&["tailscale/unit".into()], &files).unwrap()),
+            Some("tailscaled.service".into())
+        );
+        assert_eq!(
+            service_unit("tailscale/missing", &files).unwrap_err(),
+            "service tailscale/missing requires file tailscale/missing in its own package"
+        );
+        for key in ["tailscale/daemon", "tailscale/template"] {
+            assert!(service_unit(key, &files)
+                .unwrap_err()
+                .contains("must be a unit file"));
+        }
+    }
 
     #[test]
     fn file_keys_belong_to_the_contributions_own_package() {

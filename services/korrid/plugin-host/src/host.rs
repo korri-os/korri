@@ -1,6 +1,7 @@
 use crate::plugin_admin::{PluginRefusal as Refusal, PluginRefusalCategory as Category};
 #[cfg(test)]
 mod archive_tests;
+mod folders;
 mod graph_update;
 #[cfg(test)]
 mod published_tests;
@@ -52,6 +53,8 @@ struct HostPaths {
     roots: PathBuf,
     registry_directory: PathBuf,
     registry_path: PathBuf,
+    /// ADR 0117: the product plugin folders.
+    folders: PathBuf,
 }
 
 impl HostPaths {
@@ -60,6 +63,7 @@ impl HostPaths {
             roots: PathBuf::from(ROOTS),
             registry_directory: PathBuf::from(crate::plugin_installation::REGISTRY_DIRECTORY),
             registry_path: PathBuf::from(crate::plugin_installation::REGISTRY_PATH),
+            folders: PathBuf::from(crate::plugin_folder::PRODUCT_DIRECTORY),
         }
     }
 }
@@ -197,6 +201,7 @@ impl Host {
             roots: root.join("roots"),
             registry_directory: root.join("registry"),
             registry_path: root.join("registry/enabled-packages.json"),
+            folders: root.join("folders"),
         };
         let state = State::open(&state_root)?;
         storage::directory(&paths.roots)?;
@@ -2190,14 +2195,6 @@ impl Host {
         Ok(())
     }
 
-    fn units_owned(&self, id: &str) -> Result<bool, Refusal> {
-        #[cfg(test)]
-        if let Some(runtime) = &self.test_runtime {
-            return Ok(runtime.owned.borrow().contains(id));
-        }
-        self.units.has_owned_units(id).map_err(Refusal::from)
-    }
-
     fn cleanup_unfinished(&self, receipt: &Receipt) -> Result<bool, Refusal> {
         if matches!(receipt.desired, Desired::Enabled) || self.units_owned(&receipt.id)? {
             return Ok(true);
@@ -3050,112 +3047,6 @@ impl Host {
             .map_err(Refusal::from)
     }
 
-    fn units_stop(&self, id: &str, purge: bool) -> Result<(), Refusal> {
-        #[cfg(test)]
-        if let Some(runtime) = &self.test_runtime {
-            runtime
-                .events
-                .borrow_mut()
-                .push(format!("stop:{id}:{purge}"));
-            // Model retained runtime ownership, not just whether a daemon is
-            // running. Failed ExecStopPost may need its required daemon too.
-            let target = runtime
-                .owned_packages
-                .borrow()
-                .get(id)
-                .cloned()
-                .or_else(|| self.receipt(id).ok().flatten().map(|r| r.package));
-            if let Some(target) = target {
-                for (parent, path) in runtime.owned_packages.borrow().iter() {
-                    if parent == id {
-                        continue;
-                    }
-                    let order = crate::dependencies::dependency_order_with::<Refusal>(
-                        [path.clone()],
-                        |path| self.selection_requires(path),
-                    )
-                    .unwrap();
-                    if order.contains(&target) {
-                        runtime
-                            .unsafe_stops
-                            .borrow_mut()
-                            .push(format!("stop:{id} while {parent} owns effects"));
-                    }
-                }
-            }
-            if runtime.fail_stop.borrow().as_deref() == Some(id) {
-                return Err(format!("injected stop failure for {id}").into());
-            }
-            runtime.running.borrow_mut().remove(id);
-            runtime.owned.borrow_mut().remove(id);
-            runtime.owned_packages.borrow_mut().remove(id);
-            return Ok(());
-        }
-        self.units.stop(id, purge).map_err(Refusal::from)
-    }
-
-    fn units_start(&self, report: &Report) -> Result<(), Refusal> {
-        #[cfg(test)]
-        if let Some(runtime) = &self.test_runtime {
-            runtime
-                .events
-                .borrow_mut()
-                .push(format!("start:{}", report.id));
-            if runtime.fail_start.borrow().as_deref() == Some(report.id.as_str())
-                || runtime.fail_start_package.borrow().as_deref() == Some(report.package.as_path())
-            {
-                return Err(format!("injected start failure for {}", report.id).into());
-            }
-            runtime.running.borrow_mut().insert(report.id.clone());
-            runtime.owned.borrow_mut().insert(report.id.clone());
-            runtime
-                .owned_packages
-                .borrow_mut()
-                .insert(report.id.clone(), report.package.clone());
-            return Ok(());
-        }
-        self.units.start(report).map_err(Refusal::from)
-    }
-
-    fn units_start_all(&self, reports: &[&Report]) -> Vec<Result<(), Refusal>> {
-        #[cfg(test)]
-        if let Some(runtime) = &self.test_runtime {
-            let ids: Vec<&str> = reports.iter().map(|report| report.id.as_str()).collect();
-            runtime
-                .events
-                .borrow_mut()
-                .push(format!("start-batch:{}", ids.join(",")));
-            return reports
-                .iter()
-                .map(|report| self.units_start(report))
-                .collect();
-        }
-        self.units
-            .start_all(reports)
-            .into_iter()
-            .map(|result| result.map_err(Refusal::from))
-            .collect()
-    }
-
-    fn units_matches_running(&self, report: &Report) -> Result<bool, Refusal> {
-        #[cfg(test)]
-        if let Some(runtime) = &self.test_runtime {
-            return Ok(runtime.running.borrow().contains(&report.id));
-        }
-        self.units.matches_running(report).map_err(Refusal::from)
-    }
-
-    fn firewall_apply(&self, report: &Report) -> Result<(), Refusal> {
-        #[cfg(test)]
-        if self.test_runtime.is_some() {
-            return Ok(());
-        }
-        self.units
-            .firewall
-            .apply(&report.id, &report.ports)
-            .map_err(Refusal::from)
-    }
-
     fn approved(&self, receipt: &Receipt) -> Result<Report, Refusal> {
         self.approved_in(receipt, None)
     }
@@ -3241,7 +3132,7 @@ impl Host {
                             Some(plan) => plan.owned,
                             None => self.units_owned(id)?,
                         };
-                        if purge && !was_owned {
+                        if purge && !was_owned && !self.folder_supplies(id) {
                             self.units.purge_inactive(&report)?;
                         } else if !quiesced.contains(&receipt.package) {
                             self.units_stop(id, purge)?;
@@ -3356,7 +3247,7 @@ mod tests {
         },
     };
 
-    fn report(id: &str, suffix: &str) -> Report {
+    pub(super) fn report(id: &str, suffix: &str) -> Report {
         let (namespace, name) = id.split_once(':').unwrap();
         let package = PathBuf::from(format!(
             "/nix/store/00000000000000000000000000000000-{suffix}"
@@ -3395,11 +3286,11 @@ mod tests {
         }
     }
 
-    fn permitted_policy() -> LifecyclePolicy {
+    pub(super) fn permitted_policy() -> LifecyclePolicy {
         LifecyclePolicy::new(Vec::new()).unwrap()
     }
 
-    fn runtime(reports: &[Report]) -> TestRuntime {
+    pub(super) fn runtime(reports: &[Report]) -> TestRuntime {
         let runtime = TestRuntime::default();
         for report in reports {
             runtime
@@ -3410,21 +3301,21 @@ mod tests {
         runtime
     }
 
-    fn cold_boot(runtime: &TestRuntime) {
+    pub(super) fn cold_boot(runtime: &TestRuntime) {
         // Explicit power-off simulation: no live daemons or /run ownership.
         runtime.running.borrow_mut().clear();
         runtime.owned.borrow_mut().clear();
         runtime.owned_packages.borrow_mut().clear();
     }
 
-    fn cleanup_program(root: &Path, body: &str) -> PathBuf {
+    pub(super) fn cleanup_program(root: &Path, body: &str) -> PathBuf {
         let path = root.join("nix");
         fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
         path
     }
 
-    fn install(host: &Host, report: Report) {
+    pub(super) fn install(host: &Host, report: Report) {
         let approval = report.approval.clone();
         host.install(report, &approval, SelectionIntent::Install)
             .unwrap();

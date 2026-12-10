@@ -387,7 +387,14 @@ fn run(args: Vec<String>) -> Result<(), Refusal> {
         ["remove", id] => host.remove(id, false),
         ["remove", id, "--purge"] => host.remove(id, true),
         ["status", id] => print_json(&host.status(id)?.ok_or("plugin is not installed")?).map_err(Refusal::from),
-        ["restore-all"] => host.restore_all(),
+        // ADR 0117: plugin folders start even when a package does not.
+        ["restore-all"] => {
+            let packages = host.restore_all();
+            let folders = host.restore_folders();
+            packages.and(folders)
+        }
+        ["folder", "start", name] => host.folder_start(name),
+        ["folder", "stop", name] => host.folder_stop(name),
         ["restore", id] => host.rollback(id),
         ["enabled-packages"] => print_json(&host.enabled_packages()?).map_err(Refusal::from),
         ["unit", id] => {
@@ -395,7 +402,7 @@ fn run(args: Vec<String>) -> Result<(), Refusal> {
             println!("{}.service", package::unit_name(id));
             Ok(())
         }
-        _ => Err("usage: korri-plugin seed PACKAGE CACHE_URL | seed-graph [--disabled ID]... PUBLISHER_BINDINGS PACKAGE... | inspect CACHE PACKAGE | install CACHE ID --release COMMIT (inspect, then approve the exact path) | install CACHE PACKAGE APPROVAL | update ID CACHE PACKAGE APPROVAL | enable ID | disable ID | remove ID [--purge] | status ID | unit ID | restore-all | restore ID | enabled-packages | repository COMMAND | serve-admin".into()),
+        _ => Err("usage: korri-plugin seed PACKAGE CACHE_URL | seed-graph [--disabled ID]... PUBLISHER_BINDINGS PACKAGE... | inspect CACHE PACKAGE | install CACHE ID --release COMMIT (inspect, then approve the exact path) | install CACHE PACKAGE APPROVAL | update ID CACHE PACKAGE APPROVAL | enable ID | disable ID | remove ID [--purge] | status ID | unit ID | restore-all | restore ID | folder start NAME | folder stop NAME | enabled-packages | repository COMMAND | serve-admin".into()),
     }
 }
 

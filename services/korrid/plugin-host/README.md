@@ -417,7 +417,9 @@ The second check runs on a build machine. It creates unique test outputs with `n
 | `unit ID` | Print the managed systemd unit name for status and journal commands. |
 | `enabled-packages` | Return approved reports for enabled committed selections under the host lock. Recheck publisher signatures and active roots; refuse pending transitions. |
 | `restore ID` | Swap current and previous exact approvals without importing a package. Preserve current enabled/disabled intent. Refuse a revoked candidate. |
-| `restore-all` | Reconcile interrupted operations and restore enabled daemons. Leave matching healthy daemons running. |
+| `restore-all` | Reconcile interrupted operations and restore enabled daemons, then start every plugin folder (below). Leave matching healthy daemons running. A folder starts even when a package fails. |
+| `folder start NAME` | Run `/var/lib/korri-plugins/NAME`'s services and open its ports (ADR 0117), in place of whatever its id ran before. |
+| `folder stop NAME` | Stop that folder's services and close its ports. Its state stays. |
 
 The generic boot service runs `restore-all`. Bare `restore` is not an alias; it requires an ID. Every command opens the same exclusive host lock, including source writes. Local `status`, `enable`, `disable`, `restore ID`, and `restore-all` use the receipt and immutable store; they do not need a configured or reachable repository. Pending, active and previous package symlinks are Nix GC roots. The host commits a new package or enable selection only after its service operation succeeds. If the device loses power before that commit, boot restores the previous selection only if its publisher is still authorized. Disable and removal record their intent before cleanup, so an error or crash cannot silently re-enable them. They replace a pending enabled operation without first restarting the previous selection. A prior removal keeps its original purge choice.
 
@@ -434,6 +436,32 @@ Removal then releases current, previous, and pending selection roots plus both a
 Every removal consults the authoritative `LifecyclePolicy` supplied when `Host` is constructed. There is no no-policy or default-policy production constructor. The generic operator CLI has no product or release authority, so it constructs a fail-closed host and cannot remove any plugin. A product or release caller can supply its agreed behavior view in memory; required-plugin refusal names that behavior, while an authoritative empty view permits ordinary removal. Requiredness is not a receipt field, plugin declaration, dependency graph, default-bundle inference, or persisted configuration.
 
 `Host::review_release_update` returns every newly required plugin's existing full `Report` before any selection changes. `Host::apply_release_update` requires exact approvals for all of them, installs required additions before invoking the caller's release-selection operation, and rolls back those new selections if installation or release selection fails. Recommended optional reports are never installed by this transaction. Existing enabled, disabled, and removed choices remain unchanged. The transaction is operational and adds no persisted release or requiredness format.
+
+## Plugin folders (ADR 0117)
+
+A product plugin folder (`/var/lib/korri-plugins/<name>`, ADR 0107, put there
+by `korri-plugin-dev --install`) runs with full trust: nothing is approved and
+no unit is validated. The host reads the folder with korrid's own code
+(`src/plugin_folder.rs`) and evaluates its `plugin.ts`:
+
+- `services` names unit files of the folder's programs as
+  `<program>/<path key>`; the unit's name is the file's name. The host
+  writes each file as written to `/run/systemd/system`, with every
+  `{program:<program>/<path key>}` replaced by that file's path, and starts
+  it. Its only drop-in adds `StateDirectory=` and `RuntimeDirectory=`
+  (mode 0700) named after the plugin id (`korri-plugin-<sha256 of the id>`),
+  the same folders a package with that id had, so state carries over.
+- `ports` (`{ allowedTCPPorts?, allowedUDPPorts? }`) opens ports as a
+  package's do, after every unit is active.
+- `account` gets ADR 0089's generated socket and template. The program runs
+  as the first service runs: its dynamic user, its `User=`, or root, with
+  that service's `LoadCredential=` and `LoadCredentialEncrypted=` lines.
+
+A folder wins over a package with the same id: while a folder's namespace
+record names an id, the host neither starts, stops, opens ports for nor
+purges that package's units, so disabling or removing the package leaves the
+folder's services and state alone. `@dev` folders in `/run/korrid-dev` get no
+services.
 
 ## Installed game admission
 

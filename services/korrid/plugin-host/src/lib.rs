@@ -4,6 +4,7 @@ pub mod catalog;
 pub mod declaration;
 pub mod dependencies;
 pub mod firewall;
+pub mod folders;
 pub mod host;
 mod https_url;
 pub mod image;
@@ -26,6 +27,8 @@ pub mod unit;
 
 #[path = "../../src/plugin_admin.rs"]
 pub mod plugin_admin;
+#[path = "../../src/plugin_folder.rs"]
+pub mod plugin_folder;
 #[path = "../../src/plugin_installation.rs"]
 pub mod plugin_installation;
 #[path = "../../src/plugin_references.rs"]

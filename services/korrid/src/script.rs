@@ -375,8 +375,9 @@ fn evaluate_module(
                 | "runners" | "modifiers" | "transports" | "controls" | "groups" | "games"
                 | "services" | "config" | "discovery" | "artifacts" | "account"
                 // ADR 0107: a plugin folder's programs (dev_plugins.rs);
-                // plugin-host admission refuses it.
-                | "programs"
+                // plugin-host admission refuses it. ADR 0117: a folder's
+                // ports, which the plugin host opens.
+                | "programs" | "ports"
                 // ADR 0113: listening sources, players, and a @dev
                 // plugin's hosts (plugin_listening.rs).
                 | "listening" | "players" | "hosts" | "credentialHost" => {

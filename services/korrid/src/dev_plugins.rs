@@ -1,8 +1,9 @@
 //! Plugin folders (ADR 0107): a plugin is a folder of source that names its
 //! programs. `nix run .#korri-plugin-dev` copies one to a device, its
 //! programs resolved, signed and copied off-device, and korrid loads it
-//! without the plugin host, a signature or an approval (ADR 0107 point 6:
-//! security is parked; korrid still performs every effect).
+//! without a signature or an approval (ADR 0117: full trust). The root plugin
+//! host runs a product folder's services, ports and account sign-in; korrid
+//! reads the same folder through `plugin_folder`.
 //!
 //! Two roots, one format, all root-owned and not writable by group or others:
 //!
@@ -37,26 +38,19 @@ use serde::Deserialize;
 use std::{
     collections::BTreeMap,
     fs,
-    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
 pub use crate::plugin::dev::NAMESPACE;
+/// Shared with the root plugin host, which includes the same file.
+#[path = "plugin_folder.rs"]
+pub mod folder;
+use crate::dev_plugins::folder::{protected_directory, PROGRAMS_FILE, SOURCE_FOLDER};
+pub use crate::dev_plugins::folder::{ENTRY, PRODUCT_DIRECTORY};
 pub const DIRECTORY: &str = "/run/korrid-dev/plugins";
-/// The product root. Not under `/var/lib/korri-plugin-host`: that host's
-/// recovery refuses entries it does not own in its state root.
-pub const PRODUCT_DIRECTORY: &str = "/var/lib/korri-plugins";
-const SOURCE_FOLDER: &str = "plugin";
-pub const ENTRY: &str = "plugin.ts";
-const PROGRAMS_FILE: &str = "programs.json";
-const NAMESPACE_FILE: &str = "namespace";
-const PROGRAMS_BYTES: u64 = 64 * 1024;
 /// The plugin host's limit (`plugin-host/src/dependencies.rs` MAX_PLUGINS).
 /// korrid does not link the plugin host, so the value is repeated here.
 const MAX_PLUGINS: usize = 128;
-// The same inventory rules as plugin-host/source-package.py.
-const SOURCE_SUFFIXES: [&str; 5] = [".ts", ".js", ".mjs", ".cjs", ".json"];
-const SOURCE_ENTRIES: usize = 512;
 const MAX_PATHS: usize = 32;
 
 /// ADR 0107, the approved shape (owner, 2026-12-08): a program is one build,
@@ -139,42 +133,6 @@ pub struct AppImageProgram {
     pub release: String,
     #[serde(default)]
     pub asset: Option<String>,
-}
-
-/// One entry of `programs.json`: the kind resolved for this device.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum ResolvedProgram {
-    Nix(PathBuf),
-    Appimage(ResolvedAppImage),
-}
-
-/// The release file the device holds (`url`, `sha256` as in an artifact
-/// file) and the program that runs it in an FHS environment.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ResolvedAppImage {
-    url: String,
-    sha256: String,
-    path: PathBuf,
-}
-
-impl ResolvedProgram {
-    fn path(&self) -> Result<&Path, &'static str> {
-        match self {
-            Self::Nix(path) => Ok(path),
-            Self::Appimage(appimage) => {
-                if !appimage.url.starts_with("https://") {
-                    return Err("appimage url must be https");
-                }
-                let hex = appimage.sha256.strip_prefix("sha256:").unwrap_or_default();
-                if hex.len() != 64 || !hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-                    return Err("appimage sha256 must be sha256:<64 lowercase hex>");
-                }
-                Ok(&appimage.path)
-            }
-        }
-    }
 }
 
 /// Where a folder's namespace comes from.
@@ -264,15 +222,16 @@ pub fn check_declaration(
 ) -> Result<String, String> {
     let mut package = folder_package(String::new(), source_root.to_path_buf(), sources.to_vec());
     let json = crate::plugin::evaluate_package(&package).map_err(|e| e.to_string())?;
-    native_free(&json)?;
     let declaration: serde_json::Value = serde_json::from_str(&json).map_err(|e| e.to_string())?;
     let name = declaration["name"].as_str().unwrap_or_default();
     package.id = format!("{namespace}:{name}");
     for (program, paths) in declared_paths(&json)? {
-        for key in paths.keys() {
+        // The declared path stands in for its file, so a service keeps its
+        // unit file's name (ADR 0117).
+        for (key, path) in paths {
             package.files.insert(
                 format!("{program}/{key}"),
-                PathBuf::from("/nix/store/unresolved"),
+                PathBuf::from("/nix/store/unresolved").join(path),
             );
         }
     }
@@ -324,30 +283,13 @@ fn declared_hosts(json: &str) -> Result<(Vec<String>, Option<String>), String> {
     Ok((projection.hosts, projection.credential_host))
 }
 
-/// Nothing runs a plugin folder's native units or account program yet: such
-/// a plugin stays a plugin host package (ADR 0107, "What is built").
-fn native_free(json: &str) -> Result<(), String> {
-    let declaration: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
-    let services = declaration["services"]
-        .as_array()
-        .is_some_and(|s| !s.is_empty());
-    if services || declaration.get("account").is_some() {
-        return Err(
-            "a plugin folder cannot declare services or an account yet; keep this plugin a plugin host package"
-                .into(),
-        );
-    }
-    Ok(())
-}
-
 fn namespace_of(folder: &Path, owner: u32, namespace: Namespace) -> Result<String, String> {
-    let recorded = match namespace {
-        Namespace::Fixed(fixed) => return Ok(fixed.to_owned()),
-        Namespace::Recorded => folder.join(NAMESPACE_FILE),
-    };
-    let bytes = protected_file(&recorded, owner, 128)?;
-    let text = std::str::from_utf8(&bytes).map_err(|_| "namespace must be UTF-8")?;
-    let namespace = text.strip_suffix('\n').unwrap_or(text);
+    if let Namespace::Fixed(fixed) = namespace {
+        return Ok(fixed.to_owned());
+    }
+    let recorded = folder.join(crate::dev_plugins::folder::NAMESPACE_FILE);
+    let namespace = crate::dev_plugins::folder::recorded_namespace(folder, owner)?;
+    let namespace = namespace.as_str();
     if namespace == NAMESPACE
         || !namespace
             .strip_prefix('@')
@@ -372,35 +314,13 @@ fn package(
     let source = folder.join(SOURCE_FOLDER);
     protected_directory(&source, owner)?;
     let id = format!("{}:{name}", namespace_of(&folder, owner, namespace)?);
-    let mut package = folder_package(id, source.clone(), sources(&source, owner)?);
-    let resolved = programs(&folder.join(PROGRAMS_FILE), owner)?;
+    let sources = crate::dev_plugins::folder::sources(&source, owner)?;
+    let mut package = folder_package(id, source.clone(), sources);
+    let resolved = crate::dev_plugins::folder::programs(&folder.join(PROGRAMS_FILE), owner)?;
     let json = crate::plugin::evaluate_package(&package).map_err(|e| e.to_string())?;
-    native_free(&json)?;
     (package.hosts, package.credential_host) = declared_hosts(&json)?;
-    let declared = declared_paths(&json)?;
-    if !declared.keys().eq(resolved.keys()) {
-        return Err(format!(
-            "{} resolved programs do not match its programs export",
-            package.id
-        ));
-    }
-    for (program, paths) in declared {
-        let (kind, built) = &resolved[&program];
-        if *kind == "appimage" && paths.len() != 1 {
-            return Err(format!(
-                "program {program}: an AppImage is one executable, but the program names {} paths",
-                paths.len()
-            ));
-        }
-        for (key, path) in paths {
-            let file = if *kind == "appimage" {
-                built.clone()
-            } else {
-                built.join(path)
-            };
-            package.files.insert(format!("{program}/{key}"), file);
-        }
-    }
+    package.files =
+        crate::dev_plugins::folder::files(&package.id, declared_paths(&json)?, &resolved)?;
     Ok(package)
 }
 
@@ -443,105 +363,6 @@ fn launch_package_in(
         let package = self::package(root, name, owner, namespace)?;
         Ok((package.sources, package.files))
     })())
-}
-
-fn protected_directory(path: &Path, owner: u32) -> Result<(), String> {
-    let metadata = fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    if !metadata.is_dir() || metadata.uid() != owner || metadata.mode() & 0o022 != 0 {
-        return Err(format!(
-            "{} must be a directory of its owner, not writable by others",
-            path.display()
-        ));
-    }
-    Ok(())
-}
-
-fn protected_file(path: &Path, owner: u32, limit: u64) -> Result<Vec<u8>, String> {
-    let metadata = fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    if !metadata.is_file() || metadata.uid() != owner || metadata.mode() & 0o022 != 0 {
-        return Err(format!(
-            "{} must be a protected regular file",
-            path.display()
-        ));
-    }
-    if metadata.len() > limit {
-        return Err(format!("{} exceeds {limit} bytes", path.display()));
-    }
-    fs::read(path).map_err(|e| e.to_string())
-}
-
-/// The plugin folder's source inventory, sorted: every regular file with a
-/// source suffix, as `source-package.py` selects it. Symlinks are refused.
-fn sources(source: &Path, owner: u32) -> Result<Vec<String>, String> {
-    let mut selected = Vec::new();
-    let mut pending = vec![PathBuf::new()];
-    while let Some(relative) = pending.pop() {
-        let directory = source.join(&relative);
-        for entry in fs::read_dir(&directory).map_err(|e| e.to_string())? {
-            let entry = entry.map_err(|e| e.to_string())?;
-            let name = entry
-                .file_name()
-                .into_string()
-                .map_err(|_| "source names must be UTF-8")?;
-            let child = relative.join(&name);
-            let metadata = entry.metadata().map_err(|e| e.to_string())?;
-            if metadata.file_type().is_symlink() {
-                return Err(format!(
-                    "source must not contain symlinks: {}",
-                    child.display()
-                ));
-            }
-            if metadata.is_dir() {
-                protected_directory(&source.join(&child), owner)?;
-                pending.push(child);
-            } else if metadata.is_file()
-                && name != "manifest.json"
-                && SOURCE_SUFFIXES.iter().any(|suffix| name.ends_with(suffix))
-            {
-                selected.push(
-                    child
-                        .to_str()
-                        .ok_or("source names must be UTF-8")?
-                        .to_owned(),
-                );
-            }
-            if selected.len() > SOURCE_ENTRIES {
-                return Err(format!("source inventory exceeds {SOURCE_ENTRIES} entries"));
-            }
-        }
-    }
-    selected.sort();
-    Ok(selected)
-}
-
-/// The resolved file: each program name to its resolved kind and its build,
-/// in the Nix store, written by the install command after `nix copy`.
-fn programs(path: &Path, owner: u32) -> Result<BTreeMap<String, (&'static str, PathBuf)>, String> {
-    let bytes = protected_file(path, owner, PROGRAMS_BYTES)?;
-    let resolved: BTreeMap<String, ResolvedProgram> =
-        serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut programs = BTreeMap::new();
-    for (name, program) in &resolved {
-        let kind = match program {
-            ResolvedProgram::Nix(_) => "nix",
-            ResolvedProgram::Appimage(_) => "appimage",
-        };
-        let program = program
-            .path()
-            .map_err(|reason| format!("program {name}: {reason}"))?;
-        let store = program
-            .strip_prefix("/nix/store")
-            .map_err(|_| format!("program {name} must be in /nix/store"))?;
-        if store.as_os_str().is_empty()
-            || store
-                .components()
-                .any(|part| !matches!(part, std::path::Component::Normal(_)))
-        {
-            return Err(format!("program {name} must be a plain /nix/store path"));
-        }
-        programs.insert(name.clone(), (kind, program.to_path_buf()));
-    }
-    Ok(programs)
 }
 
 #[cfg(test)]
@@ -760,6 +581,13 @@ mod tests {
         write(&SOURCE.replace("flake: 'path:/x#play'", "flake: 'path:/x#play', pin: 'x'"));
         let error = check_declaration(folder.path(), &sources, NAMESPACE).unwrap_err();
         assert!(error.contains("pin"), "{error}");
+        // ADR 0117: a service names a unit file of the program, by its path.
+        let service = SOURCE.replace("data: 'share/play'", "unit: 'lib/play.service'");
+        write(&format!("{service}\nexport const services = ['play/unit']"));
+        assert_eq!(
+            check_declaration(folder.path(), &sources, "@korri").unwrap(),
+            "@korri:game"
+        );
     }
 
     #[test]
@@ -804,35 +632,53 @@ mod tests {
     }
 
     #[test]
-    fn a_plugin_folder_with_services_or_an_account_is_left_out_with_its_reason() {
+    fn a_plugin_folder_declares_services_ports_and_an_account_by_program_path() {
+        // ADR 0117: the plugin host runs them; korrid admits the shape and
+        // knows each service by its unit file's name.
         let (root, owner) = tree();
-        for (name, export) in [
-            ("svc", "export const services = ['play/run']"),
-            (
-                "acct",
-                "export const account = { title: 'T', program: 'play/run' }",
-            ),
-        ] {
-            let source = format!(
-                "{}\n{export}",
-                SOURCE.replace("'game'", &format!("'{name}'"))
-            );
-            write_plugin(
-                root.path(),
-                name,
-                &source,
-                r#"{"play":{"nix":"/nix/store/a"}}"#,
-            );
-        }
+        let source = "export const name = 'net'\n\
+            export const programs = { net: { nix: { flake: 'path:/x#net' }, paths: {\n\
+              daemon: 'bin/netd', unit: 'lib/systemd/system/netd.service', account: 'bin/net-account' } } }\n\
+            export const services = ['net/unit']\n\
+            export const ports = { allowedUDPPorts: [41641] }\n\
+            export const account = { title: 'Net', program: 'net/account' }";
+        write_plugin(
+            root.path(),
+            "net",
+            source,
+            r#"{"net":{"nix":"/nix/store/abc-net"}}"#,
+        );
         let (packages, left_out) = scan(root.path(), owner, Namespace::Fixed(NAMESPACE));
-        assert!(packages.is_empty());
-        assert_eq!(left_out.len(), 2);
-        for (_, reason) in &left_out {
-            assert!(
-                reason.contains("cannot declare services or an account"),
-                "{reason}"
-            );
-        }
+        assert!(left_out.is_empty(), "{left_out:?}");
+        let json = crate::plugin::evaluate_package(&packages[0]).unwrap();
+        let plugin = crate::plugin::admit_evaluated(&packages[0], &json, true).unwrap();
+        assert_eq!(plugin.services(), ["netd.service"]);
+        assert_eq!(plugin.account().unwrap().program, "net/account");
+        assert_eq!(
+            crate::plugin_references::account_service(plugin.services()).as_deref(),
+            Some("netd.service")
+        );
+    }
+
+    #[test]
+    fn a_plugin_folder_service_must_be_a_unit_file_of_its_program() {
+        let (root, owner) = tree();
+        let source = SOURCE.replace(
+            "export const runners",
+            "export const services = ['play/run']\nexport const runners",
+        );
+        write_plugin(
+            root.path(),
+            "game",
+            &source,
+            r#"{"play":{"nix":"/nix/store/a"}}"#,
+        );
+        let (packages, _) = scan(root.path(), owner, Namespace::Fixed(NAMESPACE));
+        let json = crate::plugin::evaluate_package(&packages[0]).unwrap();
+        let error = crate::plugin::admit_evaluated(&packages[0], &json, true)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("must be a unit file"), "{error}");
     }
 
     #[test]

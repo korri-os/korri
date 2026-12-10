@@ -43,7 +43,11 @@
 #    programs.json (the pin) and rsync the plugin's source files to
 #    <dir>/plugin. Each program whose build changed keeps its previous build
 #    in programs.previous.json and roots.previous.
-# 6. `korri library folders rescan` on the device, then print any plugin
+# 6. With --install, the root plugin host runs the folder's services, opens
+#    its ports and makes its account socket (ADR 0117), in a transient unit
+#    so that a plugin that replaces the SSH service this command uses still
+#    finishes.
+# 7. `korri library folders rescan` on the device, then print any plugin
 #    error korrid logged.
 set -euo pipefail
 
@@ -213,6 +217,9 @@ mv -f "$dir/programs.previous.json.new" "$dir/programs.previous.json"
 mv -f "$dir/programs.json.new" "$dir/programs.json"
 DEVICE
   echo "    ${rollback_programs[*]}: previous build restored"
+  step "start services"
+  on_device "systemd-run --quiet --wait --collect --unit=korri-plugin-folder-$rollback korri-plugin folder start $rollback" ||
+    fail "the plugin host did not start $plugin_id's services (journalctl -u korri-plugin-folder-$rollback)"
   step "rescan on the device"
   rescan "$plugin_id"
   report_times
@@ -465,6 +472,15 @@ rsync -rtp --delete --delete-excluded --prune-empty-dirs --no-owner --no-group -
   --include='*.cjs' --include='*.json' --exclude='*' \
   "$folder/" "$device_ssh:$dir/plugin/"
 echo "    $dir"
+
+if [[ -n "$namespace" ]]; then
+  step "start services"
+  # ADR 0117: the plugin host runs the folder's units as written. A transient
+  # unit outlives this SSH session, which the folder's own SSH service may
+  # replace.
+  on_device "systemd-run --quiet --wait --collect --unit=korri-plugin-folder-$name korri-plugin folder start $name" ||
+    fail "the plugin host did not start $plugin_id's services (journalctl -u korri-plugin-folder-$name)"
+fi
 
 step "rescan on the device"
 rescan "$plugin_id"

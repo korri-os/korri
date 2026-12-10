@@ -16,7 +16,7 @@ nix/tasks.nix 887
 services/inputd/deploy/device-check.sh 2754
 services/inputd/deploy/test-device-check.sh 3235
 services/korrid/nixos-module.nix 845
-services/korrid/plugin-host/src/host.rs 7595
+services/korrid/plugin-host/src/host.rs 7486
 services/korrid/plugin-host/src/package.rs 2159
 services/korrid/plugin-host/vm-test.nix 1870
 services/korrid/src/acquisition/artwork_tests.rs 1657

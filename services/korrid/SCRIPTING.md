@@ -198,7 +198,10 @@ adds `listening` (listening sources, `{ <id>: { id?, title } }` like
 only), described under "Listening sources and players" below. Native
 runner fields name package file keys as described below.
 `sessionControls` is an unknown export and fails admission. `services` names
-native units packaged by `plugin.nix`. The Linux host selects those units; the data registry validates the names but does not
+native units packaged by `plugin.nix`, or, in a plugin folder (ADR 0117),
+unit files of the folder's programs as `<program>/<path key>`; a folder also
+exports `ports` (`{ allowedTCPPorts?, allowedUDPPorts? }`) for the plugin host
+to open (`plugin-host/README.md`, "Plugin folders"). The Linux host selects those units; the data registry validates the names but does not
 activate them or change its existing records. `daemons` and the old `contributes`
 wrapper are rejected. No TypeScript export encodes systemd directives. `account` (ADR 0089)
 declares the plugin's one account sign-in: `{ title, program, offer?, logo? }`.
