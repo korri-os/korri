@@ -1452,11 +1452,12 @@ listening:
   1 MiB: the page-two RPC for 370 saved albums carries a 262,602-character
   cursor. Acquisition keeps `text/plain` and its 8,192-character limit.
 - A response body may hold up to 4 MiB, the bound of a whole handler input
-  (acquisition: 512 KiB). A handler's own result keeps the budgets of
-  "Interpreter limits" (8,192 nodes, shared with the declaration, and 512 KiB
-  of strings), so a handler maps a large feed down to the fields above.
-  Measured on aka (2026-12-09) with one release and a position per episode:
-  500 episodes pass and 700 exceed the node budget.
+  (acquisition: 512 KiB). Listening results allow 65,536 nodes including the
+  declaration: 1,500 episodes with a position and one known-format release
+  take about 24,000 nodes. This leaves room for additional releases and for
+  50-album music pages. The declaration itself and all non-listening calls
+  still allow only 8,192 nodes. Depth, copied strings, heap and deadline do
+  not change. Map large responses down to the fields above.
 - An owner-placed plugin's turns may reach private and tailnet addresses (10/8,
   172.16/12, 192.168/16, 100.64/10, fc00::/7), still only through the DNS
   names in its `hosts`; never loopback, link-local or an IP literal.
@@ -2069,6 +2070,7 @@ whose allocation fails, so the run would otherwise end without an error.
 `plugin-host/tests/declaration.rs` exercises nonterminating and memory-growing
 source through the real evaluator. Launch inputs are bounded to 512 KiB.
 Data conversion permits 8,192 nodes, 64 nesting levels, and 512 KiB of copied
-strings across declaration and callback output. Each callback starts with a
+strings across declaration and callback output, except for the listening
+result node allowance above. Each callback starts with a
 fresh module instance. These limits govern interpreted code, not the separately
 approved native daemon or the existing Linux session sandbox.

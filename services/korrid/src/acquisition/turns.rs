@@ -273,13 +273,13 @@ pub(crate) async fn run<T>(
             return Err(ProviderError::Failed("handler input exceeds 4 MiB".into()));
         }
         let source = context.source.clone();
+        let invoke = if engine.listening_turns() {
+            crate::script::call_listening_operation
+        } else {
+            crate::script::call_plugin_operation_bounded
+        };
         let output = tokio::task::spawn_blocking(move || {
-            crate::script::call_plugin_operation_bounded(
-                &source,
-                operation,
-                &input,
-                MAX_INPUT_BYTES,
-            )
+            invoke(&source, operation, &input, MAX_INPUT_BYTES)
         })
         .await
         .map_err(|_| ProviderError::Failed("handler call was interrupted".into()))?

@@ -292,3 +292,47 @@ async fn page_two_posts_the_full_measured_library_cursor() {
     let posted: serde_json::Value = serde_json::from_slice(&requests[1].body).unwrap();
     assert!(posted["cursor"] == cursor);
 }
+
+#[tokio::test]
+async fn listening_admits_1500_episodes_but_keeps_a_result_node_limit() {
+    let handlers = r#"{'episodes.list': i => i.podcastId === 'oversize' ? Array(65536).fill(null) : Array.from({length:1500},(_,n)=>({id:`ep-${n}`,podcastId:i.podcastId,title:`Episode ${n}`,publishedAt:'2026-12-09T08:00:00Z',durationSeconds:3600,position:{seconds:42,played:false,revision:2},releases:[{id:`/audio/ep-${n}`,audio:true,format:{known:'audio/mpeg'}}]}))}"#;
+    let (_dir, registry) = registry(handlers);
+    let listening = PluginSource::with_engine(registry.clone(), engine());
+    let episodes = listening.episodes("@dev:ossicle", "pod").await.unwrap();
+    assert_eq!(episodes.len(), 1500);
+    assert_eq!(episodes.last().unwrap().id, "ep-1499");
+    let rejected = listening
+        .episodes("@dev:ossicle", "oversize")
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(rejected, SourceError::Failed(ref reason) if reason.contains("65536 node budget")),
+        "{rejected:?}"
+    );
+    // Even with the same operation name, only the listening caller gets this budget.
+    let (context, plain) = PluginSource::context(
+        &registry,
+        &listening.secrets,
+        "@dev:ossicle",
+        engine(),
+        engine(),
+    )
+    .unwrap();
+    let result = turns::run(
+        &plain,
+        &context,
+        EPISODES_LIST,
+        input(
+            "@dev:ossicle",
+            EpisodesFields {
+                podcast_id: "pod".into(),
+            },
+        ),
+        turns::decode_turn::<Vec<Episode>>,
+    )
+    .await;
+    assert!(
+        matches!(result,Err(ProviderError::Failed(ref reason)) if reason.contains("8192 node budget")),
+        "{result:?}"
+    );
+}

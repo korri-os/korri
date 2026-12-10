@@ -169,6 +169,43 @@ pub fn call_plugin_operation_bounded(
     input_json: &str,
     max_input_bytes: usize,
 ) -> Result<String, OperationFailure> {
+    invoke_bounded(
+        snapshot,
+        operation,
+        input_json,
+        max_input_bytes,
+        ResultBudget::Standard,
+    )
+}
+
+#[derive(Clone, Copy)]
+enum ResultBudget {
+    Standard,
+    Listening,
+}
+
+pub(crate) fn call_listening_operation(
+    snapshot: &source::SourceSnapshot,
+    operation: &str,
+    input_json: &str,
+    max_input_bytes: usize,
+) -> Result<String, OperationFailure> {
+    invoke_bounded(
+        snapshot,
+        operation,
+        input_json,
+        max_input_bytes,
+        ResultBudget::Listening,
+    )
+}
+
+fn invoke_bounded(
+    snapshot: &source::SourceSnapshot,
+    operation: &str,
+    input_json: &str,
+    max_input_bytes: usize,
+    result_budget: ResultBudget,
+) -> Result<String, OperationFailure> {
     if input_json.len() > max_input_bytes {
         return Err(OperationFailure::Failed(format!(
             "plugin {operation} input exceeds {} KiB",
@@ -179,15 +216,18 @@ pub fn call_plugin_operation_bounded(
         name: operation,
         input: input_json,
     };
-    reuse::answer(snapshot, "plugin.ts", question, || {
+    let evaluate = || {
         let graph = preparation::PreparedGraph::new(snapshot, "plugin.ts")
             .map_err(OperationFailure::Failed)?;
         evaluate_module(
             graph,
-            ModuleQuestion::Invoke(Invocation {
-                operation,
-                input: input_json,
-            }),
+            ModuleQuestion::Invoke(
+                Invocation {
+                    operation,
+                    input: input_json,
+                },
+                result_budget,
+            ),
         )
         .map_err(|failure| match failure {
             OperationFailure::Failed(message) if message == unimplemented_message(operation) => {
@@ -197,7 +237,11 @@ pub fn call_plugin_operation_bounded(
             }
             other => other,
         })
-    })
+    };
+    match result_budget {
+        ResultBudget::Standard => reuse::answer(snapshot, "plugin.ts", question, evaluate),
+        ResultBudget::Listening => evaluate(), // Fresh source facts on each request turn.
+    }
 }
 
 /// Both source evaluation (including plugin-host) and direct JSON admission
@@ -250,7 +294,7 @@ pub(crate) fn reject_derived_ids(declaration: &serde_json::Value) -> Result<(), 
 enum ModuleQuestion<'a> {
     Declaration,
     HasOperation(&'a str),
-    Invoke(Invocation<'a>),
+    Invoke(Invocation<'a>, ResultBudget),
     /// DEV-ONLY (`dev_plugins`): each program's kinds in declared order.
     ProgramKinds,
 }
@@ -353,7 +397,8 @@ fn evaluate_module(
             return Err("plugin must export a non-empty name string".into());
         }
         let mut budget = OutputBudget {
-            nodes: 8192,
+            nodes: STANDARD_NODES,
+            node_limit: STANDARD_NODES,
             string_bytes: 512 * 1024,
             deadline,
         };
@@ -438,7 +483,13 @@ fn evaluate_module(
             ModuleQuestion::HasOperation(operation) => {
                 serde_json::Value::Bool(handler(&exports, operation).is_ok())
             }
-            ModuleQuestion::Invoke(invocation) => {
+            ModuleQuestion::Invoke(invocation, result_budget) => {
+                if matches!(result_budget, ResultBudget::Listening) {
+                    // Keep the declaration at its ordinary budget, then allow the
+                    // result enough nodes for 1,500 episodes with nested releases.
+                    budget.nodes += LISTENING_NODES - STANDARD_NODES;
+                    budget.node_limit = LISTENING_NODES;
+                }
                 let operation = invocation.operation;
                 let handler = handler(&exports, operation)?;
                 let argument = ctx
@@ -552,13 +603,20 @@ fn handler<'js>(exports: &Object<'js>, operation: &str) -> Result<Function<'js>,
 
 // QuickJS accounts for shared strings once. Rust's JSON tree copies them, so
 // its output needs a separate budget to prevent amplification outside the VM.
+const STANDARD_NODES: usize = 8_192;
+const LISTENING_NODES: usize = 65_536;
+
 struct OutputBudget {
+    node_limit: usize,
     nodes: usize,
     string_bytes: usize,
     deadline: Instant,
 }
 
 impl OutputBudget {
+    fn too_many_nodes(&self) -> String {
+        format!("plugin result exceeds its {} node budget", self.node_limit)
+    }
     fn string(&mut self, value: &str) -> Result<(), String> {
         self.string_bytes = self
             .string_bytes
@@ -582,7 +640,7 @@ fn json_data_from_js<'js>(
     budget.nodes = budget
         .nodes
         .checked_sub(1)
-        .ok_or_else(|| "plugin result exceeds its 8192 node budget".to_owned())?;
+        .ok_or_else(|| budget.too_many_nodes())?;
     if depth > 64 {
         return Err(format!(
             "plugin result is not JSON data at {path}: nesting exceeds 64 levels"
@@ -629,13 +687,13 @@ fn json_data_from_js<'js>(
                 .into_array()
                 .expect("value type was checked as an array");
             if array.len() > budget.nodes {
-                return Err("plugin result exceeds its 8192 node budget".into());
+                return Err(budget.too_many_nodes());
             }
             reject_symbol_properties(array.as_object(), path)?;
             let keys: BTreeSet<String> = array
                 .as_object()
                 .keys::<String>()
-                .take(8193)
+                .take(array.len() + 1)
                 .collect::<rquickjs::Result<_>>()
                 .map_err(|error| format!("plugin result not inspectable at {path}: {error}"))?;
             let expected_keys: BTreeSet<String> =
