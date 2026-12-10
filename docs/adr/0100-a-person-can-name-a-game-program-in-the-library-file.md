@@ -341,3 +341,9 @@ place `args` or `env` value or right after its first `=`, then nothing or
 launch has no game file. `korri library paths` shows it. An argument that
 names `{game-dir}` replaces the runner's own arguments, as `{content}` and
 `{content-dir}` do (owner decision, 2026-12-09, above).
+
+## Amendment, 2026-12-10: ICO's preset rule
+
+ADR 0120 moves ICO's `preset = "custom"` rule from ICO's launcher into its
+settings map, as a row that always writes a fixed value. The three
+conversion kinds above are replaced by ADR 0119's named steps.

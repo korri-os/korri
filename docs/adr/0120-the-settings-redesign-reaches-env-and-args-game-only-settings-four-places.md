@@ -78,3 +78,8 @@ can be set only for that game and for one launch.
   because the setting row is not shown there.
 - Profiles, their editor parts and the release place go in the clean cut. No
   real values need to move.
+- korrid keeps only the newest `.korri-toml-*.bak` for each target file and
+  deletes older ones at each write (owner, 2026-12-10). Today one is added at
+  every write that changes bytes, with no limit.
+- A missing target file (a game's first launch) skips its rows with a
+  warning and does not refuse the launch (owner's planned fix, 2026-12-10).
