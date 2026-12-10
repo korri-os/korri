@@ -509,6 +509,8 @@ pub struct Plugin {
     account: Option<crate::plugin_references::AccountDeclaration>,
     /// ADR 0113: listening sources and players (`plugin_listening.rs`).
     listening: listening::PluginListening,
+    /// ADR 0121, slice E: the plugin calls the AI interface (`usesAi`).
+    uses_ai: bool,
 }
 
 impl Plugin {
@@ -534,6 +536,11 @@ impl Plugin {
 
     pub fn account(&self) -> Option<&crate::plugin_references::AccountDeclaration> {
         self.account.as_ref()
+    }
+
+    /// ADR 0121, slice E: only such a plugin may call the AI interface.
+    pub fn uses_ai(&self) -> bool {
+        self.uses_ai
     }
 }
 
@@ -1260,6 +1267,9 @@ struct PluginDeclaration {
     listening: BTreeMap<String, listening::ListeningContribution>,
     #[serde(default)]
     players: BTreeMap<String, listening::PlayerContribution>,
+    /// ADR 0121, slice E: `export const usesAi = true`.
+    #[serde(default, rename = "usesAi")]
+    uses_ai: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1913,6 +1923,7 @@ fn normalize_plugin(
         declared_games,
         services: declaration.services,
         account: declaration.account,
+        uses_ai: declaration.uses_ai,
     })
 }
 

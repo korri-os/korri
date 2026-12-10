@@ -184,6 +184,22 @@ pub(crate) async fn ask(state: &crate::AppState, request: AiAskRequest) -> AiAsk
     }
 }
 
+/// ADR 0121, slice E: a plugin may call the AI interface only when it
+/// declares `usesAi`, which the person accepted when they installed it.
+pub(crate) fn may_call(registry: &PluginRegistry, caller: &str) -> Result<(), RpcFailure> {
+    match registry.plugin(caller) {
+        Some(plugin) if plugin.uses_ai() => Ok(()),
+        Some(_) => Err(failure(
+            "AiNotDeclared",
+            format!("{caller} does not declare usesAi, so it may not call the AI interface."),
+        )),
+        None => Err(failure(
+            "AiNotDeclared",
+            format!("{caller} is not an installed plugin."),
+        )),
+    }
+}
+
 /// The one enabled plugin with an `ai.ask` handler, its turn context and
 /// the engine its turns use. Reading the registry evaluates plugins: the
 /// caller runs this off the async threads.

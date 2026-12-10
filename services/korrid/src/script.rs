@@ -405,7 +405,9 @@ fn evaluate_module(
                 | "programs" | "ports"
                 // ADR 0113: listening sources, players, and a @dev
                 // plugin's hosts (plugin_listening.rs).
-                | "listening" | "players" => {
+                | "listening" | "players"
+                // ADR 0121, slice E: the plugin calls the AI interface.
+                | "usesAi" => {
                     data.set(name, value).map_err(|error| error.to_string())?;
                 }
                 // Handlers are callable operation code, never declaration data.
