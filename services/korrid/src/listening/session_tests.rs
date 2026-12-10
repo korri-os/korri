@@ -37,6 +37,9 @@ const SOURCE: &str = "@dev:ossicle";
 #[derive(Clone, Default)]
 struct ConfiguredSource {
     albums: Vec<(Album, Vec<Track>)>,
+    // Additional enabled single-page sources, which can change while the session runs.
+    other_catalogs: Arc<Mutex<BTreeMap<String, Result<Album, SourceError>>>>,
+    catalog_reads: Arc<Mutex<Vec<String>>>,
     failed_tracks: Arc<Mutex<Vec<String>>>,
     asked_tracks: Arc<Mutex<Vec<String>>>,
     history_down: Arc<AtomicBool>,
@@ -58,17 +61,41 @@ impl Source for ConfiguredSource {
         vec![SOURCE.into()]
     }
     fn music_sources(&self) -> Vec<String> {
-        if self.albums.is_empty() {
-            vec![]
-        } else {
-            vec!["@dev:pyxis".into()]
+        let mut ids: Vec<_> = self
+            .other_catalogs
+            .lock()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        if !self.albums.is_empty() {
+            ids.push("@dev:pyxis".into());
         }
+        ids
     }
     fn albums(
         &self,
-        _: &str,
+        source: &str,
         cursor: Option<String>,
     ) -> BoxFuture<'static, Result<Albums, SourceError>> {
+        if cursor.is_none() {
+            self.catalog_reads.lock().unwrap().push(source.to_owned());
+        }
+        if source != "@dev:pyxis" {
+            let result = self
+                .other_catalogs
+                .lock()
+                .unwrap()
+                .get(source)
+                .cloned()
+                .unwrap_or(Err(SourceError::Unreachable));
+            return Box::pin(async move {
+                result.map(|album| Albums {
+                    albums: vec![album],
+                    cursor: None,
+                })
+            });
+        }
         if self.albums_down.load(Ordering::SeqCst) {
             return Box::pin(async { Err(SourceError::Unreachable) });
         }

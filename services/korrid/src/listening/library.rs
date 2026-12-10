@@ -36,6 +36,9 @@ impl<T> From<Result<T, SourceError>> for Read<T> {
 }
 #[derive(Default)]
 pub(super) struct Library {
+    /// Discovery that created this library. Late reads from a disabled or
+    /// replaced source must not populate a new library with the same id.
+    pub epoch: u64,
     pub albums: Read<Vec<Album>>,
     pub history: Read<Vec<HistoryRow>>,
     pub tracks: BTreeMap<String, Read<Vec<Track>>>,
@@ -92,6 +95,11 @@ impl Track {
     }
 }
 impl Library {
+    pub fn reads_ready(&self) -> bool {
+        matches!(self.albums, Read::Ready(_))
+            && matches!(self.history, Read::Ready(_))
+            && self.tracks.values().all(|r| matches!(r, Read::Ready(_)))
+    }
     pub fn matching<'a, 'b>(&'a self, id: &'b str) -> impl Iterator<Item = &'a Track> + 'b
     where
         'a: 'b,

@@ -353,3 +353,54 @@ async fn generic_refresh_retries_failed_catalog_and_history_without_losing_libra
     })
     .await;
 }
+
+#[tokio::test]
+async fn reload_replaces_a_disabled_failed_source_without_rereading_its_healthy_sibling() {
+    let source = library();
+    let mut new_album = source.albums[0].0.clone();
+    new_album.id = "replacement".into();
+    new_album.track_count = 0;
+    source
+        .other_catalogs
+        .lock()
+        .unwrap()
+        .insert("@dev:unreachable".into(), Err(SourceError::Unreachable));
+    let b = bench_in(tempfile::tempdir().unwrap(), source);
+    b.until("failed catalog beside pyxis", |s| {
+        matches!(s.music.albums, Some(SurfaceAlbumShelf::Problem { .. }))
+    })
+    .await;
+    // If Reload discards the successful catalogs too, pyxis can no longer answer.
+    b.source.albums_down.store(true, Ordering::SeqCst);
+    *b.source.other_catalogs.lock().unwrap() =
+        BTreeMap::from([("@dev:replacement".into(), Ok(new_album))]);
+    b.source.catalog_reads.lock().unwrap().clear();
+    b.session.refresh();
+    b.until("pyxis and the newly enabled catalog",|s|matches!(&s.music.albums,Some(SurfaceAlbumShelf::Ready{albums}) if albums.len()==6 && albums.iter().any(|a|a.id=="replacement"))).await;
+    assert_eq!(
+        *b.source.catalog_reads.lock().unwrap(),
+        ["@dev:replacement"]
+    );
+}
+
+#[tokio::test]
+async fn reload_hides_music_shelves_when_the_last_failed_source_is_disabled() {
+    let source = source();
+    source
+        .other_catalogs
+        .lock()
+        .unwrap()
+        .insert("@dev:offline".into(), Err(SourceError::Unreachable));
+    let b = bench_in(tempfile::tempdir().unwrap(), source);
+    b.until("the only source failed", |s| {
+        matches!(s.music.albums, Some(SurfaceAlbumShelf::Problem { .. }))
+    })
+    .await;
+    b.source.other_catalogs.lock().unwrap().clear();
+    b.session.refresh();
+    b.until("no enabled music source", |s| {
+        s.music.albums.is_none() && s.music.recently_played.is_none()
+    })
+    .await;
+    assert_eq!(*b.source.catalog_reads.lock().unwrap(), ["@dev:offline"]);
+}

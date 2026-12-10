@@ -917,7 +917,7 @@ impl Actor {
 
     fn crawl(&mut self) {
         if !self.crawling {
-            self.music_crawl();
+            self.music_crawl(music::Refresh::All);
             self.podcast_crawl();
         }
     }

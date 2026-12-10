@@ -1,9 +1,9 @@
 //! The music side of the session. Reads happen outside the actor; only its
-//! latest catalog revision can change a page or start a pending collection.
+//! current source libraries can change a page or start a pending collection.
 use super::super::music_report::heard_now;
 use super::*;
 use crate::listening::{
-    library::{Catalog, Collection, Read},
+    library::{Catalog, Collection, Library, Read},
     music::{Album, HistoryRow, Track, TrackEvent},
 };
 use rand::seq::SliceRandom;
@@ -32,8 +32,13 @@ pub(in crate::listening) struct Music {
     pub planned: VecDeque<Track>,
     pub audible: Option<(String, TrackEvent)>,
 }
+#[derive(Clone, Copy)]
+pub(super) enum Refresh {
+    All,
+    Failed,
+}
 pub(super) enum Update {
-    Sources(Vec<String>),
+    Sources(Vec<String>, Refresh),
     Albums(String, Result<Vec<Album>, SourceError>),
     Tracks(String, String, Result<Vec<Track>, SourceError>),
     History(String, u64, Result<Vec<HistoryRow>, SourceError>),
@@ -88,53 +93,72 @@ impl Actor {
                 .then_some(first.album_id.as_str()),
         ))
     }
-    pub(super) fn music_crawl(&mut self) {
+    pub(super) fn refresh_music(&mut self) {
+        let mode = if self
+            .music
+            .catalog
+            .libraries
+            .values()
+            .all(Library::reads_ready)
+        {
+            Refresh::All
+        } else {
+            Refresh::Failed
+        };
+        self.music_crawl(mode);
+    }
+    pub(super) fn music_crawl(&mut self, mode: Refresh) {
         self.music.epoch += 1;
         let (epoch, source, tx) = (self.music.epoch, self.deps.source.clone(), self.tx.clone());
         tokio::spawn(async move {
             if let Ok(ids) = tokio::task::spawn_blocking(move || source.music_sources()).await {
-                let _ = tx.send(Msg::Music(epoch, Update::Sources(ids)));
+                let _ = tx.send(Msg::Music(epoch, Update::Sources(ids, mode)));
             }
         });
     }
-    fn album_read(&self, id: String) {
-        let (epoch, source, tx) = (self.music.epoch, self.deps.source.clone(), self.tx.clone());
+    fn album_read(&self, id: String, epoch: u64) {
+        let (source, tx) = (self.deps.source.clone(), self.tx.clone());
         tokio::spawn(async move {
             let rows = albums(source.as_ref(), &id).await;
             let _ = tx.send(Msg::Music(epoch, Update::Albums(id, rows)));
         });
     }
-    /// Retry failed reads in place. A refresh of a healthy library still
-    /// re-discovers its sources and reads fresh release formats.
-    pub(super) fn refresh_music(&mut self) {
-        let mut albums = Vec::new();
-        let mut histories = Vec::new();
-        let mut busy_or_failed = false;
-        for (id, lib) in &mut self.music.catalog.libraries {
-            busy_or_failed |= !matches!(lib.albums, Read::Ready(_))
-                || !matches!(lib.history, Read::Ready(_))
-                || lib.tracks.values().any(|r| !matches!(r, Read::Ready(_)));
-            if matches!(lib.albums, Read::Problem(_)) {
-                lib.albums = Read::Loading;
-                albums.push(id.clone());
+    /// In retry mode retained libraries keep successful and in-flight reads.
+    /// New sources, or a full refresh for fresh release formats, start empty.
+    fn reconcile_sources(&mut self, ids: Vec<String>, mode: Refresh) {
+        self.music
+            .catalog
+            .libraries
+            .retain(|id, _| ids.contains(id));
+        let epoch = self.music.epoch;
+        for id in ids {
+            if let Some(lib) = self
+                .music
+                .catalog
+                .libraries
+                .get_mut(&id)
+                .filter(|_| matches!(mode, Refresh::Failed))
+            {
+                lib.tracks.retain(|_, r| !matches!(r, Read::Problem(_)));
+                if matches!(lib.albums, Read::Problem(_)) {
+                    lib.albums = Read::Loading;
+                    let generation = lib.epoch;
+                    self.album_read(id, generation);
+                } else if matches!(lib.history, Read::Problem(_)) {
+                    lib.history = Read::Loading;
+                    self.history_read(id);
+                }
+            } else {
+                self.music.catalog.libraries.insert(
+                    id.clone(),
+                    Library {
+                        epoch,
+                        ..Default::default()
+                    },
+                );
+                self.album_read(id, epoch);
             }
-            if matches!(lib.history, Read::Problem(_)) {
-                lib.history = Read::Loading;
-                histories.push(id.clone());
-            }
-            lib.tracks.retain(|_, r| !matches!(r, Read::Problem(_)));
         }
-        if !busy_or_failed {
-            self.music_crawl();
-            return;
-        }
-        for id in albums {
-            self.album_read(id);
-        }
-        for id in histories {
-            self.history_read(id);
-        }
-        self.need_tracks();
     }
     fn reopen(&mut self, collection: Collection) {
         let c = &mut self.music.catalog;
@@ -158,7 +182,7 @@ impl Actor {
         };
         lib.history_revision += 1;
         let (epoch, rev, source, tx) = (
-            self.music.epoch,
+            lib.epoch,
             lib.history_revision,
             self.deps.source.clone(),
             self.tx.clone(),
@@ -169,32 +193,30 @@ impl Actor {
         });
     }
     pub(super) async fn music_answer(&mut self, epoch: u64, update: Update) {
-        if let Update::Reported(id) = update {
-            self.history_read(id);
-            return;
-        }
-        if epoch != self.music.epoch {
+        let current = match &update {
+            Update::Sources(..) => Some(self.music.epoch),
+            Update::Albums(id, _) | Update::Tracks(id, ..) | Update::History(id, ..) => {
+                self.music.catalog.libraries.get(id).map(|lib| lib.epoch)
+            }
+            Update::Reported(id) => {
+                self.history_read(id.clone());
+                return;
+            }
+        };
+        if current != Some(epoch) {
             return;
         }
         let libs = &mut self.music.catalog.libraries;
         match update {
-            Update::Sources(ids) => {
-                libs.retain(|id, _| ids.contains(id));
-                for id in ids {
-                    self.music
-                        .catalog
-                        .libraries
-                        .insert(id.clone(), Default::default());
-                    self.album_read(id);
-                }
-            }
+            Update::Sources(ids, mode) => self.reconcile_sources(ids, mode),
             Update::Albums(id, rows) => {
-                let ok = rows.is_ok();
-                if let Some(l) = libs.get_mut(&id) {
-                    l.albums = rows.into();
-                }
-                if ok {
-                    self.history_read(id);
+                if let Some(lib) = libs.get_mut(&id) {
+                    lib.albums = rows.into();
+                    if matches!(lib.albums, Read::Ready(_))
+                        && !matches!(lib.history, Read::Ready(_))
+                    {
+                        self.history_read(id);
+                    }
                 }
             }
             Update::Tracks(id, album, rows) => {
@@ -251,7 +273,7 @@ impl Actor {
                         || lib.needs_membership()
                         || needed.contains(&(id.clone(), a.id.clone())))
                 {
-                    asks.push((id.clone(), a.clone()));
+                    asks.push((lib.epoch, id.clone(), a.clone()));
                     lib.tracks.insert(a.id.clone(), Read::Loading);
                 }
             }
@@ -259,9 +281,9 @@ impl Actor {
         if asks.is_empty() {
             return;
         }
-        let (epoch, source, tx) = (self.music.epoch, self.deps.source.clone(), self.tx.clone());
+        let (source, tx) = (self.deps.source.clone(), self.tx.clone());
         tokio::spawn(async move {
-            for (id, a) in asks {
+            for (epoch, id, a) in asks {
                 let rows = source.tracks(&id, &a).await;
                 if tx
                     .send(Msg::Music(epoch, Update::Tracks(id, a.id, rows)))
