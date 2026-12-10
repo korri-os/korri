@@ -569,22 +569,43 @@ pub(crate) fn overlay_lies_over_game(displays: &[Display], outputs: Option<&str>
     companion_display(&present_displays(displays, outputs)).is_none()
 }
 
-/// Every output power transition uses the same content assignment.
+/// Every output power transition uses the same content assignment. A
+/// display's declared touch follows its power (ADR 0086, amended
+/// 2026-12-10): enabled after the output lights, disabled before it darkens.
 pub(crate) fn power_commands(displays: &[Display], occupied: &[String]) -> Vec<String> {
-    displays
-        .iter()
-        .map(|d| {
+    power_commands_with(displays, occupied, display_touch::touch_inputs)
+}
+
+pub(crate) fn power_commands_with(
+    displays: &[Display],
+    occupied: &[String],
+    touch_inputs: impl Fn(&str) -> Vec<String>,
+) -> Vec<String> {
+    let mut commands = Vec::new();
+    for d in displays {
+        let on = occupied.contains(&d.name);
+        let output = format!("output {} power {}", d.name, if on { "on" } else { "off" });
+        let touch = d.touch.as_deref().map(&touch_inputs).unwrap_or_default();
+        let touch = touch.into_iter().map(|id| {
             format!(
-                "output {} power {}",
-                d.name,
-                if occupied.contains(&d.name) {
-                    "on"
-                } else {
-                    "off"
-                }
+                "input \"{id}\" events {}",
+                if on { "enabled" } else { "disabled" }
             )
-        })
-        .collect()
+        });
+        if on {
+            commands.push(output);
+            commands.extend(touch);
+        } else {
+            commands.extend(touch);
+            commands.push(output);
+        }
+    }
+    commands
+}
+
+/// A command from `power_commands` that darkens a display or its touch.
+pub(crate) fn darkens(command: &str) -> bool {
+    command.ends_with(" power off") || command.ends_with(" events disabled")
 }
 
 pub(crate) fn game_commands(
@@ -596,12 +617,7 @@ pub(crate) fn game_commands(
     let main = displays.iter().find(|d| d.main).ok_or("no main display")?;
     let power = power_commands(displays, &placement.outputs);
     let mut commands = position_commands(displays);
-    commands.extend(
-        power
-            .iter()
-            .filter(|command| !command.ends_with(" off"))
-            .cloned(),
-    );
+    commands.extend(power.iter().filter(|command| !darkens(command)).cloned());
     commands.push(format!(
         "[con_id={node}] move container to workspace current"
     ));
@@ -623,11 +639,7 @@ pub(crate) fn game_commands(
     }
     // Focus first. DRM disable is a blocking tail of this same IPC batch,
     // never a prerequisite for the game receiving activation.
-    commands.extend(
-        power
-            .into_iter()
-            .filter(|command| command.ends_with(" off")),
-    );
+    commands.extend(power.into_iter().filter(|command| darkens(command)));
     Ok(commands)
 }
 
@@ -1068,12 +1080,7 @@ pub(crate) fn place_surface_timed(
             format!("[con_id={shell}] fullscreen enable"),
         ]);
         commands.push(format!("[con_id={shell}] focus"));
-        commands.extend(
-            power
-                .iter()
-                .filter(|command| command.ends_with(" off"))
-                .cloned(),
-        );
+        commands.extend(power.iter().filter(|command| darkens(command)).cloned());
     } else {
         commands.extend([
             format!("[con_id={shell}] move container to workspace current"),
@@ -1095,7 +1102,7 @@ pub(crate) fn place_surface_timed(
     before_geometry.extend(if game.is_none() {
         power
             .into_iter()
-            .filter(|command| command.ends_with(" on"))
+            .filter(|command| !darkens(command))
             .collect::<Vec<_>>()
     } else {
         power
@@ -1109,6 +1116,9 @@ pub(crate) fn place_surface_timed(
     result?;
     Ok(rectangles)
 }
+
+#[path = "display_touch.rs"]
+mod display_touch;
 
 #[cfg(test)]
 #[path = "display_placement_tests.rs"]
