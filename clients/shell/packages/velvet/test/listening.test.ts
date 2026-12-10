@@ -170,7 +170,8 @@ describe("listening in the overlay's aside (D2, issue #688)", () => {
     expect(view.sheet.posterShown).toBe(true)
     expect(view.poster.kind).toBe("game")
     expect(view.dock).toMatchObject({ shown: true, playing: true })
-    expect((view.dockKeys as any[]).map(key => key.label)).toEqual(["Pause", "Next"])
+    // Browse music stays in the dock while something plays (listening slice 2, review round 1).
+    expect((view.dockKeys as any[]).map(key => key.label)).toEqual(["Pause", "Next", "Browse music"])
   })
 
   test("exploring listening there, the poster slot shows the focused cover, and the head names the page", () => {

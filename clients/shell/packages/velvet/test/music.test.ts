@@ -355,7 +355,8 @@ describe("music in the gameplay overlay", () => {
     const run = play(scenario("music-overlay-filled-music"))
     expect(run.view.sheet.posterShown).toBe(true)
     expect(focusedIn(run.view.rows)?.label).toBe("Paper Moons")
-    expect(run.view.sheet.poster.label).toBe("Paper Moons")
+    // The overlay sends its poster as a property of its own (main's overlay states, 2026-12-10).
+    expect(run.view.poster.label).toBe("Paper Moons")
   })
 })
 
