@@ -18,6 +18,10 @@ import type {
   SurfaceGameplayControlValue,
   SurfaceIdentityDisposition,
   SurfaceLevel,
+  SurfaceListeningAlbum,
+  SurfaceListeningItem,
+  SurfaceListeningPodcast,
+  SurfaceListeningProblem,
   SurfaceMedia,
   SurfaceQrCode,
   SurfaceRequest,
@@ -137,6 +141,19 @@ export interface DetailState {
   readonly at: number
 }
 
+/**
+ * What a listening tile on a lobby shelf stands for (src/music.ts makes the shelves): an
+ * episode, a podcast, an album, an artist (a credit, by its exact words), a shelf Korri still
+ * reads (`wait`: Velvet's loading treatment, no press), or a read that failed (`retry`).
+ */
+export type ListenItem =
+  | { readonly kind: "listen"; readonly item: SurfaceListeningItem }
+  | { readonly kind: "podcast"; readonly podcast: SurfaceListeningPodcast }
+  | { readonly kind: "album"; readonly album: SurfaceListeningAlbum }
+  | { readonly kind: "artist"; readonly artist: string; readonly albums: number }
+  | { readonly kind: "wait"; readonly title: string; readonly words: string }
+  | { readonly kind: "retry"; readonly title: string; readonly problem: SurfaceListeningProblem }
+
 // ---- Acts ----
 
 export type Act =
@@ -215,6 +232,8 @@ export interface RowSpec {
    */
   readonly number?: string
   readonly numbered?: boolean
+  /** The listening item the row stands for: the overlay's poster slot shows its cover while it is focused. */
+  readonly about?: ListenItem
 }
 
 /** One button of a row of keys. `word`: words drawn in place of an icon ("+30"). */
@@ -276,6 +295,8 @@ export interface PanelSpec {
   readonly codeFirst?: boolean
   /** Where focus lands when the panel opens: a row or button id. */
   readonly first?: string
+  /** The listening item the page is about (a podcast, an album, an artist), where no focused row says another. */
+  readonly about?: ListenItem
 }
 
 export interface PanelState {

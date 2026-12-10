@@ -160,7 +160,7 @@ describe("listening in the overlay's aside (D2, issue #688)", () => {
     expect(labels.indexOf("Game")).toBeGreaterThan(labels.indexOf("Resume"))
     expect(labels).toContain("Media")
     expect(view.dock.shown).toBe(true)
-    expect((view.dockKeys as any[]).map(key => key.label)).toEqual(["Pause", "Next"])
+    expect((view.dockKeys as any[]).map(key => key.label)).toEqual(["Pause", "Next", "Browse music"])
   })
 
   test("filling a window of its own: the game's poster beside the cards, the dock across the foot, still playing", () => {

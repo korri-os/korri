@@ -26,18 +26,16 @@
  */
 import type {
   SurfaceLevel,
-  SurfaceListeningAlbum,
   SurfaceListeningEpisode,
   SurfaceListeningItem,
   SurfaceListeningLevel,
   SurfaceListeningNow,
   SurfaceListeningPodcast,
-  SurfaceListeningProblem,
   SurfaceModel as Model,
 } from "../../../../../contracts/generated/surface"
 import { plan, TYPE_FLOOR, type Plan } from "./plan"
 import { ago, duration } from "./phrases"
-import { NONE, send, seq, type Act, type ButtonSpec, type KeySpec, type ListenState, type PanelSide, type PanelSpec, type RowSpec, type State } from "./types"
+import { NONE, send, seq, type Act, type ButtonSpec, type KeySpec, type ListenItem, type ListenState, type PanelSide, type PanelSpec, type RowSpec, type State } from "./types"
 import { WORDS } from "./words/language"
 
 const CLOSE: Act = { t: "close" }
@@ -231,9 +229,11 @@ export function nowSheet(state: State, model: Model): PanelSpec {
     : [{ id: TRANSPORT, kind: "keys", label: now.item.title, keys, keyFirst: 1 }, ...names]
   rows.push(head("l:next", "Up next"))
   if (listening.upNext.length === 0) rows.push(note("l:next:none", "Nothing comes after this."))
-  for (const item of listening.upNext) {
+  // Each occurrence is its own row, keyed by its place: Up next may hold one track twice, and
+  // the focus must step from one to the other. Jump and Remove still send the item's id.
+  for (const [at, item] of listening.upNext.entries()) {
     rows.push({
-      id: `l:up:${item.itemId}`, kind: "row", label: item.title, note: `${lengthOf(item) === "" ? "" : `${lengthOf(item)}. `}Options removes it from Up next.`,
+      id: `l:up:${at}`, kind: "row", label: item.title, note: `${lengthOf(item) === "" ? "" : `${lengthOf(item)}. `}Options removes it from Up next.`,
       press: send({ _tag: "JumpListening", itemId: item.itemId }),
       options: send({ _tag: "RemoveFromUpNext", itemId: item.itemId }),
     })
@@ -254,7 +254,7 @@ export function nowSheet(state: State, model: Model): PanelSpec {
 /** The podcasts the sources offer, in their order: the page "Play music" opens. */
 export function podcastsPage(model: Model): PanelSpec {
   const podcasts = model.listening?.podcasts ?? []
-  const rows: RowSpec[] = podcasts.map(podcast => ({ id: `p:${podcast.id}`, kind: "row", label: podcast.title, line: episodesWords(podcast.episodeCount), mark: "more", press: openPodcast(podcast.id) }))
+  const rows: RowSpec[] = podcasts.map(podcast => ({ id: `p:${podcast.id}`, kind: "row", label: podcast.title, line: episodesWords(podcast.episodeCount), mark: "more", press: openPodcast(podcast.id), about: { kind: "podcast", podcast } }))
   if (rows.length > 0) return { key: "page:podcasts", title: "Podcasts", rows, buttons: [], back: CLOSE }
   return {
     key: "page:podcasts", title: "Podcasts", rows: [note("p:none", "No podcasts yet. When a plugin offers podcasts, they show here.")],
@@ -287,7 +287,7 @@ function episodeRow(episode: SurfaceListeningEpisode, model: Model): RowSpec {
     ...(episode.publishedAt === undefined ? {} : { line: ago(episode.publishedAt, model.publishedAt) }),
     ...(started ? { share: shareOf(item) } : {}),
     ...(episode.played ? { dim: true, mark: "check" as const } : sounding ? { mark: "sound" as const } : {}),
-    press: playItem(item.itemId),
+    press: playItem(item.itemId), about: { kind: "listen", item },
   }
 }
 
@@ -304,7 +304,7 @@ export function podcastPage(id: string, model: Model): PanelSpec {
   const title = podcast?.title ?? "Podcast"
   const count = podcast === undefined ? "" : episodesWords(podcast.episodeCount)
   const side: PanelSide = { kind: "listen", title, lines: count === "" ? [] : [count], ...(podcast?.cover === undefined ? {} : { cover: podcast.cover }) }
-  const base = { key: `page:podcast:${id}`, title, ...(count === "" ? {} : { sub: count }), side, back: CLOSE }
+  const base = { key: `page:podcast:${id}`, title, ...(count === "" ? {} : { sub: count }), side, back: CLOSE, ...(podcast === undefined ? {} : { about: { kind: "podcast" as const, podcast } }) }
   if (open?.state === "problem" && open.podcastId === id) {
     const again: ButtonSpec = { id: "e:again", label: "Try again", icon: "again", press: send({ _tag: "OpenPodcast", podcastId: id }) }
     return { ...base, rows: [head("e:missing", WORDS.episodesMissing), { id: "e:problem", kind: "problem", label: WORDS.listening(open.problem) }], buttons: [again], first: again.id }
@@ -339,16 +339,30 @@ export function soundRows(state: State, model: Model): RowSpec[] {
   ]
 }
 
-/** The dock at the overlay's foot: what plays, play or pause and next; "Play music" while nothing is in listening. */
-export function dockRow(model: Model): RowSpec | undefined {
+/** What the dock's browse key opens: library music's page where a source offers music, else the podcasts. */
+export const browseAct = (model: Model): Act => (hasMusic(model) ? OPEN_MUSIC : OPEN_PODCASTS)
+
+/** Whether an act is the dock's browse (it goes one level deeper in the overlay's window). */
+export const isBrowse = (act: Act): boolean => act === OPEN_MUSIC || act === OPEN_PODCASTS
+
+/**
+ * The dock at the overlay's foot: what plays, play or pause, next, and Browse music (review,
+ * 2026-12-09: browsing stays one press away while something plays); "Play music" while nothing
+ * is in listening. `here`: the page the overlay shows, where the browse key would open itself
+ * again; it stands dim there.
+ */
+export function dockRow(model: Model, here = ""): RowSpec | undefined {
   const listening = model.listening
   if (listening === undefined) return undefined
   const now = listening.now
-  if (now === undefined) return { id: DOCK, kind: "keys", label: "Play music", keys: [{ id: "music", label: "Play music", icon: "music", press: hasMusic(model) ? OPEN_MUSIC : OPEN_PODCASTS }] }
+  if (now === undefined) return { id: DOCK, kind: "keys", label: "Play music", keys: [{ id: "music", label: "Play music", icon: "music", press: browseAct(model) }] }
   const next: KeySpec = listening.upNext.length === 0
     ? { id: "next", label: "Next", icon: "next", dim: true, press: NONE }
     : { id: "next", label: "Next", icon: "next", press: send({ _tag: "NextListening" }) }
-  return { id: DOCK, kind: "keys", label: now.item.title, keys: [toggleKey(now), next] }
+  const target = browseAct(model)
+  const opened = here !== "" && target.t === "open" && here === `page:${target.page.p}`
+  const browse: KeySpec = opened ? { id: "browse", label: "Browse music", icon: "music", dim: true, press: NONE } : { id: "browse", label: "Browse music", icon: "music", press: target }
+  return { id: DOCK, kind: "keys", label: now.item.title, keys: [toggleKey(now), next, browse] }
 }
 
 /**
@@ -356,33 +370,22 @@ export function dockRow(model: Model): RowSpec | undefined {
  * panel's foot (src/overlay.ts, `dockFits`): what plays as a head, then play or pause and
  * next; or "Play music". Nothing leaves the overlay; it scrolls with the rest.
  */
-export function dockRows(model: Model): RowSpec[] {
-  const dock = dockRow(model)
+export function dockRows(model: Model, here = ""): RowSpec[] {
+  const dock = dockRow(model, here)
   if (dock?.keys === undefined) return []
   const now = model.listening?.now
   return [
     ...(now === undefined ? [] : [{ ...head("l:dock:head", now.item.title), tier: "minor" as const }]),
     ...dock.keys.map((key, index): RowSpec => ({
       id: `${DOCK}:${index}`, kind: "row", label: key.label, tier: "minor",
-      ...(key.dim === true ? { dim: true, rests: true } : { press: key.press }), ...(key.press === OPEN_PODCASTS || key.press === OPEN_MUSIC ? { mark: "more" as const } : {}),
+      ...(key.dim === true ? { dim: true, rests: true } : { press: key.press }), ...(isBrowse(key.press) ? { mark: "more" as const } : {}),
     })),
   ]
 }
 
 // ---- The lobby ----
 
-/**
- * What a listening tile on a lobby shelf stands for (src/music.ts makes the shelves): an
- * episode, a podcast, an album, an artist (a credit, by its exact words), a shelf Korri still
- * reads (`wait`: Velvet's loading treatment, no press), or a read that failed (`retry`).
- */
-export type ListenItem =
-  | { readonly kind: "listen"; readonly item: SurfaceListeningItem }
-  | { readonly kind: "podcast"; readonly podcast: SurfaceListeningPodcast }
-  | { readonly kind: "album"; readonly album: SurfaceListeningAlbum }
-  | { readonly kind: "artist"; readonly artist: string; readonly albums: number }
-  | { readonly kind: "wait"; readonly title: string; readonly words: string }
-  | { readonly kind: "retry"; readonly title: string; readonly problem: SurfaceListeningProblem }
+export type { ListenItem } from "./types"
 
 const LISTEN_KINDS: readonly string[] = ["listen", "podcast", "album", "artist", "wait", "retry"]
 

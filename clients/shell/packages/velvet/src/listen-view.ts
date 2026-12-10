@@ -17,7 +17,7 @@ import { episodesWords, keyAt, leftOf, lengthOf, nowOf, nowShort, onChip, podcas
 import { WORDS } from "./words/language"
 import { TILE_RATIO, TYPE_FLOOR, type Plan } from "./plan"
 import { NO_POSTER } from "./poster"
-import type { RowSpec, State } from "./types"
+import type { PanelSpec, RowSpec, State } from "./types"
 
 /** A button as ui/types.slint's Pill (src/browse.ts builds the same shape for the pages). */
 export interface KeyPill {
@@ -367,41 +367,12 @@ export function dockView(asked: Pictures, model: Model, p: Plan): DockView {
 
 /**
  * The item whose cover the overlay's poster slot shows while a person explores listening there
- * (ADR 0106: the focused item's cover, not the game's poster): the focused podcast on the
- * Podcasts page; on a podcast's page, the focused episode, else the podcast itself.
+ * (ADR 0106: the focused item's cover, not the game's poster): the item the focused row stands
+ * for (a podcast, an episode, an album, an artist), else the item the page is about. Each row
+ * and page says it itself (`about`), so nothing is read back out of an id.
  */
-export function exploredItem(model: Model, pageKey: string, focus: string): ListenItem | undefined {
-  const listening = model.listening
-  if (listening === undefined) return undefined
-  const podcast = (id: string) => listening.podcasts.find(candidate => candidate.id === id)
-  const music = exploredMusic(listening, pageKey, focus)
-  if (music !== undefined) return music
-  if (focus.startsWith("p:")) {
-    const found = podcast(focus.slice(2))
-    return found === undefined ? undefined : { kind: "podcast", podcast: found }
-  }
-  if (!pageKey.startsWith("page:podcast:")) return undefined
-  const open = listening.openPodcast?.state === "ready" ? listening.openPodcast : undefined
-  const episode = open?.episodes.find(one => `e:${one.item.itemId}` === focus)
-  if (episode !== undefined) return { kind: "listen", item: episode.item }
-  const page = open?.podcast.id === pageKey.slice(13) ? open.podcast : podcast(pageKey.slice(13))
-  return page === undefined ? undefined : { kind: "podcast", podcast: page }
-}
-
-/** The album or the artist the focus is on in library music's pages (src/music.ts), else the page's own. */
-function exploredMusic(listening: NonNullable<Model["listening"]>, pageKey: string, focus: string): ListenItem | undefined {
-  const albums = [listening.albums, listening.recentlyPlayed].flatMap(read => (read?.state === "ready" ? read.albums : []))
-  if (listening.openArtist?.state === "ready") albums.push(...listening.openArtist.albums)
-  if (listening.openAlbum?.state === "ready") albums.push(listening.openAlbum.album)
-  const album = (id: string): ListenItem | undefined => {
-    const found = albums.find(candidate => candidate.id === id)
-    return found === undefined ? undefined : { kind: "album", album: found }
-  }
-  for (const prefix of ["a:", "r:", "al:"]) if (focus.startsWith(prefix)) return album(focus.slice(prefix.length))
-  if (focus.startsWith("ar:")) return { kind: "artist", artist: focus.slice(3), albums: albums.filter(one => one.artist === focus.slice(3)).length }
-  if (pageKey.startsWith("page:album:")) return album(pageKey.slice(11))
-  if (pageKey.startsWith("page:artist:")) return { kind: "artist", artist: pageKey.slice(12), albums: listening.openArtist?.state === "ready" ? listening.openArtist.albums.length : 0 }
-  return undefined
+export function exploredItem(panel: PanelSpec, focus: string): ListenItem | undefined {
+  return panel.rows.find(row => row.id === focus)?.about ?? panel.about
 }
 
 // ---- A lobby tile ----

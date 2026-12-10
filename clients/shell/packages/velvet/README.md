@@ -371,7 +371,8 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   listening's dock, a strip across the aside's foot above the hints, the same place in every
   form (owner, 2026-12-10): across the cards' column beside the game, across the whole window
   where the aside fills it, the poster shorter to make room; the cover, what plays over what
-  it is from, play or pause and next, and its place as a hairline along the strip's foot; one
+  it is from, play or pause, next and Browse music (the podcasts or Music, one level deeper),
+  and its place as a hairline along the strip's foot; one
   line in a short window (`dockCompact`); in a sheet up from the foot, or a window too short
   for even that, its keys are the list's last rows. Opening the overlay pauses nothing. The
   podcast keys (back 15 s, on 30 s) wait for the treaty's item kind. With nothing in listening

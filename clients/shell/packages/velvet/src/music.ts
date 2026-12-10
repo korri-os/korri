@@ -206,13 +206,14 @@ function sounding(model: Model, item: SurfaceListeningItem, albumId: string | un
  * page), its length at the right. Confirm plays it; Options opens its More. A track no release
  * can play is dim, takes the focus to say why, and does nothing.
  */
-export function trackRow(track: SurfaceListeningTrack, model: Model, place: { readonly artist: string; readonly albumId?: string; readonly numbered: boolean; readonly albumTitle?: string }): RowSpec {
+export function trackRow(track: SurfaceListeningTrack, at: number, model: Model, place: { readonly artist: string; readonly albumId?: string; readonly numbered: boolean; readonly albumTitle?: string }): RowSpec {
   const item = track.item
   const albumId = item.albumId ?? place.albumId
   const credit = item.by !== place.artist ? item.by : ""
   const line = [credit, place.albumTitle ?? ""].filter(words => words !== "").join(", ")
   return {
-    id: `t:${albumId ?? ""}:${item.itemId}`, kind: "row", label: item.title,
+    // Keyed by its place in the list: an album may hold one recording twice.
+    id: `t:${at}:${item.itemId}`, kind: "row", label: item.title,
     value: item.durationSeconds === undefined ? "" : clock(item.durationSeconds),
     ...(place.numbered ? { numbered: true, number: track.trackNumber === undefined ? "" : String(track.trackNumber) } : {}),
     ...(line === "" ? {} : { line }),
@@ -254,14 +255,14 @@ export function albumPage(id: string, model: Model): PanelSpec {
     kind: "listen", title, lines: [], facts: album === undefined ? [] : albumFacts(album),
     ...(album === undefined ? {} : { by: album.artist }), ...(album?.cover === undefined ? {} : { cover: album.cover }),
   }
-  const base = { key: `page:album:${id}`, title, ...(album === undefined ? {} : { sub: album.artist }), side, back: CLOSE }
+  const base = { key: `page:album:${id}`, title, ...(album === undefined ? {} : { sub: album.artist, about: { kind: "album" as const, album } }), side, back: CLOSE }
   if (open?.state === "problem" && open.albumId === id) {
     const again: ButtonSpec = { id: "m:again", label: "Try again", icon: "again", press: send({ _tag: "OpenAlbum", albumId: id }) }
     return { ...base, rows: [{ id: "t:problem", kind: "problem", label: WORDS.music(open.problem) }], buttons: [again], first: again.id }
   }
   if (ready === undefined) return { ...base, rows: [], buttons: [] }
   const numbered = ready.tracks.some(track => track.trackNumber !== undefined)
-  const rows = ready.tracks.map(track => trackRow(track, model, { artist: ready.album.artist, albumId: id, numbered }))
+  const rows = ready.tracks.map((track, at) => trackRow(track, at, model, { artist: ready.album.artist, albumId: id, numbered }))
   if (rows.length === 0) return { ...base, rows: [note("t:none", "No tracks on this album yet.")], buttons: [] }
   const playable = ready.tracks.some(track => track.playable)
   const buttons = collectionButtons(playable, { _tag: "PlayAlbum", albumId: id }, { _tag: "ShuffleAlbum", albumId: id })
@@ -273,7 +274,7 @@ export function albumPage(id: string, model: Model): PanelSpec {
 /** One of an artist's albums: its title and year; Confirm opens it. */
 function albumRow(album: SurfaceListeningAlbum, prefix: string, withArtist: boolean): RowSpec {
   return {
-    id: `${prefix}:${album.id}`, kind: "row", label: album.title, mark: "more", press: openAlbum(album.id),
+    id: `${prefix}:${album.id}`, kind: "row", label: album.title, mark: "more", press: openAlbum(album.id), about: { kind: "album", album },
     ...(album.year === undefined ? {} : { value: String(album.year) }), ...(withArtist ? { line: album.artist } : {}),
   }
 }
@@ -288,7 +289,7 @@ export function artistPage(name: string, model: Model): PanelSpec {
   const ready = open?.state === "ready" && open.artist === name ? open : undefined
   const facts = ready === undefined ? [] : [{ icon: "grid", text: albumsWords(ready.albums.length) }, { icon: "music", text: tracksWords(ready.tracks.length) }]
   const side: PanelSide = { kind: "listen", title: name, lines: [], facts }
-  const base = { key: `page:artist:${name}`, title: name, side, back: CLOSE }
+  const base = { key: `page:artist:${name}`, title: name, side, back: CLOSE, about: { kind: "artist" as const, artist: name, albums: ready?.albums.length ?? 0 } }
   if (open?.state === "problem" && open.artist === name) {
     const again: ButtonSpec = { id: "m:again", label: "Try again", icon: "again", press: send({ _tag: "OpenArtist", artist: name }) }
     return { ...base, rows: [{ id: "t:problem", kind: "problem", label: WORDS.music(open.problem) }], buttons: [again], first: again.id }
@@ -301,7 +302,7 @@ export function artistPage(name: string, model: Model): PanelSpec {
     head("ah:albums", "Albums"),
     ...ready.albums.map(album => albumRow(album, "al", false)),
     ...(ready.tracks.length === 0 ? [] : [head("ah:tracks", "Tracks")]),
-    ...ready.tracks.map(track => trackRow(track, model, { artist: name, numbered, ...(track.item.albumId === undefined ? {} : { albumTitle: titles.get(track.item.albumId) ?? "" }) })),
+    ...ready.tracks.map((track, at) => trackRow(track, at, model, { artist: name, numbered, ...(track.item.albumId === undefined ? {} : { albumTitle: titles.get(track.item.albumId) ?? "" }) })),
   ]
   const playable = ready.tracks.some(track => track.playable)
   const buttons = collectionButtons(playable, { _tag: "PlayArtist", artist: name }, { _tag: "ShuffleArtist", artist: name })
@@ -341,12 +342,12 @@ export function libraryPage(model: Model): PanelSpec {
     if (artists.length > 0 || albums.state === "loading") rows.push(head("mh:artists", "Artists"))
     for (const artist of artists) {
       if (artist.kind !== "artist") continue
-      rows.push({ id: `ar:${artist.artist}`, kind: "row", label: artist.artist, ...(artist.albums > 0 ? { value: albumsWords(artist.albums) } : {}), mark: "more", press: openArtist(artist.artist) })
+      rows.push({ id: `ar:${artist.artist}`, kind: "row", label: artist.artist, ...(artist.albums > 0 ? { value: albumsWords(artist.albums) } : {}), mark: "more", press: openArtist(artist.artist), about: artist })
     }
   }
   const podcasts = listening?.podcasts ?? []
   if (podcasts.length > 0) rows.push(head("mh:podcasts", "Podcasts"))
-  for (const podcast of podcasts) rows.push({ id: `p:${podcast.id}`, kind: "row", label: podcast.title, line: episodesWords(podcast.episodeCount), mark: "more", press: openPodcast(podcast.id) })
+  for (const podcast of podcasts) rows.push({ id: `p:${podcast.id}`, kind: "row", label: podcast.title, line: episodesWords(podcast.episodeCount), mark: "more", press: openPodcast(podcast.id), about: { kind: "podcast", podcast } })
   if (rows.length === 0) rows.push(note("m:none", "Nothing to play yet. When a plugin offers music or podcasts, they show here."))
   return { key: "page:music", title: "Music", rows, buttons: [], back: CLOSE }
 }

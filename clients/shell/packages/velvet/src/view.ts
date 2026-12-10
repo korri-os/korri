@@ -675,7 +675,7 @@ export function overlayView(state: State, model: Model) {
   const keyboard = keyboardView(state, p, top === "keyboard")
   const curtain = asking !== undefined ? { curtain: NO_CURTAIN, kicker: [], lines: [], steps: [], buttons: [] } : curtainView(asked, state, model, p, windowOf(p, state.size.noHints === true))
   // Listening explored in the overlay's window: the page names the aside, and the poster slot shows the focused cover.
-  const explored = panel === undefined || asking !== undefined || state.overlay.explore.length === 0 ? undefined : { title: panel.title, ...withItem(exploredItem(model, panel.key, focus)) }
+  const explored = panel === undefined || asking !== undefined || state.overlay.explore.length === 0 ? undefined : { title: panel.title, ...withItem(exploredItem(panel, focus)) }
   // A listening page's rows cut their titles (their facts stand on a second line): its cards
   // leave the poster its slot wherever the plan's own width does.
   // Beside the game the overlay's sheet is a third of the window at least (the states' mockups,

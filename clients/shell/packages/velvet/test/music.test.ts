@@ -212,6 +212,16 @@ describe("a track in Now playing", () => {
     expect(run.view.heard.line1).toBe("NIGHT MARKET TAPES")
   })
 
+  test("one track twice in Up next: the focus steps to the second; Jump and Remove send its id", () => {
+    const run = play(scenario("music-sheet-repeat"))
+    const rows = (run.view.sheetRows as any[]).filter(row => row.label === "Postcard from the Harbour Wall")
+    expect(rows.length).toBe(2)
+    expect(rows.map(row => row.focused)).toEqual([false, true])
+    expect(new Set(rows.map(row => row.focusId)).size).toBe(2)
+    expect(requests(run, "options")).toEqual([{ _tag: "RemoveFromUpNext", itemId: "pyxis:night-market:5" }])
+    expect(requests(run, "confirm")).toEqual([{ _tag: "JumpListening", itemId: "pyxis:night-market:5" }])
+  })
+
   test("a track that stopped says why in library music's words", () => {
     expect(play(scenario("music-sheet-problem")).view.listen.problem).toBe("Pyxis refused this device's token. Check the token, then try again.")
   })
@@ -223,6 +233,15 @@ describe("a track in Now playing", () => {
 })
 
 describe("music in the gameplay overlay", () => {
+  test("while something plays the dock keeps Browse music; it opens Music, where it stands dim", () => {
+    const run = play(scenario("music-overlay-browse"))
+    expect(run.view.sheet.title).toBe("Music")
+    const browse = (run.view.dockKeys as any[]).find(key => key.label === "Browse music")
+    expect(browse.dim).toBe(true)
+    run.press("back")
+    expect((run.view.dockKeys as any[]).find(key => key.label === "Browse music").dim).toBe(false)
+  })
+
   test("the dock shows the track and skips to the next one", () => {
     const run = play(scenario("music-overlay-dock"))
     expect([run.view.dock.title, run.view.dock.by]).toEqual(["Rain on the Awning", "Juniper Vale"])

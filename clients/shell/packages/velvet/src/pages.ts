@@ -387,8 +387,8 @@ function buttonsJoin(panel: PanelSpec, state: State, model: Model): PanelSpec {
 function exploredPanel(panel: PanelSpec, state: State, model: Model): PanelSpec {
   const buttons = panel.buttons.map((button): RowSpec => ({ id: button.id, kind: "row", label: button.label, ...(button.dim === true ? { dim: true } : {}), press: button.press }))
   // With nothing in listening the dock is "Play music", which these pages already are.
-  const dock = model.listening?.now === undefined ? undefined : dockRow(model)
-  const docked = dock === undefined ? [] : dockFits(state, model) ? [dock] : dockRows(model)
+  const dock = model.listening?.now === undefined ? undefined : dockRow(model, panel.key)
+  const docked = dock === undefined ? [] : dockFits(state, model) ? [dock] : dockRows(model, panel.key)
   // A podcast's head buttons (Resume, Newest), an album's or an artist's (Play, Shuffle) lead its rows; a page's own (Back) follow its words.
   const head = panel.side?.kind === "listen"
   return { ...panel, rows: [...(head ? buttons : []), ...panel.rows, ...(head ? [] : buttons), ...docked], buttons: [] }

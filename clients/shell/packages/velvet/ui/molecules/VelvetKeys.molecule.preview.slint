@@ -10,5 +10,5 @@ export component Transport inherits VelvetPreview {
 }
 
 export component Dock inherits VelvetPreview {
-    VelvetKeys { x: Tokens.screen.pad-x * Tokens.unit; y: parent.height / 2 - self.height / 2; width: parent.width - 2 * self.x; keys: [{ shown: true, label: "Pause", icon: "pause", focus-id: "l:dock:0", focused: true }, { shown: true, label: "Next", icon: "next", focus-id: "l:dock:1" }]; left: true; }
+    VelvetKeys { x: Tokens.screen.pad-x * Tokens.unit; y: parent.height / 2 - self.height / 2; width: parent.width - 2 * self.x; keys: [{ shown: true, label: "Pause", icon: "pause", focus-id: "l:dock:0", focused: true }, { shown: true, label: "Next", icon: "next", focus-id: "l:dock:1" }, { shown: true, label: "Browse music", icon: "music", focus-id: "l:dock:2" }]; left: true; }
 }

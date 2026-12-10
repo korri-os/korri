@@ -151,8 +151,12 @@ export function musicScenarios(base: MusicBase): Scenario[] {
     { name: "music-sheet", models: [tracks()], steps: ["up", "confirm"] },
     { name: "music-sheet-album", models: [tracks({ openAlbum: openAlbum("night-market") })], steps: ["up", "confirm", ...Array.from({ length: 7 }, () => "down")] },
     { name: "music-sheet-problem", models: [tracks({ now: { ...playing, playing: false, problem: "credentialUnauthorized" } })], steps: ["up", "confirm"] },
+    // Up next holds one track twice, side by side: the focus steps from one to the other.
+    { name: "music-sheet-repeat", models: [tracks({ upNext: [upNext[0], upNext[0], upNext[1]] })], steps: ["up", "confirm", "down", "down"] },
     // In a game: the dock with a track, and music explored one level deeper in the overlay's window.
     { name: "music-overlay-dock", models: [base.session(true, { listening: music({ now: playing, upNext }) })], steps: base.toDock },
+    // Something plays: Browse music stays in the dock, and opens Music one level deeper.
+    { name: "music-overlay-browse", models: [base.session(true, { listening: music({ now: playing, upNext }) })], steps: [...base.toDock, "right", "right", "confirm"] },
     { name: "music-overlay-filled-dock", models: [base.session(false, { listening: music({ now: playing, upNext }) })], steps: base.toDock },
     { name: "music-overlay-music", models: [base.session(true, { listening: music({ now: undefined, upNext: [] }) })], steps: [...base.toDock, "confirm"] },
     { name: "music-overlay-filled-music", models: [base.session(false, { listening: music({ now: undefined, upNext: [] }) })], steps: [...base.toDock, "confirm", "down", "down"] },
