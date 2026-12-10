@@ -10,6 +10,7 @@ use std::{
     },
     path::{Path, PathBuf},
     task::Poll,
+    time::{Duration, Instant},
 };
 
 use crate::devices::InputEventStream;
@@ -172,21 +173,97 @@ struct Opened {
 pub struct SystemKeys {
     opened: BTreeMap<String, Opened>,
     cursor: usize,
+    display_key: DisplayKey,
 }
 
 pub enum SystemKeyEvent {
     Key { id: String, code: u16, value: i32 },
     Lost { id: String },
-    SwapDisplays,
+    DisplayKey(DisplayKeyAction),
 }
 
-impl SystemKeyEvent {
+/// A raw key from one system-key node, before the display key's timing.
+pub enum SystemKey {
+    Key { id: String, code: u16, value: i32 },
+    /// The device's dedicated display key: 1 press, 0 release, 2 repeat.
+    DisplayKey { value: i32 },
+}
+
+impl SystemKey {
     pub fn from_key(id: String, ayn: bool, code: u16, value: i32) -> Option<Self> {
         match code {
-            KEY_F24 if ayn && value == 1 => Some(Self::SwapDisplays),
+            KEY_F24 if ayn => Some(Self::DisplayKey { value }),
             114 | 115 if !ayn => Some(Self::Key { id, code, value }),
             _ => None,
         }
+    }
+}
+
+/// ADR 0086 (amended 2026-12-10): a tap and a hold on the display key are two
+/// actions. The hold fires when the key has been down this long, not on release.
+pub const DISPLAY_KEY_HOLD: Duration = Duration::from_millis(500);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DisplayKeyAction {
+    /// Released before the hold: the display menu (next slice; the swap until then).
+    Tap,
+    /// Down for `DISPLAY_KEY_HOLD`: the companion display's power.
+    Hold,
+}
+
+/// Tokio's clock, so a paused test clock drives the hold too.
+fn now() -> Instant {
+    tokio::time::Instant::now().into_std()
+}
+
+/// The display key's own timing. One press gives one action: a tap on an
+/// early release, or a hold once the key has been down `DISPLAY_KEY_HOLD`.
+#[derive(Debug, Default)]
+pub struct DisplayKey {
+    pressed: Option<Instant>,
+    held: bool,
+}
+
+impl DisplayKey {
+    pub fn key(&mut self, value: i32, now: Instant) -> Option<DisplayKeyAction> {
+        match value {
+            1 if self.pressed.is_none() => {
+                self.pressed = Some(now);
+                self.held = false;
+                None
+            }
+            0 => {
+                let pressed = self.pressed.take();
+                let early = pressed.is_some_and(|at| now < at + DISPLAY_KEY_HOLD);
+                // A release that comes late but before the timer ran is a hold.
+                match (pressed.is_some(), self.held, early) {
+                    (true, false, true) => Some(DisplayKeyAction::Tap),
+                    (true, false, false) => Some(DisplayKeyAction::Hold),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// When the hold fires, while the key is down and the hold has not fired.
+    pub fn deadline(&self) -> Option<Instant> {
+        self.pressed
+            .filter(|_| !self.held)
+            .map(|at| at + DISPLAY_KEY_HOLD)
+    }
+
+    pub fn advance(&mut self, now: Instant) -> Option<DisplayKeyAction> {
+        let due = self.deadline().is_some_and(|deadline| now >= deadline);
+        if due {
+            self.held = true;
+        }
+        due.then_some(DisplayKeyAction::Hold)
+    }
+
+    /// The key's node went away: forget the press, fire nothing.
+    pub fn lost(&mut self) {
+        *self = Self::default();
     }
 }
 
@@ -229,36 +306,55 @@ impl SystemKeys {
     /// Remains pending with no devices, so it can run independently of controllers.
     pub async fn next_event(&mut self) -> SystemKeyEvent {
         loop {
-            let (id, event) = poll_fn(|cx| {
-                let ids = self.opened.keys().cloned().collect::<Vec<_>>();
+            let deadline = self.display_key.deadline();
+            let opened = &mut self.opened;
+            let cursor = &mut self.cursor;
+            let polled = poll_fn(|cx| {
+                let ids = opened.keys().cloned().collect::<Vec<_>>();
                 for offset in 0..ids.len() {
-                    let index = (self.cursor + offset) % ids.len();
-                    if let Poll::Ready(event) = self
-                        .opened
-                        .get_mut(&ids[index])
-                        .unwrap()
-                        .events
-                        .as_mut()
-                        .poll_next(cx)
+                    let index = (*cursor + offset) % ids.len();
+                    if let Poll::Ready(event) =
+                        opened.get_mut(&ids[index]).unwrap().events.as_mut().poll_next(cx)
                     {
-                        self.cursor = (index + 1) % ids.len();
+                        *cursor = (index + 1) % ids.len();
                         return Poll::Ready((ids[index].clone(), event));
                     }
                 }
                 Poll::Pending
-            })
-            .await;
+            });
+            let next = match deadline {
+                Some(deadline) => tokio::select! {
+                    next = polled => Some(next),
+                    _ = tokio::time::sleep_until(deadline.into()) => None,
+                },
+                None => Some(polled.await),
+            };
+            let Some((id, event)) = next else {
+                if let Some(action) = self.display_key.advance(now()) {
+                    return SystemKeyEvent::DisplayKey(action);
+                }
+                continue;
+            };
             match event {
                 Some(Ok(event)) if event.event_type().0 == 0 && event.code() != 3 => {}
                 Some(Ok(event)) if event.event_type().0 == 1 => {
                     let ayn = ayn_node(&self.opened[&id].descriptor.sysfs);
-                    if let Some(event) =
-                        SystemKeyEvent::from_key(id, ayn, event.code(), event.value())
-                    {
-                        return event;
+                    match SystemKey::from_key(id, ayn, event.code(), event.value()) {
+                        Some(SystemKey::Key { id, code, value }) => {
+                            return SystemKeyEvent::Key { id, code, value }
+                        }
+                        Some(SystemKey::DisplayKey { value }) => {
+                            if let Some(action) = self.display_key.key(value, now()) {
+                                return SystemKeyEvent::DisplayKey(action);
+                            }
+                        }
+                        None => {}
                     }
                 }
                 _ => {
+                    if ayn_node(&self.opened[&id].descriptor.sysfs) {
+                        self.display_key.lost();
+                    }
                     self.opened.remove(&id);
                     return SystemKeyEvent::Lost { id };
                 }
@@ -307,6 +403,65 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    #[test]
+    fn a_tap_and_a_hold_on_the_display_key_are_two_actions() {
+        let start = Instant::now();
+        let ms = |n| start + Duration::from_millis(n);
+        let mut key = DisplayKey::default();
+        // Tap: released before the hold.
+        assert_eq!(key.key(1, ms(0)), None);
+        assert_eq!(key.deadline(), Some(ms(500)));
+        assert_eq!(key.advance(ms(499)), None);
+        assert_eq!(key.key(0, ms(200)), Some(DisplayKeyAction::Tap));
+        assert_eq!(key.deadline(), None);
+        // Hold: fires at the threshold, once, and the release adds nothing.
+        assert_eq!(key.key(1, ms(1000)), None);
+        assert_eq!(key.key(2, ms(1300)), None);
+        assert_eq!(key.advance(ms(1500)), Some(DisplayKeyAction::Hold));
+        assert_eq!(key.advance(ms(1600)), None);
+        assert_eq!(key.key(0, ms(2500)), None);
+        // A late release the timer has not seen yet is still a hold.
+        assert_eq!(key.key(1, ms(3000)), None);
+        assert_eq!(key.key(0, ms(3600)), Some(DisplayKeyAction::Hold));
+        // A lost node forgets the press.
+        assert_eq!(key.key(1, ms(4000)), None);
+        key.lost();
+        assert_eq!(key.key(0, ms(4100)), None);
+        // A release with no press fires nothing.
+        assert_eq!(key.key(0, ms(5000)), None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_hold_fires_on_the_threshold_while_the_key_is_down() {
+        use futures_util::StreamExt;
+        let mut keys = SystemKeys::default();
+        let id = "system-keys:ayn".to_owned();
+        keys.opened.insert(
+            id.clone(),
+            Opened {
+                descriptor: SystemKeyDevice {
+                    id: id.clone(),
+                    path: "/dev/input/event9".into(),
+                    sysfs: "/sys/devices/platform/gpio-keys-ayn/input/input9/event9".into(),
+                    rdev: 0,
+                },
+                events: Box::pin(
+                    futures_util::stream::iter([
+                        Ok(evdev::InputEvent::new(1, KEY_F24, 1)),
+                        Ok(evdev::InputEvent::new(0, 0, 0)),
+                    ])
+                    .chain(futures_util::stream::pending()),
+                ),
+            },
+        );
+        let started = tokio::time::Instant::now();
+        assert!(matches!(
+            keys.next_event().await,
+            SystemKeyEvent::DisplayKey(DisplayKeyAction::Hold)
+        ));
+        assert!(started.elapsed() >= DISPLAY_KEY_HOLD);
     }
 
     #[test]

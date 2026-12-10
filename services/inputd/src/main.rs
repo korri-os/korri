@@ -129,11 +129,18 @@ async fn run(services: ConfiguredServices, health: &mut impl HealthPublisher) {
                         dispatch_actions(runtime.handle_system_key(&id, 1, code, value), &services);
                     }
                     SystemKeyEvent::Lost { id } => runtime.clear_system_key_source(&id),
-                    SystemKeyEvent::SwapDisplays => {
+                    SystemKeyEvent::DisplayKey(action) => {
+                        use korri_inputd::system_keys::DisplayKeyAction;
                         if let Some(client) = services.korrid.clone() {
                             tokio::spawn(async move {
-                                if let Err(error) = client.swap_displays().await {
-                                    tracing::warn!(event = "inputd_display_swap_failed", %error);
+                                // ADR 0086 (amended 2026-12-10): the tap is the
+                                // swap until the display menu replaces it.
+                                let result = match action {
+                                    DisplayKeyAction::Tap => client.swap_displays().await,
+                                    DisplayKeyAction::Hold => client.toggle_companion_power().await,
+                                };
+                                if let Err(error) = result {
+                                    tracing::warn!(event = "inputd_display_key_failed", ?action, %error);
                                 }
                             });
                         }

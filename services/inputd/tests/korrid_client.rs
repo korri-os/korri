@@ -861,22 +861,24 @@ async fn only_panel_mutations_get_three_seconds_and_timed_out_mutations_never_re
 }
 
 #[tokio::test]
-async fn only_the_thor_ayn_press_sends_one_local_swap_intent() {
-    use korri_inputd::system_keys::SystemKeyEvent;
+async fn the_display_key_tap_swaps_and_its_hold_toggles_the_companion_power() {
+    use korri_inputd::system_keys::{DisplayKey, DisplayKeyAction, SystemKey};
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("control.sock");
     let listener = UnixListener::bind(&socket).unwrap();
     let peer = tokio::spawn(async move {
-        let (mut stream, _) = listener.accept().await.unwrap();
-        assert_eq!(
-            request_body(&mut stream).await,
-            serde_json::json!({"_tag":"app.displays.swap","payload":{}})
-        );
-        reply(
-            &mut stream,
-            r#"{"_tag":"app.displays.swap","outcome":{"_tag":"Ok"}}"#,
-        )
-        .await;
+        for tag in ["app.displays.swap", "app.displays.companion.toggle"] {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            assert_eq!(
+                request_body(&mut stream).await,
+                serde_json::json!({"_tag": tag, "payload": {}})
+            );
+            reply(
+                &mut stream,
+                &format!(r#"{{"_tag":"{tag}","outcome":{{"_tag":"Ok"}}}}"#),
+            )
+            .await;
+        }
         assert!(
             tokio::time::timeout(Duration::from_millis(30), listener.accept())
                 .await
@@ -884,12 +886,29 @@ async fn only_the_thor_ayn_press_sends_one_local_swap_intent() {
         );
     });
     let client = KorridClient::with_limits(socket, limits(3));
-    for (thor_ayn, value) in [(false, 1), (true, 1), (true, 2), (true, 0)] {
-        if let Some(SystemKeyEvent::SwapDisplays) =
-            SystemKeyEvent::from_key("source".to_owned(), thor_ayn, 194, value)
+    let start = std::time::Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let mut key = DisplayKey::default();
+    // Only the Thor's AYN node gives the display key; a tap, then a hold.
+    let presses = [
+        (false, 1, 0),
+        (false, 0, 100),
+        (true, 1, 0),
+        (true, 0, 100),
+        (true, 1, 1000),
+        (true, 2, 1200),
+    ];
+    for (thor_ayn, value, ms) in presses {
+        if let Some(SystemKey::DisplayKey { value }) =
+            SystemKey::from_key("source".to_owned(), thor_ayn, 194, value)
         {
-            client.swap_displays().await.unwrap();
+            if key.key(value, at(ms)) == Some(DisplayKeyAction::Tap) {
+                client.swap_displays().await.unwrap();
+            }
         }
     }
+    assert_eq!(key.advance(at(1500)), Some(DisplayKeyAction::Hold));
+    client.toggle_companion_power().await.unwrap();
+    assert_eq!(key.key(0, at(1700)), None);
     peer.await.unwrap();
 }

@@ -169,6 +169,23 @@ impl KorridClient {
         }
     }
 
+    pub async fn toggle_companion_power(&self) -> Result<(), LocalControlError> {
+        // A timeout cannot prove that a toggle did not happen. Never retry it.
+        let response = self
+            .request_with_timeout(
+                br#"{"_tag":"app.displays.companion.toggle","payload":{}}"#,
+                PANEL_TRANSACTION_TIMEOUT,
+            )
+            .await?;
+        match parse_envelope::<SwapOutcome>(&response, "app.displays.companion.toggle")? {
+            SwapOutcome::Ok => Ok(()),
+            SwapOutcome::Err(failure) => Err(LocalControlError::Rejected {
+                code: failure.code,
+                message: failure.message,
+            }),
+        }
+    }
+
     pub async fn stop_active_exact(&self) -> Result<ExactStopOutcome, LocalControlError> {
         let launch_id = match self.status().await? {
             SessionStatus::Running { launch_id }
