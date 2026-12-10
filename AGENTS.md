@@ -150,16 +150,15 @@ and template units itself, so that root alone sets their identity and sandbox.
 - Generate derived packaging and discovery metadata from those sources. Plugin
   authors must not maintain duplicate manifests to keep the representations
   aligned.
-- Korri still owns artifact validation, permission approval, lifecycle and
-  effects. A native configuration file does not grant permission to bypass the
-  host's security policy. Plugin declaration code remains effect-free.
+- Korri still owns lifecycle and effects. Plugin declaration code remains
+  effect-free. Since ADR 0117 plugins run with full trust: no approval, no
+  unit validation and no host allow-lists.
 - Native programs arrive prebuilt. Native configuration and interpreted plugin
   declarations do not make compilation on a target device acceptable.
 
-This is the required design direction. It does not claim that the current host
-already accepts raw service files. Changing that runtime boundary requires its
-own implementation and verification; this rule does not authorize a silent
-permission expansion.
+ADR 0117 builds this for plugin folders: the plugin host runs a folder's own
+unit files as written, with `{program:<program>/<path key>}` replaced by the
+file's path.
 
 ### Plugin content (ADR 0042)
 

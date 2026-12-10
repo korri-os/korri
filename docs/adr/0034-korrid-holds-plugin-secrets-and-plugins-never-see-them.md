@@ -4,6 +4,13 @@ status: proposed (ready for review)
 
 # korrid holds plugin secrets, and plugins never see them
 
+**Superseded in part by ADR 0117 (2026-12-10):** a plugin secret is a
+systemd credential, encrypted per device (`/etc/credstore.encrypted/<plugin
+name>.<name>`). A plugin puts `{credential:<name>}` in a request header and
+korrid puts the secret there. `credentialHost`, `credentialTokenUrl`, the
+plain `credential` file and the approval sentence are removed. Plugin code
+still never holds a secret.
+
 **Owner request, 2026-10-23, verbatim:** "We probably want to think through
 this one deeper. We're basically saying, we're asking what external inputs may
 a plugin need. And for this one it's an API key, but for another plugin it may

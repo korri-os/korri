@@ -4,6 +4,10 @@ status: proposed
 
 # korrid acquires games from provider plugins
 
+**Amended by ADR 0117 (2026-12-10):** `hosts` is removed. korrid no longer
+limits which hosts a provider reaches; decision 1 below and every rule that
+names declared hosts no longer apply. The SSRF and redirect rules stay.
+
 **Owner decisions, 2026-10-19.**
 
 1. Provider network access: **declared hosts approved at install**. A provider

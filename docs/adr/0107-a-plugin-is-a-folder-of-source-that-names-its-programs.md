@@ -48,7 +48,8 @@ lanes). Writing or running a plugin required Nix.
 5. **Nix is the owner's build tool, not a requirement.** Nix stays a
    first-class program kind with full determinism. No device and no plugin
    author needs Nix. Korri never compiles on a device.
-6. **Security is parked, not dropped.** Signing, approval, publisher binding
+6. **Security is parked, not dropped.** (Amended by ADR 0117: plugins run
+   with full trust and nothing is approved.) Signing, approval, publisher binding
    and plugin sources are designed in a later pass (backlog card "Plugin
    security pass + trivial plugin sources"). Until then, korrid keeps the
    rule that plugins return data and korrid performs every effect, and
@@ -141,10 +142,10 @@ folder (`services/korrid/src/dev_plugins.rs`), with `programs`, `paths` and
 resolves, signs, copies and pins each program and keeps its previous build;
 `--rollback` puts it back. A folder plugin with the id of a plugin host
 package wins; the host's copy is left out with a reason. Not built yet:
-`services`, `ports`, `account`, `hosts`, credentials and `requires` for
-folder plugins (they stay plugin host packages), and per-contribution
-unavailability (the install command stops when a program has no kind for
-the device).
+`requires` for folder plugins and per-contribution unavailability (the
+install command stops when a program has no kind for the device).
+`services`, `ports`, `account` and credentials are ADR 0117; `hosts`,
+`credentialHost` and `credentialTokenUrl` are removed by it.
 
 ## Considered options
 

@@ -1,8 +1,12 @@
 ---
-status: accepted
+status: superseded by ADR 0117
 ---
 
 # An update keeps a device's plugins running without asking again
+
+**Superseded by ADR 0117 (2026-12-10):** no plugin needs approval, so no
+update asks again. The after-update self-check below is not built and is
+not carried.
 
 **Owner decisions, 2026-11-05.** Approval covers one exact package
 (`services/korrid/plugin-host/README.md`), so every new release needed a new

@@ -14,7 +14,7 @@ A Korri installation image that has not qualified as a supported image. It can b
 A plugin needed for a Korri release to provide an agreed required behavior on a device. Inclusion in a default bundle alone does not make it required.
 
 **Publisher**:
-The author identity behind one plugin namespace, such as `@korri`. A device owner trusts a publisher on one device, then approves each of its plugins separately.
+The author identity behind one plugin namespace, such as `@korri`. A device owner trusts a publisher on one device. Plugins run with full trust; nobody approves them (ADR 0117).
 _Avoid_: vendor, developer account
 
 **Plugin repository**:
@@ -25,7 +25,7 @@ _Avoid_: store, marketplace, plugin source
 A plugin with no publisher signature. Its namespace proves nothing about who made it.
 
 **Sideload**:
-Putting an author's own plugin build on a device without a plugin repository. The device owner still approves it.
+Putting an author's own plugin build on a device without a plugin repository.
 
 **Person key**:
 The key that identifies one person to Korri, made from that person's recovery words. It is used only for Korri, never as the person's social Nostr identity. korrid never stores its private half; it carries the recovery words in memory only while the person uses them.

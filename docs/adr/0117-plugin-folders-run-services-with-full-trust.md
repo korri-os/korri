@@ -1,0 +1,108 @@
+---
+status: accepted
+---
+
+# Plugin folders run services with full trust
+
+**Owner decisions, 2026-12-10.** This is ADR 0107 Phase 3 (#679).
+
+This ADR **supersedes ADR 0050** (approval of plugin updates), **ADR 0016's
+host allow-list** (`hosts`) and **ADR 0034's `credentialHost`** with its
+amendment `credentialTokenUrl`. It **amends ADR 0089** (the account units
+the plugin host generates) and **ADR 0107** (point 6 and "What is built").
+
+## Context
+
+ADR 0107 made a plugin a folder of source that names its programs, and it
+parked security. A plugin folder could not yet run native services, open
+ports, offer an account sign-in or use a secret, so SSH, Tailscale, Sunshine
+and the viewer stayed plugin host packages, with an approval digest, a unit
+directive allow-list and a hardening drop-in that the host wrote.
+
+## Decision
+
+1. **No approval.** A plugin folder runs with full trust, including its
+   services, ports, account sign-in and credentials. Nobody reviews or
+   approves a plugin.
+2. **No unit validation.** A unit file runs as written. The host keeps no
+   directive allow-list and adds no hardening drop-in. The one thing the
+   host adds to a folder plugin's service is its state and runtime folders
+   (`StateDirectory=` and `RuntimeDirectory=`, mode 0700), named after the
+   plugin id as before (point 4). This is folder naming, not hardening.
+3. **Approval goes everywhere.** The approval machinery is removed from
+   plugin host packages (catalog plugins) too: a clean cut, with no
+   compatibility reader. Existing receipts get a one-off operational
+   migration when the cut is deployed.
+4. **The root plugin host runs folder services.** The existing host starts
+   and stops a folder's services, opens and closes its ports and generates
+   its account socket. State folders keep their names, which come from the
+   plugin id, so Tailscale's sign-in and SSH's host keys carry over when a
+   plugin moves from a package to a folder with the same id. A folder wins
+   over a host package with the same id, for the host as for korrid
+   (ADR 0107): the host runs only the folder's units for that id.
+5. **No network allow-lists.** `hosts` and `credentialHost` are removed,
+   and `credentialTokenUrl` with them, because it needs `credentialHost`.
+   korrid no longer limits which hosts a plugin's requests reach. The
+   SSRF rules (`acquisition/policy.rs`) stay: they protect the device's own
+   network, not the plugin's reach.
+6. **Secrets are systemd credentials**, encrypted per device with
+   `systemd-creds`. A service gets one through `LoadCredentialEncrypted=`
+   in its own unit file. A JavaScript plugin puts a placeholder in a
+   request header, and korrid puts the secret in its place when it sends
+   the request. Plugin code never holds the secret.
+7. **Unit files name program files with a token.** The token names a
+   program and a path as `plugin.ts` does (`programs` and `paths`). Korri
+   replaces it with the file's absolute path when it installs the units.
+8. **SSH, Tailscale, Sunshine and the viewer move together on each device,
+   with automatic revert.** If SSH does not answer within 5 minutes, the
+   device turns the old plugins back on.
+
+## Spellings (owner, 2026-12-10)
+
+The owner chose these three from a draft grounded in existing tokens and
+commands (AGENTS.md, schema rule).
+
+| What | Spelling | Grounding |
+|---|---|---|
+| Program path in a unit file | `{program:<program>/<path key>}`, for example `ExecStart={program:tailscale/daemon} --port=41641` | brace tokens `{program-dir}`, `{saves}` (ADR 0100); `<program>/<path key>` is the reference `plugin.ts` already uses |
+| Secret in a request header | `{credential:<name>}`, for example `authorization: "Bearer {credential:api-key}"`; `<name>` is `[a-z0-9-]`, at most 64 bytes | "credential" is Korri's existing word (`korri plugins credential`, `PluginSetting.credential`) and systemd's |
+| Set a secret | `korri plugins credential set <PLUGIN_ID> <NAME> --credential-stdin`; `korri plugins credential clear <PLUGIN_ID> <NAME>`; `korri plugins credential show <PLUGIN_ID>` lists the names that are set, never a value | the existing `korri plugins credential set\|clear\|show <PLUGIN_ID>`; `NAME` is new because a plugin can have more than one secret |
+
+Consequences of these spellings, also approved:
+
+- A credential is stored as `/etc/credstore.encrypted/<plugin name>.<name>`,
+  written by `systemd-creds encrypt --name=<plugin name>.<name>`.
+  `<plugin name>` is the part of the plugin id after the colon. A unit loads
+  it by that name: `LoadCredentialEncrypted=authkey:tailscale.authkey`.
+  systemd searches `credstore.encrypted` for a name, and a missing one is not
+  fatal (`systemd.exec(5)`, systemd 261). Plain `LoadCredential=` does not
+  decrypt.
+- korrid is not root, so it asks the root plugin host, over the existing
+  admin socket, to encrypt, delete, list and decrypt.
+- SteamGridDB, the only plugin that used `credentialHost`, sends
+  `authorization: "Bearer {credential:api-key}"`. Each device's old plain
+  key file gets a one-off operational move when the cut is deployed.
+
+## Consequences
+
+- A plugin folder can do anything root can. The only protection is that a
+  person chooses which folders a device holds. Signing and plugin sources
+  stay parked (ADR 0107 point 6).
+- A unit file that is wrong fails in systemd, not in the host. The host
+  reports systemd's error.
+- With the allow-lists gone, a plugin can send a secret to any host. That is
+  the same trust as point 1.
+- The IGDB token exchange (`credentialTokenUrl`) is gone. No published
+  plugin used it. A plugin that needs a token exchange waits for a real
+  case.
+- AGENTS.md "Plugin boundaries" no longer describes approval or the host's
+  security policy for plugins; the account-unit exception of ADR 0089 stays,
+  because the host still generates the account socket.
+
+## Considered options
+
+- **Keep approval for packages only.** Rejected by the owner: two trust
+  models for one kind of thing (ADR 0107 point 1).
+- **A token for the state folder in unit files.** Not chosen: the owner did
+  not choose a spelling, and the host already names the folder after the
+  plugin id.

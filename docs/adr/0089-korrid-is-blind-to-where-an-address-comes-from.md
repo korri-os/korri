@@ -3,6 +3,10 @@
 **Owner decision, 2026-11-19.** This amends ADR 0041 and changes how ADR 0026's
 relays are used.
 
+**Amended by ADR 0117 (2026-12-10):** the plugin host still generates the
+account socket and its template, for plugin folders too. The account program
+runs as the plugin's first service's user, and no approval binds it.
+
 **Superseded in part by ADR 0095 (2026-11-22):** korrid still names no network,
 but iroh, not korrid, now chooses and changes paths; the relay fallback, address
 order, local discovery and live-connection rules below no longer apply. The
