@@ -83,6 +83,12 @@ export type ProviderReleaseConfidence = "high";
 export type ProviderReleaseKind = "provider-ref-release";
 
 /**
+ * ADR 0106: `{ "known": "<MIME>" }`, or `"atFetch"` when the format is
+ * chosen when the stream resolves.
+ */
+export type ReleaseFormat = { known: string } | "atFetch";
+
+/**
  * Legacy `AcquireArtifactRequest` minus `url`, `size`, `artifactFormat`,
  * `system`, `title` and `artUrl`: korrid takes those from the claim it holds.
  */
@@ -262,6 +268,20 @@ export interface ActiveSession {
 	 * it. Absent once it has, and for every launch this korrid started.
 	 */
 	reattaching?: boolean;
+}
+
+export interface Album {
+	id: string;
+	title: string;
+	artist: string;
+	year?: number;
+	coverUrl?: string;
+	trackCount: number;
+}
+
+export interface Albums {
+	albums: Album[];
+	cursor?: string;
 }
 
 export enum AndroidLaunchData {
@@ -477,6 +497,32 @@ export interface DownloadChoice {
 	platforms?: string[];
 }
 
+/** Ossicle's `RpcPosition`. */
+export interface Position {
+	seconds: number;
+	played: boolean;
+	revision: number;
+}
+
+export interface Release {
+	id: string;
+	/** ADR 0093: audio or video. Slice 1 plays audio only, so it is `true`. */
+	audio: true;
+	format: ReleaseFormat;
+}
+
+/** `episodes.list` result entry. */
+export interface Episode {
+	id: string;
+	podcastId: string;
+	title: string;
+	/** RFC 3339. */
+	publishedAt?: string;
+	durationSeconds?: number;
+	position?: Position;
+	releases: Release[];
+}
+
 export interface FailedDownload {
 	_tag: FailedDownloadTag;
 	providerId: string;
@@ -600,6 +646,11 @@ export interface Health {
 }
 
 export interface HealthRequest {
+}
+
+export interface HistoryRow {
+	trackId: string;
+	albumId?: string;
 }
 
 export enum IdentityDataDisposition {
@@ -2083,6 +2134,18 @@ export interface PluginUpdateRequest {
 	approval: string;
 }
 
+/** `podcasts.list` result entry. */
+export interface Podcast {
+	id: string;
+	title: string;
+	/**
+	 * The plugin makes it absolute from its base address. Slice 1 shows no
+	 * cover (ADR 0113, build details), so korrid only checks it.
+	 */
+	coverUrl?: string;
+	episodeCount: number;
+}
+
 export interface ProviderClaim {
 	_tag: ProviderClaimTag;
 	providerId: string;
@@ -2163,6 +2226,14 @@ export interface ReleaseDiscoveryInput {
 	 */
 	pluginId: string;
 	files: ReleaseDiscoveryFile[];
+}
+
+/** `playback.report` input fields beside `sourceId` and `responses`. */
+export interface Report {
+	episodeId: string;
+	seconds: number;
+	played: boolean;
+	deviceName: string;
 }
 
 export interface RetroarchSessionTelemetry {
@@ -2602,6 +2673,12 @@ export interface SourceStatusRequest {
 	devicePublicKey: string;
 }
 
+/** `release.resolve-stream` result. */
+export interface Stream {
+	url: string;
+	contentType?: string;
+}
+
 /** The empty Ok payload of a request korrid accepted. */
 export interface SurfaceAccepted {
 }
@@ -2653,6 +2730,27 @@ export interface SurfacePreferencesRequest {
 export interface SurfaceRequestRequest {
 	surfaceId: string;
 	request: import("./surface").SurfaceRequest;
+}
+
+export interface Track {
+	id: string;
+	albumId: string;
+	title: string;
+	artist: string;
+	trackNumber?: number;
+	durationSeconds?: number;
+	coverUrl?: string;
+	releases: Release[];
+}
+
+export interface TrackEvent {
+	id: string;
+	trackId: string;
+	deviceId: string;
+	listenedAt: string;
+	completed: boolean;
+	context: "queue";
+	albumId?: string;
 }
 
 export interface WifiConnectHiddenRequest {

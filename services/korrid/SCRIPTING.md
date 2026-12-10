@@ -1386,6 +1386,8 @@ point 6). Listening source keys do not change with the install route.
 Every input carries `sourceId` and `responses`; each handler may answer with
 `{ _tag: "HttpRequests", requests }` and is called again with the responses.
 
+The listening wire types for both families are exported from `contracts/generated/korrid.ts`.
+
 | Handler | Input beside `sourceId`, `responses` | Result |
 |---|---|---|
 | `podcasts.list` | none | `[{ id, title, coverUrl?, episodeCount }]` |

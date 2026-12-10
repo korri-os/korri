@@ -1,21 +1,25 @@
 //! Release schema and admission rules shared by tracks and episodes.
+use typeshare::typeshare;
 use serde::{Deserialize,Serialize};
 use super::problem::SourceError;
 
 /// An id or a title longer than this is an invalid output.
 const MAX_TEXT_CHARS: usize = 2048;
 
+#[typeshare]
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Release {
     pub id: String,
     /// ADR 0093: audio or video. Slice 1 plays audio only, so it is `true`.
+    #[typeshare(serialized_as = "ListeningAudioWire")]
     pub audio: bool,
     pub format: ReleaseFormat,
 }
 
 /// ADR 0106: `{ "known": "<MIME>" }`, or `"atFetch"` when the format is
 /// chosen when the stream resolves.
+#[typeshare(serialized_as = "ListeningReleaseFormatWire")]
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub enum ReleaseFormat {

@@ -51,7 +51,10 @@ pub struct SurfaceListeningNow {
 #[typeshare(serialized_as = "SurfaceListeningKindWire")]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub enum SurfaceListeningKind { Track, Episode }
+pub enum SurfaceListeningKind {
+    Track,
+    Episode,
+}
 
 /// One track or episode as listening shows it.
 #[typeshare]
@@ -64,11 +67,11 @@ pub struct SurfaceListeningItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub album_id: Option<String>,
     pub title: String,
-    /// The podcast's title.
+    /// The track's artist or the podcast's title.
     pub by: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover: Option<SurfaceMedia>,
-    /// Where the episode stands, in seconds. Zero when not started.
+    /// Where the item stands, in seconds. Zero when not started.
     pub position_seconds: f64,
     /// Absent when the source does not know it yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -1,7 +1,9 @@
 //! Strict results of the music handler family (ADR 0114).
 use super::{media::{seconds,text,web_address,Release},problem::SourceError};
+use typeshare::typeshare;
 use serde::{Deserialize, Serialize};
 
+#[typeshare]
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Album {
@@ -12,12 +14,14 @@ pub struct Album {
     pub cover_url: Option<String>,
     pub track_count: u32,
 }
+#[typeshare]
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Albums {
     pub albums: Vec<Album>,
     pub cursor: Option<String>,
 }
+#[typeshare]
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Track {
@@ -30,12 +34,14 @@ pub struct Track {
     pub cover_url: Option<String>,
     pub releases: Vec<Release>,
 }
+#[typeshare]
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct HistoryRow {
     pub track_id: String,
     pub album_id: Option<String>,
 }
+#[typeshare]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrackEvent {
@@ -44,6 +50,7 @@ pub struct TrackEvent {
     pub device_id: String,
     pub listened_at: String,
     pub completed: bool,
+    #[typeshare(serialized_as = "ListeningQueueContextWire")]
     pub context: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub album_id: Option<String>,

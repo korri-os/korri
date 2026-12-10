@@ -898,10 +898,10 @@ export interface SurfaceListeningItem {
 	itemId: string;
 	albumId?: string;
 	title: string;
-	/** The podcast's title. */
+	/** The track's artist or the podcast's title. */
 	by: string;
 	cover?: SurfaceMedia;
-	/** Where the episode stands, in seconds. Zero when not started. */
+	/** Where the item stands, in seconds. Zero when not started. */
 	positionSeconds: number;
 	/** Absent when the source does not know it yet. */
 	durationSeconds?: number;

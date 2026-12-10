@@ -7,6 +7,7 @@ use super::media::{text,seconds,web_address,Release,ReleaseFormat};
 use super::problem::SourceError;
 use super::music::{Album, Albums, HistoryRow, Track, TrackEvent};
 use futures::future::BoxFuture;
+use typeshare::typeshare;
 use serde::{Deserialize, Serialize};
 
 pub const PODCASTS_LIST: &str = "podcasts.list";
@@ -15,6 +16,7 @@ pub const RELEASE_RESOLVE_STREAM: &str = "release.resolve-stream";
 pub const PLAYBACK_REPORT: &str = "playback.report";
 
 /// `podcasts.list` result entry.
+#[typeshare]
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Podcast {
@@ -28,6 +30,7 @@ pub struct Podcast {
 }
 
 /// `episodes.list` result entry.
+#[typeshare]
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Episode {
@@ -45,15 +48,18 @@ pub struct Episode {
 }
 
 /// Ossicle's `RpcPosition`.
+#[typeshare]
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Position {
     pub seconds: f64,
     pub played: bool,
+    #[typeshare(serialized_as = "f64")]
     pub revision: u64,
 }
 
 /// `release.resolve-stream` result.
+#[typeshare]
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Stream {
@@ -63,7 +69,9 @@ pub struct Stream {
 }
 
 /// `playback.report` input fields beside `sourceId` and `responses`.
-#[derive(Clone, Debug, PartialEq)]
+#[typeshare]
+#[derive(Clone,Debug, PartialEq, Serialize)]
+#[serde(rename_all="camelCase")]
 pub struct Report {
     pub episode_id: String,
     pub seconds: f64,

@@ -215,7 +215,7 @@ pub fn model_of(snapshot: &Snapshot) -> SurfaceListening {
                 problem: why,
             } => SurfaceOpenPodcast::Problem {
                 podcast_id: podcast_id.clone(),
-                problem: problem(*why),
+                problem: *why,
             },
         }),
         levels: SurfaceListeningLevels {

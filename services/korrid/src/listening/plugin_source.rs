@@ -197,15 +197,6 @@ struct StreamFields {
     release_id: String,
 }
 
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ReportFields {
-    episode_id: String,
-    seconds: f64,
-    played: bool,
-    device_name: String,
-}
-
 const PODCAST: &[&str] = &[PODCASTS_LIST, EPISODES_LIST];
 const MUSIC: &[&str] = &["albums.list", "tracks.list", "history.list"];
 fn offers(source: &crate::script::source::SourceSnapshot, family: &[&str]) -> bool {
@@ -374,15 +365,7 @@ impl Source for PluginSource {
         self.call(
             source_id,
             PLAYBACK_REPORT,
-            input(
-                source_id,
-                ReportFields {
-                    episode_id: report.episode_id,
-                    seconds: report.seconds,
-                    played: report.played,
-                    device_name: report.device_name,
-                },
-            ),
+            input(source_id,report),
             |_: &(), _| Ok(()),
         )
     }

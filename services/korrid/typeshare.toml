@@ -70,3 +70,8 @@ SurfacePackagePanes = 'import("./surface").SurfacePackagePanes'
 SurfaceWindow = 'import("./surface").SurfaceWindow'
 SurfaceSteps = 'import("./surface").SurfaceSteps'
 SurfaceMediaKind = 'import("./surface").SurfaceMediaKind'
+
+# Admitted releases and the queue playback context in ADRs 0106 and 0114.
+ListeningReleaseFormatWire = '{ known: string } | "atFetch"'
+ListeningAudioWire = "true"
+ListeningQueueContextWire = '"queue"'
