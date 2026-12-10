@@ -22,7 +22,7 @@ pub(crate) struct DownloadEngine {
     addresses: policy::AddressPolicy,
     /// ADR 0113: a turn's text body may go as `application/json` when the
     /// handler names it. Listening turns only; acquisition keeps text/plain.
-    json_bodies: bool,
+    listening_turns: bool,
     /// The largest turn response body. Acquisition: `MAX_TEXT_BYTES`.
     max_text_bytes: u64,
     /// ADR 0092 (#556): game and artifact downloads yield to play.
@@ -44,7 +44,7 @@ impl Default for DownloadEngine {
             stall_window: Duration::from_secs(60),
             retry_delay: Duration::from_secs(2),
             addresses: policy::AddressPolicy::Public,
-            json_bodies: false,
+            listening_turns: false,
             max_text_bytes: MAX_TEXT_BYTES,
             gate: Default::default(),
             #[cfg(test)]
@@ -280,8 +280,8 @@ impl DownloadEngine {
 
     /// ADR 0113: listening turns may send a text body as `application/json`
     /// (ossicle's `POST /rpc` takes nothing else).
-    pub(crate) fn with_json_bodies(mut self) -> Self {
-        self.json_bodies = true;
+    pub(crate) fn with_listening_turns(mut self) -> Self {
+        self.listening_turns = true;
         self
     }
 
@@ -293,8 +293,8 @@ impl DownloadEngine {
         self
     }
 
-    pub(super) fn json_bodies(&self) -> bool {
-        self.json_bodies
+    pub(super) fn listening_turns(&self) -> bool {
+        self.listening_turns
     }
 
     #[cfg(test)]
@@ -303,7 +303,7 @@ impl DownloadEngine {
             stall_window,
             retry_delay: Duration::from_millis(1),
             addresses: policy::AddressPolicy::AllowLoopback,
-            json_bodies: false,
+            listening_turns: false,
             max_text_bytes: MAX_TEXT_BYTES,
             gate: Default::default(),
             space: None,

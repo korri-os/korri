@@ -154,7 +154,7 @@ impl PluginSource {
 /// post JSON, and take a response as large as a handler input.
 fn listening_turns(engine: DownloadEngine) -> DownloadEngine {
     engine
-        .with_json_bodies()
+        .with_listening_turns()
         .with_text_limit(turns::MAX_INPUT_BYTES as u64)
 }
 

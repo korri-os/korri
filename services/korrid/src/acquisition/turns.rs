@@ -302,7 +302,7 @@ pub(crate) async fn run<T>(
         }
         let admitted = requests
             .iter()
-            .map(|request| admit(request, &context.hosts, engine.json_bodies()))
+            .map(|request| admit(request, &context.hosts, engine.listening_turns()))
             .collect::<Result<Vec<_>, _>>()?;
         for request in admitted {
             let mut renewed = false;
@@ -427,10 +427,15 @@ struct Admitted {
     body: Option<(&'static str, String)>,
 }
 
+// The first cursor for 370 saved albums is 262,602 ASCII characters. Leave
+// room for the enclosing RPC and larger libraries; the 4 MiB input and JS
+// output budgets still apply independently.
+const LISTENING_POST_BYTES:usize=1024*1024;
+
 fn admit(
     request: &PluginHttpRequest,
     hosts: &[String],
-    json_bodies: bool,
+    listening_turns: bool,
 ) -> Result<Admitted, ProviderError> {
     let failed = |reason: &str| ProviderError::Failed(reason.to_owned());
     super::claims::safe_url(&request.url).map_err(|e| failed(e.0))?;
@@ -477,7 +482,7 @@ fn admit(
         if request.method.is_some() && lower == "content-type" {
             let text = matches!(request.body, Some(PluginHttpBody::Text(_)));
             // ADR 0113: a listening turn may send its text as JSON.
-            if text && json_bodies && value.eq_ignore_ascii_case(super::download::JSON_CONTENT_TYPE)
+            if text && listening_turns && value.eq_ignore_ascii_case(super::download::JSON_CONTENT_TYPE)
             {
                 text_type = super::download::JSON_CONTENT_TYPE;
                 continue;
@@ -509,8 +514,11 @@ fn admit(
             if request.method.is_none() {
                 return Err(failed("download body needs method POST"));
             }
-            // The same 8192-character bound as a form (ADR 0016 amendment).
-            super::claims::safe_text(text).map_err(|error| failed(error.0))?;
+            if listening_turns {
+                if text.len()>LISTENING_POST_BYTES { return Err(failed("listening POST exceeds 1 MiB")); }
+            } else {
+                super::claims::safe_text(text).map_err(|error| failed(error.0))?;
+            }
             Some((text_type, text.clone()))
         }
         Some(PluginHttpBody::Form(fields)) => admit_form(request.method, &Some(fields.clone()))
@@ -658,6 +666,18 @@ mod json_body_tests {
             "headers": {"Content-Type": content_type},
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn listening_and_acquisition_keep_separate_bounded_text_posts(){
+        let hosts=["ossicle.example.net".to_owned()];
+        for (listening,limit) in [(false,8192),(true,LISTENING_POST_BYTES)] {
+            let mut request=post("text/plain");
+            request.body=Some(PluginHttpBody::Text("X".repeat(limit)));
+            assert!(admit(&request,&hosts,listening).is_ok());
+            request.body=Some(PluginHttpBody::Text("X".repeat(limit+1)));
+            assert!(admit(&request,&hosts,listening).is_err());
+        }
     }
 
     #[test]

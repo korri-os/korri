@@ -1446,7 +1446,9 @@ Listening turns differ from acquisition turns in three ways, and only for
 listening:
 
 - A POST with a string `body` may name `content-type: application/json`;
-  korrid sends the body with that type (acquisition takes `text/plain` only).
+  korrid sends the body with that type. Listening text bodies may be up to
+  1 MiB: the page-two RPC for 370 saved albums carries a 262,602-character
+  cursor. Acquisition keeps `text/plain` and its 8,192-character limit.
 - A response body may hold up to 4 MiB, the bound of a whole handler input
   (acquisition: 512 KiB). A handler's own result keeps the budgets of
   "Interpreter limits" (8,192 nodes, shared with the declaration, and 512 KiB
