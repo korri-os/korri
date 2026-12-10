@@ -47,6 +47,7 @@ struct ConfiguredSource {
     events: Arc<Mutex<Vec<TrackEvent>>>,
     player_id: Option<String>,
     podcasts: Vec<Podcast>,
+    podcasts_disabled: Arc<AtomicBool>,
     episodes: BTreeMap<String, Vec<Episode>>,
     reports: Arc<Mutex<Vec<Report>>>,
     unreachable: Arc<AtomicBool>,
@@ -58,7 +59,11 @@ struct ConfiguredSource {
 
 impl Source for ConfiguredSource {
     fn sources(&self) -> Vec<String> {
-        vec![SOURCE.into()]
+        if self.podcasts_disabled.load(Ordering::SeqCst) {
+            vec![]
+        } else {
+            vec![SOURCE.into()]
+        }
     }
     fn music_sources(&self) -> Vec<String> {
         let mut ids: Vec<_> = self

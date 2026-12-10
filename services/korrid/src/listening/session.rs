@@ -70,6 +70,8 @@ enum Msg {
     Music(u64, music::Update),
     Tick,
     GameChanged,
+    RegistryChanged,
+    PodcastSources(Vec<String>),
     Crawl,
     /// Read the sources again if something they gave is missing.
     Refresh,
@@ -137,6 +139,10 @@ impl Session {
         let _ = self.tx.send(Msg::GameChanged);
     }
 
+    pub(super) fn registry_changed(&self) {
+        let _ = self.tx.send(Msg::RegistryChanged);
+    }
+
     /// A person asked to try again: read the sources again when their
     /// podcasts, the kept item or an opened podcast are missing.
     pub fn refresh(&self) {
@@ -186,6 +192,7 @@ pub(super) struct Actor {
     cadence: Cadence,
     /// A crawl runs; another waits for it.
     crawling: bool,
+    registry_change_pending: bool,
     /// A source failed in the last crawl.
     crawl_failed: bool,
     last_crawl: Option<Duration>,
@@ -217,6 +224,7 @@ impl Actor {
             seek_on_load: None,
             cadence: Cadence::default(),
             crawling: false,
+            registry_change_pending: false,
             crawl_failed: false,
             last_crawl: None,
             unnamed: Default::default(),
@@ -244,9 +252,22 @@ impl Actor {
             Msg::Tick => self.tick(),
             Msg::GameChanged => self.apply_game_level(),
             Msg::Crawl => self.crawl(),
+            Msg::RegistryChanged => {
+                self.music_crawl(music::Refresh::Failed);
+                if self.crawling {
+                    self.registry_change_pending = true;
+                } else {
+                    self.podcast_crawl(true);
+                }
+            }
+            Msg::PodcastSources(ids) => {
+                self.podcasts.retain(|(id, _)| ids.contains(id));
+                self.episodes.retain(|(id, _), _| ids.contains(id));
+                self.podcast_reads.retain(|id| ids.contains(id));
+            }
             Msg::Refresh => {
                 self.refresh_music();
-                self.podcast_crawl();
+                self.podcast_crawl(false);
             }
             Msg::Crawled => self.crawled().await,
             Msg::Podcasts { source_id, result } => self.podcasts_read(source_id, result),
@@ -918,17 +939,20 @@ impl Actor {
     fn crawl(&mut self) {
         if !self.crawling {
             self.music_crawl(music::Refresh::All);
-            self.podcast_crawl();
+            self.podcast_crawl(false);
         }
     }
 
-    fn podcast_crawl(&mut self) {
+    fn podcast_crawl(&mut self, registry_change: bool) {
         if self.crawling {
             return;
         }
-        self.podcast_reads.clear();
+        if !registry_change {
+            self.podcast_reads.clear();
+            self.crawl_failed = false;
+        }
+        let already_read = self.podcast_reads.clone();
         self.crawling = true;
-        self.crawl_failed = false;
         self.last_crawl = Some(self.deps.clock.now());
         let (source, tx) = (self.deps.source.clone(), self.tx.clone());
         tokio::spawn(async move {
@@ -936,7 +960,8 @@ impl Actor {
             let ids = tokio::task::spawn_blocking(move || listed.sources())
                 .await
                 .unwrap_or_default();
-            for source_id in ids {
+            let _ = tx.send(Msg::PodcastSources(ids.clone()));
+            for source_id in ids.into_iter().filter(|id| !already_read.contains(id)) {
                 let result = source.podcasts(&source_id).await;
                 let listed: Vec<String> = result
                     .iter()
@@ -965,6 +990,10 @@ impl Actor {
 
     async fn crawled(&mut self) {
         self.crawling = false;
+        if std::mem::take(&mut self.registry_change_pending) {
+            self.podcast_crawl(true);
+            return;
+        }
         if let Some(Open::Loading(id)) = &self.open {
             if !self.podcasts.iter().any(|(_, podcast)| podcast.id == *id) {
                 self.open = Some(Open::Problem(id.clone(), Problem::SourceUnreachable));
@@ -1029,6 +1058,14 @@ impl Actor {
         podcast_id: String,
         result: Result<Vec<Episode>, SourceError>,
     ) {
+        // An open-page read can finish after this podcast's source was removed.
+        if !self
+            .podcasts
+            .iter()
+            .any(|(id, p)| id == &source_id && p.id == podcast_id)
+        {
+            return;
+        }
         // A read that answers turns an opened podcast's problem into its page.
         let opened = matches!(
             &self.open,

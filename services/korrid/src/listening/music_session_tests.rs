@@ -404,3 +404,72 @@ async fn reload_hides_music_shelves_when_the_last_failed_source_is_disabled() {
     .await;
     assert_eq!(*b.source.catalog_reads.lock().unwrap(), ["@dev:offline"]);
 }
+
+#[tokio::test]
+async fn the_dev_install_rescan_adds_and_removes_live_sources_without_rereading_healthy_ones() {
+    // Dispatch the same local RPC as korri-plugin-dev, not a surface Reload.
+    async fn rescan(state: &crate::AppState) {
+        let response = crate::dispatch(
+            state,
+            &crate::authorization::AuthorizationContext::LocalCli,
+            crate::RpcRequest::LibraryFoldersRescan(crate::LibraryFoldersRescanRequest {}),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            response,
+            crate::RpcResponse::LibraryFoldersRescan(crate::LibraryFoldersSnapshotOutcome::Ok(_))
+        ));
+    }
+    let root = tempfile::tempdir().unwrap();
+    crate::config::test_fixtures::gba(root.path());
+    let (state, _) = crate::brain_app_state(
+        "test",
+        "https://shell.example",
+        root.path(),
+        root.path().join("private"),
+        crate::plugin_policy::RegistrySource::Selected(Arc::new(
+            crate::plugin::PluginRegistry::from_installed(vec![]).unwrap(),
+        )),
+        crate::config::snapshot::ConfigSnapshotCoordinator::new(root.path()),
+        Default::default(),
+        None,
+        None,
+        None,
+    );
+    let b = bench();
+    state.listening.get_or_start(|| b.session.clone());
+    b.read().await;
+    assert!(b.session.snapshot().music.albums.is_none());
+    let album: Album = serde_json::from_value(
+        json!({"id":"record","title":"Record","artist":"Artist","trackCount":0}),
+    )
+    .unwrap();
+    b.source
+        .other_catalogs
+        .lock()
+        .unwrap()
+        .insert("@dev:pyxis-added".into(), Ok(album));
+    rescan(&state).await;
+    b.until("installed music source",|s|matches!(&s.music.albums,Some(SurfaceAlbumShelf::Ready{albums}) if albums.len()==1 && albums[0].id=="record")).await;
+    // Removing and adding a podcast source must not reread the healthy album shelf.
+    b.source.podcasts_disabled.store(true, Ordering::SeqCst);
+    rescan(&state).await;
+    b.until("disabled podcast gone", |s| {
+        s.podcasts.is_empty() && s.continue_listening.is_empty()
+    })
+    .await;
+    assert_eq!(b.source.reads.load(Ordering::SeqCst), 1);
+    b.source.podcasts_disabled.store(false, Ordering::SeqCst);
+    rescan(&state).await;
+    b.read().await;
+    b.source.other_catalogs.lock().unwrap().clear();
+    rescan(&state).await;
+    b.until("disabled music gone", |s| s.music.albums.is_none())
+        .await;
+    assert_eq!(
+        *b.source.catalog_reads.lock().unwrap(),
+        ["@dev:pyxis-added"]
+    );
+    assert_eq!(b.source.reads.load(Ordering::SeqCst), 2);
+}

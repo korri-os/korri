@@ -2222,6 +2222,7 @@ enum RpcSurface {
 
 #[derive(Clone)]
 struct AppState {
+    listening: Arc<listening::device::Device>,
     idle_power: Arc<idle_power::IdlePower>,
     netplay_holder: Arc<netplay::holder::Holder>,
     netplay_receiver: netplay::receiver::Receiver,
@@ -5041,6 +5042,7 @@ async fn dispatch(
                 .unwrap_or_else(PluginChangeOutcome::Err),
         ),
     };
+    state.listening.after_rpc(&response);
     match &mut response {
         RpcResponse::SettingsSnapshot(SettingsSnapshotOutcome::Ok(snapshot))
         | RpcResponse::SettingsUpdate(SettingsUpdateOutcome::Ok(snapshot)) => {
@@ -6686,6 +6688,7 @@ fn brain_app_state(
     let surface_host_access =
         SurfaceHostAccess::new(rpc_capability, allowed_origin, SurfaceHostPermission::Full);
     let state = AppState {
+        listening: Arc::default(),
         idle_power: Arc::default(),
         person_names: stream_play::person_name::device::PersonNames::default(),
         netplay_holder: Arc::new(netplay::holder::Holder::default()),
@@ -7003,6 +7006,7 @@ fn app_states_with(
     let overlay_intent = Arc::new(overlay_intent::OverlayIntent::default());
     let network = network::NetworkService::default();
     let lan = AppState {
+        listening: Arc::default(),
         idle_power: Arc::default(),
         person_names: stream_play::person_name::device::PersonNames::default(),
         netplay_holder: Arc::new(netplay::holder::Holder::default()),
@@ -7027,6 +7031,7 @@ fn app_states_with(
         peer_art: peer_art.clone(),
     };
     let local = AppState {
+        listening: lan.listening.clone(),
         idle_power: lan.idle_power.clone(),
         person_names: lan.person_names.clone(),
         netplay_holder: lan.netplay_holder.clone(),
