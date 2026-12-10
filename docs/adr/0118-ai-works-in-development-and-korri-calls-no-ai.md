@@ -53,7 +53,10 @@ on the device.
 - To give every game the best chance, Korri invests first in two things
   (owner, 2026-12-10): a test set of real config files from many games, so
   that the file writers and checks meet variety; and more file formats than
-  TOML and INI (for example JSON, XML and Unity's `user.reg`).
+  TOML and INI (for example JSON, XML and Unity's `user.reg`). The test
+  set's copies serve only automated tests and serve as a reference when a
+  map is written. They go into the public Korri repository after someone
+  reads each file and removes personal data (owner, 2026-12-10).
 - AI proposes only two things: settings-map rows and save locations. AI
   never decides what syncs. The owner accepts each proposed save location
   (confirming ADR 0101).
