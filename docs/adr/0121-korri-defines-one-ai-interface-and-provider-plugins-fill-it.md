@@ -97,3 +97,25 @@ The smallest version that proves the path:
 - No plugin caller, no "uses AI" approval and no korrid feature in this
   slice. The command's name, the operation's name and the setting names are
   not chosen yet: they come from the slice's code (AGENTS.md, schema guard).
+
+## As built, 2026-12-10 (#702)
+
+- korrid's request is `app.ai.ask` (`services/korrid/src/ai/`). It is local
+  only, and surfaces cannot call it. korrid finds the one enabled plugin with
+  an `ai.ask` handler and runs that handler's turns. It sends the plugin's
+  request with `Authorization: Bearer` to the plugin's `credentialHost`, over
+  HTTPS only. With two such plugins enabled, it answers
+  `AiProviderAmbiguous`: a default provider per device is not built yet.
+- The CLI command is `korri ai ask QUESTION…`.
+- The provider plugin is `@korri:chat-completions` (korri-os/plugins
+  `plugins/chat-completions`), a plugin folder in the pyxis shape.
+- **Address and model are constants in the plugin folder's `address.ts`,
+  not settings rows** (agent's choice, logged as a guess). Main has no
+  value store for a non-runner plugin's settings, and a credential goes only
+  to a host that the plugin itself declares. The repository copy holds
+  placeholders. A device's copy names its own gateway.
+- AI turns may post JSON and keep the 8,192-character POST limit.
+- Proven on the AYN Thor: `korri ai ask "What is the capital of France?
+  Answer in one word."` answered "Paris" in 0.98 s. The answer came through
+  the owner's gateway (`https://ai.hummingbird-lake.ts.net`, key
+  `korri@thor`, model `claude-haiku-5-5`, Claude subscription).
