@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # dev-loop: put one change on a device by the fastest route for its layer
-# (ADR 0111), or watch the tree and do it on every save.
+# (ADR 0116), or watch the tree and do it on every save.
 #
 # Usage: nix run .#dev-loop -- <command> [args] [--host HOST] [--port PORT]
 #   velvet                 Velvet package (shell-dev-device)
@@ -13,7 +13,7 @@
 #                          units to apply when a .nix file changes
 #   revert                 remove every dev-loop override from the device
 #
-# The kernel layer has no route: a kexec'd kernel crashes on the Thor (ADR 0111);
+# The kernel layer has no route: a kexec'd kernel crashes on the Thor (ADR 0116);
 # use thor-dev-switch --boot and a cold start.
 #
 # Every route is a /run override that a reboot removes. One `nix run`

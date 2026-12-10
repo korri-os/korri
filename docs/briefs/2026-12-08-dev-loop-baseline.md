@@ -31,7 +31,7 @@ shared with other agents. Wi-Fi link to the Thor.
 
 Baseline = the existing fastest path per layer: `shell-dev-device`,
 `korrid-dev-device`, `korri-plugin-dev` and `thor-dev-switch`, each started
-with `nix run`. Fast = `nix run .#dev-loop` routes (ADR 0111), called without
+with `nix run`. Fast = `nix run .#dev-loop` routes (ADR 0116), called without
 a flake evaluation per save, as `dev-loop watch` does.
 
 | Layer | Baseline p50 | p95 | Fast p50 | p95 | Target 10 s |

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # dev-loop compile-probe: time an incremental cross build of korrid on the
-# builder for one edit, under a named set of rustc flags (ADR 0111 study).
+# builder for one edit, under a named set of rustc flags (ADR 0116 study).
 # Runs on the builder, in a tree that `dev-loop korrid --build-dir NAME`
 # (or sync) placed there.
 #

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # dev-loop service: run a development build of a Korri service daemon on a
 # device through a temporary override, as ADR 0085 does for korrid and ADR
-# 0104 for the shell (see docs/adr/0111).
+# 0104 for the shell (see docs/adr/0116).
 #
 # Usage: dev-loop service <limitsd|inputd> [--host HOST] [--port PORT]
 #          [--build-dir NAME] [--revert]
@@ -109,7 +109,7 @@ copy_binary "$remote_bin" "$sha" "$interp" "$dev_dir" "$dev_bin" "${needs[@]}"
 
 step "write drop-in, restart $unit"
 {
-  echo "# dev-loop service (ADR 0111): a development $bin, not a release build."
+  echo "# dev-loop service (ADR 0116): a development $bin, not a release build."
   echo "# /run is cleared on reboot; \`dev-loop service $service --revert\` removes it now."
   echo "[Service]"
   echo "ExecStart="

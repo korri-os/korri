@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # dev-loop unit: apply this tree's version of one systemd service unit to a
-# device live, without a system build (ADR 0111).
+# device live, without a system build (ADR 0116).
 #
 # Usage: dev-loop unit <name>[.service] [--system thor] [--host HOST]
 #          [--port PORT] [--revert] [--dry-run]
@@ -100,7 +100,7 @@ dropin_text=$(OLD_UNIT="$old" NEW_UNIT="$new" awk '
   }
   BEGIN {
     parse(ENVIRON["OLD_UNIT"], o); parse(ENVIRON["NEW_UNIT"], w)
-    print "# dev-loop unit (ADR 0111): this tree'"'"'s unit, not the installed system."
+    print "# dev-loop unit (ADR 0116): this tree'"'"'s unit, not the installed system."
     print "# /run is cleared on reboot; `dev-loop unit NAME --revert` or `dev-loop revert` removes it now."
     for (k in o) {
       split(k, p, SUBSEP)
