@@ -105,4 +105,49 @@ mod tests {
         controller(sys, "input1", &node, "bad\"; exit");
         assert!(touch_inputs_in(sys, "/soc/t").is_empty());
     }
+
+    fn two_displays() -> Vec<super::super::Display> {
+        let display = |name: &str, main, y| super::super::Display {
+            name: name.into(),
+            main,
+            companion: !main,
+            unwatched: false,
+            mode: "640x480@60Hz".into(),
+            x: 0,
+            y,
+            width: 640,
+            height: 480,
+            touch: None,
+            transform: super::super::Transform::Normal,
+            scale: super::super::Scale::default(),
+        };
+        vec![display("DSI-2", true, 0), display("DSI-1", false, 480)]
+    }
+
+    #[test]
+    fn touch_follows_power_on_after_lighting_and_off_before_darkening() {
+        let mut ds = two_displays();
+        ds[0].touch = Some("/top".into());
+        ds[1].touch = Some("/bottom".into());
+        let ids = |path: &str| vec![format!("0:0:{}", path.trim_start_matches('/'))];
+        assert_eq!(
+            super::super::power_commands_with(&ds, &["DSI-2".into()], ids),
+            [
+                "output DSI-2 power on",
+                "input \"0:0:top\" events enabled",
+                "input \"0:0:bottom\" events disabled",
+                "output DSI-1 power off",
+            ]
+        );
+        let both = super::super::power_commands_with(&ds, &["DSI-2".into(), "DSI-1".into()], ids);
+        assert_eq!(both[2..], ["output DSI-1 power on", "input \"0:0:bottom\" events enabled"]);
+        assert!(super::super::darkens("input \"0:0:bottom\" events disabled"));
+        assert!(super::super::darkens("output DSI-1 power off"));
+        assert!(!super::super::darkens("input \"0:0:bottom\" events enabled"));
+        // A display whose controller sysfs does not show keeps its touch as is.
+        assert_eq!(
+            super::super::power_commands_with(&ds, &["DSI-2".into()], |_| Vec::new()),
+            ["output DSI-2 power on", "output DSI-1 power off"]
+        );
+    }
 }

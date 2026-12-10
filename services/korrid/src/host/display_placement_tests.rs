@@ -1487,30 +1487,3 @@ fn parser_rejects_unknown_keys_and_invalid_fractions() {
     )
     .is_err());
 }
-
-#[test]
-fn touch_follows_power_on_after_lighting_and_off_before_darkening() {
-    let mut ds = displays();
-    ds[0].touch = Some("/top".into());
-    ds[1].touch = Some("/bottom".into());
-    let ids = |path: &str| vec![format!("0:0:{}", path.trim_start_matches('/'))];
-    assert_eq!(
-        power_commands_with(&ds, &["DSI-2".into()], ids),
-        [
-            "output DSI-2 power on",
-            "input \"0:0:top\" events enabled",
-            "input \"0:0:bottom\" events disabled",
-            "output DSI-1 power off",
-        ]
-    );
-    let both = power_commands_with(&ds, &["DSI-2".into(), "DSI-1".into()], ids);
-    assert_eq!(both[2..], ["output DSI-1 power on", "input \"0:0:bottom\" events enabled"]);
-    assert!(darkens("input \"0:0:bottom\" events disabled"));
-    assert!(darkens("output DSI-1 power off"));
-    assert!(!darkens("input \"0:0:bottom\" events enabled"));
-    // A display whose controller sysfs does not show keeps its touch as is.
-    assert_eq!(
-        power_commands_with(&ds, &["DSI-2".into()], |_| Vec::new()),
-        ["output DSI-2 power on", "output DSI-1 power off"]
-    );
-}
