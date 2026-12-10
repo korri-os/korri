@@ -2,7 +2,7 @@
 status: accepted
 ---
 
-# Frontier models propose settings maps; local models wait
+# Frontier models propose settings maps and save locations; local models wait
 
 **Owner decision, 2026-12-10.** "I'm going to take local models off the
 table and we're going to use frontier models for now ... setting ourselves up
@@ -36,5 +36,10 @@ row. The best local model, Qwen3 8B, got 14 of 35 and 8 of 13, and it wrote
   (owner, 2026-12-10).
 - AI never decides what syncs. A person accepts each proposed save location
   (owner, 2026-12-10, confirming ADR 0101).
-- Save labelling runs on the device that makes the request. Federation comes
-  later (owner, 2026-12-10).
+- Save labelling uses the frontier model too (owner, 2026-12-10). This
+  replaces the 2026-12-09 recommendation of Qwen3 1.7B on the device. The
+  request starts on the device that holds the saves, and the game's file list
+  goes to a third party. Federation comes later.
+- For now, AI proposes only two things: settings-map rows and save locations.
+  Per-device values, launch options and new game entries are out of scope
+  (owner, 2026-12-10). This narrows ADR 0101's list.

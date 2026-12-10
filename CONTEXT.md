@@ -450,7 +450,7 @@ Comparing a game's config locations before and after a session to find which key
 _Avoid_: config sniffing, learn mode
 
 **Auto configure**:
-A person's request for AI to propose a game's settings map, values for this device, save and config locations, and launch options. Nothing changes until the person accepts.
+A person's request for AI to propose a game's settings map and its save locations. Nothing changes until the person accepts.
 _Avoid_: AI setup, smart settings
 
 **Launch service**:
