@@ -273,7 +273,7 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   not stand whole under it (`cardsHeight`), the poster where the cards beside
   it would be narrower than their words need at the type floor. The cards are
   Korri's controls (`overlayPanel`): its own large; apart at their foot the
-  lower group, a stream viewer's Disconnect (not red) above End, red, its
+  lower group, a stream viewer's Disconnect (its role, ADR 0115; not red) above End, red, its
   consequence under it when focused (a note that gives way in a short
   window; the question keeps it), and still asking its question first. The
   question stands in the aside in place of the cards, the poster beside it

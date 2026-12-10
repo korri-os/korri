@@ -912,6 +912,7 @@
    "controls": [
     {
      "id": "overlay:resume",
+     "role": "resume",
      "label": "Resume",
      "enabled": true,
      "destructive": false,
@@ -922,6 +923,7 @@
     },
     {
      "id": "overlay:end",
+     "role": "end",
      "label": "End",
      "enabled": true,
      "destructive": true,
@@ -933,6 +935,7 @@
     },
     {
      "id": "overlay:open-korri",
+     "role": "open-korri",
      "label": "Open Korri",
      "enabled": true,
      "destructive": false,
@@ -951,6 +954,7 @@
    "controls": [
     {
      "id": "overlay:resume",
+     "role": "resume",
      "label": "Resume",
      "enabled": true,
      "destructive": false,
@@ -961,6 +965,7 @@
     },
     {
      "id": "overlay:end",
+     "role": "end",
      "label": "End",
      "enabled": true,
      "destructive": true,
@@ -972,6 +977,7 @@
     },
     {
      "id": "overlay:open-korri",
+     "role": "open-korri",
      "label": "Open Korri",
      "enabled": true,
      "destructive": false,
@@ -1055,6 +1061,7 @@
    "controls": [
     {
      "id": "overlay:resume",
+     "role": "resume",
      "label": "Resume",
      "enabled": true,
      "destructive": false,
@@ -1065,6 +1072,7 @@
     },
     {
      "id": "overlay:end",
+     "role": "end",
      "label": "End",
      "enabled": true,
      "destructive": true,
@@ -1076,6 +1084,7 @@
     },
     {
      "id": "overlay:disconnect",
+     "role": "disconnect",
      "label": "Disconnect",
      "enabled": true,
      "destructive": false,
@@ -1086,6 +1095,7 @@
     },
     {
      "id": "overlay:open-korri",
+     "role": "open-korri",
      "label": "Open Korri",
      "enabled": true,
      "destructive": false,

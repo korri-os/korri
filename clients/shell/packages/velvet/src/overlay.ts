@@ -41,14 +41,6 @@ import { question } from "./settings"
 import { NONE, send, seq, type Act, type GameplayValue, type PanelSpec, type RowSpec, type State } from "./types"
 
 const head = (id: string, label: string): RowSpec => ({ id, kind: "head", label })
-/**
- * Korri's Disconnect (a stream viewer leaves the stream; the game keeps running on the other
- * device). It stands in the lower group above End, not red (owner, 2026-12-10). Korri publishes
- * no role for its controls yet, so Velvet knows it by Korri's id (services/korrid/src/surface/
- * overlay.rs, core_controls_for); a role on SurfaceGameplayControl would replace this.
- */
-export const DISCONNECT_CONTROL = "overlay:disconnect"
-
 function controlRows(control: SurfaceGameplayControl, state: State, game?: string): RowSpec {
   const id = `c:${control.id}`
   const base = { id, kind: "row" as const, label: control.label, ...(control.description === undefined ? {} : { note: control.description }) }
@@ -145,8 +137,9 @@ export function overlayPanel(overlay: Presentation, state: State, model: Model):
   const game = overlay.game?.title ?? overlay.title
   const lead = (control: SurfaceGameplayControl): RowSpec => ({ ...controlRows(control, state, game), tier: "lead" })
   const minor = (control: SurfaceGameplayControl): RowSpec => ({ ...controlRows(control, state, game), tier: "minor" })
-  // The lower group: what leaves the game, Disconnect above End.
-  const lower = (control: SurfaceGameplayControl): boolean => control.destructive || control.id === DISCONNECT_CONTROL
+  // The lower group: what leaves the game, Disconnect (its role, ADR 0115: a stream viewer
+  // leaves the stream) above End, not red (owner, 2026-12-10).
+  const lower = (control: SurfaceGameplayControl): boolean => control.destructive || control.role === "disconnect"
   const own = overlay.controls.filter(control => !lower(control))
   const ending = [...overlay.controls.filter(control => !control.destructive && lower(control)), ...overlay.controls.filter(control => control.destructive)]
   const rows: RowSpec[] = own.map(lead)
