@@ -255,7 +255,7 @@ const pluginReview = {
 /** A podcast's square cover (slice 1's source sends none: some here have one, some do not). */
 const cover = (name: string, color: string) => ({ kind: "picture", url: `preview/art/cover-${name}.png`, width: 128, height: 128, color })
 const episode = (podcast: string, id: string, title: string, minutes: number, at = 0, art?: object) => ({
-  itemId: `${podcast}:${id}`, title, by: podcast === "club" ? "Cartridge Club" : podcast === "weather" ? "Pixel Weather" : "The Long Save",
+  kind: "episode", itemId: `${podcast}:${id}`, title, by: podcast === "club" ? "Cartridge Club" : podcast === "weather" ? "Pixel Weather" : "The Long Save",
   ...(art === undefined ? {} : { cover: art }), positionSeconds: at, durationSeconds: minutes * 60,
 })
 const clubCover = cover("ember", "#b0452a")

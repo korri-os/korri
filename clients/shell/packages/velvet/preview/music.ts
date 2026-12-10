@@ -75,7 +75,7 @@ const albumRow = (spec: AlbumSpec) => ({ id: spec.id, title: spec.title, artist:
 const item = (spec: AlbumSpec, index: number) => {
   const track = spec.tracks[index]!
   return {
-    itemId: `pyxis:${spec.id}:${index + 1}`, albumId: spec.id, title: track.title, by: track.by ?? spec.artist,
+    kind: "track", itemId: `pyxis:${spec.id}:${index + 1}`, albumId: spec.id, title: track.title, by: track.by ?? spec.artist,
     ...(spec.cover === undefined ? {} : { cover: spec.cover }), positionSeconds: 0, ...(track.seconds === undefined ? {} : { durationSeconds: track.seconds }),
   }
 }
@@ -94,6 +94,11 @@ const recent = { state: "ready", albums: ["night-market", "clockmaker", "paper-m
 /** A track of Night Market Tapes plays: its third, two and a half minutes in. */
 const playing = { item: { ...item(byId("night-market"), 2), positionSeconds: 150 }, playing: true }
 const upNext = [4, 5, 6, 7].map(index => item(byId("night-market"), index))
+/**
+ * A track restored after a restart whose album korrid could not name again (contract section 4),
+ * credited with a podcast's very title: Korri's `kind` says it is a track all the same.
+ */
+const restored = { item: { kind: "track", itemId: "pyxis:restored:1", title: "Theme from the Club", by: "Cartridge Club", positionSeconds: 61, durationSeconds: 184 }, playing: false }
 
 export function musicScenarios(base: MusicBase): Scenario[] {
   const music = (more: object = {}) => base.listening({ albums: library, recentlyPlayed: recent, artists, ...more })
@@ -151,6 +156,10 @@ export function musicScenarios(base: MusicBase): Scenario[] {
     { name: "music-sheet", models: [tracks()], steps: ["up", "confirm"] },
     { name: "music-sheet-album", models: [tracks({ openAlbum: openAlbum("night-market") })], steps: ["up", "confirm", ...Array.from({ length: 7 }, () => "down")] },
     { name: "music-sheet-problem", models: [tracks({ now: { ...playing, playing: false, problem: "credentialUnauthorized" } })], steps: ["up", "confirm"] },
+    // A restored track with no album, credited as a podcast is titled: no Go to podcast, no Go to
+    // album, library music's words for its problem, and More is not refused.
+    { name: "music-sheet-restored", models: [tracks({ now: { ...restored, problem: "sourceUnreachable" }, upNext: [] })], steps: ["up", "confirm"] },
+    { name: "music-track-more-restored", models: [tracks({ now: restored, upNext: [], openAlbum: openAlbum("night-market") })], steps: [...toAlbums, "confirm", "right", "down", "options"] },
     // Up next holds one track twice, side by side: the focus steps from one to the other.
     { name: "music-sheet-repeat", models: [tracks({ upNext: [upNext[0], upNext[0], upNext[1]] })], steps: ["up", "confirm", "down", "down"] },
     // In a game: the dock with a track, and music explored one level deeper in the overlay's window.

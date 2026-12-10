@@ -222,6 +222,17 @@ describe("a track in Now playing", () => {
     expect(requests(run, "confirm")).toEqual([{ _tag: "JumpListening", itemId: "pyxis:night-market:5" }])
   })
 
+  test("a restored track with no album, credited as a podcast is titled, stays a track (Korri's kind)", () => {
+    const run = play(scenario("music-sheet-restored"))
+    const labels = (run.view.sheetRows as any[]).map(row => row.label)
+    expect(labels).not.toContain("Go to podcast")
+    expect(labels).not.toContain("Go to album")
+    expect(run.view.listen.problem).toBe("Pyxis can't be reached. Check the connection, then try again.")
+    const more = play(scenario("music-track-more-restored"))
+    expect((more.view.sheetRows as any[]).map(row => [row.label, row.dim])).toEqual([["Play next", false], ["Add to queue", false]])
+    expect(requests(more, "confirm")).toEqual([{ _tag: "PlayNext", itemId: "pyxis:night-market:2" }])
+  })
+
   test("a track that stopped says why in library music's words", () => {
     expect(play(scenario("music-sheet-problem")).view.listen.problem).toBe("Pyxis refused this device's token. Check the token, then try again.")
   })

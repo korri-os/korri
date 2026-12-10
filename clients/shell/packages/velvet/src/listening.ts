@@ -75,8 +75,11 @@ export const lengthOf = (item: SurfaceListeningItem): string => (item.durationSe
 
 export const episodesWords = (count: number): string => `${count.toLocaleString("en-US")} ${count === 1 ? "episode" : "episodes"}`
 
-/** A track carries its album (ADR 0114); an episode carries none. */
-export const isTrack = (item: SurfaceListeningItem): boolean => item.albumId !== undefined
+/**
+ * Whether an item is a track, by the kind Korri names (owner, 2026-12-09): never by an album
+ * link (a restored track may have none) or by its credit's words.
+ */
+export const isTrack = (item: SurfaceListeningItem): boolean => item.kind === "track"
 
 /** Why the item stopped, in Velvet's words (a track's are library music's); nothing while it is well. */
 export const problemWords = (now: SurfaceListeningNow | undefined): string =>
@@ -101,11 +104,11 @@ export const OPEN_NOW: Act = { t: "sheet", sheet: "listening" }
 /**
  * The podcast an item belongs to. The treaty names it only by its title (`by`), so a podcast
  * whose title no source offers has no page to go to (parent, 2026-12-09: a podcast id on the
- * item is a later treaty change). A track is never a podcast's, whatever its credit says
- * (contract section 4).
+ * item is a later treaty change). Only an episode has a podcast: a track is never a podcast's,
+ * whatever its credit says (contract section 4; Korri names the kind).
  */
 export function podcastOf(model: Model, item: SurfaceListeningItem): SurfaceListeningPodcast | undefined {
-  return isTrack(item) ? undefined : model.listening?.podcasts.find(podcast => podcast.title === item.by)
+  return item.kind !== "episode" ? undefined : model.listening?.podcasts.find(podcast => podcast.title === item.by)
 }
 
 // ---- Keys: the transport and the dock ----
@@ -244,7 +247,7 @@ export function nowSheet(state: State, model: Model): PanelSpec {
   const podcast = podcastOf(model, now.item)
   if (podcast !== undefined) rows.push({ id: "l:podcast", kind: "row", label: "Go to podcast", value: podcast.title, mark: "more", press: seq(CLOSE, openPodcast(podcast.id)) })
   // A track's album, where korrid could name it (contract section 4: omitted when it cannot).
-  const albumId = now.item.albumId
+  const albumId = isTrack(now.item) ? now.item.albumId : undefined
   if (albumId !== undefined) rows.push({ id: "l:album", kind: "row", label: "Go to album", mark: "more", press: seq(CLOSE, openAlbum(albumId)) })
   return { ...base, rows, first: rows.some(row => row.id === TRANSPORT) ? TRANSPORT : "l:key:toggle" }
 }

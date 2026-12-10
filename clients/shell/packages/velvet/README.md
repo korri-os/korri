@@ -408,7 +408,9 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   time (contract section 5): More on a track while it holds podcasts sends nothing, says that
   Play starts a new queue, and offers Play. An artist's page lists their albums newest first
   (as korrid orders them), then all their tracks in the same order. Now playing has Go to
-  album for a track (`albumId`); a track never has Go to podcast. In the gameplay overlay,
+  album for a track with an `albumId`; only an episode has Go to podcast. Track or episode is
+  Korri's `kind` on every item (owner, 2026-12-09), never read from an album link or a credit:
+  a restored track with no album stays a track. In the gameplay overlay,
   "Play music" opens Music where a source offers library music (Recently played, Albums,
   Artists, Podcasts as rows; Albums says when there are none), and an album or an artist one
   level deeper there; the poster slot shows the focused album. With a window each the Stage
