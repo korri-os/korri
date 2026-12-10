@@ -182,6 +182,30 @@ pub fn call_plugin_operation_bounded(
 enum ResultBudget {
     Standard,
     Listening,
+    /// ADR 0121: an AI turn's request body carries attached files and tool
+    /// results, up to the 1 MiB AI POST limit; its result may hold 2 MiB of
+    /// strings so that limit, not this one, is what a caller meets.
+    Ai,
+}
+
+/// The string budget of an AI turn's result.
+const AI_RESULT_STRING_BYTES: usize = 2 * 1024 * 1024;
+
+/// An AI provider's turn (ADR 0121): as `call_plugin_operation_bounded`,
+/// with a result large enough for a 1 MiB request body.
+pub(crate) fn call_ai_operation(
+    snapshot: &source::SourceSnapshot,
+    operation: &str,
+    input_json: &str,
+    max_input_bytes: usize,
+) -> Result<String, OperationFailure> {
+    invoke_bounded(
+        snapshot,
+        operation,
+        input_json,
+        max_input_bytes,
+        ResultBudget::Ai,
+    )
 }
 
 pub(crate) fn call_listening_operation(
@@ -240,7 +264,8 @@ fn invoke_bounded(
     };
     match result_budget {
         ResultBudget::Standard => reuse::answer(snapshot, "plugin.ts", question, evaluate),
-        ResultBudget::Listening => evaluate(), // Fresh source facts on each request turn.
+        // Fresh source facts on each request turn.
+        ResultBudget::Listening | ResultBudget::Ai => evaluate(),
     }
 }
 
@@ -490,6 +515,9 @@ fn evaluate_module(
                     // result enough nodes for 1,500 episodes with nested releases.
                     budget.nodes += LISTENING_NODES - STANDARD_NODES;
                     budget.node_limit = LISTENING_NODES;
+                }
+                if matches!(result_budget, ResultBudget::Ai) {
+                    budget.string_bytes = AI_RESULT_STRING_BYTES;
                 }
                 let operation = invocation.operation;
                 let handler = handler(&exports, operation)?;

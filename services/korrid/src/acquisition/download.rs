@@ -23,9 +23,12 @@ pub(crate) struct DownloadEngine {
     /// ADR 0113: a turn's text body may go as `application/json` when the
     /// handler names it. Listening turns only; acquisition keeps text/plain.
     listening_turns: bool,
-    /// ADR 0121: a turn's text body may go as `application/json`, within the
-    /// acquisition POST limit. Listening turns imply it.
+    /// ADR 0121: a turn's text body may go as `application/json`. Listening
+    /// and AI turns imply it.
     json_posts: bool,
+    /// ADR 0121: an AI turn's POST carries attached files and tool results,
+    /// so it has its own limit (`turns::LARGE_POST_BYTES`), as listening does.
+    ai_turns: bool,
     /// The largest turn response body. Acquisition: `MAX_TEXT_BYTES`.
     max_text_bytes: u64,
     /// ADR 0092 (#556): game and artifact downloads yield to play.
@@ -49,6 +52,7 @@ impl Default for DownloadEngine {
             addresses: policy::AddressPolicy::Public,
             listening_turns: false,
             json_posts: false,
+            ai_turns: false,
             max_text_bytes: MAX_TEXT_BYTES,
             gate: Default::default(),
             #[cfg(test)]
@@ -291,11 +295,16 @@ impl DownloadEngine {
     }
 
     /// ADR 0121: an AI provider's turn sends its question as JSON (Chat
-    /// Completions takes nothing else) and keeps the 8,192-character POST
-    /// limit of acquisition turns.
-    pub(crate) fn with_json_posts(mut self) -> Self {
+    /// Completions takes nothing else), up to 1 MiB: the question carries
+    /// attached files and tool results. Every other plugin POST keeps 8,192.
+    pub(crate) fn with_ai_turns(mut self) -> Self {
         self.json_posts = true;
+        self.ai_turns = true;
         self
+    }
+
+    pub(super) fn ai_turns(&self) -> bool {
+        self.ai_turns
     }
 
     pub(super) fn json_posts(&self) -> bool {
@@ -322,6 +331,7 @@ impl DownloadEngine {
             addresses: policy::AddressPolicy::AllowLoopback,
             listening_turns: false,
             json_posts: false,
+            ai_turns: false,
             max_text_bytes: MAX_TEXT_BYTES,
             gate: Default::default(),
             space: None,

@@ -6,15 +6,15 @@ use super::*;
 use crate::acquisition::http_fixture::{HttpFixture, Route};
 use crate::plugin_secrets::PluginSecrets;
 
-const HOST: &str = "gateway.test";
-const ID: &str = "@dev:chat-completions";
-const KEY: &str = "sample-gateway-key";
+pub(super) const HOST: &str = "gateway.test";
+pub(super) const ID: &str = "@dev:chat-completions";
+pub(super) const KEY: &str = "sample-gateway-key";
 
-fn engine() -> DownloadEngine {
+pub(super) fn engine() -> DownloadEngine {
     let loopback: IpAddr = "127.0.0.1".parse().unwrap();
     DownloadEngine::for_test(Duration::from_secs(5))
         .with_name(HOST, loopback)
-        .with_json_posts()
+        .with_ai_turns()
 }
 
 /// The provider plugin's shape: a Chat Completions request, then the first
@@ -38,7 +38,7 @@ fn handler(url: &str) -> String {
 
 /// An installed plugin with these handlers and `HOST` as its credential
 /// host, and its secrets in the same temporary folder.
-fn install(handlers: &str) -> (tempfile::TempDir, PluginRegistry, PluginSecrets) {
+pub(super) fn install(handlers: &str) -> (tempfile::TempDir, PluginRegistry, PluginSecrets) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("plugin.ts"),
@@ -61,7 +61,7 @@ fn install(handlers: &str) -> (tempfile::TempDir, PluginRegistry, PluginSecrets)
     (dir, registry, secrets)
 }
 
-fn failed(outcome: AiAskOutcome) -> RpcFailure {
+pub(super) fn failed(outcome: AiAskOutcome) -> RpcFailure {
     match outcome {
         AiAskOutcome::Err(failure) => failure,
         AiAskOutcome::Ok(answer) => panic!("expected a failure, got {answer:?}"),
@@ -116,7 +116,7 @@ async fn without_a_key_or_a_provider_nothing_is_sent() {
 }
 
 #[tokio::test]
-async fn a_refused_key_and_a_question_over_the_post_limit_fail_plainly() {
+async fn a_refused_key_and_a_question_over_the_ai_post_limit_fail_plainly() {
     let server = HttpFixture::start([(
         "/v1/chat/completions",
         Route {
@@ -130,11 +130,11 @@ async fn a_refused_key_and_a_question_over_the_post_limit_fail_plainly() {
     let refused = failed(answer(&engine(), &context, "hello", None).await);
     assert_eq!(refused.code, "CredentialUnauthorized");
     assert_eq!(server.received().len(), 1);
-    // The acquisition POST limit (8,192 characters) stays for this slice.
-    let long = "x".repeat(8_200);
+    // An AI turn's POST may reach 1 MiB, and no more.
+    let long = "x".repeat(1024 * 1024);
     let refused = failed(answer(&engine(), &context, &long, None).await);
     assert_eq!(refused.code, "ProviderFailed");
-    assert!(refused.message.contains("8192"), "{}", refused.message);
+    assert_eq!(refused.message, "AI POST exceeds 1 MiB");
     assert_eq!(server.received().len(), 1);
     assert_eq!(
         failed(answer(&engine(), &context, "  ", None).await).code,

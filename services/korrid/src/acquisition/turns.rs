@@ -275,6 +275,8 @@ pub(crate) async fn run<T>(
         let source = context.source.clone();
         let invoke = if engine.listening_turns() {
             crate::script::call_listening_operation
+        } else if engine.ai_turns() {
+            crate::script::call_ai_operation
         } else {
             crate::script::call_plugin_operation_bounded
         };
@@ -307,7 +309,7 @@ pub(crate) async fn run<T>(
                     request,
                     &context.hosts,
                     engine.json_posts(),
-                    engine.listening_turns(),
+                    large_posts(engine),
                 )
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -437,13 +439,26 @@ struct Admitted {
 // The first cursor for 370 saved albums is 262,602 ASCII characters. Leave
 // room for the enclosing RPC and larger libraries; the 4 MiB input and JS
 // output budgets still apply independently.
-const LISTENING_POST_BYTES: usize = 1024 * 1024;
+// ADR 0121: an AI turn's POST carries attached files and tool results; it
+// uses the same 1 MiB.
+const LARGE_POST_BYTES: usize = 1024 * 1024;
+
+/// The turns whose POST may reach `LARGE_POST_BYTES`, by name.
+fn large_posts(engine: &super::download::DownloadEngine) -> Option<&'static str> {
+    if engine.listening_turns() {
+        Some("listening")
+    } else if engine.ai_turns() {
+        Some("AI")
+    } else {
+        None
+    }
+}
 
 fn admit(
     request: &PluginHttpRequest,
     hosts: &[String],
     json_posts: bool,
-    listening_turns: bool,
+    large_posts: Option<&'static str>,
 ) -> Result<Admitted, ProviderError> {
     let failed = |reason: &str| ProviderError::Failed(reason.to_owned());
     super::claims::safe_url(&request.url).map_err(|e| failed(e.0))?;
@@ -523,9 +538,9 @@ fn admit(
             if request.method.is_none() {
                 return Err(failed("download body needs method POST"));
             }
-            if listening_turns {
-                if text.len() > LISTENING_POST_BYTES {
-                    return Err(failed("listening POST exceeds 1 MiB"));
+            if let Some(kind) = large_posts {
+                if text.len() > LARGE_POST_BYTES {
+                    return Err(failed(&format!("{kind} POST exceeds 1 MiB")));
                 }
             } else {
                 super::claims::safe_text(text).map_err(|error| failed(error.0))?;
@@ -682,12 +697,16 @@ mod json_body_tests {
     #[test]
     fn listening_and_acquisition_keep_separate_bounded_text_posts() {
         let hosts = ["ossicle.example.net".to_owned()];
-        for (listening, limit) in [(false, 8192), (true, LISTENING_POST_BYTES)] {
+        for (large, limit) in [
+            (None, 8192),
+            (Some("listening"), LARGE_POST_BYTES),
+            (Some("AI"), LARGE_POST_BYTES),
+        ] {
             let mut request = post("text/plain");
             request.body = Some(PluginHttpBody::Text("X".repeat(limit)));
-            assert!(admit(&request, &hosts, listening, listening).is_ok());
+            assert!(admit(&request, &hosts, large.is_some(), large).is_ok());
             request.body = Some(PluginHttpBody::Text("X".repeat(limit + 1)));
-            assert!(admit(&request, &hosts, listening, listening).is_err());
+            assert!(admit(&request, &hosts, large.is_some(), large).is_err());
         }
     }
 
@@ -695,35 +714,41 @@ mod json_body_tests {
     fn only_a_listening_turn_sends_a_text_body_as_json() {
         let hosts = ["ossicle.example.net".to_owned()];
         // Acquisition: text/plain only, as before.
-        assert!(admit(&post("application/json"), &hosts, false, false).is_err());
-        let text = admit(&post("text/plain"), &hosts, false, false).unwrap();
+        assert!(admit(&post("application/json"), &hosts, false, None).is_err());
+        let text = admit(&post("text/plain"), &hosts, false, None).unwrap();
         assert_eq!(
             text.body.unwrap().0,
             super::super::download::TEXT_CONTENT_TYPE
         );
         // Listening: the handler's application/json goes as given.
-        let json = admit(&post("application/json"), &hosts, true, true).unwrap();
+        let json = admit(&post("application/json"), &hosts, true, Some("listening")).unwrap();
         assert_eq!(json.body.unwrap().0, "application/json");
         assert!(json.headers.iter().all(|(name, _)| name != "content-type"));
-        let text = admit(&post("text/plain"), &hosts, true, true).unwrap();
+        let text = admit(&post("text/plain"), &hosts, true, Some("listening")).unwrap();
         assert_eq!(
             text.body.unwrap().0,
             super::super::download::TEXT_CONTENT_TYPE
         );
         // Anything else stays refused.
-        assert!(admit(&post("application/xml"), &hosts, true, true).is_err());
-        // ADR 0121: an AI turn sends JSON within the acquisition limit.
+        assert!(admit(&post("application/xml"), &hosts, true, Some("listening")).is_err());
+        // ADR 0121: an AI turn sends JSON up to 1 MiB.
         let mut request = post("application/json");
-        request.body = Some(PluginHttpBody::Text("X".repeat(8192)));
+        request.body = Some(PluginHttpBody::Text("X".repeat(LARGE_POST_BYTES)));
         assert_eq!(
-            admit(&request, &hosts, true, false)
+            admit(&request, &hosts, true, Some("AI"))
                 .unwrap()
                 .body
                 .unwrap()
                 .0,
             "application/json"
         );
-        request.body = Some(PluginHttpBody::Text("X".repeat(8193)));
-        assert!(admit(&request, &hosts, true, false).is_err());
+        request.body = Some(PluginHttpBody::Text("X".repeat(LARGE_POST_BYTES + 1)));
+        let refused = admit(&request, &hosts, true, Some("AI"))
+            .map(|_| ())
+            .unwrap_err();
+        assert_eq!(
+            refused,
+            ProviderError::Failed("AI POST exceeds 1 MiB".into())
+        );
     }
 }
