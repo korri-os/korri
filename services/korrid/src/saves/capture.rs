@@ -116,7 +116,13 @@ fn walk(
             sha256: hash,
             bytes,
         });
-    } else if !deletions.is_some_and(|d| d.whiteout(root, path, &metadata).is_ok_and(|w| w)) {
+    } else if let Some(deletions) = deletions {
+        // Issue #698: a game leaves sockets, FIFOs and device nodes beside
+        // its program or in its home folder. They are not save content and
+        // the store cannot hold them, so the layer skips every special file
+        // that is not a whiteout.
+        deletions.whiteout(root, path, &metadata)?;
+    } else {
         return Err(invalid("special file in save location"));
     }
     Ok(())

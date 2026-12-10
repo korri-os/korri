@@ -145,6 +145,60 @@ fn whiteouts_and_opaque_folders_survive_a_snapshot_and_a_restore() {
     assert_eq!(snapshot_id(&again).unwrap(), snapshot_id(&record).unwrap());
 }
 
+/// Issue #698, AYN Thor 2026-12-10: Metroid Dread left its companion socket
+/// beside its program, so it landed in the layer and `korri end` failed with
+/// "special file in save location". The layer's capture skips sockets,
+/// FIFOs and device nodes that are not whiteouts; no snapshot names them,
+/// and files and deletions capture and restore as before.
+#[test]
+fn the_layer_skips_sockets_fifos_and_device_nodes() {
+    let s = store();
+    let location = location(&s.saves);
+    let program = upper(&s.saves, Path::new("/var/lib/korri/programs/game"));
+    std::fs::create_dir_all(program.join("companion")).unwrap();
+    std::fs::write(program.join("companion/state"), b"kept").unwrap();
+    mknod_whiteout(&program.join("deleted"));
+    // A socket path is short (SUN_LEN): bind near the store's root, then
+    // move the socket into the layer.
+    let short = tempfile::tempdir_in(s._root.path()).unwrap();
+    let _socket = std::os::unix::net::UnixListener::bind(short.path().join("s")).unwrap();
+    std::fs::rename(
+        short.path().join("s"),
+        program.join("companion/010093801237C000.sock"),
+    )
+    .unwrap();
+    let fifo = c_path(&program.join("companion/pipe")).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+    let record = s
+        .store
+        .capture(PERSON, std::slice::from_ref(&location), template())
+        .unwrap();
+    let [SnapshotLocation { files, .. }] = record.locations.as_slice() else {
+        panic!("one location");
+    };
+    let paths: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        [MANIFEST, "var/lib/korri/programs/game/companion/state"]
+    );
+    let id = s.store.put_record(PERSON, &record).unwrap();
+    s.store
+        .materialize(
+            PERSON,
+            "game",
+            &id,
+            s.saves.to_str().unwrap(),
+            std::slice::from_ref(&location),
+        )
+        .unwrap();
+    let restored = tree(&s.saves.join(UPPER));
+    let prefix = "var/lib/korri/programs/game";
+    assert_eq!(restored[&format!("{prefix}/companion/state")], "kept");
+    assert_eq!(restored[&format!("{prefix}/deleted")], "whiteout");
+    assert!(!restored.contains_key(&format!("{prefix}/companion/pipe")));
+    assert!(!restored.contains_key(&format!("{prefix}/companion/010093801237C000.sock")));
+}
+
 #[test]
 fn only_the_layer_may_hold_a_whiteout() {
     let s = store();

@@ -470,7 +470,8 @@ korrid replaces the host view after composition (`launcher/sandbox.rs`):
   layer replaces save binds: a release program's plan may not have any.
   Deletions in the layer (whiteouts and opaque folders) are carried in the
   snapshot as one more file of the `layer` location, `.korri-layer.json`,
-  and made again on restore (`saves/layer.rs`).
+  and made again on restore (`saves/layer.rs`). The layer skips sockets,
+  FIFOs and other device nodes: a snapshot never names them.
 
 korrid builds the view when it prepares the launch and again in the game
 unit, and refuses the launch when the two differ. The `sandbox` field is a

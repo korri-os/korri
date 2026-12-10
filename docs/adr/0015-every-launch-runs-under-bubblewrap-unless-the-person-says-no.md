@@ -170,8 +170,11 @@ snapshots, so no entry has to name where a game writes:
   device 0/0) and a folder that was deleted and made again as a folder with
   `user.overlay.opaque`. Capture writes both into one more file of the
   `layer` location, `.korri-layer.json`, at the layer's root, where no
-  overlay can write, and restore makes them again. Any other location still
-  refuses a special file.
+  overlay can write, and restore makes them again. The layer skips every
+  other special file (a socket, a FIFO, a device node): it is not save
+  content, and a snapshot never names it (issue #698, a game's companion
+  socket beside its program). Any other location still refuses a special
+  file.
 - **Big files are stored once.** Capture does not write an object again when
   the store already holds it, verified by its hash.
 
