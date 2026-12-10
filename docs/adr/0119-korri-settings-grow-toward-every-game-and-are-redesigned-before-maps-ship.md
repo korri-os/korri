@@ -36,4 +36,12 @@ first proof, and no game gets a settings map on today's model.
   clamp to a range, a format template such as `"{n}x"`, and matching a
   language by its base subtag (owner, 2026-12-10). They are needs, not
   fields: the redesign chooses their form.
-- Which parts of today's model the redesign replaces is still open.
+- The redesign covers the whole settings model, not only the parts that
+  are not built yet (owner, 2026-12-10). It covers the list of settings, how
+  a game's file and key are recorded for each setting, the places where a
+  value is set (device, system, game, release, profile, one launch), values
+  for one launch only, and settings that only one runner has. Built code and
+  ADRs 0028, 0029, 0056 and 0057 stay in force until the redesign replaces
+  them in one clean cut.
+- Where the list of settings lives (code or data) is open until the
+  redesign's shape is known (owner, 2026-12-10).
