@@ -361,9 +361,10 @@ export struct Sheet {
     mark: Marquee,
     // Filling a window of its own: the game's poster beside the cards.
     poster-shown: bool,
-    // The poster's width, px (src/aside.ts: posterWidth).
+    // The poster's width, px (src/aside.ts: posterWidth). The poster itself is the window's own
+    // property (`sheet-poster`, the overlay's `poster`), never a field of this struct: under a
+    // struct the shell sets again, the tile stood invisible (README, "What the interpreter taught us" 12).
     poster-w: float,
-    poster: Tile,
     // Its rows up to the last in the lead tier (the overlay's own controls), how many; 0: none.
     // Beside the poster that group stands centred against it, the rest under it (src/aside.ts).
     leads: int,
@@ -510,6 +511,8 @@ export struct Dock {
     by: string,
     share: float,
     playing: bool,
+    // A short window: one line, a smaller cover.
+    compact: bool,
 }
 
 // The detail: the hero is the stage, the mark over it, Play focused.

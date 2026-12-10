@@ -91,6 +91,8 @@ export component Surface inherits Window {
     in property <string> list-qr;
     in property <int> list-qr-size;
     in property <Sheet> sheet;
+    // The aside's poster (src/aside.ts): its own property, never a field of `sheet`.
+    in property <Tile> sheet-poster;
     in property <[Row]> sheet-rows;
     // Listening (src/listen-view.ts): Now playing's head and its transport, and an item whole.
     in property <Now> listen;
@@ -270,6 +272,7 @@ export component Surface inherits Window {
         width: root.width;
         height: root.height;
         sheet: root.sheet;
+        poster: root.sheet-poster;
         rows: root.sheet-rows;
         now: root.listen;
         keys: root.listen-keys;
@@ -344,6 +347,7 @@ export component Overlay inherits Window {
     in property <Stage> stage;
     in property <bool> recedes;
     in property <Sheet> sheet;
+    in property <Tile> poster;
     in property <[Row]> rows;
     in property <bool> hints-shown;
     in property <[Hint]> hints;
@@ -391,6 +395,7 @@ export component Overlay inherits Window {
         stage: root.stage;
         recedes: root.recedes;
         sheet: root.sheet;
+        poster: root.poster;
         rows: root.rows;
         inert: root.layer != "screen";
         foot: root.height - root.page-h;

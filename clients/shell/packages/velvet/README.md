@@ -137,7 +137,7 @@ shell, `VELVET_FRAMES` (below) through the test harness.
 | Account sign-ins (ADR 0083, ADR 0089) | `account-rows`, `account-rows-busy`, `account-signed-out`, `account-expired`, `account-checking`, `account-starting`, `account-code`, `account-code-tailscale`, `account-code-renewed`, `account-code-smallest`, `account-code-largest`, `account-code-malformed`, `account-code-logo`, `account-code-no-detail`, `account-signed-in`, `account-signed-in-long`, `account-problem`, `account-refused`, `account-for-game`, `account-working`, `first-boot-account`, `first-boot-account-code`, `first-boot-account-done`, `first-boot-accounts`, `first-boot-steam` | `VelvetList.Account*`, `.FirstBootAccount*`, `VelvetProgramme.AccountCode`, `VelvetCode`, `VelvetRow.Account` |
 | Saves, the runner, launch settings | `saves`, `saves-empty`, `saves-restore`, `runner`, `launch-settings`, `launch-changes`, `launch-keep`, `launch-streamed`, `launch-unreachable`, `launch-conflict`, `launch-loading`, `launch-empty` | `VelvetList.Saves`, `.Runner`, `.LaunchSettings` |
 | Installs (ADR 0092): a game only another device holds, why not, the question while it installs, the list | `install-offered`, `install-offered-focus`, `install-later`, `install-plugin`, `install-plugin-review`, `install-checking`, `install-running`, `install-running-later`, `install-waiting`, `install-paused`, `install-slowed`, `install-no-runner`, `install-no-space`, `install-no-source`, `install-not-allowed`, `install-meanwhile`, `install-meanwhile-places`, `installs-menu`, `installs`, `installs-many`, `installs-empty`, `installs-failed`, `installs-sheet`, `installs-sheet-next`, `installs-sheet-running`, `installs-sheet-failed`, `installs-cancel`, `installs-settings`, `installs-paused`, `installs-slowed`, `installs-paused-sheet` | `VelvetDetail` (`.InstallOffered`, `.Installing`, `.NoSpace`), `VelvetCinema` (`.Installing`, `.NoRunner`), `VelvetSheet` (`.InstallLater`, `.Install`, `.InstallFailed`), `VelvetList` (`.Installs`, `.InstallsEmpty`) |
-| The gameplay overlay (ADR 0106): the session's aside, over the game on the paused frame or on the game's light greyed, or filling a window of its own | `overlay`, `overlay-no-frame`, `overlay-end`, `overlay-no-frame-end`, `overlay-filled`, `overlay-filled-end`, `overlay-filled-groups`, `overlay-filled-no-poster`, `overlay-no-game`, `overlay-groups`, `overlay-stream`, `overlay-asking`, `status-low-pause` | `pages/VelvetPaused` (`.OverGame`, `.NoFrame`, `.Filled`, `.EndFocused`, `.Stream`, `.LowBattery`), `VelvetSheet`, `VelvetRow` |
+| The gameplay overlay (ADR 0106): the session's aside, over the game on the paused frame or on the game's light greyed, or filling a window of its own | `overlay`, `overlay-no-frame`, `overlay-end`, `overlay-no-frame-end`, `overlay-filled`, `overlay-filled-end`, `overlay-filled-groups`, `overlay-filled-no-poster`, `overlay-filled-music-off`, `overlay-filled-asked`, `overlay-asked`, `overlay-filled-no-card`, `listen-overlay-filled-paused`, `listen-overlay-filled-empty`, `overlay-no-game`, `overlay-groups`, `overlay-stream`, `overlay-asking`, `status-low-pause` | `pages/VelvetPaused` (`.OverGame`, `.NoFrame`, `.Filled`, `.EndFocused`, `.Stream`, `.LowBattery`), `VelvetSheet`, `VelvetRow` |
 | Listening: home's chip (Up from Play; no chip with nothing in listening) | `listen-home`, `listen-home-paused`, `listen-chip`, `listen-chip-paused`, `listen-chip-long`, `listen-chip-none` | `VelvetChip`, `VelvetDisc`, `VelvetSound`, `VelvetBrowse`, `VelvetDetail` |
 | Listening: Now playing, Velvet's sheet (two windows: the Stage shows the item large) | `listen-sheet`, `listen-sheet-next`, `listen-sheet-media`, `listen-sheet-podcast`, `listen-sheet-last`, `listen-sheet-problem`, `listen-sheet-no-cover` | `VelvetSheet.NowPlaying`, `VelvetNowHead`, `VelvetKeys`, `VelvetRound`, `pages/VelvetListening` |
 | Listening: the lobby's Continue listening and Podcasts shelves | `listen-lobby`, `listen-lobby-podcasts`, `listen-lobby-no-cover` | `VelvetTile` (`.Episode`, `.Podcast`, `.PodcastNoCover`), `VelvetListen` |
@@ -272,10 +272,16 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   The art gives way before a card does: the strip where Korri's cards would
   not stand whole under it (`cardsHeight`), the poster where the cards beside
   it would be narrower than their words need at the type floor. The cards are
-  Korri's controls (`overlayPanel`): its own large, End apart at their foot,
-  red, its consequence under it when focused (a note that gives way in a
-  short window; the question keeps it), and still asking its question
-  first; then a rule and each plugin group, compact; then a rule and the
+  Korri's controls (`overlayPanel`): its own large; apart at their foot the
+  lower group, a stream viewer's Disconnect (not red) above End, red, its
+  consequence under it when focused (a note that gives way in a short
+  window; the question keeps it), and still asking its question first. The
+  question stands in the aside in place of the cards, the poster beside it
+  (state 03, owner 2026-12-10): "End <game>?" as the head, "Unsaved progress
+  will be lost." under it, Cancel (focused) and End as cards; listening's
+  dock steps away while it stands (`asksInAside`). With no game card (the
+  catalog does not list the session) the poster slot is the session's title
+  on a House plate; then a rule and each plugin group, compact; then a rule and the
   stream's readings as facts (`overlayFacts`), each a stop the focus
   reaches, so the list scrolls them into sight in any window. Korri publishes no icon for its controls,
   so the cards carry none: a role on `SurfaceGameplayControl` would let
@@ -358,12 +364,15 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   with its progress and what is left; while Korri reads them, no rows; a problem in
   Velvet's words with Try again. The gameplay overlay's aside (D2, issue #688) gains the
   Sound group's Game and Media cards after Korri's (the media level, owner 2026-12-09) and
-  listening's dock at its foot, over the hints, across the cards' column (play or pause, next;
-  where the aside fills its window or the window is too short for it, its keys are the list's
-  last rows). With nothing in listening the dock is "Play music",
+  listening's dock, a strip across the aside's foot above the hints, the same place in every
+  form (owner, 2026-12-10): across the cards' column beside the game, across the whole window
+  where the aside fills it, the poster shorter to make room; the cover, what plays over what
+  it is from, play or pause and next, and its place as a hairline along the strip's foot; one
+  line in a short window (`dockCompact`); in a sheet up from the foot, or a window too short
+  for even that, its keys are the list's last rows. Opening the overlay pauses nothing. The
+  podcast keys (back 15 s, on 30 s) wait for the treaty's item kind. With nothing in listening
+  the dock is "Play music",
   which opens the podcasts in the overlay's own window (`OverlayState.explore`) and says so
-  (where the aside fills its window, the dock's keys are rows of the cards' column instead,
-  under the Sound group: what plays as a head, then play or pause and next, or "Play music")
   where no source offers any; there the aside's head names the page, and where the aside
   fills its window the poster slot shows the focused podcast's cover. korrid publishes
   `listening` whenever the host has it, the levels alone when nothing plays: then the overlay
@@ -604,6 +613,15 @@ a pattern can see; `velvet_package.rs` holds the rest.
 11. A part that starts on a fraction of a pixel and runs past the window's
     right edge leaves the window's last column undrawn. The stage's large
     gradients stand on whole pixels.
+12. A struct inside a struct the view sends does not survive the shell
+    setting the outer one again: the overlay's poster (a `Tile`, with its
+    `Poster` and its lines, inside `Sheet`) stood invisible beside the cards
+    after any change to the sheet (the clock's minute on the Thor; End's
+    question in `overlay-filled-asked`), while the cards around it were right.
+    The poster is now a property of the window of its own (`poster`,
+    `sheet-poster`). The aside's arrival animates its opacity alone, from
+    `in`: its animated place read the sheet's form and width, started again
+    from zero, and the side sheet stood at the window's left edge.
 
 ## Asked of the shell
 

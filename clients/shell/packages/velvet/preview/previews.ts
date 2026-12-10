@@ -247,7 +247,7 @@ const one = (component: string, props: string) => `${component} { ${props} }`
   const sheet = (name: string, scene: string, hints = view(scene).hints) => {
     const v = view(scene)
     const made = hintsOf(hints)
-    return { name, body: one("VelvetSheet", `${FILL} sheet: ${l(v.sheet)}; rows: ${l(v.sheetRows)}; foot: parent.height - Tokens.screen.height * ${U}; hints-shown: ${v.layer === "sheet"}; hints: ${l(made.hints)}; hints-least-w: ${l(made.leastW)};`) }
+    return { name, body: one("VelvetSheet", `${FILL} sheet: ${l(v.sheet)};${v.sheetPoster?.shown === true ? ` poster: ${l(v.sheetPoster)};` : ""} rows: ${l(v.sheetRows)}; foot: parent.height - Tokens.screen.height * ${U}; hints-shown: ${v.layer === "sheet"}; hints: ${l(made.hints)}; hints-least-w: ${l(made.leastW)};`) }
   }
   add("organisms", "VelvetSheet", [
     sheet("Sort", "set-sort"), sheet("Menu", "menu"), sheet("Actions", "detail-actions"), sheet("InstallLater", "install-later"), sheet("Install", "installs-sheet"), sheet("InstallFailed", "installs-sheet-failed"),
@@ -283,7 +283,7 @@ const one = (component: string, props: string) => `${component} { ${props} }`
   const paused = (name: string, scene: string) => {
     const v = view(scene)
     const made = hintsOf(v.hints)
-    return { name, body: one("VelvetPaused", `${FILL} stage: ${p(v.stage)}; recedes: ${v.recedes}; sheet: ${p(v.sheet)}; rows: ${p(v.rows)}; foot: parent.height - Tokens.screen.height * ${U}; hints-shown: ${v.hintsShown}; hints: ${p(made.hints)}; hints-least-w: ${p(made.leastW)};`) }
+    return { name, body: one("VelvetPaused", `${FILL} stage: ${p(v.stage)}; recedes: ${v.recedes}; sheet: ${p(v.sheet)};${v.poster?.shown === true ? ` poster: ${p(v.poster)};` : ""} rows: ${p(v.rows)}; foot: parent.height - Tokens.screen.height * ${U}; hints-shown: ${v.hintsShown}; hints: ${p(made.hints)}; hints-least-w: ${p(made.leastW)};`) }
   }
   add("pages", "VelvetPaused", [paused("OverGame", "overlay"), paused("NoFrame", "overlay-no-frame"), paused("Filled", "overlay-filled"), paused("EndFocused", "overlay-end"), paused("Stream", "overlay-stream"), paused("LowBattery", "status-low-pause")])
   const set = (name: string, scene: string) => {
@@ -395,7 +395,7 @@ const one = (component: string, props: string) => `${component} { ${props} }`
   // foot, over the game and filling a window of its own; exploring, the poster slot's cover.
   const overlaid = (name: string, scene: string) => {
     const v = view(scene), ll = lit("pages"), made = hintsOf(v.hints)
-    return { name, body: one("VelvetPaused", `${FILL} stage: ${ll(v.stage)}; recedes: ${v.recedes}; sheet: ${ll(v.sheet)}; rows: ${ll(v.rows)}; foot: parent.height - Tokens.screen.height * ${U}; hints-shown: ${v.hintsShown}; hints: ${ll(made.hints)}; hints-least-w: ${ll(made.leastW)};${v.dock.shown ? ` dock: ${ll(v.dock)}; dock-keys: ${ll(v.dockKeys)};` : ""}`) }
+    return { name, body: one("VelvetPaused", `${FILL} stage: ${ll(v.stage)}; recedes: ${v.recedes}; sheet: ${ll(v.sheet)};${v.poster?.shown === true ? ` poster: ${ll(v.poster)};` : ""} rows: ${ll(v.rows)}; foot: parent.height - Tokens.screen.height * ${U}; hints-shown: ${v.hintsShown}; hints: ${ll(made.hints)}; hints-least-w: ${ll(made.leastW)};${v.dock.shown ? ` dock: ${ll(v.dock)}; dock-keys: ${ll(v.dockKeys)};` : ""}`) }
   }
   files.find(file => file.component === "VelvetPaused")!.states.push(overlaid("Listening", "listen-overlay-dock"), overlaid("ListeningFilled", "listen-overlay-filled"), overlaid("ExploringFilled", "listen-overlay-filled-podcasts"))
   const listening = (name: string, value: any) => ({ name, body: one("VelvetListening", `${FILL} heard: ${p(value.heard)}; cluster: ${p(value.cluster)};`) })

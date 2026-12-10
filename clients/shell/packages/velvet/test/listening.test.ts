@@ -163,25 +163,24 @@ describe("listening in the overlay's aside (D2, issue #688)", () => {
     expect((view.dockKeys as any[]).map(key => key.label)).toEqual(["Pause", "Next"])
   })
 
-  test("filling a window of its own: the game's poster beside the cards; what plays, play or pause and next follow the Sound group in their column", () => {
+  test("filling a window of its own: the game's poster beside the cards, the dock across the foot, still playing", () => {
     const run = play(scenario("listen-overlay-filled"))
     const view = run.view
     expect(view.sheet.form).toBe("fill")
     expect(view.sheet.posterShown).toBe(true)
-    expect(view.sheet.poster.kind).toBe("game")
-    expect(view.dock.shown).toBe(false)
-    const labels = (view.rows as { label: string }[]).map(row => row.label)
-    expect(labels.slice(-3)).toEqual(["The sound chip that sang", "Pause", "Next"])
+    expect(view.poster.kind).toBe("game")
+    expect(view.dock).toMatchObject({ shown: true, playing: true })
+    expect((view.dockKeys as any[]).map(key => key.label)).toEqual(["Pause", "Next"])
   })
 
   test("exploring listening there, the poster slot shows the focused cover, and the head names the page", () => {
     const podcasts = play(scenario("listen-overlay-filled-podcasts")).view
     expect(podcasts.sheet.title).toBe("Podcasts")
-    expect(podcasts.sheet.poster.kind).toBe("listen")
-    expect(podcasts.sheet.poster.label).toBe("Pixel Weather")
+    expect(podcasts.poster.kind).toBe("listen")
+    expect(podcasts.poster.label).toBe("Pixel Weather")
     const podcast = play(scenario("listen-overlay-filled-podcast")).view
     expect(podcast.sheet.title).toBe("Cartridge Club")
-    expect(podcast.sheet.poster.label).toBe("Next week's show, early")
+    expect(podcast.poster.label).toBe("Next week's show, early")
   })
 })
 

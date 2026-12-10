@@ -298,9 +298,19 @@ export interface DockView {
   readonly by: string
   readonly share: number
   readonly playing: boolean
+  /** A short window: one line (what plays), a smaller cover (src/overlay.ts, dockCompact). */
+  readonly compact: boolean
 }
 
-export const NO_DOCK: DockView = { shown: false, empty: false, coverShown: false, cover: NO_IMAGE, tint: 0, title: "", by: "", share: 0, playing: false }
+export const NO_DOCK: DockView = { shown: false, empty: false, coverShown: false, cover: NO_IMAGE, tint: 0, title: "", by: "", share: 0, playing: false, compact: false }
+
+/** The dock's strip at its full height, in facts (ui/organisms/VelvetDock.slint): the cover (2.75) and its pad. */
+export const DOCK_FULL = 3.55
+/** One line: a cover of 1.6 facts and its pad. */
+export const DOCK_COMPACT = 2.4
+/** The dock is one line where its full strip would take more than this share of the window's height. */
+export const DOCK_MOST_SHARE = 0.18
+export const dockCompact = (p: Plan): boolean => Math.max(TYPE_FLOOR, p.fact) * DOCK_FULL > p.height * DOCK_MOST_SHARE
 
 export function dockView(asked: Pictures, model: Model, p: Plan): DockView {
   if (model.listening === undefined) return NO_DOCK
@@ -310,7 +320,7 @@ export function dockView(asked: Pictures, model: Model, p: Plan): DockView {
   const cover = coverImage(asked, item.cover, p.body * 1.9)
   return {
     shown: true, empty: false, coverShown: cover !== undefined, cover: cover ?? NO_IMAGE, tint: fieldOf(item.cover?.color, item.by),
-    title: item.title, by: item.by, share: shareOf(item), playing: now.playing && now.problem === undefined,
+    title: item.title, by: item.by, share: shareOf(item), playing: now.playing && now.problem === undefined, compact: dockCompact(p),
   }
 }
 

@@ -6,11 +6,11 @@ import { VelvetPreview } from "../preview-frame.slint";
 import { VelvetDock } from "VelvetDock.slint";
 
 export component Playing inherits VelvetPreview {
-    VelvetDock { x: Tokens.screen.pad-x * Tokens.unit; y: parent.height - self.height - Tokens.screen.pad-y * Tokens.unit; width: Math.min(parent.width - 2 * self.x, Tokens.screen.sheet-w * Tokens.unit * 1.3); dock: { shown: true, cover-shown: true, cover: @image-url("../../preview/art/cover-ember.png"), tint: 4597792, title: "The sound chip that sang", by: "Cartridge Club", share: 0.373, playing: true }; keys: [{ shown: true, label: "Pause", icon: "pause", focus-id: "l:dock:0" }, { shown: true, label: "Next", icon: "next", focus-id: "l:dock:1" }]; }
+    VelvetDock { x: Tokens.screen.pad-x * Tokens.unit; y: parent.height - self.height - Tokens.screen.pad-y * Tokens.unit; width: Math.min(parent.width - 2 * self.x, Tokens.screen.sheet-w * Tokens.unit * 1.3); dock: { shown: true, cover-shown: true, cover: @image-url("../../preview/art/cover-ember.png"), tint: 4597792, title: "The sound chip that sang", by: "Cartridge Club", share: 0.373, playing: true, compact: true }; keys: [{ shown: true, label: "Pause", icon: "pause", focus-id: "l:dock:0" }, { shown: true, label: "Next", icon: "next", focus-id: "l:dock:1" }]; }
 }
 
 export component Focused inherits VelvetPreview {
-    VelvetDock { x: Tokens.screen.pad-x * Tokens.unit; y: parent.height - self.height - Tokens.screen.pad-y * Tokens.unit; width: Math.min(parent.width - 2 * self.x, Tokens.screen.sheet-w * Tokens.unit * 1.3); dock: { shown: true, cover-shown: true, cover: @image-url("../../preview/art/cover-ember.png"), tint: 4597792, title: "The sound chip that sang", by: "Cartridge Club", share: 0.373, playing: true }; keys: [{ shown: true, label: "Pause", icon: "pause", focus-id: "l:dock:0", focused: true }, { shown: true, label: "Next", icon: "next", focus-id: "l:dock:1" }]; }
+    VelvetDock { x: Tokens.screen.pad-x * Tokens.unit; y: parent.height - self.height - Tokens.screen.pad-y * Tokens.unit; width: Math.min(parent.width - 2 * self.x, Tokens.screen.sheet-w * Tokens.unit * 1.3); dock: { shown: true, cover-shown: true, cover: @image-url("../../preview/art/cover-ember.png"), tint: 4597792, title: "The sound chip that sang", by: "Cartridge Club", share: 0.373, playing: true, compact: true }; keys: [{ shown: true, label: "Pause", icon: "pause", focus-id: "l:dock:0", focused: true }, { shown: true, label: "Next", icon: "next", focus-id: "l:dock:1" }]; }
 }
 
 export component Empty inherits VelvetPreview {

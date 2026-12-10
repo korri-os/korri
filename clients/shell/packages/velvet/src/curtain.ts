@@ -288,6 +288,14 @@ onForget(() => {
   last = undefined
 })
 
+/**
+ * Velvet's own question over the gameplay overlay (End's) stands in the overlay's aside in place
+ * of its cards, its buttons one under the other (state 03, owner 2026-12-10): no curtain is drawn
+ * for it, and its keys and taps are still the curtain's (src/view.ts, overlayView).
+ */
+export const asksInAside = (spec: CurtainSpec | undefined, state: State, model: Model): spec is CurtainSpec =>
+  spec !== undefined && model.presentation.kind === "gameplay-overlay" && state.ask !== undefined && spec.key.startsWith("ask:")
+
 /** The curtain that is up: Korri's status first, then Velvet's question, then Korri's question about an install (src/installs.ts), then Korri's identity work. */
 export function curtainOf(state: State, model: Model): CurtainSpec | undefined {
   if (last !== undefined && last.state === state && last.model === model) return last.curtain

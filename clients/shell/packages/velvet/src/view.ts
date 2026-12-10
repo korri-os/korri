@@ -15,23 +15,23 @@
  * under it is drawn inert (no target, no tap).
  */
 import type { SurfaceModel as Model } from "../../../../../contracts/generated/surface"
-import { gameCard, marqueeOf, NO_IMAGE, NO_MARQUEE, pictures, stageOf, take, type Pictures, type StageView } from "./art"
+import { gameCard, marqueeOf, NO_IMAGE, NO_MARQUEE, NO_TILE, pictures, stageOf, take, type Pictures, type StageView } from "./art"
 import { detailGame, focusedGame, homeExits, homeStage, homeView, litGame, lobbyListen, NO_PILL, pill, pillsStack, setExits, setView, stageCinema, type PillView } from "./browse"
 import { chipView, cornerFit, dockView, exploredItem, heardStage, heardView, keyPills, NO_CHIP, NO_DOCK, NO_HEARD, NO_NOW, nowHead, nowSheetWidth, podcastBox, type Heard } from "./listen-view"
 import { DOCK, onChip, TRANSPORT } from "./listening"
 import { clusterOf, NO_CLUSTER } from "./cluster"
-import { curtainLayout, curtainOf, FULL_LAUNCH, headingLines, launchFit, launchLogoBox, launchTitleRoom } from "./curtain"
+import { curtainLayout, curtainOf, FULL_LAUNCH, headingLines, launchFit, launchLogoBox, launchTitleRoom, asksInAside, type CurtainSpec } from "./curtain"
 import { breakLines, fitCaps, textWidth } from "./fit"
 import { keyGrid } from "./keys"
 import { gameById, homeOf } from "./lists"
 import { entryHeading, pageTitle, screenPanel, sheetPanel, shown, stepWords } from "./pages"
 import { badgeModules, QUIET, qrPath } from "./account"
-import { cinemaOf, KEY_WORD_PAD, plan, TYPE_FLOOR, type Plan } from "./plan"
-import type { PageSize, PanelSpec, RowSpec, State } from "./types"
+import { asideOf, cinemaOf, KEY_WORD_PAD, plan, TYPE_FLOOR, type Plan } from "./plan"
+import { NONE as NONE_ACT, type PageSize, type PanelSpec, type RowSpec, type State } from "./types"
 import { emptyAt, emptyButtons, headBeside, panelFocus, panelStacks, split, takesFocus, topLayer } from "./update"
 import { caps } from "./phrases"
 import { hintsFor, hintsOf, hintStrip, SHEET_ACTIONS } from "./hints"
-import { asideView, greyed, posterWidth, recedes } from "./aside"
+import { asideView, greyed, posterWidth, recedes, type AsideView } from "./aside"
 import { detailView } from "./detail-view"
 import { overlayAside } from "./overlay"
 
@@ -60,6 +60,14 @@ function rowView(row: RowSpec, region: string, focus: string, live: boolean): Ro
 }
 
 const NO_SHEET = { shown: false }
+/** The overlay's side sheet's least share of the window's width. */
+const OVERLAY_SIDE_SHARE = 0.354
+/**
+ * An aside as the view sends it: its poster leaves the struct and is a property of the window
+ * of its own (`sheetPoster`, the overlay's `poster`). Under a struct the shell sets again the
+ * tile stood invisible (README, "What the interpreter taught us" 12; the Thor's overlay).
+ */
+const sent = ({ poster: _poster, ...sheet }: AsideView): Omit<AsideView, "poster"> => sheet
 /** ui/tokens.slint's type-least, px: the least side inset of a sheet's rows. */
 const TYPE_LEAST_PX = 8
 const NO_PAGE = { shown: false }
@@ -609,7 +617,8 @@ function whole(state: State, model: Model, size: Size, part: Part) {
     // The code changes about every 20 s; top-level, so the shell sets it only then.
     listQr: part.sideOff === true ? "" : list?.qr ?? "",
     listQrSize: part.sideOff === true ? 0 : list?.qrSize ?? 0,
-    sheet: aside ?? NO_SHEET,
+    sheet: aside === undefined ? NO_SHEET : sent(aside),
+    sheetPoster: aside?.poster ?? NO_TILE,
     sheetRows: sheet === undefined ? NONE : sheetRows(sheet, state, top === "sheet"),
     listen: nowRow === undefined ? NO_NOW : nowHead(asked, model, p, aside?.form === "side" ? sheetWidth(sheet!, p) : p.width, part.pane !== "floor"),
     listenKeys: keyPills(nowRow, state, "sheet", top === "sheet" && part.layersOff !== true, sheetFocus),
@@ -639,20 +648,36 @@ function whole(state: State, model: Model, size: Size, part: Part) {
  */
 export function overlayView(state: State, model: Model) {
   const p = plan(state.size.width, state.size.height)
-  const top = topLayer(state, model)
   const asked = pictures()
   const overlay = model.presentation.kind === "gameplay-overlay" ? model.presentation : undefined
-  const panel = overlay === undefined ? undefined : screenPanel(state, model)
-  const focus = panel === undefined ? "" : panelFocus(panel, state.panels[panel.key]).focus
+  // Velvet's own question (End's) stands in the aside in place of the cards, the poster beside
+  // it (state 03, owner 2026-12-10): its title the head, its consequence under it, Cancel and
+  // the act as cards. It keeps the curtain's focus and targets, so its keys and taps are the
+  // curtain's; Korri's status still stands over everything as a curtain.
+  const spec = curtainOf(state, model)
+  const asking = asksInAside(spec, state, model) ? spec : undefined
+  const top = asking !== undefined ? "screen" : topLayer(state, model)
+  const panel = overlay === undefined ? undefined : asking !== undefined ? askPanel(asking) : screenPanel(state, model)
+  const focus = panel === undefined ? "" : asking !== undefined ? `x:${Math.max(0, Math.min(state.curtain.at, asking.buttons.length - 1))}` : panelFocus(panel, state.panels[panel.key]).focus
   const keyboard = keyboardView(state, p, top === "keyboard")
-  const curtain = curtainView(asked, state, model, p, windowOf(p, state.size.noHints === true))
+  const curtain = asking !== undefined ? { curtain: NO_CURTAIN, kicker: [], lines: [], steps: [], buttons: [] } : curtainView(asked, state, model, p, windowOf(p, state.size.noHints === true))
   // Listening explored in the overlay's window: the page names the aside, and the poster slot shows the focused cover.
-  const explored = panel === undefined || state.overlay.explore.length === 0 ? undefined : { title: panel.title, ...withItem(exploredItem(model, panel.key, focus)) }
+  const explored = panel === undefined || asking !== undefined || state.overlay.explore.length === 0 ? undefined : { title: panel.title, ...withItem(exploredItem(model, panel.key, focus)) }
   // A listening page's rows cut their titles (their facts stand on a second line): its cards
   // leave the poster its slot wherever the plan's own width does.
-  const sideW = panel === undefined ? 0 : explored === undefined ? sheetWidth(panel, p) : Math.min(sheetWidth(panel, p), Math.max(p.sheetW, p.width - 2.6 * p.padX - posterWidth(p.width, p.height)))
-  const aside = overlay === undefined || panel === undefined ? undefined : overlayAside(asked, overlay, model, p, { rows: panel.rows, sideW }, explored)
-  const dock = panel?.rows.find(row => row.id === DOCK)
+  // Beside the game the overlay's sheet is a third of the window at least (the states' mockups,
+  // 680 of 1920): listening's strip keeps what plays readable beside its keys.
+  // What plays keeps a few words beside its cover and its keys there (about twelve facts).
+  const playing = model.listening?.now !== undefined && panel?.rows.some(row => row.id === DOCK) === true ? Math.max(TYPE_FLOOR, p.fact) * 12 + 2 * Math.max(TYPE_LEAST_PX, p.padX * 0.3) : 0
+  const side = overlay !== undefined && asideOf(p.width, p.height, overlay.overGame) === "side" ? Math.min(p.width, Math.round(Math.max(p.width * OVERLAY_SIDE_SHARE, playing))) : 0
+  // Velvet's question names the game in its head: the sheet takes the head's words where it can.
+  const asks = asking === undefined || panel === undefined ? 0 : Math.min(p.width, Math.round(textWidth(panel.title, true) * p.body + p.body * 1.8 + 2 * Math.max(TYPE_LEAST_PX, p.padX * 0.3)))
+  const sideW = panel === undefined ? 0 : explored === undefined ? Math.max(side, asks, sheetWidth(panel, p)) : Math.min(sheetWidth(panel, p), Math.max(p.sheetW, p.width - 2.6 * p.padX - posterWidth(p.width, p.height)))
+  const made = overlay === undefined || panel === undefined ? undefined : overlayAside(asked, overlay, model, p, { rows: panel.rows, sideW }, explored)
+  // Asking, the question is the head and every card is the group centred against the poster.
+  const aside = made === undefined || asking === undefined ? made : { ...made, sheet: { ...made.sheet, title: panel!.title, leads: panel!.rows.length } }
+  // The question is modal: listening's dock steps away while it stands.
+  const dock = asking !== undefined ? undefined : panel?.rows.find(row => row.id === DOCK)
   // While the aside holds the focus, its foot says what its buttons do: Choose and Close.
   const hintRow = hintsOf(hintsFor(model.buttonLabels, SHEET_ACTIONS))
   return {
@@ -662,9 +687,10 @@ export function overlayView(state: State, model: Model) {
     layer: top,
     stage: aside?.ground.stage ?? stageOf(asked, undefined, 0, false),
     recedes: aside?.ground.recedes ?? false,
-    sheet: aside?.sheet ?? NO_SHEET,
+    sheet: aside === undefined ? NO_SHEET : sent(aside.sheet),
+    poster: aside?.sheet.poster ?? NO_TILE,
     // Listening's dock is drawn by its own part at the aside's foot (ui/organisms/VelvetDock.slint).
-    rows: panel === undefined ? [] : panel.rows.filter(row => row.kind !== "keys").map(row => rowView(row, "rows", focus, top === "screen")),
+    rows: panel === undefined ? [] : panel.rows.filter(row => row.kind !== "keys").map(row => rowView(row, asking !== undefined ? "curtain" : "rows", focus, top === "screen")),
     dock: dock === undefined ? NO_DOCK : dockView(asked, model, p),
     dockKeys: keyPills(dock, state, "rows", top === "screen", focus),
     hintsShown: top === "screen" && state.size.noHints !== true,
@@ -683,5 +709,13 @@ export function overlayView(state: State, model: Model) {
 }
 
 const withItem = <T>(item: T | undefined): { item?: T } => (item === undefined ? {} : { item })
+
+/** Velvet's question as the overlay's aside: its words, then its buttons as cards, by the curtain's targets. */
+function askPanel(spec: CurtainSpec): PanelSpec {
+  const words: RowSpec[] = spec.words.length === 0 ? [] : [{ id: "ask:words", kind: "note", label: spec.words.join(" ") }]
+  const buttons = spec.buttons.map((button, index): RowSpec => ({ id: `x:${index}`, kind: "row", label: button.label, tier: "lead", ...(button.danger === true ? { danger: true } : {}), press: NONE_ACT }))
+  // (`press` marks a focus target for the view; the curtain's own buttons act on its keys and taps.)
+  return { key: "overlay:ask", title: spec.kicker, rows: [...words, ...buttons], buttons: [], back: NONE_ACT, menu: NONE_ACT }
+}
 
 export { NO_MARQUEE, NO_PILL }

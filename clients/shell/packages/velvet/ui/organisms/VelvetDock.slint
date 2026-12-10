@@ -1,14 +1,15 @@
-// VelvetDock: listening at the foot of the gameplay overlay, on every page of
-// it (ADR 0106): the cover, what plays across the first line, then what it is
-// from and its progress beside play or pause and next as round keys. With nothing in listening it is one
-// key, "Play music", which opens the podcasts in the overlay's own window.
+// VelvetDock: listening at the foot of the gameplay overlay, a strip across
+// the aside's foot above the hints, the same place in every form (ADR 0106;
+// owner, 2026-12-10, states 07 and 09a): the cover at the left, what plays
+// over what it is from, the keys at the right (play or pause, next), and its
+// place in the item as a hairline along the strip's foot. With nothing in
+// listening it is one key, "Play music", which opens the podcasts in the
+// overlay's own window. A narrow strip cuts the words before a key goes.
 
 import { Tokens } from "../tokens.slint";
 import { Dock, Pill } from "../types.slint";
 import { VelvetWords } from "../atoms/VelvetWords.slint";
-import { VelvetBar } from "../atoms/VelvetBar.slint";
 import { VelvetPill } from "../atoms/VelvetPill.slint";
-import { VelvetSound } from "../atoms/VelvetSound.slint";
 import { VelvetKeys } from "../molecules/VelvetKeys.slint";
 
 export component VelvetDock inherits Rectangle {
@@ -18,17 +19,17 @@ export component VelvetDock inherits Rectangle {
     in property <bool> inert;
     property <length> u: Tokens.unit;
     property <length> body: Tokens.screen.body * u;
-    property <length> fact: Tokens.screen.fact * u;
-    property <length> pad: root.body * 0.45;
-    property <length> side: root.fact * 1.5 + root.key;
-    property <length> key: Tokens.screen.button * u * 1.9;
+    // At the type floor at least (src/plan.ts, TYPE_FLOOR).
+    property <length> fact: Math.max(Tokens.type-floor, Tokens.screen.fact * u);
+    property <length> pad: root.fact * 0.4;
+    // The cover, square; the strip is the cover and its pad (src/listen-view.ts: DOCK_FULL,
+    // DOCK_COMPACT). A short window's strip is one line: what plays, no "by".
+    property <length> side: root.fact * (root.dock.compact ? 1.6 : 2.75);
+    property <length> key: root.fact * (root.dock.compact ? 1.5 : 1.9);
     // The keys' width: play or pause whole, each other at three quarters, a gap of 0.35 between (VelvetKeys).
     property <length> keys-w: root.keys.length == 0 ? 0px : root.key + (root.keys.length - 1) * root.key * 1.1;
-    // Beside the keys, what it is from and the progress, while their line holds a few letters:
-    // a narrow aside keeps the title across the top, and the bar gives way with them.
-    property <length> under-w: root.width - root.pad * 3 - root.side - root.keys-w;
-    property <bool> under: root.under-w >= root.fact * 3;
-    out property <length> block: !root.dock.shown ? 0px : root.dock.empty ? Tokens.screen.button * u * 2.3 : root.fact * 1.5 + root.key + 2 * root.pad;
+    property <length> radius: Math.min(root.body * 0.55, Tokens.round-row * Math.max(1, Tokens.screen.k));
+    out property <length> block: !root.dock.shown ? 0px : root.dock.empty ? Tokens.screen.button * u * 2.3 : root.side + 2 * root.pad;
     height: root.block;
     if root.dock.shown && root.dock.empty && root.keys.length > 0: VelvetPill {
         x: 0;
@@ -42,8 +43,9 @@ export component VelvetDock inherits Rectangle {
         y: 0;
         width: root.width;
         height: root.block;
-        border-radius: Math.min(root.body * 0.55, Tokens.round-row * Math.max(1, Tokens.screen.k));
+        border-radius: root.radius;
         background: Tokens.light-05;
+        clip: true;
         Rectangle {
             x: root.pad;
             y: root.pad;
@@ -61,47 +63,50 @@ export component VelvetDock inherits Rectangle {
                 image-fit: cover;
             }
         }
-        // The title has the whole first line; the keys stand under it at the right.
-        VelvetSound {
-            x: root.pad * 2 + root.side;
-            y: root.pad + (root.fact * 1.3 - self.height) / 2;
-            size: root.fact * 0.8;
-            playing: root.dock.playing;
-            visible: root.dock.playing;
-        }
+        // What plays over what it is from, centred on the cover; cut short before the keys.
         VelvetWords {
-            x: root.pad * 2 + root.side + (root.dock.playing ? root.fact * 1.1 : 0px);
-            y: root.pad;
-            width: Math.max(0px, parent.width - self.x - root.pad);
-            height: root.fact * 1.3;
+            x: root.pad * 2.25 + root.side;
+            y: root.dock.compact ? (root.block - self.height) / 2 : root.block / 2 - root.fact * 1.25;
+            width: Math.max(0px, parent.width - self.x - root.keys-w - root.pad * 2.5);
+            height: root.fact * 1.25;
+            size: root.fact;
             text: root.dock.title;
             ink: Tokens.house-light;
             strong: true;
         }
         VelvetWords {
-            x: root.pad * 2 + root.side;
-            y: root.pad + root.fact * 1.3 + (root.key - root.fact * 1.9) / 2;
-            width: Math.max(0px, parent.width - self.x - root.keys-w - root.pad * 2);
-            height: root.fact * 1.2;
+            x: root.pad * 2.25 + root.side;
+            y: root.block / 2;
+            width: Math.max(0px, parent.width - self.x - root.keys-w - root.pad * 2.5);
+            height: root.fact * 1.25;
+            size: root.fact;
             text: root.dock.by;
-            visible: root.under;
-        }
-        VelvetBar {
-            visible: root.under;
-            x: root.pad * 2 + root.side;
-            y: root.pad + root.fact * 1.3 + (root.key - root.fact * 1.9) / 2 + root.fact * 1.4;
-            width: Math.max(0px, parent.width - self.x - root.keys-w - root.pad * 2);
-            share: root.dock.share;
+            visible: !root.dock.compact;
         }
         VelvetKeys {
             x: parent.width - root.pad - root.keys-w;
-            y: root.pad + root.fact * 1.3 + root.fact * 0.2;
+            y: (root.block - self.height) / 2;
             width: root.keys-w;
             keys: root.keys;
             size: root.key;
             left: true;
             inert: root.inert;
             activated(target, at, released) => { root.activated(target, at, released); }
+        }
+        // Its place in the item: a hairline along the strip's foot.
+        Rectangle {
+            x: root.radius;
+            y: root.block - Tokens.thin * 2;
+            width: root.width - 2 * root.radius;
+            height: Tokens.thin;
+            background: Tokens.light-20;
+        }
+        Rectangle {
+            x: root.radius;
+            y: root.block - Tokens.thin * 2;
+            width: (root.width - 2 * root.radius) * Math.clamp(root.dock.share, 0, 1);
+            height: Tokens.thin;
+            background: Tokens.house-light;
         }
     }
 }

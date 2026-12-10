@@ -583,6 +583,16 @@ const scenarios: Scenario[] = [
   { name: "listen-overlay-bare-podcasts", models: [session(korri.overlay.plain, true, true, { listening: bareListening })], steps: [...toDock, "confirm"] },
   { name: "listen-overlay-podcast", models: [session(korri.overlay.plain, true, true, { listening: listening({ now: undefined, upNext: [], openPodcast: { state: "ready", podcast: club, episodes: clubEpisodes } }) })], steps: [...toDock, "confirm", "confirm"] },
   { name: "listen-overlay-filled-podcast", models: [session(korri.overlay.plain, false, true, { listening: listening({ now: undefined, upNext: [], openPodcast: { state: "ready", podcast: club, episodes: clubEpisodes } }) })], steps: [...toDock, "confirm", "confirm", "down", "down"] },
+  // The overlay's states (owner, 2026-12-10; /tmp/overlay-states): 01 paused with nothing in
+  // listening ("Play music" quiet at the foot), 03 End asked in the aside, 09a listening paused,
+  // 09b "Play music" focused, 10 no game card (the title on a House plate). 02 is
+  // overlay-filled-no-poster, 07 listen-overlay-filled.
+  { name: "overlay-filled-music-off", models: [session(korri.overlay.plain, false, true, { listening: listening({ now: undefined, upNext: [] }) })], steps: [] },
+  { name: "overlay-filled-asked", models: [session(korri.overlay.plain, false, true, { listening: listening({ now: undefined, upNext: [] }) })], steps: ["down", "down", "confirm"] },
+  { name: "overlay-asked", models: [session(korri.overlay.plain, true, true, { listening: listening() })], steps: ["down", "down", "confirm"] },
+  { name: "listen-overlay-filled-paused", models: [session(korri.overlay.plain, false, true, { listening: listening({ now: { item: now, playing: false } }) })], steps: [] },
+  { name: "listen-overlay-filled-empty", models: [session(korri.overlay.plain, false, true, { listening: listening({ now: undefined, upNext: [] }) })], steps: toDock },
+  { name: "overlay-filled-no-card", models: [overlay({ ...korri.overlay.plain, overGame: false }, { listening: listening({ now: undefined, upNext: [] }) })], steps: [] },
 ]
 
 const out = join(here, "scenarios")

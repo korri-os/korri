@@ -77,7 +77,7 @@ describe("the game's art heads it", () => {
     const view = play(scenario("overlay-filled"), 1240, 1080).view
     const sheet = view.sheet
     expect(sheet).toMatchObject({ hero: false, posterShown: true, title: "" })
-    expect(sheet.poster.shown).toBe(true)
+    expect(view.poster.shown).toBe(true)
     expect(sheet.light).toBe(view.stage.light)
     // The last of Korri's own controls (End) closes the group centred against the poster.
     expect(rowsOf(play(scenario("overlay-filled"), 1240, 1080))[sheet.leads - 1]?.label).toBe("End")
@@ -89,19 +89,18 @@ describe("the game's art heads it", () => {
       const game = (run.model as any).presentation.game
       const sheet = run.view.sheet
       expect(sheet, `${width}x${height}`).toMatchObject({ form: "fill", posterShown: true, title: "" })
-      expect(sheet.poster).toMatchObject({ shown: true, kind: "game", artKind: "none", label: game.title })
-      expect(sheet.poster.poster).toEqual(posterFor(game.title, game.systemId).view)
+      expect(run.view.poster).toMatchObject({ shown: true, kind: "game", artKind: "none", label: game.title })
+      expect(run.view.poster.poster).toEqual(posterFor(game.title, game.systemId).view)
     }
   })
 
-  test("filling a window, the Sound group and \"Play music\" follow Korri's controls in the cards' column; nothing stands under the poster", () => {
-    const run = play(scenario("overlay-filled-no-poster"), 1078, 939)
-    const labels = rowsOf(run).map(row => row.label)
-    expect(run.view.dock.shown).toBe(false)
-    expect(labels.indexOf("Play music")).toBeGreaterThan(labels.indexOf("Media"))
-    expect(labels.indexOf("Media")).toBeGreaterThan(labels.indexOf("End"))
-    // Over the game on one screen the dock keeps its place at the side sheet's foot.
-    expect(play(scenario("listen-overlay"), 1920, 1080).view.dock.shown).toBe(true)
+  test("listening's dock is one strip at the foot in every form, \"Play music\" when nothing is in it (owner, 2026-12-10)", () => {
+    for (const [name, width, height] of [["overlay-filled-no-poster", 1078, 939], ["listen-overlay-filled", 1078, 939], ["listen-overlay", 1920, 1080]] as const) {
+      const view = play(scenario(name), width, height).view
+      expect(view.dock.shown, name).toBe(true)
+      expect(rowsOf(play(scenario(name), width, height)).map(row => row.label)).not.toContain("Play music")
+    }
+    expect(play(scenario("overlay-filled-no-poster"), 1078, 939).view.dock.empty).toBe(true)
   })
 
   test("a bottom sheet has no art: its head names the game", () => {
@@ -130,9 +129,11 @@ describe("its cards are Korri's controls", () => {
     expect(focusedOf(run)?.label).toBe("Resume")
   })
 
-  test("a stream viewer adds Disconnect among Korri's own", () => {
-    const labels = rowsOf(play(scenario("overlay-stream"), 1920, 1080)).filter(row => row.kind === "row" && row.tier === "lead").map(row => row.label)
-    expect(labels).toEqual(["Resume", "Disconnect", "Open Korri", "End"])
+  test("a stream viewer's Disconnect stands in the lower group above End, not red (owner, 2026-12-10)", () => {
+    const rows = rowsOf(play(scenario("overlay-stream"), 1920, 1080))
+    const labels = rows.filter(row => (row.kind === "row" && row.tier === "lead") || row.kind === "space").map(row => row.kind === "space" ? "|" : row.label)
+    expect(labels).toEqual(["Resume", "Open Korri", "|", "Disconnect", "End"])
+    expect(rows.find(row => row.label === "Disconnect")?.danger).toBe(false)
   })
 
   test("End is red and keeps its consequence; focused, the consequence shows (VelvetRow)", () => {
@@ -141,18 +142,29 @@ describe("its cards are Korri's controls", () => {
     expect(end).toMatchObject({ label: "End", danger: true, note: "Unsaved progress will be lost." })
   })
 
-  test("End keeps its question: Confirm asks, Back on the question keeps the session", () => {
+  test("End keeps its question, in the aside (state 03): \"End <game>?\", its consequence, Cancel focused, End red; the dock steps away; Back keeps the session", () => {
+    for (const [name, width, height] of [["overlay-end", 1920, 1080], ["overlay-filled-end", 1078, 939]] as const) {
+      const run = play(scenario(name), width, height)
+      expect(run.press("confirm")).toEqual([])
+      expect(run.view.curtain.shown, name).toBe(false)
+      expect(run.view.sheet).toMatchObject({ shown: true, title: "End Ember Road?" })
+      expect(rowsOf(run).map(row => row.label)).toEqual(["Unsaved progress will be lost.", "Cancel", "End"])
+      expect(focusedOf(run)?.label).toBe("Cancel")
+      expect(rowsOf(run).find(row => row.label === "End")?.danger).toBe(true)
+      expect(run.view.dock.shown).toBe(false)
+      expect(run.view.hintsShown).toBe(true)
+      run.press("back")
+      expect(run.view.layer).toBe("screen")
+      expect(focusedOf(run)?.label).toBe("End")
+    }
+  })
+
+  test("End's question sends End only from its End card", () => {
     const run = play(scenario("overlay-end"), 1920, 1080)
-    expect(run.press("confirm")).toEqual([])
-    expect(run.view.layer).toBe("curtain")
-    expect(run.view.curtain.shown).toBe(true)
-    // The aside stays in sight under the question, without the focus or its hints.
-    expect(run.view.sheet.shown).toBe(true)
-    expect(run.view.hintsShown).toBe(false)
-    expect(focusedOf(run)).toBeUndefined()
-    run.press("back")
-    expect(run.view.layer).toBe("screen")
+    run.press("confirm")
+    run.press("down")
     expect(focusedOf(run)?.label).toBe("End")
+    expect(run.press("confirm").map((request: any) => request._tag)).toContain("InvokeGameplayControl")
   })
 
   test("the plugin's groups follow as compact rows under their labels", () => {

@@ -25,7 +25,7 @@
  */
 import type { SurfaceButton, SurfaceMessage as Message, SurfaceModel as Model } from "../../../../../contracts/generated/surface"
 import { detailButtons, detailGame, dragHome, dragSet, swipeHome, focusedGame, homeStage, litGame, lobbySlots, pillsStack, pressDetail, pressHome, pressSet, split, stageCinema, tapHome, tapSet, type Step } from "./browse"
-import { curtainLayout, curtainOf, heldFocus, type CurtainSpec } from "./curtain"
+import { asksInAside, curtainLayout, curtainOf, heldFocus, type CurtainSpec } from "./curtain"
 import { openSet, setSorts, setWindow, settleSet } from "./set-window"
 import { keyAt, keyGrid, keyInPlace, keyMove } from "./keys"
 import { hearLists, homeOf, LISTS_START, refresh, settleLists, shelvesOf, staleLists, tickLists } from "./lists"
@@ -277,16 +277,17 @@ export const pageKey = (page: State["pages"][number]): string => (page.p === "pr
 
 // ---- The curtain ----
 
-function curtainPress(state: State, spec: CurtainSpec, button: SurfaceButton, p: Plan): Step {
+function curtainPress(state: State, spec: CurtainSpec, button: SurfaceButton, p: Plan, model: Model): Step {
   if (button === "back") return spec.back === "swallow" ? { state } : { state, act: spec.back }
   if (button === "menu" || button === "options" || button === "system") return { state }
   const layout = curtainLayout(spec, p)
+  const stack = layout.stack || asksInAside(spec, state, model)
   const at = Math.max(0, Math.min(state.curtain.at, spec.buttons.length - 1))
   if (button === "confirm") {
     const focused = spec.buttons[at]
     return focused === undefined || focused.dim === true ? { state } : { state, act: focused.act }
   }
-  const along = layout.stack ? (button === "up" ? -1 : button === "down" ? 1 : 0) : button === "left" ? -1 : button === "right" ? 1 : 0
+  const along = stack ? (button === "up" ? -1 : button === "down" ? 1 : 0) : button === "left" ? -1 : button === "right" ? 1 : 0
   if (along !== 0 && spec.buttons[at + along] !== undefined) return { state: { ...state, curtain: { ...state.curtain, ...heldFocus(spec, { at: at + along }) } } }
   // A press no button took moves the words, when there are more than the window shows.
   if (button === "up" || button === "down") {
@@ -405,7 +406,7 @@ function pressed(state: State, button: SurfaceButton, model: Model, out: Request
   const p = plan(size.width, size.height, split(model) && floorHolds(state, model))
   const done = (step: Step): State => perform(step.state, step.act, model, out)
   const curtain = curtainOf(state, model)
-  if (curtain !== undefined) return done(curtainPress(state, curtain, button, p))
+  if (curtain !== undefined) return done(curtainPress(state, curtain, button, p, model))
   if (state.keyboard !== undefined) return done(keyboardPress(state, state.keyboard, button, p))
   if (state.sheet !== undefined) {
     // The button that opened a sheet closes it too. System (a pad's Guide) is the global

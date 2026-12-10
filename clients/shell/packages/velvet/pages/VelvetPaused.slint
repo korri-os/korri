@@ -17,7 +17,7 @@
 // the game never shows through it.
 
 import { Tokens } from "../ui/tokens.slint";
-import { Stage, Sheet, Row, Hint, Dock, Pill } from "../ui/types.slint";
+import { Stage, Sheet, Row, Hint, Dock, Pill, Tile } from "../ui/types.slint";
 import { VelvetStage } from "../ui/organisms/VelvetStage.slint";
 import { VelvetSheet } from "../ui/organisms/VelvetSheet.slint";
 
@@ -27,6 +27,7 @@ export component VelvetPaused inherits Rectangle {
     // The aside stands over the game: the ground steps back.
     in property <bool> recedes;
     in property <Sheet> sheet;
+    in property <Tile> poster;
     in property <[Row]> rows;
     in property <bool> inert;
     // The strip the window keeps for the hints at its foot; 0: none (src/hints.ts).
@@ -60,6 +61,7 @@ export component VelvetPaused inherits Rectangle {
         width: root.width;
         height: root.height;
         sheet: root.sheet;
+        poster: root.poster;
         rows: root.rows;
         inert: root.inert;
         foot: root.foot;

@@ -23,12 +23,13 @@
 //
 // Listening (src/listening.ts): Now playing has a head under the head line,
 // over its rows: what plays, its progress and the transport (VelvetNowHead).
-// The gameplay overlay has listening's dock at its foot, over the hints, across
-// the cards' column (ADR 0106); the rows end above it. Where the aside fills its
-// window the dock's keys are rows of the list instead (src/overlay.ts, dockFits).
+// The gameplay overlay has listening's dock at its foot, above the hints, a strip
+// the same place in every form (ADR 0106; owner, 2026-12-10): across the cards'
+// column beside the game, across the whole window where the aside fills it (the
+// poster stands shorter to make room); the rows end above it.
 
 import { Tokens } from "../tokens.slint";
-import { Sheet, Row, Hint, Now, Pill, Dock } from "../types.slint";
+import { Sheet, Row, Hint, Now, Pill, Dock, Tile } from "../types.slint";
 import { VelvetRows } from "VelvetRows.slint";
 import { VelvetHints } from "VelvetHints.slint";
 import { VelvetCluster } from "VelvetCluster.slint";
@@ -40,6 +41,9 @@ import { VelvetDock } from "VelvetDock.slint";
 export component VelvetSheet inherits Rectangle {
     callback activated(target: string, at: float, released: bool);
     in property <Sheet> sheet;
+    // The poster beside the cards where the aside fills its window (src/aside.ts): the window's
+    // own property, not a field of `sheet`.
+    in property <Tile> poster;
     in property <[Row]> rows;
     in property <bool> inert;
     // The strip the window keeps for the hints at its foot (src/hints.ts: hintStrip); 0: none.
@@ -65,17 +69,18 @@ export component VelvetSheet inherits Rectangle {
     property <length> pad-x: root.filled ? Tokens.screen.pad-x * u : Math.max(Tokens.type-least, Tokens.screen.pad-x * u * 0.3);
     // At the type floor at least (src/plan.ts, TYPE_FLOOR).
     property <length> head-size: Math.max(Tokens.type-floor, root.filled ? Tokens.screen.head * u * 0.8 : Tokens.screen.body * u);
-    // It comes in from the edge it stands on, as the prototype's: 6 % of its size, fading up.
-    // `in` turns true a frame after the sheet exists; set in `init`, it landed before the first
-    // frame and the sheet opened in one. The first frame keeps the rows inside the window (the
-    // shift is never more than the inset) and not transparent.
+    // It fades up as it comes. `in` turns true a frame after the sheet exists; set in `init`, it
+    // landed before the first frame and the sheet opened in one. The first frame is not transparent.
     property <bool> in;
     Timer {
         interval: 16ms;
         running: !root.in;
         triggered => { root.in = true; }
     }
-    property <length> shift: Math.min(root.w * 0.06, root.pad-x);
+    // Only the arrival animates, its opacity, and it reads `in` alone: an animated place that
+    // read the sheet's struct (its form, its width) started again from zero whenever the shell
+    // set the struct again (README, "What the interpreter taught us" 2), and the sheet stood at
+    // the window's left edge (seen with End's question). The sheet no longer slides in.
     // The hints' line: the one the window's hints and the detail's facts stand on (main.slint).
     property <length> line-y: root.h - Tokens.screen.pad-y * root.u - Tokens.screen.detail-fact * root.u * 0.85;
     // The head: what the aside is, one line, the type it reads in; under the hero strip when
@@ -98,7 +103,8 @@ export component VelvetSheet inherits Rectangle {
     property <length> block-h: root.head-room + listing.lead-h;
     property <length> block-y: Math.max(root.pad-y, Math.min(root.poster-y + (root.poster-h - root.block-h) / 2, root.rows-end - root.block-h));
     // Filling a window of its own: the poster at the left, the head and the cards beside it.
-    property <length> poster-w: root.sheet.poster-shown ? root.sheet.poster-w * root.u : 0px;
+    // No taller than the room above the dock (the poster gives way to listening's strip).
+    property <length> poster-w: root.sheet.poster-shown ? Math.min(root.sheet.poster-w * root.u, Math.max(0px, root.rows-end - root.pad-y) / 1.5) : 0px;
     property <length> poster-h: root.poster-w * 1.5;
     property <length> poster-y: Math.max(root.pad-y, (root.rows-end - root.poster-h) / 2);
     // From the window's edge to the cards' column: the poster and the gap after it (D2: three quarters of a pad).
@@ -112,20 +118,20 @@ export component VelvetSheet inherits Rectangle {
     property <length> rows-end: (root.foot > 0 ? root.line-y - Tokens.screen.small * root.u * 1.75 / 2 - root.pad-x : root.h - root.pad-y) - root.dock-h;
     // The overlay's dock over the hints: the rows end above it.
     property <length> dock-h: root.dock.shown ? dock-row.block + Tokens.screen.fact * root.u * 0.6 : 0px;
-    property <length> dock-x: root.side-x + root.pad-x;
+    property <length> dock-x: root.filled ? root.pad-x : root.side-x + root.pad-x;
     // The foot's line beside the poster: the hints at the left, the cluster at the right. The
     // hints keep their words; the cluster has what they leave (its percent, then its clock go).
     property <length> foot-y: root.foot > 0 ? root.line-y : root.h - root.pad-y - Tokens.screen.small * root.u * 1.15;
     property <length> hints-w: root.hints-shown && root.foot > 0 && root.hints.length > 0 ? root.hints[root.hints.length - 1].words-from * Tokens.screen.small * root.u : 0px;
     panel := Rectangle {
-        x: root.width - root.w + (root.in || !root.beside ? 0px : root.shift);
-        y: root.height - root.h + (root.in || !root.rising ? 0px : root.shift);
+        x: root.width - root.w;
+        y: root.height - root.h;
         width: root.w;
         height: root.h;
         // One tier over House down, flat: the page does not read through it.
         background: root.filled ? Tokens.clear : Tokens.house-tier;
         opacity: root.in ? 1 : 0.3;
-        animate x, y, opacity { duration: root.filled ? Tokens.t-detail : Tokens.t-sheet; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+        animate opacity { duration: Tokens.t-sheet; easing: cubic-bezier(0.16, 1, 0.3, 1); }
         // A tap on the sheet itself is no tap beside it.
         TouchArea { }
         // The hairline on the edge it came from.
@@ -212,7 +218,7 @@ export component VelvetSheet inherits Rectangle {
             y: root.poster-y;
             width: root.poster-w;
             height: root.poster-h;
-            tile: root.sheet.poster;
+            tile: root.poster;
             fixed: true;
             inert: true;
         }
