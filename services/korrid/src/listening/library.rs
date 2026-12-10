@@ -2,7 +2,7 @@
 //! only a unique membership can supply a missing album link.
 use super::{
     music::{Album, HistoryRow, Track},
-    session::Problem,
+    problem::{Problem,SourceError},
 };
 use korri_surface_treaty::{
     SurfaceAlbumShelf as Shelf, SurfaceListeningAlbum as AlbumRow, SurfaceListeningItem,
@@ -26,8 +26,8 @@ impl<T> Read<T> {
         }
     }
 }
-impl<T> From<Result<T, super::source::SourceError>> for Read<T> {
-    fn from(result: Result<T, super::source::SourceError>) -> Self {
+impl<T> From<Result<T, SourceError>> for Read<T> {
+    fn from(result: Result<T, SourceError>) -> Self {
         match result {
             Ok(data) => Self::Ready(data),
             Err(e) => Self::Problem(e.into()),
@@ -187,7 +187,7 @@ impl Catalog {
             Some(match read {
                 Ok(albums) => Shelf::Ready { albums },
                 Err(None) => Shelf::Loading,
-                Err(Some(p)) => Shelf::Problem { problem: p.into() },
+                Err(Some(p)) => Shelf::Problem { problem: p },
             })
         };
         let albums = self.libraries.values().try_fold(Vec::new(), |mut all, l| {
@@ -221,7 +221,7 @@ impl Catalog {
                     },
                     Err(Some(p)) => SurfaceOpenAlbum::Problem {
                         album_id: id.clone(),
-                        problem: p.into(),
+                        problem: p,
                     },
                 });
         let open_artist = self.artist.as_ref().map(|artist| {
@@ -236,7 +236,7 @@ impl Catalog {
                 },
                 Err(Some(p)) => SurfaceOpenArtist::Problem {
                     artist: artist.clone(),
-                    problem: p.into(),
+                    problem: p,
                 },
             }
         });

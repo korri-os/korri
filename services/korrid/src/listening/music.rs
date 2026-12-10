@@ -1,5 +1,5 @@
 //! Strict results of the music handler family (ADR 0114).
-use super::source::{seconds, text, web_address, Release, SourceError};
+use super::{media::{seconds,text,web_address,Release},problem::SourceError};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]

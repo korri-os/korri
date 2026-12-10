@@ -2,7 +2,8 @@
 //! is made from (`surface/listening.rs` words them in the treaty).
 
 use super::{
-    session::{Actor, Open, Problem},
+    session::{Actor, Open},
+    problem::Problem,
     source::Episode,
     state::Levels,
 };

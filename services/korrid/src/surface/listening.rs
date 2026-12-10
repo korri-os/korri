@@ -9,14 +9,14 @@ use std::sync::Arc;
 use korri_surface_treaty::{
     SurfaceLevel, SurfaceListening, SurfaceListeningEpisode, SurfaceListeningItem,
     SurfaceListeningLevel, SurfaceListeningLevels, SurfaceListeningNow, SurfaceListeningPodcast,
-    SurfaceListeningProblem, SurfaceOpenPodcast, SurfaceRequest,
+    SurfaceOpenPodcast, SurfaceRequest,
 };
 use tokio::sync::watch;
 
 use super::{korrid::Changes, Notify};
 use crate::listening::{
     library::Collection,
-    session::{Level, MusicRequest, Problem, Request, Session},
+    session::{Level, MusicRequest, Request, Session},
     snapshot::{self, Snapshot},
 };
 
@@ -187,7 +187,7 @@ pub fn model_of(snapshot: &Snapshot) -> SurfaceListening {
         now: snapshot.now.as_ref().map(|now| SurfaceListeningNow {
             item: item(&now.item),
             playing: now.playing,
-            problem: now.problem.map(problem),
+            problem: now.problem,
         }),
         up_next: snapshot.up_next.iter().map(item).collect(),
         continue_listening: snapshot.continue_listening.iter().map(item).collect(),
@@ -244,22 +244,6 @@ fn podcast(facts: &snapshot::PodcastFacts) -> SurfaceListeningPodcast {
         title: facts.title.clone(),
         cover: None,
         episode_count: facts.episode_count,
-    }
-}
-
-fn problem(problem: Problem) -> SurfaceListeningProblem {
-    match problem {
-        Problem::CredentialMissing => SurfaceListeningProblem::CredentialMissing,
-        Problem::CredentialUnauthorized => SurfaceListeningProblem::CredentialUnauthorized,
-        Problem::SourceUnreachable => SurfaceListeningProblem::SourceUnreachable,
-        Problem::StreamFailed => SurfaceListeningProblem::StreamFailed,
-        Problem::PlayerFailed => SurfaceListeningProblem::PlayerFailed,
-    }
-}
-
-impl From<Problem> for SurfaceListeningProblem {
-    fn from(p: Problem) -> Self {
-        problem(p)
     }
 }
 

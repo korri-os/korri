@@ -15,7 +15,8 @@ use super::{
     queue::{self, Queue},
     report::{Cadence, Clock},
     snapshot::{self, Snapshot},
-    source::{Episode, Podcast, Report, Source, SourceError},
+    source::{Episode, Podcast, Report, Source},
+    problem::{Problem, SourceError},
     state::Kept,
 };
 
@@ -31,16 +32,6 @@ fn headers(value: Option<reqwest::header::HeaderValue>) -> Option<BTreeMap<Strin
 #[path = "session_music.rs"]
 mod music;
 pub use music::MusicRequest;
-impl From<SourceError> for Problem {
-    fn from(e: SourceError) -> Self {
-        match e {
-            SourceError::CredentialMissing => Self::CredentialMissing,
-            SourceError::CredentialUnauthorized => Self::CredentialUnauthorized,
-            _ => Self::SourceUnreachable,
-        }
-    }
-}
-
 /// What a surface asks of listening (the nine `SurfaceRequest`s).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
@@ -60,16 +51,6 @@ pub enum Request {
 pub enum Level {
     Media,
     Game,
-}
-
-/// Why the item stopped, as the surface treaty names it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Problem {
-    SourceUnreachable,
-    CredentialMissing,
-    CredentialUnauthorized,
-    StreamFailed,
-    PlayerFailed,
 }
 
 /// What the session needs from the device.

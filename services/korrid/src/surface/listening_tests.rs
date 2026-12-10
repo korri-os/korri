@@ -10,7 +10,8 @@ use tokio::sync::watch;
 
 use super::*;
 use crate::listening::{
-    session::{Level, Problem, Request},
+    session::{Level, Request},
+    problem::Problem,
     snapshot::{Item, Now, OpenPodcast, PodcastFacts, Snapshot},
     state::Levels,
 };

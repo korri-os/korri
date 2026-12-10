@@ -3,6 +3,8 @@
 //! wire shapes are the four handlers' results; `Source` is the seam the
 //! session reads through, so tests answer without a plugin.
 
+use super::media::{text,seconds,web_address,Release,ReleaseFormat};
+use super::problem::SourceError;
 use super::music::{Album, Albums, HistoryRow, Track, TrackEvent};
 use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
@@ -11,9 +13,6 @@ pub const PODCASTS_LIST: &str = "podcasts.list";
 pub const EPISODES_LIST: &str = "episodes.list";
 pub const RELEASE_RESOLVE_STREAM: &str = "release.resolve-stream";
 pub const PLAYBACK_REPORT: &str = "playback.report";
-
-/// An id or a title longer than this is an invalid output.
-const MAX_TEXT_CHARS: usize = 2048;
 
 /// `podcasts.list` result entry.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -54,24 +53,6 @@ pub struct Position {
     pub revision: u64,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Release {
-    pub id: String,
-    /// ADR 0093: audio or video. Slice 1 plays audio only, so it is `true`.
-    pub audio: bool,
-    pub format: ReleaseFormat,
-}
-
-/// ADR 0106: `{ "known": "<MIME>" }`, or `"atFetch"` when the format is
-/// chosen when the stream resolves.
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub enum ReleaseFormat {
-    Known(String),
-    AtFetch,
-}
-
 /// `release.resolve-stream` result.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -88,18 +69,6 @@ pub struct Report {
     pub seconds: f64,
     pub played: bool,
     pub device_name: String,
-}
-
-/// Why a source gave nothing. A surface says either as "the source did not
-/// answer" (ADR 0113 build: failures are `SourceUnreachable`).
-#[derive(Clone, Debug, PartialEq)]
-pub enum SourceError {
-    Unreachable,
-    CredentialMissing,
-    CredentialUnauthorized,
-    /// The plugin threw, or gave an output korrid refuses. The text is for
-    /// the log only.
-    Failed(String),
 }
 
 /// The device's listening sources, read through their plugins.
@@ -146,41 +115,6 @@ pub trait Source: Send + Sync {
 pub struct Resolved {
     pub stream: Stream,
     pub authorization: Option<reqwest::header::HeaderValue>,
-}
-
-pub(super) fn text(value: &str, what: &str) -> Result<(), SourceError> {
-    let count = value.chars().count();
-    if count == 0 || count > MAX_TEXT_CHARS || value.chars().any(char::is_control) {
-        return Err(SourceError::Failed(format!(
-            "{what} must be 1 to {MAX_TEXT_CHARS} characters without control characters"
-        )));
-    }
-    Ok(())
-}
-
-pub(super) fn seconds(value: f64, what: &str) -> Result<(), SourceError> {
-    if !value.is_finite() || value < 0.0 {
-        return Err(SourceError::Failed(format!(
-            "{what} must be a non-negative number"
-        )));
-    }
-    Ok(())
-}
-
-/// An `http(s)` address without credentials, as a provider's are.
-pub(crate) fn web_address(value: &str) -> Result<url::Url, SourceError> {
-    let url = url::Url::parse(value).map_err(|_| SourceError::Failed("invalid address".into()))?;
-    if !matches!(url.scheme(), "http" | "https")
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.host().is_none()
-    {
-        return Err(SourceError::Failed(
-            "an address must be http(s) without credentials".into(),
-        ));
-    }
-    text(value, "an address")?;
-    Ok(url)
 }
 
 impl Podcast {
@@ -248,28 +182,6 @@ impl Episode {
             published_at: self.published_millis(),
             played: self.played(),
         }
-    }
-}
-
-impl Release {
-    pub fn admit(&self) -> Result<(), SourceError> {
-        text(&self.id, "release id")?;
-        if !self.audio {
-            return Err(SourceError::Failed(
-                "slice 1 takes audio releases only".into(),
-            ));
-        }
-        if let ReleaseFormat::Known(mime) = &self.format {
-            let valid = mime.split_once('/').is_some_and(|(kind, subtype)| {
-                !kind.is_empty() && !subtype.is_empty() && !mime.contains(char::is_whitespace)
-            });
-            if !valid {
-                return Err(SourceError::Failed(
-                    "format.known must be a MIME type".into(),
-                ));
-            }
-        }
-        Ok(())
     }
 }
 

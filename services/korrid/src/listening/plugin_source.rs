@@ -3,7 +3,7 @@
 //! hosts. Listening turns of an owner-placed plugin may reach private and tailnet
 //! addresses, through those DNS names only (ADR 0113, build details).
 
-use super::{music::*, source::Resolved};
+use super::{problem::SourceError, music::*, source::Resolved};
 use crate::plugin_secrets::PluginSecrets;
 use std::sync::Arc;
 
@@ -11,7 +11,7 @@ use futures::future::BoxFuture;
 use serde::Serialize;
 
 use super::source::{
-    Episode, Podcast, Report, Source, SourceError, Stream, EPISODES_LIST, PLAYBACK_REPORT,
+    Episode, Podcast, Report, Source, Stream, EPISODES_LIST, PLAYBACK_REPORT,
     PODCASTS_LIST, RELEASE_RESOLVE_STREAM,
 };
 use crate::acquisition::{
@@ -281,9 +281,9 @@ impl Source for PluginSource {
             input(id, NoFields {}),
             |rows: &Vec<HistoryRow>, _| {
                 rows.iter().try_for_each(|row| {
-                    super::source::text(&row.track_id, "trackId")?;
+                    super::media::text(&row.track_id, "trackId")?;
                     if let Some(id) = &row.album_id {
-                        super::source::text(id, "albumId")?;
+                        super::media::text(id, "albumId")?;
                     }
                     Ok(())
                 })
@@ -345,7 +345,7 @@ impl Source for PluginSource {
             ),
             |stream: Stream, ctx| {
                 stream.admit(&ctx.hosts)?;
-                let url = super::source::web_address(&stream.url)?;
+                let url = super::media::web_address(&stream.url)?;
                 let authorization = ctx
                     .credential
                     .as_ref()
