@@ -70,6 +70,11 @@ talks to an AI.
   answer. A settings-map row still passes the four checks of ADR 0118.
 - korrid's request path needs work before the first call: its 8,192-character
   body limit, longer timeouts for slow answers, and the tool loop.
-- A plugin that calls the interface needs a permission for it, because a
-  call costs money and sends data to a third party.
+- A plugin that calls the interface declares that it uses AI, and the
+  person approves that at install with the plugin's other permissions
+  (owner, 2026-12-10). A call costs quota or money and sends data to a third
+  party.
+- Each device has one default provider and model, set by the person. Every
+  caller gets that one (owner, 2026-12-10). Choosing a model per caller or
+  per kind of job waits until a second job needs a different model.
 - Game config files and file lists go to the vendor of the chosen provider.
