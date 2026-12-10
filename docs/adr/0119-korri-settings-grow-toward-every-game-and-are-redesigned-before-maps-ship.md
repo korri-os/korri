@@ -49,7 +49,13 @@ first proof, and no game gets a settings map on today's model.
   a game's file and key are recorded for each setting, the places where a
   value is set (device, system, game, release, profile, one launch), values
   for one launch only, and settings that only one runner has. Built code and
-  ADRs 0028, 0029, 0056 and 0057 stay in force until the redesign replaces
-  them in one clean cut.
+  the ADRs that define this model (0018, 0028, 0029, 0037, 0056, 0057, 0066
+  and 0102) stay in force until the redesign replaces them in one clean cut.
+- The cut is cheap in data. On 2026-12-10 the Thor had no shared-setting
+  value set, and aka had five, all for one game (Mario Kart Wii Retro
+  Rewind). Window size and window mode were set instead as release
+  environment variables and arguments on 37 releases on aka (for example
+  `DKB_WINDOW_MODE: borderless`, `TLG_RESOLUTION:
+  {display-width}x{display-height}`), where no translator sees them.
 - Where the list of settings lives (code or data) is open until the
   redesign's shape is known (owner, 2026-12-10).
