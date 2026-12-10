@@ -151,6 +151,14 @@ export function musicScenarios(base: MusicBase): Scenario[] {
     { name: "music-album-loading", models: [home({ openAlbum: { state: "loading", albumId: "night-market" } })], steps: [...toAlbums, "confirm"] },
     { name: "music-album-problem", models: [home({ openAlbum: { state: "problem", albumId: "night-market", problem: "credentialMissing" } })], steps: [...toAlbums, "confirm"] },
     { name: "music-album-sounding", models: [tracks({ openAlbum: openAlbum("night-market") })], steps: [...toAlbums, "confirm"] },
+    // What More did, said on the track's row, and in Up next when Now playing opens (owner, 2026-12-09).
+    { name: "music-track-queued", models: [tracks({ openAlbum: openAlbum("night-market") })], steps: [...toAlbums, "confirm", "right", "down", "options", "confirm"] },
+    { name: "music-track-added", models: [tracks({ openAlbum: openAlbum("night-market") })], steps: [...toAlbums, "confirm", "right", "down", "options", "down", "confirm"] },
+    {
+      name: "music-sheet-queued",
+      models: [tracks({ openAlbum: openAlbum("night-market") }), tracks({ openAlbum: openAlbum("night-market"), upNext: [item(byId("night-market"), 1), ...upNext] })],
+      steps: [...toAlbums, "confirm", "right", "down", "options", "confirm", "model 1", "back", "back", "up", "up", "confirm"],
+    },
     // A track's More: Play next and Add to queue; refused while Up next holds podcasts.
     { name: "music-track-more", models: [tracks({ openAlbum: openAlbum("night-market") })], steps: [...toAlbums, "confirm", "right", "down", "options"] },
     { name: "music-track-more-refused", models: [album("night-market")], steps: [...toAlbums, "confirm", "right", "down", "options"] },
@@ -160,6 +168,8 @@ export function musicScenarios(base: MusicBase): Scenario[] {
     { name: "music-artist-long", models: [artist("Orchestra of the Seventh Signal and Friends")], steps: [...toArtists, "right", "confirm"] },
     { name: "music-artist-silent", models: [artist("Mira Oduya")], steps: [...toArtists, "right", "right", "right", "confirm"] },
     { name: "music-artist-loading", models: [home({ openArtist: { state: "loading", artist: "Juniper Vale" } })], steps: [...toArtists, "confirm"] },
+    // korrid's answer with the albums and their tracks still to come: the tracks' place says so.
+    { name: "music-artist-pending", models: [home({ openArtist: { ...openArtist("Juniper Vale"), tracks: [] } })], steps: [...toArtists, "confirm"] },
     { name: "music-artist-problem", models: [home({ openArtist: { state: "problem", artist: "Juniper Vale", problem: "sourceUnreachable" } })], steps: [...toArtists, "confirm"] },
     // A track in home's chip, in Now playing (Go to album), and failing there.
     { name: "music-chip", models: [tracks()], steps: ["up"] },

@@ -421,9 +421,9 @@ export function pagePanel(page: PageRef, state: State, model: Model): PanelSpec 
     case "music":
       return libraryPage(model)
     case "album":
-      return albumPage(page.id, model)
+      return albumPage(page.id, model, state.listen.queued)
     case "artist":
-      return artistPage(page.name, model)
+      return artistPage(page.name, model, state.listen.queued)
     case "track":
       return trackPanel(page.itemId, page.albumId, model, trackKey(page.itemId, page.albumId))
   }

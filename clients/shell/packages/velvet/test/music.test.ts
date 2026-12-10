@@ -124,9 +124,9 @@ describe("an album's page", () => {
     expect(requests(run, "left", "confirm", "right", "confirm", "down", "confirm")).toEqual([])
   })
 
-  test("while Korri reads the tracks there are no rows; a problem says so with Try again", () => {
+  test("while Korri reads the tracks the page says so, never a bare list; a problem says so with Try again", () => {
     const loading = play(scenario("music-album-loading"))
-    expect(loading.view.listRows).toEqual([])
+    expect(rowLabels(loading)).toEqual(["Finding its tracks."])
     expect(loading.view.heard.line1).toBe("NIGHT MARKET TAPES")
     const problem = play(scenario("music-album-problem"))
     expect(rowLabels(problem)).toEqual([TOKEN])
@@ -169,10 +169,49 @@ describe("an artist's page", () => {
     expect(requests(run, "left", "confirm")).toEqual([])
   })
 
-  test("while Korri reads them there are no rows; a problem asks again with the credit", () => {
-    expect(play(scenario("music-artist-loading")).view.listRows).toEqual([])
+  test("while Korri reads them the head names the artist, the library's albums stand at once, and the tracks are being found", () => {
+    const loading = play(scenario("music-artist-loading"))
+    expect(loading.view.heard.line1).toBe("JUNIPER VALE")
+    expect(rowLabels(loading)).toEqual(["Albums", "Night Market Tapes", "Lanterns over the Harbor", "Tracks", "Finding their tracks."])
+    expect(loading.view.listButtons).toEqual([])
+    // The albums open already.
+    expect(requests(loading, "confirm")).toEqual([{ _tag: "OpenAlbum", albumId: "night-market" }])
+    // korrid's answer with the albums and the tracks still to come: the same, from its albums.
+    const pending = play(scenario("music-artist-pending"))
+    expect(rowLabels(pending)).toEqual(["Albums", "Night Market Tapes", "Lanterns over the Harbor", "Tracks", "Finding their tracks."])
+  })
+
+  test("a problem asks again with the credit", () => {
     const problem = play(scenario("music-artist-problem"))
     expect(requests(problem, "confirm")).toEqual([{ _tag: "OpenArtist", artist: "Juniper Vale" }])
+  })
+})
+
+describe("what More did", () => {
+  const tick = (run: Play, count: number) => {
+    for (let i = 0; i < count; i++) run.deliver({ _tag: "Tick", idleMs: 1000 } as any)
+  }
+
+  test("the track's row says Plays next or Added to Up next with a tick, then fades back to its length", () => {
+    const run = play(scenario("music-track-queued"))
+    expect(run.view.layer).toBe("screen")
+    const row = focusedIn(run.view.listRows)
+    expect([row.label, row.value, row.mark]).toEqual(["First Stall", "Plays next", "check"])
+    tick(run, 5)
+    const after = focusedIn(run.view.listRows)
+    expect([after.value, after.mark]).toEqual(["3:40", "none"])
+    const added = focusedIn(play(scenario("music-track-added")).view.listRows)
+    expect([added.value, added.mark]).toEqual(["Added to Up next", "check"])
+  })
+
+  test("Now playing marks the entry in Up next, and lets it go once it has shown it a few seconds", () => {
+    const run = play(scenario("music-sheet-queued"))
+    expect(run.view.sheet.title).toBe("Now playing")
+    const entry = (run.view.sheetRows as any[]).find(row => row.label === "First Stall")
+    expect([entry.value, entry.mark]).toEqual(["Plays next", "check"])
+    tick(run, 5)
+    const later = (run.view.sheetRows as any[]).find(row => row.label === "First Stall")
+    expect(later.mark).toBe("none")
   })
 })
 

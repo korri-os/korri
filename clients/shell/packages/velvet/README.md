@@ -404,7 +404,13 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   adds the album's name), and its length where Korri knows it. Confirm plays the album from
   that track (`PlayListening` with its `albumId`); Options opens its More: Play next
   (`PlayNext`) and Add to queue (`AddToQueue`). A track no release can play is dim, keeps its
-  place and says why. Where no track of a page can play, Play and Shuffle are dim, send
+  place and says why. While korrid reads an album's tracks the page says "Finding its tracks.";
+  an artist's page names the artist, shows the albums the library knows at once (newest first),
+  and says "Finding their tracks." until they come, never a bare empty list (owner, 2026-12-09,
+  on the Thor). Play next and Add to queue close the More, and the track's row says "Plays
+  next" or "Added to Up next" with a tick in place of its length for five seconds; Up next
+  marks the entry the same way until Now playing has shown it for five seconds (at most a
+  minute after the press). Where no track of a page can play, Play and Shuffle are dim, send
   nothing, and a line over the rows says why (parent, 2026-12-09). Up next holds one kind at a
   time (contract section 5): More on a track while it holds podcasts sends nothing, says that
   Play starts a new queue, and offers Play. An artist's page lists their albums newest first

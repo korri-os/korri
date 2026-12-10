@@ -73,6 +73,17 @@ export function leftOf(item: SurfaceListeningItem): string | undefined {
 /** An item's length: "1 h 21 min", or nothing when the source does not know it. */
 export const lengthOf = (item: SurfaceListeningItem): string => (item.durationSeconds === undefined ? "" : duration(item.durationSeconds))
 
+/** What More did, said where the person is for a few seconds (owner, 2026-12-09, on the Thor). */
+export const QUEUED_WORDS = { next: "Plays next", last: "Added to Up next" } as const
+
+/** Ticks Now playing shows what More sent, and the most Ticks after the press it may still show it first. */
+const MARK_SEEN = 5
+const MARK_AGE = 60
+
+/** Whether Up next still marks what More sent: Now playing has not shown it for long, and it was sent lately. */
+export const upNextMarks = (queued: { readonly seen: number; readonly age: number } | undefined): boolean =>
+  queued !== undefined && queued.seen < MARK_SEEN && queued.age < MARK_AGE
+
 export const episodesWords = (count: number): string => `${count.toLocaleString("en-US")} ${count === 1 ? "episode" : "episodes"}`
 
 /**
@@ -234,9 +245,15 @@ export function nowSheet(state: State, model: Model): PanelSpec {
   if (listening.upNext.length === 0) rows.push(note("l:next:none", "Nothing comes after this."))
   // Each occurrence is its own row, keyed by its place: Up next may hold one track twice, and
   // the focus must step from one to the other. Jump and Remove still send the item's id.
+  // What More just sent stands out in Up next for a few seconds: Play next's first entry of the
+  // track, Add to queue's last (src/music.ts, `queued`).
+  const queued = state.listen.queued
+  const ids = listening.upNext.map(item => item.itemId)
+  const marked = queued === undefined || !upNextMarks(queued) ? -1 : queued.how === "next" ? ids.indexOf(queued.itemId) : ids.lastIndexOf(queued.itemId)
   for (const [at, item] of listening.upNext.entries()) {
     rows.push({
       id: `l:up:${at}`, kind: "row", label: item.title, note: `${lengthOf(item) === "" ? "" : `${lengthOf(item)}. `}Options removes it from Up next.`,
+      ...(at === marked ? { value: QUEUED_WORDS[queued!.how], mark: "check" as const } : {}),
       press: send({ _tag: "JumpListening", itemId: item.itemId }),
       options: send({ _tag: "RemoveFromUpNext", itemId: item.itemId }), optionsLabel: "Remove",
     })

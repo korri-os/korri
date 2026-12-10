@@ -179,6 +179,8 @@ export type Act =
   | { readonly t: "leaving" }
   /** A listening level moves ahead of Korri (src/listening.ts). */
   | { readonly t: "level"; readonly level: SurfaceLevel; readonly value: number }
+  /** Play next or Add to queue was sent for a track: its rows say so for a few seconds. */
+  | { readonly t: "queued"; readonly itemId: string; readonly albumId?: string; readonly how: "next" | "last" }
   /** A row of keys (`RowSpec.keys`): the focus goes to its key `at`. */
   | { readonly t: "key"; readonly rowId: string; readonly at: number }
   /** Close every page and sheet: back to the library. */
@@ -410,6 +412,12 @@ export interface ListenState {
   readonly keys: Readonly<Record<string, number>>
   /** A level ahead of Korri, shown while it moves. */
   readonly moving: Readonly<Partial<Record<SurfaceLevel, number>>>
+  /**
+   * A track Play next ("next") or Add to queue ("last") just sent (src/music.ts): its row says
+   * so for `left` more Ticks; its entry in Up next stands out while Now playing has shown it for
+   * under `seen` Ticks, at most `age` Ticks after the press (src/listening.ts).
+   */
+  readonly queued?: { readonly itemId: string; readonly albumId?: string; readonly how: "next" | "last"; readonly left: number; readonly seen: number; readonly age: number }
 }
 
 /** A window's pages: its size less the hints' strip; `noHints` when it is too low for one (src/hints.ts). */

@@ -34,7 +34,7 @@ import { plan, type Plan } from "./plan"
 import { lastAttempt, rejectedEntry, sameAttempt } from "./settings"
 import type { Act, ButtonSpec, Direction, KeyboardState, PageSize, PanelSpec, PanelState, Request, RowSpec, State } from "./types"
 import { hintStrip } from "./hints"
-import { keysPress, keysTap, LISTEN_START, listenPage, nowOf, OPEN_NOW, podcastBeside, settleListen } from "./listening"
+import { keysPress, keysTap, LISTEN_START, listenPage, nowOf, OPEN_NOW, podcastBeside, settleListen, upNextMarks } from "./listening"
 import { settleTrackSheet, trackKey } from "./music"
 import { emptyPress, emptyShelves, emptySwipe, emptyTap } from "./empty-home"
 
@@ -45,6 +45,8 @@ export const BACK_TARGET = "back"
 export const DRIFT_AFTER_MS = 2000
 /** Ticks an invite's notice shows. */
 const NOTICE_TICKS = 8
+/** Ticks (seconds) a track's row says what More did. */
+const QUEUED_TICKS = 5
 
 export function start(model: Model, preferences: Readonly<Record<string, string>>): State {
   const state: State = {
@@ -275,6 +277,8 @@ export function perform(state: State, act: Act | undefined, model: Model, out: R
       return { ...state, listen: { ...state.listen, moving: { ...state.listen.moving, [act.level]: act.value } } }
     case "key":
       return { ...state, listen: { ...state.listen, keys: { ...state.listen.keys, [act.rowId]: act.at } } }
+    case "queued":
+      return { ...state, listen: { ...state.listen, queued: { itemId: act.itemId, ...(act.albumId === undefined ? {} : { albumId: act.albumId }), how: act.how, left: QUEUED_TICKS, seen: 0, age: 0 } } }
     case "seq": {
       let next = state
       for (const inner of act.acts) next = perform(next, inner, model, out)
@@ -644,6 +648,12 @@ export function update(state: State, message: Message, model: Model): { state: S
       const drift = message.idleMs >= DRIFT_AFTER_MS && !next.still
       if (drift !== next.drift) next = { ...next, drift }
       if (next.notice !== undefined) next = { ...next, notice: next.notice.left <= 1 ? undefined : { ...next.notice, left: next.notice.left - 1 } }
+      // What More did fades from its row after a few seconds, and from Up next once Now playing has shown it as long.
+      if (next.listen.queued !== undefined) {
+        const { queued, ...listen } = next.listen
+        const aged = { ...queued, left: Math.max(0, queued.left - 1), age: queued.age + 1, seen: queued.seen + (next.sheet?.kind === "listening" ? 1 : 0) }
+        next = { ...next, listen: aged.left === 0 && !upNextMarks(aged) ? listen : { ...listen, queued: aged } }
+      }
       break
     }
     case "KorriPublished":

@@ -33,7 +33,7 @@ import type {
   SurfaceRequest,
 } from "../../../../../contracts/generated/surface"
 import { onForget } from "./memo"
-import { clock, episodesWords, isTrack, leftOf, nowOf, openAlbum, openArtist, openPodcast, playItem, type ListenItem } from "./listening"
+import { clock, episodesWords, isTrack, leftOf, nowOf, openAlbum, openArtist, openPodcast, playItem, QUEUED_WORDS, type ListenItem } from "./listening"
 import { NONE, send, seq, type Act, type ButtonSpec, type PanelSide, type PanelSpec, type RowSpec, type State } from "./types"
 import { WORDS } from "./words/language"
 
@@ -46,6 +46,16 @@ const note = (id: string, label: string): RowSpec => ({ id, kind: "note", label 
 const counted = (count: number, one: string, many: string): string => `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`
 export const tracksWords = (count: number): string => counted(count, "track", "tracks")
 export const albumsWords = (count: number): string => counted(count, "album", "albums")
+
+/** Where a page's tracks will stand while korrid reads them: Velvet's loading words, as a shelf's. */
+export const FINDING = { album: "Finding its tracks.", artist: "Finding their tracks." } as const
+
+/** A track Play next or Add to queue just sent: the row (and Up next's entry) says so until `left` Ticks pass. */
+export type Queued = NonNullable<State["listen"]["queued"]>
+
+/** Whether the confirmation is about this track (its album too, where both say). */
+export const queuedHere = (queued: Queued | undefined, itemId: string, albumId: string | undefined): boolean =>
+  queued !== undefined && queued.left > 0 && queued.itemId === itemId && (queued.albumId === undefined || albumId === undefined || queued.albumId === albumId)
 
 /** A dim track's note: no release of it can play on this device. */
 export const UNPLAYABLE = "This track can't play on this device."
@@ -206,18 +216,20 @@ function sounding(model: Model, item: SurfaceListeningItem, albumId: string | un
  * page), its length at the right. Confirm plays it; Options opens its More. A track no release
  * can play is dim, takes the focus to say why, and does nothing.
  */
-export function trackRow(track: SurfaceListeningTrack, at: number, model: Model, place: { readonly artist: string; readonly albumId?: string; readonly numbered: boolean; readonly albumTitle?: string }): RowSpec {
+export function trackRow(track: SurfaceListeningTrack, at: number, model: Model, place: { readonly artist: string; readonly albumId?: string; readonly numbered: boolean; readonly albumTitle?: string; readonly queued?: Queued | undefined }): RowSpec {
   const item = track.item
   const albumId = item.albumId ?? place.albumId
+  // Just sent to Up next: the row says so where its length stands, with a tick, for a few seconds.
+  const queued = queuedHere(place.queued, item.itemId, albumId) ? place.queued! : undefined
   const credit = item.by !== place.artist ? item.by : ""
   const line = [credit, place.albumTitle ?? ""].filter(words => words !== "").join(", ")
   return {
     // Keyed by its place in the list: an album may hold one recording twice.
     id: `t:${at}:${item.itemId}`, kind: "row", label: item.title,
-    value: item.durationSeconds === undefined ? "" : clock(item.durationSeconds),
+    value: queued !== undefined ? QUEUED_WORDS[queued.how] : item.durationSeconds === undefined ? "" : clock(item.durationSeconds),
     ...(place.numbered ? { numbered: true, number: track.trackNumber === undefined ? "" : String(track.trackNumber) } : {}),
     ...(line === "" ? {} : { line }),
-    ...(sounding(model, item, albumId) ? { mark: "sound" as const } : {}),
+    ...(queued !== undefined ? { mark: "check" as const } : sounding(model, item, albumId) ? { mark: "sound" as const } : {}),
     ...(track.playable ? { press: playTrack(item, albumId), options: moreOf(item, albumId), optionsLabel: "More" } : { dim: true, rests: true, note: UNPLAYABLE }),
   }
 }
@@ -245,7 +257,7 @@ function albumById(listening: SurfaceListening | undefined, id: string): Surface
  * rows show the house light only; a problem says so in Velvet's words, with Try again: the
  * sentence alone, which names what failed, so a short window still holds it whole.
  */
-export function albumPage(id: string, model: Model): PanelSpec {
+export function albumPage(id: string, model: Model, queued?: Queued): PanelSpec {
   const listening = model.listening
   const open = listening?.openAlbum
   const ready = open?.state === "ready" && open.album.id === id ? open : undefined
@@ -260,9 +272,10 @@ export function albumPage(id: string, model: Model): PanelSpec {
     const again: ButtonSpec = { id: "m:again", label: "Try again", icon: "again", press: send({ _tag: "OpenAlbum", albumId: id }) }
     return { ...base, rows: [{ id: "t:problem", kind: "problem", label: WORDS.music(open.problem) }], buttons: [again], first: again.id }
   }
-  if (ready === undefined) return { ...base, rows: [], buttons: [] }
+  // While korrid reads its tracks the page says so (owner, 2026-12-09): never a bare empty list.
+  if (ready === undefined) return { ...base, rows: [note("t:finding", FINDING.album)], buttons: [] }
   const numbered = ready.tracks.some(track => track.trackNumber !== undefined)
-  const rows = ready.tracks.map((track, at) => trackRow(track, at, model, { artist: ready.album.artist, albumId: id, numbered }))
+  const rows = ready.tracks.map((track, at) => trackRow(track, at, model, { artist: ready.album.artist, albumId: id, numbered, queued }))
   if (rows.length === 0) return { ...base, rows: [note("t:none", "No tracks on this album yet.")], buttons: [] }
   const playable = ready.tracks.some(track => track.playable)
   const buttons = collectionButtons(playable, { _tag: "PlayAlbum", albumId: id }, { _tag: "ShuffleAlbum", albumId: id })
@@ -280,31 +293,47 @@ function albumRow(album: SurfaceListeningAlbum, prefix: string, withArtist: bool
 }
 
 /**
- * An artist (`OpenArtist`, by the credit's exact words): their albums newest first, then all
- * their tracks in the same order, each under its album's name.
+ * The library's albums of a credit, newest year first, unknown years last, equal years in the
+ * source's order (contract section 2, as korrid orders an artist's): what the page shows while
+ * korrid reads the artist, so the albums stand as soon as they are known.
  */
-export function artistPage(name: string, model: Model): PanelSpec {
+function albumsOf(listening: SurfaceListening | undefined, artist: string): readonly SurfaceListeningAlbum[] {
+  const albums = listening?.albums?.state === "ready" ? listening.albums.albums.filter(album => album.artist === artist) : []
+  return [...albums].sort((a, b) => (b.year ?? -Infinity) - (a.year ?? -Infinity))
+}
+
+/**
+ * An artist (`OpenArtist`, by the credit's exact words): their albums newest first, then all
+ * their tracks in the same order, each under its album's name. While korrid reads them (or
+ * its answer has the albums and their tracks are still to come) the page is never empty: the
+ * head names the artist, the albums the library knows stand at once, and the tracks' place
+ * says they are being found (owner, 2026-12-09, on the Thor).
+ */
+export function artistPage(name: string, model: Model, queued?: Queued): PanelSpec {
   const listening = model.listening
   const open = listening?.openArtist
   const ready = open?.state === "ready" && open.artist === name ? open : undefined
-  const facts = ready === undefined ? [] : [{ icon: "grid", text: albumsWords(ready.albums.length) }, { icon: "music", text: tracksWords(ready.tracks.length) }]
+  const albums = ready?.albums ?? albumsOf(listening, name)
+  // Albums that hold tracks, and none of their tracks yet: they are on their way.
+  const pending = ready === undefined || (ready.tracks.length === 0 && ready.albums.some(album => album.trackCount > 0))
+  const facts = [...(albums.length === 0 ? [] : [{ icon: "grid", text: albumsWords(albums.length) }]), ...(pending ? [] : [{ icon: "music", text: tracksWords(ready!.tracks.length) }])]
   const side: PanelSide = { kind: "listen", title: name, lines: [], facts }
-  const base = { key: `page:artist:${name}`, title: name, side, back: CLOSE, about: { kind: "artist" as const, artist: name, albums: ready?.albums.length ?? 0 } }
+  const base = { key: `page:artist:${name}`, title: name, side, back: CLOSE, about: { kind: "artist" as const, artist: name, albums: albums.length } }
   if (open?.state === "problem" && open.artist === name) {
     const again: ButtonSpec = { id: "m:again", label: "Try again", icon: "again", press: send({ _tag: "OpenArtist", artist: name }) }
     return { ...base, rows: [{ id: "t:problem", kind: "problem", label: WORDS.music(open.problem) }], buttons: [again], first: again.id }
   }
-  if (ready === undefined) return { ...base, rows: [], buttons: [] }
-  if (ready.albums.length === 0 && ready.tracks.length === 0) return { ...base, rows: [note("t:none", "No saved albums by this artist.")], buttons: [] }
-  const titles = new Map(ready.albums.map(album => [album.id, album.title]))
-  const numbered = ready.tracks.some(track => track.trackNumber !== undefined)
+  if (ready !== undefined && ready.albums.length === 0 && ready.tracks.length === 0) return { ...base, rows: [note("t:none", "No saved albums by this artist.")], buttons: [] }
+  const albumRows = albums.length === 0 ? [] : [head("ah:albums", "Albums"), ...albums.map(album => albumRow(album, "al", false))]
+  if (pending) return { ...base, rows: [...albumRows, head("ah:tracks", "Tracks"), note("ah:finding", FINDING.artist)], buttons: [] }
+  const titles = new Map(ready!.albums.map(album => [album.id, album.title]))
+  const numbered = ready!.tracks.some(track => track.trackNumber !== undefined)
   const rows: RowSpec[] = [
-    head("ah:albums", "Albums"),
-    ...ready.albums.map(album => albumRow(album, "al", false)),
-    ...(ready.tracks.length === 0 ? [] : [head("ah:tracks", "Tracks")]),
-    ...ready.tracks.map((track, at) => trackRow(track, at, model, { artist: name, numbered, ...(track.item.albumId === undefined ? {} : { albumTitle: titles.get(track.item.albumId) ?? "" }) })),
+    ...albumRows,
+    head("ah:tracks", "Tracks"),
+    ...ready!.tracks.map((track, at) => trackRow(track, at, model, { artist: name, numbered, queued, ...(track.item.albumId === undefined ? {} : { albumTitle: titles.get(track.item.albumId) ?? "" }) })),
   ]
-  const playable = ready.tracks.some(track => track.playable)
+  const playable = ready!.tracks.some(track => track.playable)
   const buttons = collectionButtons(playable, { _tag: "PlayArtist", artist: name }, { _tag: "ShuffleArtist", artist: name })
   const all = playable ? rows : [note("t:silent", NOTHING_PLAYS.artist), ...rows]
   const first = firstOf(playable, all)
@@ -387,16 +416,18 @@ export function trackPanel(itemId: string | undefined, albumId: string | undefin
   const holds = now === undefined || isTrack(now) === isTrack(item) ? undefined : isTrack(now) ? "music" : "podcasts"
   const can = track.playable && holds === undefined
   const why = !track.playable ? UNPLAYABLE : holds === undefined ? "" : queueWords(holds)
-  const action = (id: string, label: string, icon: string, request: SurfaceRequest): RowSpec => ({
+  // Each closes the More, and the track's row says what it did (`queued`).
+  const action = (id: string, label: string, icon: string, request: SurfaceRequest, how: Queued["how"]): RowSpec => ({
     // The sheet says why once, over its rows; a dim card would repeat it under each.
-    id, kind: "row", label, icon, ...(can ? { press: seq(send(request), CLOSE) } : { dim: true, rests: true }),
+    id, kind: "row", label, icon,
+    ...(can ? { press: seq(send(request), { t: "queued", itemId: item.itemId, ...(albumId === undefined ? {} : { albumId }), how }, CLOSE) } : { dim: true, rests: true }),
   })
   const play: RowSpec[] = holds !== undefined && track.playable ? [{ id: "k:play", kind: "row", label: "Play", icon: "play", press: seq(playTrack(item, item.albumId ?? albumId), CLOSE) }] : []
   const rows: RowSpec[] = [
     ...(why === "" ? [] : [note("k:why", why)]),
     ...play,
-    action("k:next", "Play next", "next", { _tag: "PlayNext", itemId: item.itemId }),
-    action("k:add", "Add to queue", "plus", { _tag: "AddToQueue", itemId: item.itemId }),
+    action("k:next", "Play next", "next", { _tag: "PlayNext", itemId: item.itemId }, "next"),
+    action("k:add", "Add to queue", "plus", { _tag: "AddToQueue", itemId: item.itemId }, "last"),
   ]
   return { ...base, title: item.title, rows, ...(play.length > 0 ? { first: "k:play" } : {}) }
 }
