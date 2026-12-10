@@ -1466,6 +1466,28 @@ listening:
   names in its `hosts`; never loopback, link-local or an IP literal.
   Acquisition stays public-only.
 
+### AI providers
+
+ADR 0121 records the decision; this is its first slice, text in and text
+out. A provider plugin describes one vendor's request and answer format with
+one handler, `ai.ask`, in the request turns above. korrid sends every
+request (`services/korrid/src/ai/`).
+
+| Handler | Input | Result |
+|---|---|---|
+| `ai.ask` | `{ question, responses }` | the answer text, a JSON string |
+
+korrid asks the one enabled plugin that has an `ai.ask` handler; with none or
+with two it answers `NoAiProvider` or `AiProviderAmbiguous`. The plugin's
+key is its secret (see "Plugin secret"): korrid adds it as
+`Authorization: Bearer` over HTTPS to `credentialHost`, and refuses the
+question as `CredentialMissing` while it is not set. A turn may send its text
+body as `application/json`, as a listening turn may, but keeps the
+acquisition limit of 8,192 characters. An owner-placed folder reaches its
+declared names on private and tailnet addresses (ADR 0113). The plugin's
+`timeoutMs` bounds the wait. The RPC is `app.ai.ask { question }`, answered
+with `{ pluginId, answer }`, and `korri ai ask QUESTION` prints the answer.
+
 ### Artwork
 
 ADR 0032 records the decision. ADR 0091 replaced its fixed roles with three
