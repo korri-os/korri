@@ -184,9 +184,15 @@ pub enum SystemKeyEvent {
 
 /// A raw key from one system-key node, before the display key's timing.
 pub enum SystemKey {
-    Key { id: String, code: u16, value: i32 },
+    Key {
+        id: String,
+        code: u16,
+        value: i32,
+    },
     /// The device's dedicated display key: 1 press, 0 release, 2 repeat.
-    DisplayKey { value: i32 },
+    DisplayKey {
+        value: i32,
+    },
 }
 
 impl SystemKey {
@@ -313,8 +319,12 @@ impl SystemKeys {
                 let ids = opened.keys().cloned().collect::<Vec<_>>();
                 for offset in 0..ids.len() {
                     let index = (*cursor + offset) % ids.len();
-                    if let Poll::Ready(event) =
-                        opened.get_mut(&ids[index]).unwrap().events.as_mut().poll_next(cx)
+                    if let Poll::Ready(event) = opened
+                        .get_mut(&ids[index])
+                        .unwrap()
+                        .events
+                        .as_mut()
+                        .poll_next(cx)
                     {
                         *cursor = (index + 1) % ids.len();
                         return Poll::Ready((ids[index].clone(), event));
