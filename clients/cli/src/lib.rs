@@ -20,6 +20,7 @@ mod private_terminal;
 pub mod prompt;
 pub mod recovery_qr;
 mod recovery_terminal;
+mod save_proposals;
 pub mod saves;
 mod settings_input;
 pub mod setup;
