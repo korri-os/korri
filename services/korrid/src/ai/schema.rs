@@ -52,9 +52,19 @@ impl AnswerSchema {
             )
         })?;
         self.schemas.validate(&json, self.index).map_err(|error| {
+            // boon's report is a tree, one line per cause under a header
+            // that names the schema; keep the causes on one line.
+            let report = format!("{error:#}");
+            let causes = report
+                .lines()
+                .skip(1)
+                .map(|line| line.trim().trim_start_matches("- "))
+                .filter(|line| !line.is_empty())
+                .collect::<Vec<_>>()
+                .join("; ");
             failure(
                 "AnswerDoesNotFitSchema",
-                format!("The AI answer does not fit the schema. Korri refused it. {error:#}"),
+                format!("The AI answer does not fit the schema. Korri refused it: {causes}"),
             )
         })?;
         Ok(json)
