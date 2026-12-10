@@ -138,14 +138,25 @@ fn open(expected: &SystemKeyDevice, sys_root: &Path) -> io::Result<InputEventStr
         ));
     }
     // EV_SYN's mask is the event-type mask, not the SYN code mask (evdev ABI).
-    set_mask(device.as_raw_fd(), 0, &[0b11])?;
+    // The masks only narrow what the kernel queues; `SystemKey::from_key`
+    // drops every other code. The Thor's kernel (7.3.5) refuses EVIOCSMASK
+    // with EINVAL on every node (measured 2026-12-10), so that refusal
+    // leaves the node unmasked rather than unread.
+    tolerate_unsupported_mask(set_mask(device.as_raw_fd(), 0, &[0b11]))?;
     let mut keys = [0u8; KEY_F24 as usize / 8 + 1];
     let allowed: &[u16] = if ayn { &[KEY_F24] } else { &[114, 115] };
     for &key in allowed {
         keys[usize::from(key / 8)] |= 1 << (key % 8);
     }
-    set_mask(device.as_raw_fd(), 1, &keys)?;
+    tolerate_unsupported_mask(set_mask(device.as_raw_fd(), 1, &keys))?;
     Ok(Box::pin(device.into_event_stream()?))
+}
+
+fn tolerate_unsupported_mask(result: io::Result<()>) -> io::Result<()> {
+    match result {
+        Err(error) if error.raw_os_error() == Some(libc::EINVAL) => Ok(()),
+        other => other,
+    }
 }
 
 fn set_mask(fd: i32, event_type: u32, codes: &[u8]) -> io::Result<()> {
@@ -415,6 +426,15 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    #[test]
+    fn a_kernel_without_event_masks_leaves_the_node_readable() {
+        let einval = || Err(io::Error::from_raw_os_error(libc::EINVAL));
+        assert!(tolerate_unsupported_mask(einval()).is_ok());
+        assert!(tolerate_unsupported_mask(Ok(())).is_ok());
+        let eperm = Err(io::Error::from_raw_os_error(libc::EPERM));
+        assert!(tolerate_unsupported_mask(eperm).is_err());
     }
 
     #[test]
