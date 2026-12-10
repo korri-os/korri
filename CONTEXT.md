@@ -406,7 +406,7 @@ Content with its own identity that is applied to a release of another game when 
 _Avoid_: DLC, extension, mod (alone)
 
 **Launch settings**:
-The values that shape how a game runs, such as its runner, the runner's settings, CPU limits and hooks. Any value can be set on the device, a system, a game, a release, a profile or one launch, and each of these can limit it to one runner or runner family. For each value, the most specific place that sets it wins. They hold for one session and end with it.
+The values that shape how a game runs, such as its runner, the runner's settings, CPU limits and hooks. Any value can be set on the device, a system, a game or one launch, and each of these can limit it to one runner. For each value, the most specific place that sets it wins. They hold for one session and end with it.
 _Avoid_: config, policy, cascade
 
 **One-launch value**:
@@ -414,7 +414,7 @@ A launch setting that a person sets for one launch only. It ends with that sessi
 _Avoid_: ephemeral setting, temporary override, session setting
 
 **Runner scope**:
-Which runners a launch setting applies to: any runner, one runner family, or one runner.
+Which runners a launch setting applies to: any runner or one runner.
 _Avoid_: runner layer, runner override
 
 **Setting section**:
@@ -429,6 +429,10 @@ _Avoid_: general preference, common setting, global setting
 A setting that only one runner has. It lives in the `plugin` bucket, which every runner, modifier and launch service uses for this, is never translated, and applies only where a place limits it to that runner.
 _Avoid_: native setting, custom setting, extra setting
 
+**Game-only setting**:
+One of a game's own settings that has no shared name, such as ICO's subtitles, added in that game's library entry and shown only for that game. It can later become a shared setting.
+_Avoid_: custom setting, native setting, extra setting
+
 **Setting path**:
 The dotted name of one setting value inside its sections, such as `video.fps`. The most specific place that sets a path wins for that path alone.
 _Avoid_: key (alone), option, flag
@@ -438,7 +442,7 @@ A setting path that a place sets to nothing, so values from less specific places
 _Avoid_: reset, unset, tombstone
 
 **Settings map**:
-The record, in one game's library entry, of which of the game's own files, registry keys and values carry each shared setting.
+The record, in one game's library entry, of where the game takes each of its settings (a key in one of its files, an environment variable or a command-line argument) and how Korri's value is converted for it.
 _Avoid_: mapping, binding, setting translation
 
 **Engine adapter**:
@@ -460,10 +464,6 @@ _Avoid_: script, trigger, callback
 **Routine**:
 A named list of hooks that any place in the launch settings can use.
 _Avoid_: hook set, hook profile, preset
-
-**Profile**:
-A person's named variation of launch settings for one game, chosen when the game starts and remembered for its next launch. It changes only the values it names and keeps every other value from the device, system, runner, game and release. It is not content.
-_Avoid_: preset, mode, config
 
 **Attention list**:
 The files on one device that discovery could not identify or could not decide between, shown to everyone on that device to resolve.
