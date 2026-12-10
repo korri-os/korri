@@ -45,7 +45,13 @@ fn identifier(input: &Path) -> Option<String> {
         .ok()?
         .trim()
         .chars()
-        .map(|c| if c == ' ' || !c.is_ascii_graphic() { '_' } else { c })
+        .map(|c| {
+            if c == ' ' || !c.is_ascii_graphic() {
+                '_'
+            } else {
+                c
+            }
+        })
         .collect();
     // The identifier goes into a quoted Sway command: refuse what could end
     // the quote or the command rather than escape it.
@@ -140,10 +146,20 @@ mod tests {
             ]
         );
         let both = super::super::power_commands_with(&ds, &["DSI-2".into(), "DSI-1".into()], ids);
-        assert_eq!(both[2..], ["output DSI-1 power on", "input \"0:0:bottom\" events enabled"]);
-        assert!(super::super::darkens("input \"0:0:bottom\" events disabled"));
+        assert_eq!(
+            both[2..],
+            [
+                "output DSI-1 power on",
+                "input \"0:0:bottom\" events enabled"
+            ]
+        );
+        assert!(super::super::darkens(
+            "input \"0:0:bottom\" events disabled"
+        ));
         assert!(super::super::darkens("output DSI-1 power off"));
-        assert!(!super::super::darkens("input \"0:0:bottom\" events enabled"));
+        assert!(!super::super::darkens(
+            "input \"0:0:bottom\" events enabled"
+        ));
         // A display whose controller sysfs does not show keeps its touch as is.
         assert_eq!(
             super::super::power_commands_with(&ds, &["DSI-2".into()], |_| Vec::new()),

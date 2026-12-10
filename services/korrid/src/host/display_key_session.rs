@@ -170,7 +170,11 @@ impl HostSessionControl {
             .ok_or("compositor does not report the companion display")?;
         let commands = power_commands(
             std::slice::from_ref(&companion),
-            &if lit { vec![companion.name.clone()] } else { Vec::new() },
+            &if lit {
+                vec![companion.name.clone()]
+            } else {
+                Vec::new()
+            },
         );
         apply(control.as_ref(), &commands)?;
         if let ActiveState::Running { launch_id, .. } | ActiveState::Frozen { launch_id, .. } =

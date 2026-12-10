@@ -1,6 +1,6 @@
 pub(crate) mod compositor_focus;
-pub mod display_placement;
 pub(crate) mod display_key;
+pub mod display_placement;
 pub(crate) mod launch_diagnostics;
 mod save_status_projection;
 mod sway_ipc;
