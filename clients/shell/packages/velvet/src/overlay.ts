@@ -122,8 +122,8 @@ function dockHeight(model: Model, p: Plan): number {
 
 /**
  * Whether listening's dock stands at the aside's foot: while it leaves the cards under the
- * aside's head one of the session's own and half the next (a lead card is 2.6 of its size, 1.12
- * bodies); a short window's strip is one line (`dockCompact`). Else its keys are the list's last
+ * aside's head two of the session's own (a lead card is 2.6 of its size, 1.12 bodies); a short
+ * window's strip is one line (`dockCompact`). Else its keys are the list's last
  * rows, and scroll with them.
  */
 export function dockFits(state: State, model: Model): boolean {
@@ -133,7 +133,7 @@ export function dockFits(state: State, model: Model): boolean {
   // other form keeps it in one place, a strip across the foot (owner, 2026-12-10).
   if (asideOf(p.width, p.height, model.presentation.overGame) === "bottom") return false
   const h = p.height
-  return h - p.padY * 1.6 - Math.max(TYPE_FLOOR, p.body) * 2.3 - dockHeight(model, p) - p.fact * 0.6 >= 1.5 * p.body * 1.12 * 2.6 + p.body * 0.35
+  return h - p.padY * 1.6 - Math.max(TYPE_FLOOR, p.body) * 2.3 - dockHeight(model, p) - p.fact * 0.6 >= 2 * p.body * 1.12 * 2.6 + p.body * 0.35
 }
 
 export function overlayPanel(overlay: Presentation, state: State, model: Model): PanelSpec {
