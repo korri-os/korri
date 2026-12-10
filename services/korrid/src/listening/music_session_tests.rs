@@ -261,3 +261,24 @@ async fn a_restored_track_on_two_albums_has_a_kind_but_no_album_link(){
     let b=bench_in(dir,source);let s=b.until("restored duplicate track",|s| s.now.is_some() && s.up_next.first().is_some_and(|t|t.album_id.is_some())).await;
     let item=s.now.unwrap().item;assert_eq!(item.kind,korri_surface_treaty::SurfaceListeningKind::Track);assert_eq!(item.album_id,None);
 }
+
+#[tokio::test]
+async fn reopening_or_retrying_a_failed_detail_only_reads_missing_tracks(){
+    use korri_surface_treaty::SurfaceOpenAlbum;
+    for route in ["album","artist","refresh"] {
+        let source=library();source.failed_tracks.lock().unwrap().push("first".into());let b=bench_in(tempfile::tempdir().unwrap(),source);
+        b.until("catalog",|s|matches!(s.music.albums,Some(SurfaceAlbumShelf::Ready{..}))).await;
+        let open=MusicRequest::Open(if route=="album"{Collection::Album("first".into())}else{Collection::Artist("Album credit".into())});
+        request(&b,open.clone());b.until("failed detail",|s|matches!(s.music.open_artist,Some(SurfaceOpenArtist::Problem{..})) || matches!(s.music.open_album,Some(SurfaceOpenAlbum::Problem{..}))).await;
+        b.source.failed_tracks.lock().unwrap().clear();if route=="refresh"{b.session.refresh()}else{request(&b,open)};
+        b.until("retried detail",|s|matches!(s.music.open_artist,Some(SurfaceOpenArtist::Ready{..})) || matches!(s.music.open_album,Some(SurfaceOpenAlbum::Ready{..}))).await;
+        let reads=b.source.asked_tracks.lock().unwrap();assert_eq!(reads.iter().filter(|x|*x=="first").count(),2);assert_eq!(reads.len(),if route=="album"{2}else{6});
+    }
+}
+#[tokio::test]
+async fn generic_refresh_retries_failed_catalog_and_history_without_losing_library(){
+    let source=library();source.albums_down.store(true,Ordering::SeqCst);source.history_down.store(true,Ordering::SeqCst);let b=bench_in(tempfile::tempdir().unwrap(),source);
+    b.until("failed catalog",|s|matches!(s.music.albums,Some(SurfaceAlbumShelf::Problem{..}))).await;
+    b.source.albums_down.store(false,Ordering::SeqCst);b.session.refresh();b.until("only history failed",|s|matches!(s.music.albums,Some(SurfaceAlbumShelf::Ready{..})) && matches!(s.music.recently_played,Some(SurfaceAlbumShelf::Problem{..}))).await;
+    b.source.albums_down.store(true,Ordering::SeqCst);b.source.history_down.store(false,Ordering::SeqCst);b.session.refresh();b.until("recovered history",|s|matches!(s.music.albums,Some(SurfaceAlbumShelf::Ready{..})) && matches!(s.music.recently_played,Some(SurfaceAlbumShelf::Ready{..}))).await;
+}

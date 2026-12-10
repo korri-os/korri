@@ -57,30 +57,6 @@ pub struct Listening {
     notify: Notify,
 }
 
-/// Whether `request` is one of listening's nine.
-pub fn owns(request: &SurfaceRequest) -> bool {
-    matches!(
-        request,
-        SurfaceRequest::PlayListening { .. }
-            | SurfaceRequest::PauseListening
-            | SurfaceRequest::ResumeListening
-            | SurfaceRequest::SeekListening { .. }
-            | SurfaceRequest::NextListening
-            | SurfaceRequest::JumpListening { .. }
-            | SurfaceRequest::RemoveFromUpNext { .. }
-            | SurfaceRequest::OpenAlbum { .. }
-            | SurfaceRequest::OpenArtist { .. }
-            | SurfaceRequest::PlayNext { .. }
-            | SurfaceRequest::AddToQueue { .. }
-            | SurfaceRequest::PlayAlbum { .. }
-            | SurfaceRequest::ShuffleAlbum { .. }
-            | SurfaceRequest::PlayArtist { .. }
-            | SurfaceRequest::ShuffleArtist { .. }
-            | SurfaceRequest::OpenPodcast { .. }
-            | SurfaceRequest::SetLevel { .. }
-    )
-}
-
 impl Listening {
     pub(crate) fn new(access: Option<Arc<dyn ListeningAccess>>, notify: Notify) -> Arc<Self> {
         Arc::new(Self { access, notify })
@@ -115,18 +91,16 @@ impl Listening {
     }
 
     /// Retry and Reload: read the sources again where they failed.
-    pub fn refresh(&self) {
+    pub fn refresh_for(&self,request:&SurfaceRequest) {
+        if !matches!(request,SurfaceRequest::Retry|SurfaceRequest::Reload){return;}
         if let Some(access) = &self.access {
             access.refresh();
         }
     }
 
-    /// Perform one of listening's requests; any other is not listening's.
-    pub fn perform(&self, request: SurfaceRequest) {
-        let Some(access) = &self.access else {
-            return;
-        };
-        let request = match request {
+    /// The same translation decides ownership and which request reaches the actor.
+    pub fn try_perform(&self,request:SurfaceRequest)->Result<(),SurfaceRequest>{
+        let request=match request {
             SurfaceRequest::OpenAlbum { album_id } => {
                 Request::Music(MusicRequest::Open(Collection::Album(album_id)))
             }
@@ -187,9 +161,10 @@ impl Listening {
                 },
                 value,
             },
-            _ => return,
+            other => return Err(other),
         };
-        access.perform(request);
+        if let Some(access)=&self.access{access.perform(request);}
+        Ok(())
     }
 }
 

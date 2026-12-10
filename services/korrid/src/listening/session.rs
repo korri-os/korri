@@ -264,7 +264,8 @@ impl Actor {
             Msg::GameChanged => self.apply_game_level(),
             Msg::Crawl => self.crawl(),
             Msg::Refresh => {
-                self.crawl();
+                self.refresh_music();
+                self.podcast_crawl();
             }
             Msg::Crawled => self.crawled().await,
             Msg::Podcasts { source_id, result } => self.podcasts_read(source_id, result),
@@ -934,10 +935,13 @@ impl Actor {
     }
 
     fn crawl(&mut self) {
+        if !self.crawling { self.music_crawl();self.podcast_crawl(); }
+    }
+
+    fn podcast_crawl(&mut self) {
         if self.crawling {
             return;
         }
-        self.music_crawl();
         self.podcast_reads.clear();
         self.crawling = true;
         self.crawl_failed = false;

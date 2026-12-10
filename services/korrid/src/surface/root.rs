@@ -1768,6 +1768,7 @@ impl Root {
     /// Perform one request with the portal host's rules. Requests about the
     /// catalog window, focus and preferences belong to the hub.
     pub fn perform(self: &Arc<Self>, request: SurfaceRequest) {
+        self.listening.refresh_for(&request);
         if let Some(controller) = self.overlay() {
             // The overlay host answered only its own requests.
             tokio::spawn(async move {
@@ -1992,7 +1993,6 @@ impl Root {
             // Korri has nothing new to try after a failed launch, so retrying
             // means re-reading the world.
             SurfaceRequest::Retry => {
-                self.listening.refresh();
                 if !self.saves.retry() && !self.acquisition.retry() && !self.installs.retry() {
                     launchables.reload()
                 }
@@ -2009,7 +2009,6 @@ impl Root {
             }
             SurfaceRequest::Reload => {
                 launchables.reload();
-                self.listening.refresh();
                 let launch = Arc::clone(&self.launch);
                 tokio::spawn(async move { launch.refresh_device().await });
                 let network = Arc::clone(&self.network);
