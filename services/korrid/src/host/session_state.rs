@@ -452,6 +452,8 @@ pub struct HostSessionControl {
     state: Arc<Mutex<ActiveState>>,
     // Status reads already retry recovery; do not repeat the same diagnostic.
     recovery_helper_error: Arc<Mutex<Option<String>>>,
+    // The same for an ended unit whose completion failed during recovery.
+    recovery_completion_error: Arc<Mutex<Option<String>>>,
     /// Diagnostics only; never authorizes a state transition.
     state_owner: Arc<Mutex<Option<(&'static str, Instant)>>>,
     seat_lease: Arc<Mutex<Option<LaunchSeatLease>>>,
@@ -537,6 +539,7 @@ impl HostSessionControl {
             clock,
             state: Arc::new(Mutex::new(ActiveState::RecoveryPending)),
             recovery_helper_error: Arc::new(Mutex::new(None)),
+            recovery_completion_error: Arc::new(Mutex::new(None)),
             state_owner: Arc::new(Mutex::new(None)),
             seat_lease: Arc::new(Mutex::new(None)),
             recovered_overlay_intent: Arc::new(Mutex::new(None)),
@@ -588,7 +591,20 @@ impl HostSessionControl {
             ActiveState::NoActive | ActiveState::Completed { .. } | ActiveState::Failed { .. } => {
                 None
             }
-            _ => return Err("host session authority is unresolved".into()),
+            _ => {
+                // The journal names the launch that blocks recovery. Hold the
+                // pool for it, so its completion can lift the hold; the
+                // caller's fence then keeps the transport and shell input.
+                if let Ok(Some(record)) = read_active(&self.identity_root) {
+                    if let Err(error) = self
+                        .input_seats
+                        .hold_for_recovery(record.launch_id(), count)
+                    {
+                        eprintln!("korrid: input recovery hold failed: {error}");
+                    }
+                }
+                return Err("host session authority is unresolved".into());
+            }
         };
         let result = self.input_seats.initialize(count, session);
         if result.is_err() && self.input_seats.is_fenced() {
@@ -4877,6 +4893,106 @@ mod tests {
             drop(coordinator);
             receiver.join().unwrap();
         }
+    }
+
+    /// The Thor, 2026-12-11: a reboot ended the game unit, and the startup
+    /// completion failed on a save file korrid could not read (#689). That
+    /// must not also fence the input transport: the shell keeps its input,
+    /// and `korri end` completes the journal once the save is readable.
+    #[test]
+    fn ended_unit_whose_startup_completion_failed_stays_resolvable_by_end() {
+        use super::super::{input_coordination::test_support, input_seat::UnixInputSeatManager};
+        use crate::saves::{
+            store::NativeSaveStore,
+            types::{SaveKind, SaveLocation},
+            SaveRepository,
+        };
+        use korri_input_contract::SeatRequest;
+        use std::os::unix::fs::PermissionsExt;
+        if unsafe { libc::geteuid() } == 0 {
+            return; // root reads a 0o000 file; the failure cannot be staged.
+        }
+        let root = tempfile::tempdir().unwrap();
+        let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let saves = root.path().join("game-saves");
+        fs::create_dir(&saves).unwrap();
+        let card = saves.join("card1.mcd");
+        fs::write(&card, b"interrupted progress").unwrap();
+        fs::set_permissions(&card, fs::Permissions::from_mode(0o000)).unwrap();
+        let mut record = ActiveSession::running(
+            id.into(),
+            "recovered".into(),
+            Some(PERSON.into()),
+            1_700_000_000,
+        );
+        if let ActiveSession::Running {
+            runner_id,
+            save_locations,
+            ..
+        } = &mut record
+        {
+            *runner_id = Some("@korri:native/program".into());
+            *save_locations = Some(vec![SaveLocation {
+                key: "save".into(),
+                kind: SaveKind::Save,
+                path: saves.to_str().unwrap().into(),
+            }]);
+        }
+        persist_active(&root.path().join("host-session"), &record).unwrap();
+        // The receiver restarted with the device: it holds no session.
+        let mut reply = test_support::reply();
+        let (coordinator, receiver) = test_support::coordinator(move |request| {
+            match request {
+                SeatRequest::ApplyCount { count } => reply.count = count,
+                SeatRequest::BeginSession { .. } => panic!("must not recreate an ended session"),
+                _ => {}
+            }
+            reply.clone()
+        });
+        let backend = Arc::new(DeterministicBackend::default()); // Missing unit is Completed.
+        let manager = Arc::new(UnixInputSeatManager::new(
+            "unused".into(),
+            Ok(coordinator.clone()),
+        ));
+        let control = HostSessionControl::with_clock(
+            root.path(),
+            backend,
+            manager.clone(),
+            TestClock::at(1_700_000_120),
+        );
+        // Production startup's reconciliation error path (host/mod.rs).
+        if control.initialize_input(6).is_err() {
+            control.fence_input();
+        }
+        assert_eq!(control.status(), HostSessionStatus::RecoveryBlocked);
+        assert!(read_active(&control.identity_root).unwrap().is_some());
+        assert!(
+            coordinator.ready().is_ok(),
+            "an unresolved journal must not drop the input transport"
+        );
+
+        fs::set_permissions(&card, fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(
+            control.stop(id),
+            HostSessionStop::Completed {
+                launch_id: id.into()
+            }
+        );
+        assert!(read_active(&control.identity_root).unwrap().is_none());
+        assert_eq!(control.status(), HostSessionStatus::NoActive);
+        assert_eq!(stats(&control, "recovered").play_count, 1);
+        let history = NativeSaveStore::new(root.path())
+            .records(PERSON, "recovered")
+            .unwrap();
+        assert_eq!(history.len(), 1);
+        assert!(history[0].interrupted);
+        assert!(manager.ready().is_ok());
+        assert!(!manager.is_fenced());
+        assert_eq!(coordinator.snapshot().unwrap().count, 6);
+        drop(control);
+        drop(manager);
+        drop(coordinator);
+        receiver.join().unwrap();
     }
 
     #[test]

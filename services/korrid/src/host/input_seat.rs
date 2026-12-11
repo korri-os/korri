@@ -35,6 +35,13 @@ pub trait InputSeatManager: Send + Sync {
     /// Permits unit-only recovery; it never grants input or launch authority.
     fn is_fenced(&self) -> bool;
     fn fence(&self);
+    /// Fence the pool for the one journaled launch whose session korrid
+    /// could not resolve, and keep the input transport. Only `end_session`
+    /// of that exact launch lifts it. Without this, startup fences the
+    /// transport, which no later completion can restore.
+    fn hold_for_recovery(&self, _launch_id: &str, _count: u8) -> Result<(), String> {
+        Err("input recovery hold is unsupported".into())
+    }
     fn start(&self, launch_id: &str) -> Result<Box<dyn InputSeatLease>, String>;
 }
 
@@ -147,6 +154,23 @@ impl InputSeatManager for UnixInputSeatManager {
         }
         self.initialized
             .store(true, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+    fn hold_for_recovery(&self, launch_id: &str, count: u8) -> Result<(), String> {
+        let observed = self.coordinator()?.snapshot()?;
+        if observed
+            .session
+            .as_deref()
+            .is_some_and(|retained| retained != launch_id)
+        {
+            return Err("receiver session differs from the journaled host session".into());
+        }
+        *self
+            .reservation_recovery
+            .lock()
+            .map_err(|_| "input recovery poisoned")? = Some((launch_id.into(), count));
+        self.initialized
+            .store(false, std::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
     fn apply_count(&self, count: u8) -> Result<(), String> {

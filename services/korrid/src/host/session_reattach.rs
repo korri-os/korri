@@ -135,6 +135,26 @@ impl HostSessionControl {
         result
     }
 
+    /// Completes the journal of a unit that already ended. A failure keeps
+    /// recovery blocked; say why once, because `korri end` meets it next.
+    fn complete_recovered(&self) -> ActiveState {
+        let result = self.complete_active_snapshot(true);
+        let mut last = self.recovery_completion_error.lock().unwrap();
+        match result {
+            Ok(()) => {
+                *last = None;
+                ActiveState::NoActive
+            }
+            Err(error) => {
+                if last.as_ref() != Some(&error) {
+                    eprintln!("korrid: ended host launch completion failed: {error}");
+                    *last = Some(error);
+                }
+                ActiveState::RecoveryBlocked
+            }
+        }
+    }
+
     pub(super) fn recover_observed(&self) -> ActiveState {
         let backend = self.backend.as_ref();
         let identity_root = &self.identity_root;
@@ -166,11 +186,7 @@ impl HostSessionControl {
         match persisted {
             Ok(None) if live.is_empty() => ActiveState::NoActive,
             Ok(Some(ActiveSession::CompletionPending { .. })) if live.is_empty() => {
-                if self.complete_active_snapshot(true).is_ok() {
-                    ActiveState::NoActive
-                } else {
-                    ActiveState::RecoveryBlocked
-                }
+                self.complete_recovered()
             }
             Ok(Some(ActiveSession::CompletionPending { .. })) => ActiveState::RecoveryBlocked,
             Ok(Some(record @ ActiveSession::Running { .. }))
@@ -199,12 +215,7 @@ impl HostSessionControl {
                         launch_id: record.launch_id().to_owned(),
                         game_id: Some(record.game_id().to_owned()),
                     },
-                    Ok(LaunchUnitState::Completed)
-                        if self.complete_active_snapshot(true).is_ok() =>
-                    {
-                        ActiveState::NoActive
-                    }
-                    Ok(LaunchUnitState::Completed) => ActiveState::RecoveryBlocked,
+                    Ok(LaunchUnitState::Completed) => self.complete_recovered(),
                     Err(error) if error.kind == LaunchUnitErrorKind::UnitFailed => {
                         self.recover_failed_unit(record.launch_id().to_owned(), error)
                     }
@@ -219,12 +230,7 @@ impl HostSessionControl {
                     {
                         ActiveState::RecoveryBlocked
                     }
-                    Ok(LaunchUnitState::Completed)
-                        if self.complete_active_snapshot(true).is_ok() =>
-                    {
-                        ActiveState::NoActive
-                    }
-                    Ok(LaunchUnitState::Completed) => ActiveState::RecoveryBlocked,
+                    Ok(LaunchUnitState::Completed) => self.complete_recovered(),
                     Ok(
                         LaunchUnitState::Running
                         | LaunchUnitState::Frozen
