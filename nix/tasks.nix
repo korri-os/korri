@@ -546,7 +546,6 @@ let
         exec python3 "$KORRI_ROOT/nix/cache/github-cache.py" "$@"
       '';
     };
-
     korri-nix-cache-check = {
       description = "Test signed downloads, concurrent release/index uploads, and Pages visibility.";
       runtimeInputs = [
@@ -560,11 +559,12 @@ let
         pkgs.bash
       ];
       script = ''
+        export NIX_CONF_DIR="$KORRI_ROOT/nix/cache" NIX_USER_CONF_FILES="" NIX_CONFIG="experimental-features = nix-command flakes"$'\n'"''${NIX_CONFIG:-}" # not the runner's nix.conf: Determinate Nix keys this Nix refuses (2026-12-10)
         shellcheck -s bash "$KORRI_ROOT/nix/cache/publish.sh"
         python3 "$KORRI_ROOT/.github/workflows/test_prepare_nix_cache.py"
         python3 "$KORRI_ROOT/nix/cache/prepare.test.py"
         python3 "$KORRI_ROOT/nix/cache/github-cache.test.py"
-        exec python3 "$KORRI_ROOT/nix/cache/pages-cache.test.py"
+        python3 "$KORRI_ROOT/nix/cache/pages-cache.test.py"
       '';
     };
 
