@@ -52,9 +52,16 @@ assert lib.all (
     published.korri-plugin-zquest-classic
   ]
 ) names;
-# ADR 0089: the private network's plugin ships on every product image.
+# ADR 0117: no product image selects a catalog package for a plugin that
+# ships as a folder, and Tailscale ships on none for now (owner, 2026-12-10).
 assert lib.all (
-  name: lib.elem (toString published.korri-plugin-tailscale) (map toString selected.${name})
+  name:
+  lib.all (package: !(lib.elem package selectedNames.${name})) [
+    "korri-plugin-ssh"
+    "korri-plugin-sunshine"
+    "korri-plugin-tailscale"
+    "korri-plugin-pico8"
+  ]
 ) names;
 # ADR 0099: no product image selects the removed Moonlight client.
 assert lib.all (name: !(lib.elem "korri-plugin-moonlight" selectedNames.${name})) names;
@@ -104,12 +111,23 @@ assert lib.all
   [
     "tabs6"
   ];
-# Key-only SSH ships on every device (owner decision, 2026-09-30).
+# Key-only SSH (owner decision, 2026-09-30), Sunshine (2026-11-19) and
+# PICO-8 BBS (2026-10-21) ship on every device as plugin folders that a boot
+# unit seeds before the plugin host (ADR 0117, image-folders.nix).
 assert lib.all (
-  name: lib.elem (toString published.korri-plugin-ssh) (map toString selected.${name})
-) names;
-assert lib.all (
-  name: lib.elem (toString published.korri-plugin-sunshine) (map toString selected.${name})
+  name:
+  let
+    seed = devices.${name}.configuration.config.systemd.services.korri-plugin-folder-seed;
+    start = seed.serviceConfig.ExecStart;
+  in
+  seed.before == [ "korri-plugin-host.service" ]
+  && seed.wantedBy == [ "korri-plugin-host.service" ]
+  && lib.all (folder: lib.hasInfix "'${folder}=/nix/store/" start) [
+    "ssh"
+    "sunshine"
+    "pico8"
+  ]
+  && !(lib.hasInfix "'tailscale=" start)
 ) names;
 pkgs.runCommand "korri-product-image-plugins-check" { } ''
   touch "$out"

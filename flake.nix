@@ -17,6 +17,10 @@
       url = "github:simonwjackson/proseql/112817e6ebc865675b54990f6b880ce4267092bf";
       flake = false;
     };
+    # ADR 0117 (image folders): the korri-os/plugins revision whose plugin
+    # folders and prebuilt programs product images seed. Name pending owner
+    # approval; nix/product/image-folders.nix is its one reader.
+    plugins.url = "github:korri-os/plugins/2cf28ed7103cf31f15e61728e5a90cfd462f204b";
   };
 
   # This flake is an index: it wires inputs and composes per-area nix
@@ -32,6 +36,8 @@
       rust-overlay,
       crane,
       proseql,
+      # `plugins` is read through self.inputs by nix/product/image-folders.nix.
+      ...
     }:
     let
       thor = import ./nix/devices/thor {
@@ -274,6 +280,10 @@
             };
             korri-display-idle = import ./nix/product/display-idle-check.nix { inherit pkgs; };
             korri-backlight-step = import ./nix/product/backlight-step-check.nix { inherit pkgs; };
+            korri-image-folders = import ./nix/product/image-folders-check.nix {
+              inherit pkgs;
+              korri = self;
+            };
             korri-product-image-plugins = import ./nix/product/image-plugins-check.nix {
               inherit pkgs;
               devices = {

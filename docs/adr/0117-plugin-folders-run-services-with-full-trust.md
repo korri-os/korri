@@ -84,6 +84,39 @@ Consequences of these spellings, also approved:
   `authorization: "Bearer {credential:api-key}"`. Each device's old plain
   key file gets a one-off operational move when the cut is deployed.
 
+## Amendment: product images seed plugin folders (2026-12-10)
+
+**Owner and parent decisions, 2026-12-10.** Every shared plugin becomes a
+folder (ADR 0107), so a product image ships SSH, Sunshine and PICO-8 BBS as
+plugin folders, not as catalog packages. A compatibility path that keeps
+the last catalog builds of moved plugins was refused (AGENTS.md).
+
+- `nix/product/plugin-selection.nix` names each device's folders in
+  `folders.<device>`. The korri flake input `plugins` pins the
+  korri-os/plugins revision that supplies their source and their prebuilt
+  programs (`packages.<system>.korri-<name>-program`). **Both names are
+  pending owner approval**; `nix/product/image-folders.nix` is the one
+  reader of each, so a rename is one edit.
+- At build time each folder is admitted as korri-plugin-dev admits it
+  (`korri-publish dev-programs`, `korrid-dev-declaration`). Its programs are
+  matched to the flake's outputs and every declared path is checked; a
+  mismatch fails the image build. The folder is written as `korri-plugin-dev
+  --install` writes it: `namespace`, `programs.json`,
+  `programs.previous.json`, `plugin/`. Nothing builds on the device.
+- `korri-plugin-folder-seed.service` runs before `korri-plugin-host.service`.
+  It copies each image folder whose `/var/lib/korri-plugins/<name>` is
+  absent and roots its programs there. It never touches a folder that is
+  there, the image's or a newer one. The check `korri-image-folders` seeds
+  an empty tree, then runs again over a changed folder and finds nothing
+  changed.
+- **Tailscale ships on no image for now** (owner, 2026-12-10). A folder has
+  no off state, and ADR 0089 keeps `tailscaled` stopped until sign-in. A
+  device that has the folder keeps it.
+- The catalog packages that are still packages stay pinned to
+  `build-c762bd22b60b`. That catalog's `@korri:pico8` release carries
+  `hosts`, which the host refuses, so the published-plugin acceptance check
+  leaves it out.
+
 ## Consequences
 
 - A plugin folder can do anything root can. The only protection is that a

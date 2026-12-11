@@ -9,15 +9,20 @@
 }:
 let
   lib = pkgs.lib;
-  # The pinned catalog's plugins for this system. @korri:viewer is x86_64 only.
+  # The pinned catalog's plugins for this system, but pico8. @korri:viewer is
+  # x86_64 only.
   catalogPlugins =
     {
-      x86_64-linux = 34;
-      aarch64-linux = 33;
+      x86_64-linux = 33;
+      aarch64-linux = 32;
     }
     .${system};
   catalog = import ./catalog-plugins.nix { inherit pkgs system; };
-  published = catalog.plugins;
+  # ADR 0117: the pinned @korri:pico8 release carries `hosts`, which the host
+  # now refuses; pico8 ships as a plugin folder (image-folders.nix).
+  folders = [ "korri-plugin-pico8" ];
+  published = removeAttrs catalog.plugins folders;
+  records = removeAttrs catalog.records folders;
   publishers = {
     "@korri" = { inherit publicKey cacheUrl; };
   };
@@ -64,7 +69,7 @@ let
             plugin_id: $record.plugin_id, release_version: $record.release_version,
             platform: $record.platform, archive_sha256: $record.archive_sha256, signed: true}' \
         receipts.json >/dev/null
-    '') catalog.records
+    '') records
   );
 in
 assert lib.all (

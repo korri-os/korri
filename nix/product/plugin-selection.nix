@@ -41,15 +41,9 @@ let
     # device. Homebrew Hub and RetroBrews declare games with pinned artifacts
     # (ADR 0013/0014). Their runners (FAKE-08, Gambatte, mGBA, Nestopia) are
     # selected above. Inclusion does not make them required plugins.
-    # TEMPORARY (2026-12-10): PICO-8 BBS is out until the pinned catalog
-    # carries a release without `hosts` (ADR 0117), which the plugin host now
-    # refuses. Put "pico8" back here with that pin; the owner decision stands.
+    # PICO-8 BBS ships as a plugin folder (`folders` below, ADR 0117).
     "homebrewhub"
     "retrobrews"
-    # ADR 0089: the private network ships on every product device, disabled
-    # (image-plugins.nix). Its service stays stopped until the person signs
-    # in from setup or settings.
-    "tailscale"
   ]
   # Owner decision 2026-12-08: `@korri:sandbox` ships next to Gamescope. Its
   # modifier's `enabled` is the bubblewrap switch (ADR 0015). The image seeds
@@ -74,20 +68,37 @@ let
     "fex"
     "proton"
   ];
-  streamingHost = [ plugins.korri-plugin-sunshine ];
-  # Key-only SSH on every device (owner decision, 2026-09-30): it is the copy
-  # and debug path over the USB network link and Wi-Fi. Root authorization
-  # remains device-owned; with no authorized key nobody can log in.
-  ssh = [ plugins.korri-plugin-ssh ];
+  # ADR 0117 (image folders): plugins that ship as plugin folders, seeded
+  # from the pinned korri-os/plugins revision (nix/product/image-folders.nix)
+  # into /var/lib/korri-plugins/<name> when absent. The name `folders` is
+  # pending owner approval.
+  # - ssh: key-only SSH on every device (owner decision, 2026-09-30): the copy
+  #   and debug path over the USB network link and Wi-Fi. Root authorization
+  #   remains device-owned; with no authorized key nobody can log in.
+  # - sunshine: Sunshine on every device (owner decision, 2026-11-19).
+  # - pico8: the acquisition plugins ship on every device (owner decision,
+  #   2026-10-21).
+  # Tailscale is left out (owner, 2026-12-10): a folder has no off state, and
+  # ADR 0089's service stays stopped until sign-in. Images ship no Tailscale
+  # until that is decided; a device that has its folder keeps it.
+  shipped = [
+    "ssh"
+    "sunshine"
+    "pico8"
+  ];
 in
 # The other devices were retired on 2026-12-06 (#642, tag devices-final).
 {
   # The Odin 2 Portal's set, with Steam since 2026-12-04 (ADR 0083).
-  thor = shared ++ n64AndDreamcast ++ ds ++ streamingHost ++ ssh ++ steam;
+  thor = shared ++ n64AndDreamcast ++ ds ++ steam;
   # The Galaxy Tab S6 (SM8150, Adreno 640) takes the SM8250 handhelds' set,
   # with Steam since 2026-11-23 (ADR 0083). Owner decision 2026-11-19:
   # Sunshine on every device. It encodes on the Venus core through the Xiaomi
   # Pad 5 port's Iris driver (nix/devices/tabs6/kernel/README.md, "Video
   # codec").
-  tabs6 = shared ++ n64AndDreamcast ++ ds ++ streamingHost ++ ssh ++ steam;
+  tabs6 = shared ++ n64AndDreamcast ++ ds ++ steam;
+  folders = {
+    thor = shipped;
+    tabs6 = shipped;
+  };
 }

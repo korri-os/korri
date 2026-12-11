@@ -1,4 +1,5 @@
-# Fresh SD images carry selected plugin closures and approved receipts.
+# Fresh SD images carry selected plugin closures and approved receipts, and
+# every image seeds its plugin folders (image-folders.nix, ADR 0117).
 # The image proof service also retains those closures in the system generation.
 # Host receipts and GC roots control selections, not their only byte retention.
 {
@@ -11,15 +12,13 @@ let
   catalog = import ./catalog-plugins.nix { inherit pkgs system; };
   selection = import ./plugin-selection.nix { plugins = catalog.plugins; };
   seeded = import ../../services/korrid/plugin-host/image-seed.nix {
-    disabled = [
-      "@korri:starter-pack"
-      "@korri:tailscale"
-    ];
+    disabled = [ "@korri:starter-pack" ];
     inherit pkgs catalog;
     hostPackage = korri.packages.${system}.korri-plugin-host;
     publishers = (import ./requirements.nix { inherit korri; }).constants.publishers;
     pluginPackages = selection.${device};
   };
+  folders = import ./image-folders.nix { inherit pkgs korri device; };
   checkedMetadata = import ./published-plugin-metadata.nix {
     inherit pkgs system;
     hostPackage = korri.packages.${system}.korri-plugin-host;
@@ -46,4 +45,6 @@ in
   systemd.services.korri-plugin-offline-proofs = import ./published-plugin-offline-unit.nix {
     metadata = checkedMetadata;
   };
+  # ADR 0117: the image's plugin folders, seeded at boot when absent.
+  systemd.services.korri-plugin-folder-seed = lib.mkIf (folders.names != [ ]) folders.service;
 }
