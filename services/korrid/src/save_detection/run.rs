@@ -94,7 +94,15 @@ pub(crate) fn needed(
         .filter(|release| release.program.is_some())
         .collect();
     let chosen = match release {
-        Some(id) => programs.iter().find(|release| release.id.0 == id),
+        // A session names its release by the release's identity value
+        // (`sha256:…`, a provider reference); the library by its id.
+        Some(key) => programs.iter().find(|release| {
+            release.id.0 == key
+                || release
+                    .identity
+                    .as_ref()
+                    .is_some_and(|identity| identity.value() == key)
+        }),
         None if programs.len() == 1 => programs.first(),
         None => None,
     }

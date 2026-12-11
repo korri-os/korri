@@ -297,6 +297,15 @@ fn only_a_release_program_without_a_save_location_needs_a_run() {
         Ok("sces".into())
     );
     assert_eq!(run::needed(&library, "ico", None), Ok("sces".into()));
+    // A session names its release by its identity value.
+    assert_eq!(
+        run::needed(
+            &library,
+            "ico",
+            Some("sha256:3ea2376b15b34bd26b10e6b31d2753bf8b086098dbdb5ee84d9c0f03d66d3d7f")
+        ),
+        Ok("sces".into())
+    );
     assert_eq!(run::needed(&library, "logs-only", None), Ok("one".into()));
     assert!(run::needed(&library, "named", Some("one")).is_err());
     assert!(run::needed(&library, "emulated", Some("gb")).is_err());
