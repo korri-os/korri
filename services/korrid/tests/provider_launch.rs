@@ -51,7 +51,10 @@ fn runtime(root: &Path, name: &str, keys: &[&str]) -> EnabledPackage {
         sources: vec!["plugin.ts".into()],
         files: keys
             .iter()
-            .map(|key| ((*key).to_owned(), root.join(format!("{name}-{key}"))))
+            .map(|key| {
+                let file = key.rsplit('/').next().unwrap();
+                ((*key).to_owned(), root.join(format!("{name}-{file}")))
+            })
             .collect(),
         requires: Vec::new(),
     }
@@ -63,15 +66,29 @@ fn installed(root: &Path) -> PluginRegistry {
     let source =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/first-party/steam/plugin.ts");
     fs::copy(source, package.join("plugin.ts")).unwrap();
-    let fex = runtime(root, "fex", &["fex-unpack", "config"]);
-    let proton = runtime(root, "proton", &["cachyos-unpack"]);
+    let fex = runtime(root, "fex", &["fex/fex-unpack", "fex/config"]);
+    let proton = runtime(root, "proton", &["proton/cachyos-unpack"]);
     let registry = PluginRegistry::from_installed(vec![
         EnabledPackage {
             id: "@korri:steam".into(),
             package,
             entry: "plugin.ts".into(),
             sources: vec!["plugin.ts".into()],
-            files: BTreeMap::from([("steam-session".into(), root.join("steam-session"))]),
+            files: BTreeMap::from([
+                ("steam/steam-session".into(), root.join("steam-session")),
+                (
+                    "steam/steam-runtime-unpack".into(),
+                    root.join("runtime-unpack"),
+                ),
+                (
+                    "steam/steam-legacycompat-unpack".into(),
+                    root.join("legacycompat-unpack"),
+                ),
+                (
+                    "steam/steam-engine-session".into(),
+                    root.join("engine-session"),
+                ),
+            ]),
             requires: vec![fex.package.clone(), proton.package.clone()],
         },
         fex,
@@ -194,11 +211,15 @@ fn provider_launch_passes_ref_and_no_content_path_to_the_installed_runner() {
     );
     assert_eq!(plan.directories, [plan.env["STEAM_HOME"].clone()]);
     let path = |name: &str| root.path().join(name).display().to_string();
-    assert_eq!(
-        plan.env["KORRI_FEX_ROOTFS"],
-        input.artifacts["@korri:fex/rootfs"]
-    );
-    assert_eq!(plan.env["KORRI_FEX_CONFIG"], path("fex-config"));
+    // The FEX rootfs exists for aarch64-linux only (ADR 0052); an x86_64
+    // host gets neither it nor the FEX variables.
+    match input.artifacts.get("@korri:fex/rootfs") {
+        Some(rootfs) => {
+            assert_eq!(&plan.env["KORRI_FEX_ROOTFS"], rootfs);
+            assert_eq!(plan.env["KORRI_FEX_CONFIG"], path("fex-config"));
+        }
+        None => assert!(!plan.env.contains_key("KORRI_FEX_CONFIG")),
+    }
     assert_eq!(
         plan.env["KORRI_PROTON_CACHYOS"],
         input.artifacts["@korri:proton/cachyos"]

@@ -2,6 +2,43 @@
 
 The host installs previously unknown plugins without a NixOS update or a device build. It admits up to three native units named by one plugin declaration and refuses any packaged unit that the declaration did not name. It validates each shipped systemd unit and records the exact package and source in that plugin's receipt. It accepts no installation scripts or TypeScript service directives. Nobody reviews or approves a plugin (ADR 0117, which superseded ADR 0050): installation is the person's choice, and the host's checks are of signatures, closures and units, not of consent.
 
+## Plugin sources (ADR 0107 amendment, owner 2026-12-11)
+
+A plugin source is a flat folder of static files that any web server, file
+share, USB stick or release page serves. `korri-publish repository` writes
+one from plugin folders; the plugin host installs a folder from one:
+
+```sh
+korri-publish repository [--secret-key FILE] --namespace @NS --release LABEL \
+  [--system SYSTEM]... [--upstream-cache URL]... [--override-input NAME FLAKE]... \
+  OUTPUT_DIR FOLDER...
+korri-plugin repository install SOURCE ID   # SOURCE: https://, http:// or file://…/catalog.json
+korri-plugin repository update ID           # the latest record from the folder's source
+korri-plugin repository switch ID SOURCE
+korri-plugin restore ID                     # the previous source and builds
+```
+
+The source holds `catalog.json` (`cache_url`, `publicKey`, `records`), one
+`<name>-<hash>.tar` per plugin (the folder's source files) and the Nix
+programs' signed binary cache beside them (`cache_url` is `.`). Each Nix
+program is built for each `--system` with `nix build` (a flake reference in
+`plugin.ts` is relative to its folder); `--upstream-cache` leaves out the
+paths that cache serves. The flake app `korri-publish` also admits each
+folder with korrid's own evaluator first.
+
+On the device, the host reads the index, checks the archive's SHA-256,
+unpacks only plain source files into `/var/lib/korri-plugins/<name>/plugin`,
+and fetches each program's build for its system with `nix build`, using the
+source's cache and the device's own caches as substituters; Nix checks every
+signature against `publicKey` and the device's keys. It writes `namespace`,
+`source.json` (`source_url`, `release_version`), `programs.json` and keeps
+the replaced source and builds (`plugin.previous`, `programs.previous.json`,
+`roots.previous`) for `restore`, then starts the folder's services. A
+namespace belongs to the first source that installed a plugin of it.
+AppImage programs are not published or installed this way yet. The check
+`korri-plugin-sources` publishes in a VM and installs over `file://` and
+plain HTTP.
+
 ## Signed publishing and sideload archives
 
 Authors publish a complete repository folder with:

@@ -462,29 +462,32 @@ fn steam_provider_launch_composes_the_prepared_session_before_native_exec() {
     // /bin/sh reads the numeric ref fixture without executing a fresh script
     // inode, avoiding the existing generated-executable ETXTBSY fixture race.
     // Steam's launch.prepare reads its exact required FEX and Proton files.
+    let file = |key: &str| (key.into(), root.path().join(key.replace('/', "-")));
     let fex = package_with_files(
         root.path(),
         "@korri:fex",
         include_str!("fixtures/first-party/fex/plugin.ts"),
         None,
-        BTreeMap::from([
-            ("fex-unpack".into(), root.path().join("fex-unpack")),
-            ("config".into(), root.path().join("fex-config")),
-        ]),
+        BTreeMap::from([file("fex/fex-unpack"), file("fex/config")]),
     );
     let proton = package_with_files(
         root.path(),
         "@korri:proton",
         include_str!("fixtures/first-party/proton/plugin.ts"),
         None,
-        BTreeMap::from([("cachyos-unpack".into(), root.path().join("cachyos-unpack"))]),
+        BTreeMap::from([file("proton/cachyos-unpack")]),
     );
+    let mut steam_files = BTreeMap::from(
+        ["legacycompat-unpack", "runtime-unpack", "engine-session"]
+            .map(|key| file(&format!("steam/steam-{key}"))),
+    );
+    steam_files.insert("steam/steam-session".into(), "/bin/sh".into());
     let mut runner = package_with_files(
         root.path(),
         "@korri:steam",
         include_str!("fixtures/first-party/steam/plugin.ts"),
         None,
-        BTreeMap::from([("steam-session".into(), Path::new("/bin/sh").to_path_buf())]),
+        steam_files,
     );
     runner.requires = vec![fex.package.clone(), proton.package.clone()];
     let modifier = package(

@@ -37,8 +37,9 @@ pub const CLIENT_KEY: &str = "steam";
 pub const PACKAGE_KEY: &str = "engine-package";
 /// The system both Steam runners run.
 pub const SYSTEM_ID: &str = "steam";
-/// The Steam plugin's package file key of the engine host program.
-pub const HOST_FILE: &str = "korri-steam-host";
+/// The engine host program: the path `korri-steam-host` of the Steam plugin
+/// folder's program `steam` (ADR 0107).
+pub const HOST_FILE: &str = "steam/korri-steam-host";
 
 /// `P/engine`.
 pub fn engine_runner(plugin: &str) -> String {

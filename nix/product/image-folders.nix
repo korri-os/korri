@@ -2,7 +2,9 @@
 # come from plugin-selection.nix (`folders.<device>`); the source and the
 # prebuilt programs come from the pinned korri-os/plugins flake input
 # (`plugins`). Both names are pending owner approval; this file is the one
-# reader of each.
+# reader of each. A libretro core's folder is generated, not committed (ADR
+# 0107, plugin sources option B2): the flake's `korri-<name>-folder`; every
+# other folder is `plugins/<name>` of the input.
 #
 # At build time each folder is admitted as korri-plugin-dev admits it
 # (`korri-publish dev-programs`, `korrid-dev-declaration`), its programs are
@@ -27,6 +29,13 @@ let
   # The plugins flake's programs a folder may name: `korri-<name>-program`,
   # the outputs that hold each folder's programs (korri-os/plugins
   # nix/default.nix). The build fails when the declaration names another.
+  # The folder's source: the generated one when the flake builds it.
+  source =
+    name:
+    let
+      generated = pluginsInput.packages.${system}."korri-${name}-folder" or null;
+    in
+    if generated != null then "${generated}" else "${pluginsInput}/plugins/${name}";
   programs =
     name:
     lib.filterAttrs (attr: _: attr == "korri-${name}-program") (
@@ -44,7 +53,7 @@ let
       }
       ''
         set -euo pipefail
-        folder=${pluginsInput}/plugins/${name}
+        folder=${source name}
         # The inventory rules of korri-plugin-dev (services/korrid/dev-plugin.sh).
         mapfile -t sources < <(cd "$folder" && find . -type f \
           \( -name '*.ts' -o -name '*.js' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.json' \) \

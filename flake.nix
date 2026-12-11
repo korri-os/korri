@@ -20,10 +20,7 @@
     # ADR 0117 (image folders): the korri-os/plugins revision whose plugin
     # folders and prebuilt programs product images seed. Name pending owner
     # approval; nix/product/image-folders.nix is its one reader.
-    # a7702a7 is 2cf28ed plus the aarch64 viewer program (korri-os/plugins
-    # 3ab3e3b on main, branch pin/viewer-aarch64-2cf28ed), so the Thor seeds
-    # the viewer folder without the plugin folders of 5abc4f0 and 84b0a68.
-    plugins.url = "github:korri-os/plugins/a7702a7ed7c6289c63cb2d81cf5a545f6451bb55";
+    plugins.url = "github:korri-os/plugins/3ab3e3beec0944b16103a9bc6b9eeccca3183d64";
   };
 
   # This flake is an index: it wires inputs and composes per-area nix

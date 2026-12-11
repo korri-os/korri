@@ -127,17 +127,17 @@
         "tabs6-nixpkgs": "tabs6-nixpkgs"
       },
       "locked": {
-        "lastModified": 1796943005,
-        "narHash": "sha256-HM5TzXWu1gx5aF+TerHSMNMbMuIOF7dgJE+eGgAJ67k=",
+        "lastModified": 1796946703,
+        "narHash": "sha256-Q+s7YMAxw8Oi6jrH7vZ+MinwU28zmVVrb12fyVZSWxg=",
         "owner": "korri-os",
         "repo": "korri",
-        "rev": "5772e6f040734ac85550c12c2ec9fc32a1dfd0a4",
+        "rev": "d8aa39bd8d174dd44635f34b60c0bf25a1c9c95f",
         "type": "github"
       },
       "original": {
         "owner": "korri-os",
         "repo": "korri",
-        "rev": "5772e6f040734ac85550c12c2ec9fc32a1dfd0a4",
+        "rev": "d8aa39bd8d174dd44635f34b60c0bf25a1c9c95f",
         "type": "github"
       }
     },
@@ -231,17 +231,17 @@
         "steam-engine-map": "steam-engine-map"
       },
       "locked": {
-        "lastModified": 1797029084,
-        "narHash": "sha256-Hdqp7njne3tGMHk8VFLikHDP7wcV7IZUZ4Lp20RVaDI=",
+        "lastModified": 1797028988,
+        "narHash": "sha256-8YUaQd0tGMf8m3ETPlkb0/7kAPSeu2BgWskDQma/+c8=",
         "owner": "korri-os",
         "repo": "plugins",
-        "rev": "a7702a7ed7c6289c63cb2d81cf5a545f6451bb55",
+        "rev": "3ab3e3beec0944b16103a9bc6b9eeccca3183d64",
         "type": "github"
       },
       "original": {
         "owner": "korri-os",
         "repo": "plugins",
-        "rev": "a7702a7ed7c6289c63cb2d81cf5a545f6451bb55",
+        "rev": "3ab3e3beec0944b16103a9bc6b9eeccca3183d64",
         "type": "github"
       }
     },

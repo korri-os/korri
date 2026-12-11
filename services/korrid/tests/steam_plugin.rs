@@ -14,8 +14,8 @@ fn input() -> serde_json::Value {
         "accountRoot": "/storage/korri/users/f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9",
         "cacheRoot": "/storage/korri/cache",
         "files": {
-            "steam-session": "/nix/store/exact-steam/bin/steam-session",
-            "@korri:fex/config": "/nix/store/exact-fex-config/share/fex-emu",
+            "steam/steam-session": "/nix/store/exact-steam/bin/steam-session",
+            "@korri:fex/fex/config": "/nix/store/exact-fex-config/share/fex-emu",
         },
         "artifacts": {
             "@korri:fex/rootfs": "/storage/korri/cache/fex/rootfs/archlinux-2026-01-08-mesa-26.1.2",
@@ -47,7 +47,7 @@ fn steam_declares_only_its_system_and_native_session_runner() {
     )
     .unwrap();
     let runner = &registry.runners()["@korri:steam/steam"];
-    assert_eq!(runner.program.as_deref(), Some("steam-session"));
+    assert_eq!(runner.program.as_deref(), Some("steam/steam-session"));
     assert_eq!(
         runner.systems.as_deref(),
         Some(["steam".to_string()].as_slice())
@@ -108,9 +108,10 @@ fn steam_refuses_a_missing_or_empty_provider_ref() {
 
 #[test]
 fn steam_refuses_without_ready_artifacts_or_the_required_configuration_file() {
+    // Without the FEX rootfs (an x86_64 device, ADR 0052) the session needs
+    // no FEX: only the config beside a supplied rootfs and Proton are required.
     for (map, key) in [
-        ("files", "@korri:fex/config"),
-        ("artifacts", "@korri:fex/rootfs"),
+        ("files", "@korri:fex/fex/config"),
         ("artifacts", "@korri:proton/cachyos"),
     ] {
         let mut input = input();
@@ -124,8 +125,9 @@ fn steam_refuses_without_ready_artifacts_or_the_required_configuration_file() {
 
 #[test]
 fn steam_refuses_settings_and_raw_config_it_cannot_apply() {
+    // korrid skips settings that settings.validate refused (ADR 0037); a raw
+    // config override is refused here.
     for overrides in [
-        serde_json::json!({"settings": {"video_vsync": true}}),
         serde_json::json!({"config": {"append": "anything"}}),
         serde_json::json!({"config": {}}),
     ] {

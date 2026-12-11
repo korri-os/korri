@@ -12,7 +12,7 @@ fn evaluate(root: &std::path::Path, sources: &[&str]) -> std::process::Output {
 #[test]
 fn build_metadata_uses_the_real_declaration_and_explicit_source_inventory() {
     let root = tempfile::tempdir().unwrap();
-    let source = include_str!("fixtures/steam.plugin.ts");
+    let source = &package_source(include_str!("fixtures/steam.plugin.ts"));
     fs::write(root.path().join("plugin.ts"), source).unwrap();
     let output = evaluate(root.path(), &["plugin.ts"]);
     assert!(output.status.success(), "{:?}", output);
@@ -31,7 +31,7 @@ fn build_metadata_uses_the_real_declaration_and_explicit_source_inventory() {
 fn build_metadata_loads_only_selected_modules_in_the_empty_sandbox() {
     let root = tempfile::tempdir().unwrap();
     // Split the actual declaration into its identity and contribution module.
-    let source = include_str!("fixtures/steam.plugin.ts");
+    let source = &package_source(include_str!("fixtures/steam.plugin.ts"));
     let (identity, contributions) = source.split_once("export const discovery").unwrap();
     fs::write(
         root.path().join("plugin.ts"),
@@ -54,4 +54,12 @@ fn build_metadata_loads_only_selected_modules_in_the_empty_sandbox() {
     assert!(!evaluate(root.path(), &["discovery.ts", "plugin.ts"])
         .status
         .success());
+}
+
+/// The first-party Steam source is a plugin folder (ADR 0107); a package
+/// declaration predates its `programs` export, which this drops.
+fn package_source(source: &str) -> String {
+    let (before, rest) = source.split_once("export const programs = {").unwrap();
+    let (_, after) = rest.split_once("\n}\n").unwrap();
+    format!("{before}{after}")
 }

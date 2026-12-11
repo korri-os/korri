@@ -179,9 +179,11 @@ assert lib.hasInfix "grant system-keys" c.services.udev.extraRules;
 assert c.services.korriLinuxInput.provider.enable;
 assert c.services.korriLinuxInput.inputd.enable;
 assert lib.elem "tabs6-bt-pair" (map lib.getName c.environment.systemPackages);
-# Plugins: the selection is seeded for the image and the first deploy.
-assert lib.hasInfix "korri-image-seed" c.sdImage.populateRootCommands;
+# Plugins: ADR 0107 (plugin sources): the image seeds plugin folders at boot,
+# and no catalog package into its SD root.
+assert c.sdImage.populateRootCommands == "";
 assert console.sdImage.populateRootCommands == "";
+assert c.systemd.services ? korri-plugin-folder-seed;
 pkgs.runCommand "tabs6-module-check" { } ''
   touch "$out"
 ''

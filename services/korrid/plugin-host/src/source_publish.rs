@@ -377,36 +377,9 @@ fn copy_to_cache(
     paths: &[String],
     upstream: &[String],
 ) -> Result<(), String> {
-    let closure = process::run(
-        nix,
-        ["path-info".to_owned(), "--recursive".to_owned()]
-            .into_iter()
-            .chain(paths.iter().cloned()),
-        Duration::from_secs(600),
-    )?;
-    if !closure.success {
-        return Err(format!("nix path-info: {}", closure.stderr.trim()));
-    }
-    let mut wanted: Vec<String> = closure.stdout.lines().map(str::to_owned).collect();
-    for cache in upstream {
-        let served = process::run(
-            nix,
-            ["path-info".to_owned(), "--store".to_owned(), cache.clone()]
-                .into_iter()
-                .chain(wanted.iter().cloned()),
-            Duration::from_secs(1800),
-        )?;
-        // Nix prints the paths the store has and reports the others on
-        // stderr; only its own failure to read the store is an error.
-        let present: std::collections::BTreeSet<&str> = served.stdout.lines().collect();
-        if !served.success && present.is_empty() && !served.stderr.contains("is not valid") {
-            return Err(format!("{cache}: {}", served.stderr.trim()));
-        }
-        wanted.retain(|path| !present.contains(path.as_str()));
-    }
-    if wanted.is_empty() {
-        return Ok(());
-    }
+    // A binary cache refuses a path whose references it lacks, so the whole
+    // closure goes in first and the paths an upstream cache serves come out
+    // after.
     let key = fs::canonicalize(secret_key).map_err(|e| e.to_string())?;
     let store = format!(
         "file://{}?compression=zstd&secret-key={}",
@@ -417,10 +390,10 @@ fn copy_to_cache(
     );
     let copied = process::run_no_deadline(
         nix,
-        ["copy", "--no-check-sigs", "--no-recursive", "--to", &store]
+        ["copy", "--no-check-sigs", "--to", &store]
             .into_iter()
             .map(str::to_owned)
-            .chain(wanted),
+            .chain(paths.iter().cloned()),
     )?;
     if !copied.success {
         return Err(format!(
@@ -428,7 +401,102 @@ fn copy_to_cache(
             copied.stderr.trim()
         ));
     }
+    if !upstream.is_empty() {
+        let curl = std::env::var_os("KORRI_PLUGIN_CURL")
+            .map(PathBuf::from)
+            .ok_or("--upstream-cache needs curl (KORRI_PLUGIN_CURL)")?;
+        let narinfos: Vec<String> = fs::read_dir(output)
+            .map_err(|e| e.to_string())?
+            .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+            .filter(|name| name.ends_with(".narinfo"))
+            .collect();
+        for cache in upstream {
+            let served = served_by(&curl, cache, &narinfos)?;
+            for name in served {
+                let narinfo = output.join(&name);
+                let Ok(text) = fs::read_to_string(&narinfo) else {
+                    continue;
+                };
+                if let Some(nar) = text.lines().find_map(|line| line.strip_prefix("URL: ")) {
+                    let _ = fs::remove_file(output.join(nar));
+                }
+                fs::remove_file(&narinfo).map_err(|e| e.to_string())?;
+            }
+        }
+    }
     flatten(output)
+}
+
+/// The narinfos `cache` serves: HTTP 200 for `<cache>/<name>`. A 404 is
+/// absent; any other answer stops the publish rather than guess.
+fn served_by(curl: &Path, cache: &str, narinfos: &[String]) -> Result<Vec<String>, String> {
+    let base = cache.trim_end_matches('/');
+    let mut served = Vec::new();
+    let mut pending: Vec<String> = narinfos.to_vec();
+    // A cache that asks to slow down (HTTP 429, 5xx) gets its unanswered
+    // names again, fewer at a time, after a pause.
+    for attempt in 0..6u32 {
+        if pending.is_empty() {
+            break;
+        }
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_secs(10 * u64::from(attempt)));
+        }
+        let mut retry = Vec::new();
+        for batch in pending.chunks(128) {
+            let mut args: Vec<String> = [
+                "--silent",
+                "--globoff",
+                "--location",
+                "--head",
+                "--parallel",
+                "--parallel-max",
+                if attempt == 0 { "8" } else { "2" },
+                "--max-time",
+                "60",
+                "--write-out",
+                "%{http_code} %{url}\\n",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+            for name in batch {
+                args.push("--url".into());
+                args.push(format!("{base}/{name}"));
+                // Each URL needs its own --output with --parallel.
+                args.push("--output".into());
+                args.push("/dev/null".into());
+            }
+            let result = process::run(curl, args, Duration::from_secs(900))?;
+            let mut answered = std::collections::BTreeSet::new();
+            for line in result.stdout.lines() {
+                let Some((status, url)) = line.split_once(' ') else {
+                    continue;
+                };
+                let name = url.rsplit('/').next().unwrap_or_default().to_owned();
+                match status {
+                    "200" => served.push(name.clone()),
+                    "404" => {}
+                    _ => continue,
+                }
+                answered.insert(name);
+            }
+            retry.extend(
+                batch
+                    .iter()
+                    .filter(|name| !answered.contains(*name))
+                    .cloned(),
+            );
+        }
+        pending = retry;
+    }
+    if let Some(name) = pending.first() {
+        return Err(format!(
+            "{base}/{name}: no 200 or 404 after retries ({} names unanswered)",
+            pending.len()
+        ));
+    }
+    Ok(served)
 }
 
 fn flatten(output: &Path) -> Result<(), String> {

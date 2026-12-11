@@ -108,9 +108,10 @@ fn steam_pair(root: &Path, host: bool) -> PluginRegistry {
     let mut package = core_package(root, "steam", source);
     package.files.insert("mgba".into(), root.join("mgba.so"));
     if host {
-        package
-            .files
-            .insert("korri-steam-host".into(), root.join("korri-steam-host"));
+        package.files.insert(
+            "steam/korri-steam-host".into(),
+            root.join("korri-steam-host"),
+        );
     }
     PluginRegistry::from_installed(vec![package]).unwrap()
 }
@@ -311,12 +312,12 @@ pub fn steam_in(root: &Path, namespace: &str, source: &str) -> PluginRegistry {
         (
             "fex",
             include_str!("../tests/fixtures/first-party/fex/plugin.ts"),
-            vec!["fex-unpack", "config"],
+            vec!["fex/fex-unpack", "fex/config"],
         ),
         (
             "proton",
             include_str!("../tests/fixtures/first-party/proton/plugin.ts"),
-            vec!["cachyos-unpack"],
+            vec!["proton/cachyos-unpack"],
         ),
     ] {
         let directory = root.join(format!("plugin-{name}"));
@@ -341,13 +342,19 @@ pub fn steam_in(root: &Path, namespace: &str, source: &str) -> PluginRegistry {
     dependencies.push(EnabledPackage {
         id: format!("{namespace}:steam"),
         package: package.clone(),
-        files: BTreeMap::from([
-            ("steam-session".into(), package.join("steam-session")),
-            (
-                "steam-engine-session".into(),
-                package.join("steam-engine-session"),
-            ),
-        ]),
+        // The keys of a package (`steam-session`) and of the first-party
+        // folder's program `steam` (ADR 0107): `source` may be either.
+        files: [
+            "steam-session",
+            "steam-engine-session",
+            "steam/steam-session",
+            "steam/steam-engine-session",
+            "steam/steam-legacycompat-unpack",
+            "steam/steam-runtime-unpack",
+        ]
+        .into_iter()
+        .map(|key| (key.to_owned(), package.join(key.replace('/', "-"))))
+        .collect(),
         entry: "plugin.ts".into(),
         sources: vec!["plugin.ts".into()],
         requires,

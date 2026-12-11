@@ -112,7 +112,7 @@ fn modifier_data_is_retained_without_adding_effect_authority() {
 
 #[test]
 fn steam_discovery_data_survives_admission_but_grants_no_native_effects() {
-    let source = include_str!("fixtures/steam.plugin.ts");
+    let source = &package_source(include_str!("fixtures/steam.plugin.ts"));
     let declaration = Declaration::evaluate("@korri", source).unwrap();
     assert_eq!(
         declaration.discovery.as_ref().unwrap()[0].id,
@@ -155,4 +155,12 @@ fn artifacts_survive_admission_without_granting_services_or_file_authority() {
         &std::collections::BTreeMap::from([("unpack".into(), "/package/unpack".into())]),
     )
     .unwrap();
+}
+
+/// The first-party Steam source is a plugin folder (ADR 0107); a package
+/// declaration predates its `programs` export, which this drops.
+fn package_source(source: &str) -> String {
+    let (before, rest) = source.split_once("export const programs = {").unwrap();
+    let (_, after) = rest.split_once("\n}\n").unwrap();
+    format!("{before}{after}")
 }

@@ -182,6 +182,21 @@ most 128 plugin folders.
 folder and installs from it over `file://` and over a plain HTTP server,
 with no GitHub involved.
 
+**As built (2026-12-11).** `korri-publish repository` writes the source
+flat: `catalog.json`, `<name>-<hash>.tar` archives and the Nix cache beside
+them (`cache_url` is `.`), so a GitHub release serves it; `--upstream-cache`
+leaves out the paths that cache serves, and a device fetches each program
+with `nix build`, using the source's cache and its own caches (Korri devices
+list `https://cache.nixos.org`) as substituters. The first official source is
+the korri-os/plugins release `source-build-3ab3e3beec09` (116 plugins, 802
+files, 308 MB, signed by `korri-plugins-source-1`); the official URL is
+`https://github.com/korri-os/plugins/releases/latest/download/catalog.json`.
+The check `korri-plugin-sources` proves file:// and plain HTTP. Product
+images select no catalog package; their plugins are folders (the Starter
+pack is not seeded: it ships off, and a folder has no off state, which is
+open). Catalog packages keep loading until the per-game plugins move; then
+Core drops packages. AppImage programs are not published yet.
+
 ## Considered options
 
 - **Keep Nix packaging and speed it up with a script** (sign only new paths,
