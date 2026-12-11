@@ -143,7 +143,8 @@ conflict, this section wins.
 - **A release with `program` implies `@korri:native/program`.** This
   reverses "chosen explicitly". A game, release, profile or launch `runner`
   still chooses another runner; a device or system `runner` does not.
-- **Defaults when the entry says nothing:** args are the game file, the
+- **Defaults when the entry says nothing:** no args (owner decision
+  2026-12-11 below; until then the args were the game file), the
   working folder is the program's folder (as Steam and Lutris start a game),
   `XDG_DATA_HOME` and `XDG_CONFIG_HOME` are the save folder,
   `XDG_CACHE_HOME` is the game's own cache folder (see `paths` below), and
@@ -253,6 +254,8 @@ values word for word, because its input already has every fact.
 
 ## Owner decision, 2026-12-09: a place argument that names where the game is
 
+Superseded by the owner decision of 2026-12-11 below.
+
 When a release's place `args` (`prepend` or `append`) name where the game
 is, that is any of `{content}`, `{content-dir}` or `{game-dir}`, the entry
 places the game itself: korrid does not add the game file as the default
@@ -347,3 +350,27 @@ names `{game-dir}` replaces the runner's own arguments, as `{content}` and
 ADR 0120 moves ICO's `preset = "custom"` rule from ICO's launcher into its
 settings map, as a row that always writes a fixed value. The three
 conversion kinds above are replaced by ADR 0119's named steps.
+
+## Owner decision, 2026-12-11: the entry's arguments, exactly
+
+Owner: "No game should be forced to pass its required arguments through the
+CLI, especially when it's supposed to happen in an env variable." Then: no
+conditional at all.
+
+A release program (`@korri:native/program`) gets exactly the place `args`
+and `env` its entry writes. korrid adds no default game file argument and
+never checks whether `args`, `env` or `paths.cwd` name where the game is.
+An entry that wants the game file on the command line writes `{content}`
+(or `{content-dir}`, `{game-dir}`) in its `args` at the position it wants.
+This supersedes the 2026-12-09 decision above (commit d27283213) and the
+"No `args` field" note that the place `args` wrap the game file: for a
+release program the place `args` always replace the runner's own. Clean cut:
+no fallback. Plugin runners (RetroArch cores, snes9x and others) build their
+own command line and do not change.
+
+The entries on aka and the AYN Thor that relied on the default argument got
+`{content}` written where the default argument stood (the start of
+`args.append`) in a one-off operational
+migration (2026-12-11), so their launch plans stayed the same. Skate 3 on
+the Thor named its ISO only in `env`; it now gets no argument, which is the
+intended change.

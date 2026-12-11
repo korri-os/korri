@@ -80,8 +80,8 @@ fn game_dir_is_each_thor_games_own_folder() {
         let text = |path: &Path| path.display().to_string();
         let (input, plan) = fixture.plan(None).unwrap();
         assert_eq!(input.paths.unwrap().cwd, text(&game_dir), "{under}");
-        // An argument that names `{game-dir}` says where the game is (owner
-        // decision 2026-12-09): korrid adds no game file argument.
+        // The program gets exactly the entry's arguments (owner decision
+        // 2026-12-11): korrid adds no game file argument.
         assert_eq!(plan.args, [text(&game_dir.join("Data"))], "{under}");
         assert_eq!(plan.env.get("GAME_DIR"), Some(&text(&game_dir)), "{under}");
 
@@ -104,11 +104,11 @@ fn game_dir_is_each_thor_games_own_folder() {
     }
 }
 
-/// Only a place argument says where the game is: `cwd` and `env` that name
-/// `{game-dir}` or `{content-dir}` leave the game file as the first argument,
-/// and the place `args` wrap it.
+/// Owner decision 2026-12-11: a release program gets exactly the `args` and
+/// `env` its entry writes. korrid adds no game file argument, whatever names
+/// the game's folder (`paths.cwd`, `env`), and none when nothing does.
 #[test]
-fn cwd_and_env_keep_the_game_file_argument() {
+fn a_release_program_gets_exactly_its_entrys_arguments() {
     let account = format!("account-{PERSON}");
     let under = "tokyojungle/EBOOT.ELF";
     let (fixture, root) = stored(
@@ -118,9 +118,41 @@ fn cwd_and_env_keep_the_game_file_argument() {
         "        paths:\n          cwd: '{game-dir}'\n        args:\n          append: ['{saves}/save']\n        env:\n          GAME_DIR: '{content-dir}'\n",
     );
     let (input, plan) = fixture.plan(None).unwrap();
-    let text = |path: &Path| path.display().to_string();
     let saves = Path::new(&input.save_root).join("save");
-    assert_eq!(plan.args, [text(&root.join(under)), text(&saves)]);
+    assert_eq!(plan.args, [saves.display().to_string()]);
+    assert_eq!(
+        plan.env.get("GAME_DIR").map(String::as_str),
+        Some(root.join("tokyojungle").display().to_string().as_str())
+    );
+    let (fixture, root) = stored(
+        account.as_str(),
+        None,
+        under,
+        "        args:\n          prepend: ['--rom']\n          append: ['{content}', '--fast']\n",
+    );
+    let (_, plan) = fixture.plan(None).unwrap();
+    let file = root.join(under).display().to_string();
+    assert_eq!(plan.args, ["--rom", file.as_str(), "--fast"]);
+}
+
+/// Skate 3's shape: the game file reaches the program only through `env`, so
+/// the program gets no argument at all.
+#[test]
+fn env_only_game_gets_no_argument() {
+    let account = format!("account-{PERSON}");
+    let under = "skate-3/game.iso";
+    let (fixture, root) = stored(
+        account.as_str(),
+        None,
+        under,
+        "        env:\n          SKATE3_INSTALL_ISO: '{content}'\n",
+    );
+    let (_, plan) = fixture.plan(None).unwrap();
+    assert!(plan.args.is_empty(), "{:?}", plan.args);
+    assert_eq!(
+        plan.env.get("SKATE3_INSTALL_ISO").map(String::as_str),
+        Some(root.join(under).display().to_string().as_str())
+    );
 }
 
 /// A game file directly in its storage root (ICO's disc image in the ps2

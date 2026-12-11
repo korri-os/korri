@@ -530,7 +530,7 @@ impl Fixture {
 #[test]
 fn a_release_programs_args_and_env_expand_their_tokens() {
     let fixture = with_values(
-        "        args:\n          append: ['{saves}/save', '{display-width}x{display-height}']\n        env:\n          PS3_GAMEDATA_ROOT: '{saves}/gamedata'\n          SHADERS: '--dir={cache}/mesa'\n          DATA: '{program-dir}/Data'\n",
+        "        args:\n          append: ['{content}', '{saves}/save', '{display-width}x{display-height}']\n        env:\n          PS3_GAMEDATA_ROOT: '{saves}/gamedata'\n          SHADERS: '--dir={cache}/mesa'\n          DATA: '{program-dir}/Data'\n",
     );
     let display = PluginDisplay {
         width: 1920,
@@ -566,10 +566,10 @@ fn a_release_programs_args_and_env_expand_their_tokens() {
     );
 }
 
-/// Brief B1: an argument that names `{content}` places the game file
-/// itself, so the place `args` replace the runner's own argument.
+/// An argument that names `{content}` places the game file where it stands;
+/// korrid adds no other game file argument (owner decision 2026-12-11).
 #[test]
-fn an_argument_naming_content_replaces_the_default_argument() {
+fn an_argument_naming_content_places_the_game_file() {
     let fixture = with_values(
         "        args:\n          prepend: ['--rom={content}']\n          append: ['{saves}/save']\n",
     );

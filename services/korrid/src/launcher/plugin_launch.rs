@@ -672,7 +672,8 @@ pub struct LaunchComposition {
     pub env: std::collections::BTreeMap<String, Option<String>>,
     #[serde(default)]
     pub args: crate::launch_settings::LaunchArgs,
-    /// ADR 0100: `args` name `{content}`, so they replace the runner's own.
+    /// ADR 0100: a release program's place `args` replace the runner's own:
+    /// the program gets exactly the entry's arguments (owner, 2026-12-11).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub replace_args: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]

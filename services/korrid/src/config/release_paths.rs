@@ -677,21 +677,6 @@ pub fn check_value(label: &str, value: &str, game: &str, program: &Path) -> Resu
     }
 }
 
-/// True when `value` names where the game is: `{content}`, `{content-dir}`
-/// or `{game-dir}` (owner decision, 2026-12-09). An entry that says where
-/// the game is places it itself, so korrid adds no game file argument.
-pub fn names_game_location(value: &str) -> bool {
-    read_value("", value).is_ok_and(|value| {
-        matches!(
-            value.path,
-            Some((
-                Token::Content | Token::Base(Base::ContentDir | Base::GameDir),
-                _
-            ))
-        )
-    })
-}
-
 /// `value` with every token replaced for this launch. A path is checked on
 /// this device, symlinks included.
 pub fn expand_value(label: &str, value: &str, facts: &Facts) -> Result<String, String> {
@@ -935,15 +920,6 @@ mod tests {
         ] {
             assert_eq!(expand(value), expanded, "{value}");
         }
-        // Each value that says where the game is drops the default argument.
-        assert!(names_game_location("--rom={content}"));
-        assert!(names_game_location("{content-dir}"));
-        assert!(names_game_location("--data={content-dir}/Data"));
-        assert!(names_game_location("{game-dir}"));
-        assert!(names_game_location("GAME={game-dir}/Data"));
-        assert!(!names_game_location("{saves}/save"));
-        assert!(!names_game_location("{program-dir}/bin"));
-        assert!(!names_game_location("{display-width}"));
     }
 
     /// Unknown tokens, `..`, a path token in the middle of a value and paths
