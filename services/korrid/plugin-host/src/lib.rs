@@ -37,6 +37,10 @@ pub mod plugin_references;
 #[path = "../../src/runner_platform.rs"]
 pub(crate) mod runner_platform;
 
+// korrid's own interpreter. Its AI and listening calls (ADR 0121, ADR 0106)
+// have no caller in the host, and an error conversion korrid needs is the
+// identity here.
+#[allow(dead_code, clippy::useless_conversion)]
 #[path = "../../src/script.rs"]
 pub mod script;
 
