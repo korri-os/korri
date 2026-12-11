@@ -129,7 +129,7 @@ pub struct ProgramPaths {
 
 /// Without a synced key, the runner gives the program one location, `save`,
 /// at `{saves}/save` (ADR 0100). `logs` must stay apart from it too.
-const DEFAULT_SAVE: &str = "{saves}/save";
+pub const DEFAULT_SAVE: &str = "{saves}/save";
 const DEFAULT_CACHE: &str = "{cache}";
 const DEFAULT_CWD: &str = "{program-dir}";
 
@@ -448,22 +448,11 @@ impl ReleasePaths {
             // The default `save` is the runner's to declare (ADR 0100).
             .filter(|entry| SYNCED.contains(&entry.key) && !entry.default)
             .map(|entry| {
-                let key = if entry.list {
-                    let under = match entry.path.strip_prefix(&layout.saves) {
-                        Ok(under) => under.to_owned(),
-                        Err(_) => crate::saves::real_path(&entry.path)?
-                            .strip_prefix(&real_saves)
-                            .map_err(|_| format!("paths.{} left the save folder", entry.key))?
-                            .to_owned(),
-                    };
-                    format!("{}:{}", entry.key, under.display())
-                } else {
-                    entry.key.to_owned()
-                };
-                Ok(SaveLocation {
-                    key,
-                    kind: kind(entry.key),
-                    path: text(&entry.path),
+                location(entry, layout, |path| {
+                    crate::saves::real_path(path)?
+                        .strip_prefix(&real_saves)
+                        .map(Path::to_owned)
+                        .map_err(|_| format!("paths.{} left the save folder", entry.key))
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
@@ -485,6 +474,63 @@ impl ReleasePaths {
         };
         Ok((save_locations, paths))
     }
+}
+
+impl ReleasePaths {
+    /// The save locations a launch of `@korri:native` keys, without symlinks
+    /// resolved: the release's own, or the runner's default `save` at
+    /// `{saves}/save` when it names none (ADR 0100). ADR 0122 uses it to
+    /// carry a game's saves into a newly accepted location.
+    pub fn synced_locations(&self, layout: &Layout) -> Result<Vec<SaveLocation>, String> {
+        self.entries(layout)?
+            .iter()
+            .filter(|entry| SYNCED.contains(&entry.key))
+            .map(|entry| {
+                location(entry, layout, |_| {
+                    Err(format!("paths.{} is outside the save folder", entry.key))
+                })
+            })
+            .collect()
+    }
+}
+
+/// The save location of a synced `entry`: a single path keeps the bare
+/// key, a list entry takes `<key>:<path under the save folder>`. `outside`
+/// places a path that is not lexically under the save folder.
+fn location(
+    entry: &Entry,
+    layout: &Layout,
+    outside: impl Fn(&Path) -> Result<PathBuf, String>,
+) -> Result<SaveLocation, String> {
+    let key = if entry.list {
+        let under = match entry.path.strip_prefix(&layout.saves) {
+            Ok(under) => under.to_owned(),
+            Err(_) => outside(&entry.path)?,
+        };
+        format!("{}:{}", entry.key, under.display())
+    } else {
+        entry.key.to_owned()
+    };
+    Ok(SaveLocation {
+        key,
+        kind: kind(entry.key),
+        path: entry.path.display().to_string(),
+    })
+}
+
+/// ADR 0122: a save location that save detection may propose and that a
+/// release's `rejectedLocations` may hold: `{saves}/<path>`, outside the
+/// sandbox's layer, without `.`, `..` or empty parts.
+pub fn proposable(path: &str) -> bool {
+    let Some(rest) = path.strip_prefix("{saves}/") else {
+        return false;
+    };
+    let first = rest.split('/').next().unwrap_or_default();
+    first != crate::saves::layer::UPPER
+        && first != crate::saves::layer::WORK
+        && rest
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
 /// ADR 0100: a token in a place `args` or `env` value of a launch through
