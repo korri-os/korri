@@ -40,9 +40,10 @@ pkgs.runCommand "korri-image-folders-check" { nativeBuildInputs = [ pkgs.jq ]; }
         test -d "$path"
       done
   done
-  # ssh and sunshine name their programs; pico8 has none.
+  # ssh, sunshine and viewer name their programs; pico8 has none.
   jq -e 'keys == ["ssh"]' "$root/ssh/programs.json"
   jq -e 'keys == ["sunshine"]' "$root/sunshine/programs.json"
+  jq -e 'keys == ["viewer"]' "$root/viewer/programs.json"
   jq -e '. == {}' "$root/pico8/programs.json"
 
   # A second boot, and a person's newer folder, change nothing.

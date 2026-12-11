@@ -19,8 +19,8 @@ let
     # Installed, it wraps nothing until its device modifier is enabled
     # (ADR 0009).
     "gamescope"
-    # ADR 0099: Moonlight Embedded is removed. ARM devices have no viewer
-    # in their default set until a supported Rust picture path ships.
+    # ADR 0099: Moonlight Embedded is removed. The Rust viewer ships as a
+    # plugin folder (`folders` below, ADR 0117).
     "retroarch"
     "nestopia"
     "snes9x"
@@ -86,6 +86,11 @@ let
     "sunshine"
     "pico8"
   ];
+  # - viewer: the Rust viewer, so the Thor streams games from a peer
+  #   (ADR 0099). korrid selects its stateful V4L2 path (`v4l2m2m`) from the
+  #   SoC's compatible, `qcom,sm8550`, on the Iris decoder. Added for the Thor
+  #   on 2026-12-11; the Tab S6's set is unchanged.
+  viewer = [ "viewer" ];
 in
 # The other devices were retired on 2026-12-06 (#642, tag devices-final).
 {
@@ -98,7 +103,7 @@ in
   # codec").
   tabs6 = shared ++ n64AndDreamcast ++ ds ++ steam;
   folders = {
-    thor = shipped;
+    thor = shipped ++ viewer;
     tabs6 = shipped;
   };
 }

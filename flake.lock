@@ -231,17 +231,17 @@
         "steam-engine-map": "steam-engine-map"
       },
       "locked": {
-        "lastModified": 1796946467,
-        "narHash": "sha256-pGzFLZAmLzEhkJHTLHg6U59b8E8lh5e3VzyzmNQ6uxE=",
+        "lastModified": 1797029084,
+        "narHash": "sha256-Hdqp7njne3tGMHk8VFLikHDP7wcV7IZUZ4Lp20RVaDI=",
         "owner": "korri-os",
         "repo": "plugins",
-        "rev": "2cf28ed7103cf31f15e61728e5a90cfd462f204b",
+        "rev": "a7702a7ed7c6289c63cb2d81cf5a545f6451bb55",
         "type": "github"
       },
       "original": {
         "owner": "korri-os",
         "repo": "plugins",
-        "rev": "2cf28ed7103cf31f15e61728e5a90cfd462f204b",
+        "rev": "a7702a7ed7c6289c63cb2d81cf5a545f6451bb55",
         "type": "github"
       }
     },
