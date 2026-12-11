@@ -1385,18 +1385,21 @@ The first caller is save detection (ADR 0122,
 `saves` is the game's save folder on the device, symlinks resolved; the
 AI's tools are the game's read and list tools (`korri ai ask --game`).
 `answer` is the checked JSON answer (or the answer text without a schema).
-`path` is `{saves}/…`; korrid leaves out anything else, `{saves}/.layer`
-and `{saves}/.layer-work`. `kind` is `save`, `savestate` or `screenshot`.
+`path` is `{saves}/…`; korrid leaves out anything else, `{saves}/.layer`,
+`{saves}/.layer-work` and every path in the release's `rejectedLocations`.
+`kind` is `save`, `savestate` or `screenshot`.
 korrid runs the one enabled plugin with this handler after each session
 of a release program whose `paths` names no `save`, `states` or
-`screenshots` and that the person has not marked "no saves". The run is
+`screenshots` and that is not marked `noSaves`. The run is
 in the background; the session's end and its save snapshot never wait for
 it. korrid keeps the result as the game's pending proposal in
 `<private-state-root>/save-detection.json`, replacing the last one, until
 the person decides each location with `korri saves accept|reject` (RPC
 `app.saves.detection`, local only). Accepting writes the location into the
-release's `paths` with the library's checks; a second path of one key
-makes the key a list.
+release's `paths` in the list form with the library's checks, keeps the
+game's XDG folders at `{saves}/save` in the release's `env` when it named
+no save location, and carries the game's saves into the new key
+(ADR 0122). Rejecting adds it to the release's `rejectedLocations`.
 
 ### Artwork
 

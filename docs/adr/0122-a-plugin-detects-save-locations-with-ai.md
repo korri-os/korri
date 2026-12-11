@@ -65,10 +65,11 @@ gives them a foundation.
   and a proposal cannot narrow them. The plugin must propose only folders
   outside the layer.
 
-## As built, 2026-12-10 (spike)
+## As built, 2026-12-10 (spike), updated 2026-12-11
 
 Names below come from the code; the owner reviews them (AGENTS.md, schema
-guard).
+guard). The two release fields `noSaves` and `rejectedLocations` and the
+carried snapshot record were approved by the owner on 2026-12-10.
 
 - **Slice E of ADR 0121.** A plugin declares `export const usesAi = true`.
   Installing the folder accepts it with the rest of the folder (ADR 0117
@@ -90,25 +91,72 @@ guard).
   release on a channel and goes on (`HostSessionControl::notify_session_end`).
   A background task (`save_detection::start`) runs the plugin when the
   release has `program`, its `paths` has no `save`, `states` or
-  `screenshots`, and the game has no "no saves" mark; one run per game at
-  a time. A failure is a journal line (`korrid save detection: …`).
+  `screenshots`, and the release is not marked `noSaves`; one run per game
+  at a time. A failure is a journal line (`korrid save detection: …`).
+  korrid checks the entry again before it keeps a proposal, so a decision
+  made while a run goes on holds.
 - **Pending proposals** are kept in `<private-state-root>/save-detection.json`
-  on the device, never synced: `{games: {<gameId>: {noSaves?, proposal?:
-  {releaseId?, pluginId, locations: [{path, kind, why}]}}}}`. A new run
-  replaces the game's proposal. A proposal with no locations is the
-  model's "nothing here yet"; it does not stop the runs.
-- **The "no saves" mark** is `noSaves: true` in that file, per game, on the
-  device (`korri saves no-saves GAME_ID`, `--clear` removes it). It drops
-  the game's proposal and stops the runs.
+  on the device, never synced: `{games: {<gameId>: {proposal: {releaseId?,
+  pluginId, locations: [{path, kind, why}]}}}}`. A new run replaces the
+  game's proposal. A proposal with no locations is the model's "nothing
+  here yet"; it does not stop the runs. The file holds no decision of the
+  person (clean cut, 2026-12-11: the spike's `noSaves` in this file has no
+  fallback).
+- **The person's decisions live on the release** in `catalog/library.yaml`,
+  beside `paths` (owner, 2026-12-10). Both fields are optional and allowed
+  only with `program`:
+
+  ```yaml
+  - id: native
+    program: /var/lib/korri/programs/sdt/run
+    paths:
+      save: ['{saves}/save/sdt/saves']
+    noSaves: true
+    rejectedLocations:
+      - '{saves}/save/sdt/logs'
+  ```
+
+  `noSaves: true` is the "no saves" mark (`korri saves no-saves GAME_ID`;
+  `--clear` removes the key; only `true` is written). It stops the runs and
+  drops the game's pending proposal. The mark goes on the pending
+  proposal's release, or on the game's only release with a program.
+  `rejectedLocations` lists the `{saves}/…` locations the person rejected
+  (`korri saves reject`), each as proposed; korrid refuses an empty list
+  and a path outside `{saves}/` or inside its layer. korrid leaves a
+  rejected location out of every later proposal for that release
+  (`left out … : the person rejected it`).
 - **CLI.** `korri saves proposals`, `korri saves accept GAME_ID PATH`,
   `korri saves reject GAME_ID PATH`, `korri saves no-saves GAME_ID
   [--clear]`, over the local-only RPC `app.saves.detection` (`_tag`
-  `List`, `Accept`, `Reject`, `NoSaves`). Accepting writes the path under
-  the key of its kind (`save`, `states`, `screenshots`) in the proposal's
-  release `paths`, through the library writer (`library_program::edit`)
-  with every check of a library load; a second path for one key makes it
-  a list. A path that is a file is refused (`SaveLocationIsFile`): a save
+  `List`, `Accept`, `Reject`, `NoSaves`). Every decision goes through the
+  library writer (`library_program::edit`) with every check of a library
+  load. A path that is a file is refused (`SaveLocationIsFile`): a save
   location is a whole folder.
+- **Accepting never moves where the game writes** (owner, 2026-12-10).
+  Accepting writes the path in ADR 0100's list form under the key of its
+  kind (`save: ['{saves}/save/sdt/saves']`), so its save location key is
+  `save:save/sdt/saves` and the history of the default `save` key is never
+  restored into it. When the release named no save location (no `save`,
+  `states`, `screenshots` or `config`), accepting also sets the release's
+  `env` `XDG_DATA_HOME` and `XDG_CONFIG_HOME` to `{saves}/save`, unless the
+  release already sets or unsets them. `@korri:native`'s rule is unchanged;
+  the place `env` overrides it, so the game keeps writing where it did.
+- **The game's saves follow it into the new key** (`saves::carry`, owner
+  approval 2026-12-10). Before a launch korrid restores every save location
+  from the head snapshot by its key, and a location whose key the head
+  lacks becomes an empty folder (`NativeSaveStore::materialize`). Without
+  a step on accept, the game's next launch would empty the folder that
+  holds its save. Accepting therefore appends one snapshot record, a child
+  of the head with no play time (as a restore's record is made). It holds
+  every location of the head unchanged and adds each new location with
+  the files of the old location that holds it (`sdt/saves/slot1.sav` of
+  `save` becomes `slot1.sav` of `save:save/sdt/saves`), or what the folder
+  holds on this device when no old location holds it. The record is written
+  before the library file: if the library write fails, a launch with the
+  old locations restores as before. Accepting is refused while a game runs
+  on the device (`HostSessionControl::with_idle_session`) and while the
+  game's saves are split (`SavesSplit`); with no history yet, no record is
+  needed.
 - **Proven on the AYN Thor, 2026-12-10**, through the owner's gateway
   (`@korri:llm`, `claude-haiku-5-5`). Every native game on the Thor
   already names `paths.save`, so the proof used a stand-in test entry,
@@ -120,16 +168,32 @@ guard).
   (savestate). Accepting the first wrote `paths.save`; the next session
   logged `no run: the release names a save location`. A game marked "no
   saves" logged `no run: the person marked it "no saves"`.
-- **Open problem found in the proof.** `@korri:native` points
-  `XDG_DATA_HOME` at `{saves}/save` only while the release names no save
-  location, and at `{saves}` once it names one. A proposal made from a
+- **Open problem found in the proof (solved 2026-12-11).** `@korri:native`
+  points `XDG_DATA_HOME` at `{saves}/save` only while the release names no
+  save location, and at `{saves}` once it names one. A proposal made from a
   session without `paths` therefore names folders under `{saves}/save/…`,
-  and after the person accepts one the game writes under `{saves}/…`
+  and after the person accepted one the game wrote under `{saves}/…`
   instead. The next launch also restored the latest snapshot's `save`
   location (the old default folder) into the newly named folder, because
-  both use the key `save`. Accepting a proposal moves where the game
-  writes; this needs an owner decision before the feature is used on a
-  real game.
+  both used the key `save`. The owner decided on 2026-12-10 that accepting
+  never changes where the game writes; the two bullets above build it.
+- **Proven again on the AYN Thor, 2026-12-11**, with a stand-in entry
+  (`sdt-proof-20261211`, removed afterwards) whose program reads its slot
+  counter back and logs where it found it. Run 1: no save; detection made
+  17 tool calls and proposed `{saves}/save/sdt/saves` and
+  `{saves}/save/sdt/states` in 17.9 s. Rejecting the states folder wrote
+  `rejectedLocations`. Run 2: the model proposed the states folder again
+  and korrid left it out (`the person rejected it`); one location was
+  proposed. Accepting the saves folder wrote `paths.save` as a list and the
+  two `env` keys, and appended the carried record (no play time) with
+  `save:save/sdt/saves: slot1.sav slot2.sav` beside the head's `save` and
+  `layer`. Run 3: the game logged `found slot1.sav=3` in
+  `{saves}/save/sdt/saves` with `XDG_DATA_HOME` still `{saves}/save`;
+  detection logged `no run: the release names a save location`; the
+  session's snapshot held only `layer` and `save:save/sdt/saves` (the two
+  slots), and the save folder had no nested `save/sdt/saves/sdt`. The
+  "no saves" mark wrote `noSaves: true` into the entry, and `--clear`
+  removed it.
 
 ## Owner decision, 2026-12-10: the "no saves" mark lives in the entry
 
