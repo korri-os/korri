@@ -14,6 +14,7 @@ use crate::{
         DownloadEngine,
     },
     ai,
+    config::release_paths::proposable,
     plugin::PluginRegistry,
     plugin_secrets::MemoryCredentials,
     saves::types::SaveKind,
@@ -149,6 +150,7 @@ impl Bench {
         Run {
             game_id: "ico".into(),
             release_id: Some("sces".into()),
+            rejected: Vec::new(),
             saves: self.saves(),
             roots: ai::tools::Roots::new([self.saves.path().to_owned()]).unwrap(),
             detector_id: DETECTOR.into(),
@@ -243,7 +245,7 @@ fn admissible_paths_name_the_save_folder_and_not_the_layer() {
         "{saves}/save/a b/memcard",
         "{saves}/layered",
     ] {
-        assert!(run::admissible(path), "{path}");
+        assert!(proposable(path), "{path}");
     }
     for path in [
         "{saves}",
@@ -256,7 +258,7 @@ fn admissible_paths_name_the_save_folder_and_not_the_layer() {
         "/var/lib/korri/x",
         "{cache}/x",
     ] {
-        assert!(!run::admissible(path), "{path}");
+        assert!(!proposable(path), "{path}");
     }
 }
 
@@ -281,6 +283,13 @@ const LIBRARY: &str = r#"library:
       identity: {kind: hash, value: 'sha256:5ea2376b15b34bd26b10e6b31d2753bf8b086098dbdb5ee84d9c0f03d66d3d7f'}
       program: /var/lib/korri/programs/logs/run
       paths: {logs: '{saves}/logs'}
+  quiet:
+    title: Quiet
+    releases:
+    - id: one
+      identity: {kind: hash, value: 'sha256:7ea2376b15b34bd26b10e6b31d2753bf8b086098dbdb5ee84d9c0f03d66d3d7f'}
+      program: /var/lib/korri/programs/quiet/run
+      noSaves: true
   emulated:
     title: Emulated
     releases:
@@ -290,23 +299,26 @@ const LIBRARY: &str = r#"library:
 "#;
 
 #[test]
-fn only_a_release_program_without_a_save_location_needs_a_run() {
+fn only_a_release_program_without_a_save_location_or_mark_needs_a_run() {
     let library = crate::config::decode_config_documents("{}\n", LIBRARY).unwrap();
-    assert_eq!(
-        run::needed(&library, "ico", Some("sces")),
-        Ok("sces".into())
-    );
-    assert_eq!(run::needed(&library, "ico", None), Ok("sces".into()));
+    let needed = |game: &str, release: Option<&str>| {
+        run::needed(&library, game, release).map(|release| release.id.0.clone())
+    };
+    assert_eq!(needed("ico", Some("sces")), Ok("sces".into()));
+    assert_eq!(needed("ico", None), Ok("sces".into()));
     // A session names its release by its identity value.
     assert_eq!(
-        run::needed(
-            &library,
+        needed(
             "ico",
             Some("sha256:3ea2376b15b34bd26b10e6b31d2753bf8b086098dbdb5ee84d9c0f03d66d3d7f")
         ),
         Ok("sces".into())
     );
-    assert_eq!(run::needed(&library, "logs-only", None), Ok("one".into()));
+    assert_eq!(needed("logs-only", None), Ok("one".into()));
+    assert_eq!(
+        needed("quiet", None),
+        Err("the person marked it \"no saves\"")
+    );
     assert!(run::needed(&library, "named", Some("one")).is_err());
     assert!(run::needed(&library, "emulated", Some("gb")).is_err());
     assert!(run::needed(&library, "ico", Some("other")).is_err());
@@ -318,25 +330,57 @@ fn release(yaml: &str) -> serde_yaml::Mapping {
 }
 
 #[test]
-fn an_accepted_path_is_added_to_its_key_and_a_second_one_makes_a_list() {
+fn an_accepted_path_is_added_in_the_list_form_and_keeps_the_write_folder() {
     let mut record = release("id: sces\nprogram: /p\n");
-    review::add_path(&mut record, "save", "{saves}/a").unwrap();
-    assert_eq!(
-        record,
-        release("id: sces\nprogram: /p\npaths: {save: '{saves}/a'}\n")
-    );
-    review::add_path(&mut record, "save", "{saves}/a").unwrap();
-    review::add_path(&mut record, "save", "{saves}/b").unwrap();
-    review::add_path(&mut record, "states", "{saves}/s").unwrap();
-    review::add_path(&mut record, "save", "{saves}/c").unwrap();
+    review::add_path(&mut record, "save", "{saves}/save/a").unwrap();
     assert_eq!(
         record,
         release(
-            "id: sces\nprogram: /p\npaths: {save: ['{saves}/a', '{saves}/b', '{saves}/c'], states: '{saves}/s'}\n"
+            "id: sces\nprogram: /p\npaths: {save: ['{saves}/save/a']}\nenv: {XDG_DATA_HOME: '{saves}/save', XDG_CONFIG_HOME: '{saves}/save'}\n"
         )
+    );
+    review::add_path(&mut record, "save", "{saves}/save/a").unwrap();
+    review::add_path(&mut record, "save", "{saves}/save/b").unwrap();
+    review::add_path(&mut record, "states", "{saves}/save/s").unwrap();
+    assert_eq!(
+        record["paths"],
+        serde_yaml::Value::Mapping(release(
+            "{save: ['{saves}/save/a', '{saves}/save/b'], states: ['{saves}/save/s']}"
+        ))
+    );
+    // A release that already names a save location, or sets its own XDG
+    // folders, keeps its env.
+    let mut named = release("id: one\nprogram: /p\npaths: {save: '{saves}/a'}\n");
+    review::add_path(&mut named, "states", "{saves}/s").unwrap();
+    assert_eq!(
+        named,
+        release("id: one\nprogram: /p\npaths: {save: '{saves}/a', states: ['{saves}/s']}\n")
+    );
+    let mut own =
+        release("id: one\nprogram: /p\nenv: {XDG_DATA_HOME: '{saves}/d', XDG_CONFIG_HOME: null}\n");
+    review::add_path(&mut own, "save", "{saves}/d/x").unwrap();
+    assert_eq!(
+        own["env"],
+        serde_yaml::Value::Mapping(release(
+            "{XDG_DATA_HOME: '{saves}/d', XDG_CONFIG_HOME: null}"
+        ))
     );
     assert_eq!(review::key(&SaveKind::Savestate), "states");
     assert_eq!(review::key(&SaveKind::Screenshot), "screenshots");
+}
+
+#[test]
+fn a_decision_is_written_into_the_release() {
+    let mut record = release("id: sces\nprogram: /p\n");
+    review::add_rejected(&mut record, "{saves}/save/log").unwrap();
+    review::add_rejected(&mut record, "{saves}/save/log").unwrap();
+    review::set_no_saves(&mut record, true);
+    assert_eq!(
+        record,
+        release("id: sces\nprogram: /p\nrejectedLocations: ['{saves}/save/log']\nnoSaves: true\n")
+    );
+    review::set_no_saves(&mut record, false);
+    assert!(!record.contains_key("noSaves"));
 }
 
 fn proposal(paths: &[&str]) -> Proposal {
@@ -375,20 +419,78 @@ fn proposals_wait_until_each_location_is_decided_and_the_mark_stops_them() {
     // The model's "no saves here yet" is a proposal with no locations; it
     // does not stop the runs. Only the person's mark does.
     run::keep(root.path(), "quiet", proposal(&[])).unwrap();
-    assert_eq!(
-        store::read(root.path()).unwrap().games["quiet"].proposal,
-        Some(proposal(&[]))
-    );
-    review::mark_no_saves(root.path(), "quiet", true).unwrap();
-    run::keep(root.path(), "quiet", proposal(&["{saves}/late"])).unwrap();
-    let marked = &store::read(root.path()).unwrap().games["quiet"];
-    assert!(marked.no_saves);
-    assert_eq!(marked.proposal, None);
     let text = std::fs::read_to_string(root.path().join(store::FILE)).unwrap();
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&text).unwrap(),
-        serde_json::json!({"games": {"quiet": {"noSaves": true}}})
+        serde_json::json!({"games": {"quiet": {"proposal":
+            {"releaseId": "sces", "pluginId": DETECTOR, "locations": []}}}})
     );
-    review::mark_no_saves(root.path(), "quiet", false).unwrap();
-    assert!(store::read(root.path()).unwrap().games.is_empty());
+}
+
+/// ADR 0122 (owner, 2026-12-10): a location the person rejected, as the
+/// release's `rejectedLocations` holds it, is never proposed again.
+#[tokio::test]
+async fn a_rejected_location_is_not_proposed_again() {
+    let library = crate::config::decode_config_documents(
+        "{}\n",
+        &LIBRARY.replace(
+            "      program: /var/lib/korri/programs/ico/ico\n",
+            "      program: /var/lib/korri/programs/ico/ico\n      rejectedLocations: ['{saves}/save/game/logs']\n",
+        ),
+    )
+    .unwrap();
+    let release = run::needed(&library, "ico", None).unwrap();
+    let bench = bench(true);
+    let saves = bench.saves();
+    let answer = serde_json::json!({"saveLocations": [
+        {"path": format!("{saves}/save/game/logs"), "kind": "save", "why": "Logs."},
+        {"path": format!("{saves}/save/game/slots"), "kind": "save", "why": "Slots."}
+    ]})
+    .to_string();
+    bench.server.queue(PATH, vec![says(&answer)]);
+    let run = Run {
+        rejected: release.rejected_locations.clone().unwrap(),
+        ..bench.run()
+    };
+    let proposal = run::detect(&run).await.unwrap();
+    let paths: Vec<&str> = proposal.locations.iter().map(|l| l.path.as_str()).collect();
+    assert_eq!(paths, ["{saves}/save/game/slots"]);
+}
+
+#[test]
+fn the_library_checks_the_marks() {
+    let refused = |lines: &str| {
+        let text = LIBRARY.replace(
+            "      program: /var/lib/korri/programs/ico/ico\n",
+            &format!("      program: /var/lib/korri/programs/ico/ico\n{lines}"),
+        );
+        crate::config::decode_config_documents("{}\n", &text)
+            .unwrap_err()
+            .to_string()
+    };
+    for (lines, why) in [
+        (
+            "      rejectedLocations: []\n",
+            "rejectedLocations names no location",
+        ),
+        (
+            "      rejectedLocations: ['/etc']\n",
+            "rejectedLocations `/etc`",
+        ),
+        (
+            "      rejectedLocations: ['{saves}/.layer/x']\n",
+            "rejectedLocations `{saves}/.layer/x`",
+        ),
+    ] {
+        assert!(refused(lines).contains(why), "{lines}: {}", refused(lines));
+    }
+    let emulated = LIBRARY.replace(
+        "      system: gb\n",
+        "      system: gb\n      noSaves: true\n",
+    );
+    let error = crate::config::decode_config_documents("{}\n", &emulated).unwrap_err();
+    assert!(
+        error.to_string().contains("noSaves needs a program"),
+        "{error}"
+    );
 }

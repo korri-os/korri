@@ -1338,8 +1338,10 @@ async fn library_program_writes_a_release_program_through_korrid() {
 }
 
 /// ADR 0122: accepting a proposed location writes the release's `paths`
-/// through the library writer and its checks; rejecting drops it; the
-/// "no saves" mark needs a library game.
+/// through the library writer and its checks, in the list form, and keeps
+/// the game's write folder in the release's `env`; rejecting records the
+/// location in `rejectedLocations`; the "no saves" mark is the release's
+/// `noSaves` and round-trips through the library file.
 #[tokio::test]
 async fn save_proposals_are_accepted_through_the_library_checks() {
     let root = tempfile::tempdir().unwrap();
@@ -1401,6 +1403,12 @@ async fn save_proposals_are_accepted_through_the_library_checks() {
     );
     assert_eq!(fs::read_to_string(&library).unwrap(), before);
     let rejected = call(json!({"_tag": "Reject", "gameId": "ico", "path": "{saves}/logs/x"})).await;
+    let yaml =
+        || -> Value { serde_yaml::from_str(&fs::read_to_string(&library).unwrap()).unwrap() };
+    assert_eq!(
+        yaml()["library"]["ico"]["releases"][0]["rejectedLocations"],
+        json!(["{saves}/logs/x"])
+    );
     assert_eq!(
         rejected["payload"]["games"][0]["proposal"]["locations"]
             .as_array()
@@ -1412,10 +1420,14 @@ async fn save_proposals_are_accepted_through_the_library_checks() {
     let accepted = call(json!({"_tag": "Accept", "gameId": "ico", "path": "{saves}/states"})).await;
     assert_eq!(accepted["_tag"], "Ok", "{accepted}");
     assert_eq!(accepted["payload"]["games"], json!([]));
-    let yaml: Value = serde_yaml::from_str(&fs::read_to_string(&library).unwrap()).unwrap();
+    let release = yaml()["library"]["ico"]["releases"][0].clone();
     assert_eq!(
-        yaml["library"]["ico"]["releases"][0]["paths"],
-        json!({"logs": "{saves}/logs", "save": "{saves}/memcard", "states": "{saves}/states"})
+        release["paths"],
+        json!({"logs": "{saves}/logs", "save": ["{saves}/memcard"], "states": ["{saves}/states"]})
+    );
+    assert_eq!(
+        release["env"],
+        json!({"XDG_DATA_HOME": "{saves}/save", "XDG_CONFIG_HOME": "{saves}/save"})
     );
     let again = call(json!({"_tag": "Accept", "gameId": "ico", "path": "{saves}/states"})).await;
     assert_eq!(again["payload"]["code"], "NoSuchProposal", "{again}");
@@ -1427,4 +1439,17 @@ async fn save_proposals_are_accepted_through_the_library_checks() {
         marked["payload"]["games"],
         json!([{"gameId": "ico", "noSaves": true}])
     );
+    assert_eq!(
+        yaml()["library"]["ico"]["releases"][0]["noSaves"],
+        json!(true)
+    );
+    let detection = root.path().join("private/save-detection.json");
+    assert!(!fs::read_to_string(&detection).unwrap().contains("noSaves"));
+    let listed = call(json!({"_tag": "List"})).await;
+    assert_eq!(listed["payload"]["games"], marked["payload"]["games"]);
+    let cleared = call(json!({"_tag": "NoSaves", "gameId": "ico", "mark": false})).await;
+    assert_eq!(cleared["payload"]["games"], json!([]), "{cleared}");
+    assert!(yaml()["library"]["ico"]["releases"][0]
+        .get("noSaves")
+        .is_none());
 }

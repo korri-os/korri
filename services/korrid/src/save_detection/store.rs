@@ -1,8 +1,9 @@
 //! ADR 0122: what korrid keeps about save detection on this device, in
-//! `<private-state-root>/save-detection.json`: each game's pending proposal
-//! and the person's "no saves" mark. Nothing here syncs; a proposal changes
-//! nothing until the person accepts a location, which writes the release's
-//! `paths` in the library file.
+//! `<private-state-root>/save-detection.json`: each game's pending proposal.
+//! Nothing here syncs; a proposal changes nothing until the person accepts
+//! a location, which writes the release's `paths` in the library file. The
+//! person's decisions live in the release's entry: `noSaves` and
+//! `rejectedLocations` (owner, 2026-12-10).
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -29,9 +30,6 @@ pub(crate) struct Detections {
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct GameDetectionRecord {
-    /// The person's mark: the game never writes a save. It stops the runs.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub no_saves: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proposal: Option<Proposal>,
 }
@@ -84,7 +82,7 @@ fn load(private_root: &Path) -> Result<Detections, RpcFailure> {
 }
 
 /// Read, change and write the file under the lock; `change`'s result is
-/// returned. Games left with no mark and no proposal are dropped.
+/// returned. Games left with no proposal are dropped.
 pub(crate) fn update<T>(
     private_root: &Path,
     change: impl FnOnce(&mut Detections) -> Result<T, RpcFailure>,
@@ -92,9 +90,7 @@ pub(crate) fn update<T>(
     let _guard = LOCK.lock().expect("save detection lock poisoned");
     let mut detections = load(private_root)?;
     let result = change(&mut detections)?;
-    detections
-        .games
-        .retain(|_, game| game.no_saves || game.proposal.is_some());
+    detections.games.retain(|_, game| game.proposal.is_some());
     let path = file(private_root);
     let temporary = path.with_extension("json.tmp");
     let bytes = serde_json::to_vec_pretty(&detections).map_err(storage)?;

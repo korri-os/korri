@@ -7,7 +7,8 @@
 //! never wait for it: the session sends its game on a channel and goes on.
 //! The proposal waits on this device (`store.rs`) until the person accepts
 //! or rejects each location in the `korri` CLI (`review.rs`,
-//! `app.saves.detection`).
+//! `app.saves.detection`); each decision is written into the release's
+//! library entry.
 use std::{
     collections::BTreeSet,
     sync::{Arc, Mutex},
@@ -24,13 +25,13 @@ pub use store::{Proposal, ProposedLocation};
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(tag = "_tag", rename_all_fields = "camelCase", deny_unknown_fields)]
 pub enum SaveDetectionRequest {
-    /// Every game with a pending proposal or a "no saves" mark.
+    /// Every game with a pending proposal or a release marked `noSaves`.
     List,
     /// Write one proposed location into the release's `paths`.
     Accept { game_id: String, path: String },
-    /// Drop one proposed location.
+    /// Record one proposed location in the release's `rejectedLocations`.
     Reject { game_id: String, path: String },
-    /// Set (`mark: true`) or clear the person's "no saves" mark.
+    /// Set (`mark: true`) or clear the release's `noSaves` mark.
     NoSaves { game_id: String, mark: bool },
 }
 
@@ -59,15 +60,36 @@ pub struct GameDetection {
     pub proposal: Option<Proposal>,
 }
 
+fn library(
+    host: &crate::host::HostRuntime,
+) -> Result<Arc<crate::config::ConfigSnapshot>, RpcFailure> {
+    let state =
+        crate::config::snapshot::ConfigSnapshotCoordinator::new(host.route_root()?).reload();
+    match &state.diagnostic {
+        Some(diagnostic) => Err(crate::snapshot_diagnostic_failure(diagnostic)),
+        None => Ok(state.snapshot),
+    }
+}
+
+/// Every game with a pending proposal or a release marked `noSaves`.
 fn view(host: &crate::host::HostRuntime) -> Result<SaveDetectionView, RpcFailure> {
-    let detections = store::read(host.private_state_root())?;
+    let mut detections = store::read(host.private_state_root())?.games;
+    let library = library(host)?;
+    let marked: BTreeSet<&String> = library
+        .library
+        .iter()
+        .filter(|(_, game)| game.releases.iter().any(|release| release.no_saves))
+        .map(|(id, _)| id)
+        .collect();
+    for id in &marked {
+        detections.entry((*id).clone()).or_default();
+    }
     Ok(SaveDetectionView {
         games: detections
-            .games
             .into_iter()
             .map(|(game_id, game)| GameDetection {
+                no_saves: marked.contains(&game_id),
                 game_id,
-                no_saves: game.no_saves,
                 proposal: game.proposal,
             })
             .collect(),
@@ -75,24 +97,10 @@ fn view(host: &crate::host::HostRuntime) -> Result<SaveDetectionView, RpcFailure
     })
 }
 
-fn in_library(host: &crate::host::HostRuntime, game_id: &str) -> Result<(), RpcFailure> {
-    let state =
-        crate::config::snapshot::ConfigSnapshotCoordinator::new(host.route_root()?).reload();
-    if state.snapshot.library.contains_key(game_id) {
-        Ok(())
-    } else {
-        Err(RpcFailure::new(
-            "GameNotFound",
-            "This game is not in the library. Check the game ID with `korri library games list`.",
-        ))
-    }
-}
-
 fn handle(
     host: &crate::host::HostRuntime,
     request: SaveDetectionRequest,
 ) -> Result<SaveDetectionView, RpcFailure> {
-    let private_root = host.private_state_root();
     let accepted = match &request {
         SaveDetectionRequest::List => None,
         SaveDetectionRequest::Accept { game_id, path } => {
@@ -100,12 +108,11 @@ fn handle(
             Some(crate::library_paths::on_host(host, game_id)?)
         }
         SaveDetectionRequest::Reject { game_id, path } => {
-            review::decide(private_root, game_id, path)?;
+            review::reject(host, game_id, path)?;
             None
         }
         SaveDetectionRequest::NoSaves { game_id, mark } => {
-            in_library(host, game_id)?;
-            review::mark_no_saves(private_root, game_id, *mark)?;
+            review::mark_no_saves(host, game_id, *mark)?;
             None
         }
     };
@@ -154,10 +161,19 @@ pub(crate) fn start(host: &crate::host::HostRuntime) {
     });
 }
 
+fn still_needed(
+    host: &crate::host::HostRuntime,
+    game: &str,
+    release: Option<&str>,
+) -> Result<bool, RpcFailure> {
+    let library = library(host)?;
+    Ok(run::needed(&library, game, release).is_ok())
+}
+
 async fn after_session(host: crate::host::HostRuntime, game: &str, release: Option<String>) {
     let private_root = host.private_state_root().to_owned();
     let prepared = {
-        let game = game.to_owned();
+        let (host, game) = (host.clone(), game.to_owned());
         tokio::task::spawn_blocking(move || run::prepare(&host, &game, release)).await
     };
     let run = match prepared {
@@ -180,7 +196,12 @@ async fn after_session(host: crate::host::HostRuntime, game: &str, release: Opti
     let kept = match run::detect(&run).await {
         Ok(proposal) => {
             let count = proposal.locations.len();
-            run::keep(&private_root, game, proposal).map(|()| count)
+            // The person may have decided while the run went on.
+            match still_needed(&host, game, run.release_id.as_deref()) {
+                Ok(true) => run::keep(&private_root, game, proposal).map(|()| count),
+                Ok(false) => return,
+                Err(failure) => Err(failure),
+            }
         }
         Err(failure) => Err(failure),
     };
@@ -198,7 +219,7 @@ async fn after_session(host: crate::host::HostRuntime, game: &str, release: Opti
     }
 }
 
-mod review;
+pub(crate) mod review;
 mod run;
 mod store;
 

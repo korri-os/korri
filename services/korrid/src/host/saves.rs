@@ -222,7 +222,7 @@ impl HostRuntime {
     fn save_store(&self) -> NativeSaveStore {
         NativeSaveStore::new(&self.private_state_root)
     }
-    fn save_device(&self) -> Result<&str, RpcFailure> {
+    pub(crate) fn save_device(&self) -> Result<&str, RpcFailure> {
         self.device_public_key
             .as_deref()
             .ok_or_else(|| failure(SaveError::Invalid("device identity".into())))

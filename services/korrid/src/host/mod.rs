@@ -1844,7 +1844,7 @@ impl HostRuntime {
         }
     }
 
-    fn control(&self) -> Result<&HostSessionControl, RpcFailure> {
+    pub(crate) fn control(&self) -> Result<&HostSessionControl, RpcFailure> {
         self.launcher
             .as_ref()
             .map(HostLauncher::control)

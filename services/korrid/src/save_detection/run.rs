@@ -1,6 +1,6 @@
 //! ADR 0122: one detection run, after a session of a native game whose
 //! release names no save location and that the person has not marked "no
-//! saves".
+//! saves" (the release's `noSaves`).
 //!
 //! The detecting plugin performs no effects. korrid calls its
 //! `saves.detect` handler twice: first with the game, and the plugin
@@ -63,6 +63,8 @@ struct Detected {
 pub(crate) struct Run {
     pub game_id: String,
     pub release_id: Option<String>,
+    /// The release's `rejectedLocations`: never proposed again.
+    pub rejected: Vec<String>,
     pub saves: String,
     pub roots: Roots,
     pub detector_id: String,
@@ -78,12 +80,12 @@ fn skip(game: &str, why: &str) -> Result<Option<Run>, RpcFailure> {
 }
 
 /// ADR 0122: the run is needed when the release names a program and no
-/// save location, and the game is not marked "no saves".
-pub(crate) fn needed(
-    library: &crate::config::ConfigSnapshot,
+/// save location, and the person has not marked it "no saves".
+pub(crate) fn needed<'a>(
+    library: &'a crate::config::ConfigSnapshot,
     game_id: &str,
     release: Option<&str>,
-) -> Result<String, &'static str> {
+) -> Result<&'a crate::config::library::LibraryReleasePayload, &'static str> {
     let game = library
         .library
         .get(game_id)
@@ -112,7 +114,10 @@ pub(crate) fn needed(
             return Err("the release names a save location");
         }
     }
-    Ok(chosen.id.0.clone())
+    if chosen.no_saves {
+        return Err("the person marked it \"no saves\"");
+    }
+    Ok(chosen)
 }
 
 /// The one enabled plugin with a `saves.detect` handler, if any.
@@ -144,17 +149,16 @@ pub(crate) fn prepare(
     game_id: &str,
     release: Option<String>,
 ) -> Result<Option<Run>, RpcFailure> {
-    let marks = store::read(host.private_state_root())?;
-    if marks.games.get(game_id).is_some_and(|game| game.no_saves) {
-        return skip(game_id, "the person marked it \"no saves\"");
-    }
     let root = host.route_root()?;
     let state = crate::config::snapshot::ConfigSnapshotCoordinator::new(root).reload();
     if let Some(diagnostic) = &state.diagnostic {
         return Err(crate::snapshot_diagnostic_failure(diagnostic));
     }
-    let release_id = match needed(&state.snapshot, game_id, release.as_deref()) {
-        Ok(release) => Some(release),
+    let (release_id, rejected) = match needed(&state.snapshot, game_id, release.as_deref()) {
+        Ok(release) => (
+            Some(release.id.0.clone()),
+            release.rejected_locations.clone().unwrap_or_default(),
+        ),
         Err(why) => return skip(game_id, why),
     };
     let registry = host.route_registry()?;
@@ -179,6 +183,7 @@ pub(crate) fn prepare(
     Ok(Some(Run {
         game_id: game_id.to_owned(),
         release_id,
+        rejected,
         saves: saves.display().to_string(),
         roots,
         detector_id,
@@ -206,21 +211,6 @@ async fn call(run: &Run, answer: Option<&serde_json::Value>) -> Result<String, R
     .await
     .map_err(|_| failed("the save detection plugin was interrupted"))?
     .map_err(|error| failed(format!("the save detection plugin failed: {error}")))
-}
-
-/// A proposed path korrid keeps: `{saves}/<path>`, outside the sandbox's
-/// layer, without `.`, `..` or empty parts. The library check refuses
-/// the rest again when a location is accepted.
-pub(crate) fn admissible(path: &str) -> bool {
-    let Some(rest) = path.strip_prefix("{saves}/") else {
-        return false;
-    };
-    let first = rest.split('/').next().unwrap_or_default();
-    first != ".layer"
-        && first != ".layer-work"
-        && rest
-            .split('/')
-            .all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
 /// Run the plugin and the AI; the proposal, unchecked against the store.
@@ -257,9 +247,14 @@ pub(crate) async fn detect(run: &Run) -> Result<Proposal, RpcFailure> {
         .map_err(|error| failed(format!("the plugin's proposal is not readable: {error}")))?;
     let mut locations: Vec<ProposedLocation> = Vec::new();
     for location in detected.save_locations {
-        if !admissible(&location.path) {
+        if !crate::config::release_paths::proposable(&location.path) {
             eprintln!(
                 "korrid save detection: {}: left out {}",
+                run.game_id, location.path
+            );
+        } else if run.rejected.contains(&location.path) {
+            eprintln!(
+                "korrid save detection: {}: left out {}: the person rejected it",
                 run.game_id, location.path
             );
         } else if locations.iter().all(|kept| kept.path != location.path) {
@@ -273,18 +268,18 @@ pub(crate) async fn detect(run: &Run) -> Result<Proposal, RpcFailure> {
     })
 }
 
-/// Keep `proposal` as the game's pending proposal, unless the person
-/// marked the game "no saves" while it ran.
+/// Keep `proposal` as the game's pending proposal.
 pub(crate) fn keep(
     private_root: &Path,
     game_id: &str,
     proposal: Proposal,
 ) -> Result<(), RpcFailure> {
     store::update(private_root, |detections| {
-        let game = detections.games.entry(game_id.to_owned()).or_default();
-        if !game.no_saves {
-            game.proposal = Some(proposal);
-        }
+        detections
+            .games
+            .entry(game_id.to_owned())
+            .or_default()
+            .proposal = Some(proposal);
         Ok(())
     })
 }

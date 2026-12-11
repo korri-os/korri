@@ -40,6 +40,11 @@ struct Fixture {
 impl Fixture {
     /// The GBA game with both the mGBA core and a release `program`.
     fn new(release_lines: &str, game_lines: &str) -> Self {
+        Self::with_runner(release_lines, game_lines, NATIVE)
+    }
+
+    /// As `new`, with this source as `@korri:native`.
+    fn with_runner(release_lines: &str, game_lines: &str, native: &str) -> Self {
         let root = tempfile::tempdir().unwrap();
         let path = root.path();
         fs::write(
@@ -62,7 +67,7 @@ impl Fixture {
         }
         let package = path.join("plugin-native");
         fs::create_dir_all(&package).unwrap();
-        fs::write(package.join("plugin.ts"), NATIVE).unwrap();
+        fs::write(package.join("plugin.ts"), native).unwrap();
         fs::write(
             package.join("manifest.json"),
             r#"{"entry":"plugin.ts","sources":["plugin.ts"]}"#,
@@ -128,7 +133,12 @@ fn program_lines(root: &std::path::Path) -> String {
 /// A fixture whose release names an executable program and these `paths`
 /// lines, indented under `paths:`.
 fn with_paths(paths: &str) -> Fixture {
-    let fixture = Fixture::new("", "");
+    with_paths_through(NATIVE, paths)
+}
+
+/// As `with_paths`, with this source as `@korri:native`.
+fn with_paths_through(native: &str, paths: &str) -> Fixture {
+    let fixture = Fixture::with_runner("", "", native);
     let library = fixture.root.path().join("catalog/library.yaml");
     let text = fs::read_to_string(&library).unwrap();
     let program = format!("        program: '{}'\n", fixture.program());
@@ -754,4 +764,59 @@ fn content_dir_without_a_game_file_refuses_the_launch() {
             other => panic!("{lines}: expected a refusal, got {:?}", other.map(|_| ())),
         }
     }
+}
+
+/// `@korri:native`'s folder rule (korri-os/plugins `plugins/native`): the
+/// XDG folders are the save folder once the release names a save location,
+/// and `{saves}/save`, its default location, before.
+const NATIVE_XDG: &str = r#"
+export const name = "native"
+export const runners = { program: {} }
+export const handlers = {
+  "launch.prepare": (input) => {
+    const declared = input.saveLocations ?? []
+    const data = declared.length > 0 ? input.saveRoot : `${input.saveRoot}/save`
+    return {
+      command: input.program,
+      args: [input.contentPath],
+      env: { XDG_DATA_HOME: data, XDG_CONFIG_HOME: data },
+      saveLocations: declared.length > 0 ? declared : [{ key: "save", kind: "save", path: data }],
+    }
+  },
+}
+"#;
+
+/// ADR 0122 (owner, 2026-12-10): accepting a save location on a release
+/// that named none keeps the folder the game writes to, and the location
+/// takes its list key, so the default `save` history is never restored
+/// into it.
+#[test]
+fn an_accepted_location_keeps_the_games_write_folder_and_takes_its_list_key() {
+    let fixture = with_paths_through(NATIVE_XDG, "");
+    let (input, plan) = fixture.plan(None).unwrap();
+    let saves = PathBuf::from(&input.save_root);
+    let folder = saves.join("save").display().to_string();
+    assert_eq!(plan.env["XDG_DATA_HOME"], folder);
+
+    let library = fixture.root.path().join("catalog/library.yaml");
+    let mut document: serde_yaml::Value =
+        serde_yaml::from_str(&fs::read_to_string(&library).unwrap()).unwrap();
+    let release = document["library"][GAME]["releases"][0]
+        .as_mapping_mut()
+        .unwrap();
+    crate::save_detection::review::add_path(release, "save", "{saves}/save/sdt/saves").unwrap();
+    fs::write(&library, serde_yaml::to_string(&document).unwrap()).unwrap();
+
+    let (input, plan) = fixture.plan(None).unwrap();
+    assert_eq!(plan.env["XDG_DATA_HOME"], folder);
+    assert_eq!(plan.env["XDG_CONFIG_HOME"], folder);
+    assert_eq!(
+        locations(&input),
+        [(
+            "save:save/sdt/saves".into(),
+            SaveKind::Save,
+            saves.join("save/sdt/saves")
+        )]
+    );
+    assert_eq!(plan.save_locations, input.save_locations);
 }
