@@ -23,9 +23,9 @@ fn failure(error: SaveError) -> RpcFailure {
 }
 // Diagnostic detail stays local. RPC callers keep the existing failure contract.
 #[derive(Debug)]
-struct SaveDiagnostic {
-    failure: RpcFailure,
-    reason: String,
+pub(super) struct SaveDiagnostic {
+    pub(super) failure: RpcFailure,
+    pub(super) reason: String,
 }
 impl From<RpcFailure> for SaveDiagnostic {
     fn from(failure: RpcFailure) -> Self {
@@ -198,17 +198,18 @@ fn now() -> String {
         .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
-/// The route inputs that save reads resolve games against. Building the
-/// installed plugin registry evaluates every installed plugin, so a read that
-/// covers many games builds this once and passes it to each game.
-struct SaveRoutes<'a> {
-    root: &'a Path,
-    registry: crate::plugin::PluginRegistry,
-    snapshot: crate::config::ConfigSnapshot,
+/// The route inputs, and the display a launch reads, that save reads resolve
+/// games against (a release program may name the display size, ADR 0100).
+/// The registry evaluates every installed plugin: build this once per read.
+pub(super) struct SaveRoutes<'a> {
+    pub(super) root: &'a Path,
+    pub(super) registry: crate::plugin::PluginRegistry,
+    pub(super) snapshot: crate::config::ConfigSnapshot,
+    pub(super) display: Option<crate::launcher::plugin_launch::PluginDisplay>,
 }
 
 impl HostRuntime {
-    fn save_routes(&self) -> Result<SaveRoutes<'_>, RpcFailure> {
+    pub(super) fn save_routes(&self) -> Result<SaveRoutes<'_>, RpcFailure> {
         let root = self.route_root()?;
         let registry = self.route_registry()?;
         let (snapshot, _) = crate::config::settings::runner_choice_snapshot(root)
@@ -217,6 +218,7 @@ impl HostRuntime {
             root,
             registry,
             snapshot,
+            display: super::compositor_focus::launch_display(),
         })
     }
     fn save_store(&self) -> NativeSaveStore {
@@ -240,7 +242,7 @@ impl HostRuntime {
     > {
         self.save_declaration_in(&self.save_routes(), game, runner)
     }
-    fn save_declaration_in(
+    pub(super) fn save_declaration_in(
         &self,
         routes: &Result<SaveRoutes<'_>, RpcFailure>,
         game: &str,
@@ -255,11 +257,8 @@ impl HostRuntime {
         // Declaration reads are not starts. Use the normal route/prepare
         // producer without the session's require_ready gate; missing runtime
         // inputs may still make the runner decline, and that game is deferred.
-        let SaveRoutes {
-            root,
-            registry,
-            snapshot,
-        } = routes.as_ref().map_err(|error| error.clone())?;
+        let routes = routes.as_ref().map_err(|error| error.clone())?;
+        let (root, snapshot, registry) = (routes.root, &routes.snapshot, &routes.registry);
         let route =
             crate::config::resolver::resolve_linux_route(root, snapshot, registry, game, runner)
                 .map_err(|error| crate::route_diagnostic_failure(&error))?;
@@ -269,7 +268,7 @@ impl HostRuntime {
             registry,
             &route,
             None,
-            None,
+            routes.display.clone(),
             None,
             &self.launch_person()?,
         )
@@ -312,6 +311,7 @@ impl HostRuntime {
             root,
             registry,
             snapshot,
+            ..
         }) = routes
         {
             if crate::config::resolver::resolve_linux_route(root, snapshot, registry, game, None)

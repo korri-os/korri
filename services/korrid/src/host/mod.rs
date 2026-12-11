@@ -37,6 +37,8 @@ pub(crate) mod retroarch_control;
 #[cfg(test)]
 mod route_state_tests;
 mod saves;
+#[cfg(test)]
+mod saves_display_tests;
 mod session_state;
 mod shared_play;
 mod systemd_unit;
