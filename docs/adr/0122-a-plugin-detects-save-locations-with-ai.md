@@ -109,3 +109,24 @@ guard).
   with every check of a library load; a second path for one key makes it
   a list. A path that is a file is refused (`SaveLocationIsFile`): a save
   location is a whole folder.
+- **Proven on the AYN Thor, 2026-12-10**, through the owner's gateway
+  (`@korri:llm`, `claude-haiku-5-5`). Every native game on the Thor
+  already names `paths.save`, so the proof used a stand-in test entry,
+  removed afterwards. Its program wrote two slot files, a state file, a
+  `config.ini`, a log, a shader cache and a lock file. The session ended in
+  0.11 s; its snapshot came first, and detection started 1 s later, made 11
+  tool calls and proposed in 11.6 s exactly two locations,
+  `{saves}/save/sdt/saves` (save) and `{saves}/save/sdt/states`
+  (savestate). Accepting the first wrote `paths.save`; the next session
+  logged `no run: the release names a save location`. A game marked "no
+  saves" logged `no run: the person marked it "no saves"`.
+- **Open problem found in the proof.** `@korri:native` points
+  `XDG_DATA_HOME` at `{saves}/save` only while the release names no save
+  location, and at `{saves}` once it names one. A proposal made from a
+  session without `paths` therefore names folders under `{saves}/save/…`,
+  and after the person accepts one the game writes under `{saves}/…`
+  instead. The next launch also restored the latest snapshot's `save`
+  location (the old default folder) into the newly named folder, because
+  both use the key `save`. Accepting a proposal moves where the game
+  writes; this needs an owner decision before the feature is used on a
+  real game.
