@@ -202,7 +202,11 @@ fn credential(args: &ArgMatches, context: &Context) -> Result<Output, CliError> 
     let response = context.rpc(&request)?;
     let human = match &response {
         RpcResponse::SettingsSnapshot(SettingsSnapshotOutcome::Ok(settings)) => {
-            match settings.plugins.iter().find(|plugin| plugin.id == plugin_id) {
+            match settings
+                .plugins
+                .iter()
+                .find(|plugin| plugin.id == plugin_id)
+            {
                 Some(plugin) if plugin.credentials.is_empty() => {
                     format!("{} credentials: none set", output::text(&plugin_id))
                 }

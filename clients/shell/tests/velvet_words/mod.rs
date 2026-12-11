@@ -37,7 +37,12 @@ impl Rect {
     fn of(e: &ElementHandle) -> Self {
         let at = e.absolute_position();
         let size = e.size();
-        Rect { x: at.x, y: at.y, w: size.width, h: size.height }
+        Rect {
+            x: at.x,
+            y: at.y,
+            w: size.width,
+            h: size.height,
+        }
     }
     /// They share more than half a pixel each way.
     fn overlaps(&self, other: &Rect) -> bool {
@@ -104,7 +109,10 @@ fn walk(
             .map(|s| s.as_str().unwrap().to_owned())
             .chain(more.iter().map(|s| (*s).to_owned()))
             .collect();
-        for (n, press) in std::iter::once(None).chain(presses.iter().map(Some)).enumerate() {
+        for (n, press) in std::iter::once(None)
+            .chain(presses.iter().map(Some))
+            .enumerate()
+        {
             if let Some(press) = press {
                 step(&mut engine, &mut korri, &scenario, press);
             }
@@ -130,16 +138,25 @@ fn walk(
 
 /// A shown badge's plate stands inside the card under it; a shelf's counts are all shown or none.
 fn badges_whole(instance: &ComponentInstance, at: &str) -> (Vec<String>, usize) {
-    let cards: Vec<Rect> = ided(instance, "VelvetTile::card").iter().filter(|e| shown(e)).map(Rect::of).collect();
+    let cards: Vec<Rect> = ided(instance, "VelvetTile::card")
+        .iter()
+        .filter(|e| shown(e))
+        .map(Rect::of)
+        .collect();
     let card_of = |b: &Rect| cards.iter().find(|card| card.overlaps(b)).copied();
     let mut failures = Vec::new();
     let mut checked = 0;
-    for plate in ided(instance, "VelvetBadge::plate").into_iter().filter(shown) {
+    for plate in ided(instance, "VelvetBadge::plate")
+        .into_iter()
+        .filter(shown)
+    {
         checked += 1;
         let badge = Rect::of(&plate);
         if let Some(card) = card_of(&badge) {
             if !card.holds(&badge) {
-                failures.push(format!("{at}: a badge ({badge:?}) runs past its card ({card:?})"));
+                failures.push(format!(
+                    "{at}: a badge ({badge:?}) runs past its card ({card:?})"
+                ));
             }
         }
     }
@@ -148,18 +165,24 @@ fn badges_whole(instance: &ComponentInstance, at: &str) -> (Vec<String>, usize) 
     let mut shelves: BTreeMap<i32, (usize, usize)> = BTreeMap::new();
     for words in ided(instance, "VelvetBadge::words") {
         let label = words.accessible_label().unwrap_or_default().to_string();
-        let Some(card) = card_of(&Rect::of(&words)) else { continue };
+        let Some(card) = card_of(&Rect::of(&words)) else {
+            continue;
+        };
         if !count(&label) || card.x < 0.0 {
             continue;
         }
         checked += 1;
-        let shelf = shelves.entry((card.y + card.h).round() as i32).or_insert((0, 0));
+        let shelf = shelves
+            .entry((card.y + card.h).round() as i32)
+            .or_insert((0, 0));
         shelf.0 += 1;
         shelf.1 += usize::from(shown(&words));
     }
     for (foot, (counts, drawn)) in shelves {
         if drawn != 0 && drawn != counts {
-            failures.push(format!("{at}: the shelf ending at {foot} shows {drawn} of its {counts} counts"));
+            failures.push(format!(
+                "{at}: the shelf ending at {foot} shows {drawn} of its {counts} counts"
+            ));
         }
     }
     (failures, checked)
@@ -167,10 +190,18 @@ fn badges_whole(instance: &ComponentInstance, at: &str) -> (Vec<String>, usize) 
 
 /// No shown fade lies over the focused row.
 fn fades_clear(instance: &ComponentInstance, at: &str) -> (Vec<String>, usize) {
-    let Some(focused) = targets::elements(instance).into_iter().find(|e| e.selected && !e.hidden) else {
+    let Some(focused) = targets::elements(instance)
+        .into_iter()
+        .find(|e| e.selected && !e.hidden)
+    else {
         return (Vec::new(), 0);
     };
-    let row = Rect { x: focused.x, y: focused.y, w: focused.w, h: focused.h };
+    let row = Rect {
+        x: focused.x,
+        y: focused.y,
+        w: focused.w,
+        h: focused.h,
+    };
     let fades: Vec<Rect> = ["VelvetRows::fade-above", "VelvetRows::fade-below"]
         .into_iter()
         .flat_map(|id| ided(instance, id))
@@ -190,7 +221,11 @@ const DOWN: [&str; 24] = ["down"; 24];
 
 /// Walk each scenario with `more` presses through `check`; fail on what it finds, and when it
 /// found nothing to check at all (a renamed id would make the rule pass unread).
-fn hold(names: &[&str], more: &[&str], check: fn(&ComponentInstance, &str) -> (Vec<String>, usize)) {
+fn hold(
+    names: &[&str],
+    more: &[&str],
+    check: fn(&ComponentInstance, &str) -> (Vec<String>, usize),
+) {
     let _cpu = sharing();
     let mut failures = Vec::new();
     for name in names {
@@ -198,15 +233,27 @@ fn hold(names: &[&str], more: &[&str], check: fn(&ComponentInstance, &str) -> (V
         assert!(checked > 0, "{name}: nothing to check");
         failures.extend(found);
     }
-    assert!(failures.is_empty(), "{} failures: {failures:#?}", failures.len());
+    assert!(
+        failures.is_empty(),
+        "{} failures: {failures:#?}",
+        failures.len()
+    );
 }
 
 #[test]
 fn a_badge_is_whole_in_its_card_or_gone() {
-    hold(&["lobby-systems", "lobby-peer", "lobby"], &["right"], badges_whole);
+    hold(
+        &["lobby-systems", "lobby-peer", "lobby"],
+        &["right"],
+        badges_whole,
+    );
 }
 
 #[test]
 fn a_lists_fade_never_lies_over_the_focused_row() {
-    hold(&["overlay-stream", "saves", "settings", "launch-settings"], &DOWN, fades_clear);
+    hold(
+        &["overlay-stream", "saves", "settings", "launch-settings"],
+        &DOWN,
+        fades_clear,
+    );
 }
