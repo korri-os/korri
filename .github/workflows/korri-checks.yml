@@ -264,6 +264,11 @@ jobs:
         run: |
           [[ "$EXPECTED_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
           test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE_SHA"
+      # ADR 0015: tests/bubblewrap_enter.rs runs the real bubblewrap, which
+      # needs an unprivileged user namespace. Ubuntu 24.04's AppArmor refuses
+      # one by default ("bwrap: setting up uid map: Permission denied").
+      - name: Allow the unprivileged user namespaces bubblewrap needs
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Install Nix
         uses: cachix/install-nix-action@630ae543ea3a38a9a4166f03376c02c50f408342 # v31
         with:
