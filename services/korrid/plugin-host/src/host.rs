@@ -5473,11 +5473,16 @@ mod tests {
             let installed = host.status(&receipt.id).unwrap().unwrap();
             assert_eq!(receipt, installed);
             host.selection(&receipt.id).commit(&receipt).unwrap();
+            // A receipt edited to name a cache its publisher is not bound to
+            // loads, but never gets start authority.
             let mut changed = receipt.clone();
             changed.provenance = Provenance::RawCache {
                 cache_url: "file:///unbound-cache".into(),
             };
-            assert!(host.loaded(&changed).is_err());
+            let report = host.loaded(&changed).unwrap();
+            assert!(host
+                .verify_report(&report, None, package::StoreContents::Rehash)
+                .is_err());
             seed_receipts.push(receipt);
         }
         host.restore_all().unwrap();
