@@ -129,6 +129,38 @@ play install a plugin without a review question; publisher trust stays.
 Devices drop `approval` from their receipts with a one-off operational
 migration when this is deployed.
 
+## Amendment: SSH port on the USB cable (2026-12-11)
+
+**Owner decision, 2026-12-11.** A device must be reachable over its USB
+gadget cable when the plugin chain or Wi-Fi is down.
+
+- `nix/product/usb-gadget.nix` opens TCP 2222 on `usb0` in the NixOS
+  firewall, beside UDP 67 for the cable's DHCP server. Every device with the
+  product gadget gets it (Thor, Tab S6, the product reference).
+- The plugin host still opens 2222 on every interface while the `@korri:ssh`
+  folder's ports are applied (`plugin-host/src/firewall.rs`). The new rule
+  covers only the case where `korri-ssh.service` runs and the host's rule is
+  absent.
+- **This does not give a shell when the plugin chain is down.** sshd is
+  `korri-ssh.service`, which the plugin host starts from the folder. The base
+  system keeps `services.openssh.enable = false` (`nix/base/default.nix`).
+  When the host stops the folder's units, as on 2026-12-10, nothing listens
+  on 2222. The cable then offers only the ACM root console
+  (`serial-getty@ttyGS0`).
+- **Not built: a base sshd on the cable.** A NixOS `services.openssh` bound
+  only to the gadget address (`ListenAddress <usbGadget.address>:2222`),
+  outside the plugin host, would close that gap. Its cost:
+  - a second SSH server that the base system owns, beside the folder's. It
+    must not bind 2222 on the gadget address while `korri-ssh` binds
+    `0.0.0.0:2222`, so one of the two needs a different port or address;
+  - its own host keys, or a read of the folder's key from the plugin's state
+    folder (`/var/lib/korri-plugin-<hash>`), which ties the base system to a
+    plugin's private layout;
+  - an authorized key list in the base system, a second source of truth
+    beside the folder's;
+  - it reverses the base rule that network SSH is off for image releases.
+  It waits for an owner decision.
+
 ## Consequences
 
 - A plugin folder can do anything root can. The only protection is that a

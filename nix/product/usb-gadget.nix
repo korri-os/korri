@@ -123,8 +123,14 @@ in
 
     # The link hands the workstation an address, so the DHCP server must be
     # able to answer on this interface. This opens the one port that serves the
-    # lease, on the cable only, and nothing else.
+    # lease, on the cable only.
     networking.firewall.interfaces.usb0.allowedUDPPorts = [ 67 ];
+    # SSH on the cable (owner, 2026-12-11; ADR 0117 amendment). The `@korri:ssh`
+    # folder serves 2222, and the plugin host opens it on every interface only
+    # while that plugin's ports are applied. This rule keeps 2222 open on the
+    # cable when they are not. It does not start sshd: with korri-ssh.service
+    # down, the cable still has no SSH, only the ACM root console.
+    networking.firewall.interfaces.usb0.allowedTCPPorts = [ 2222 ];
     systemd.network = {
       enable = true;
       networks."10-usb-gadget" = {

@@ -226,6 +226,8 @@ assert shell.serviceConfig.LoadCredential == [ credential ];
 assert !(shell.environment ? KORRID_RPC_CAPABILITY);
 assert lib.elem "korrid.service" shell.requires;
 assert c.services.korriProduct.usbGadget.address == "10.42.8.1";
+# SSH on the cable even when the plugin host has not opened 2222 (ADR 0117).
+assert c.networking.firewall.interfaces.usb0.allowedTCPPorts == [ 2222 ];
 # A TTY reset of the unconnected ACM console holds the /dev/console lock
 # forever and hangs PID 1 at shutdown (nix/product/usb-gadget.nix).
 assert c.systemd.services."serial-getty@ttyGS0".overrideStrategy == "asDropin";
