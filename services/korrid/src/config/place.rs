@@ -171,7 +171,16 @@ pub(crate) fn validate_document_shape(yaml: &str) -> Result<(), String> {
                 for release in releases {
                     known(
                         release,
-                        &["id", "system", "identity", "display", "program", "paths"],
+                        &[
+                            "id",
+                            "system",
+                            "identity",
+                            "display",
+                            "program",
+                            "paths",
+                            "noSaves",
+                            "rejectedLocations",
+                        ],
                         false,
                     )?;
                 }

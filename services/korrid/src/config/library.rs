@@ -177,6 +177,24 @@ pub struct LibraryReleasePayload {
         deserialize_with = "optional_non_null"
     )]
     pub paths: Option<super::release_paths::ReleasePaths>,
+    /// ADR 0122 (owner, 2026-12-10): the person's mark that this release's
+    /// program never writes a save. It stops save detection. Only `true` is
+    /// written; absent is not marked.
+    #[serde(
+        default,
+        rename = "noSaves",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub no_saves: bool,
+    /// ADR 0122 (owner, 2026-12-10): the `{saves}/…` locations the person
+    /// rejected; save detection never proposes them again.
+    #[serde(
+        default,
+        rename = "rejectedLocations",
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional_non_null"
+    )]
+    pub rejected_locations: Option<Vec<String>>,
     #[serde(flatten)]
     pub inheritable: InheritableLayer,
 }
@@ -276,6 +294,25 @@ pub(crate) fn validate_release_program(
                 .any(|part| matches!(part, std::path::Component::ParentDir))
         {
             return Err("program must be an absolute path without `..`".into());
+        }
+    }
+    if release.program.is_none() && release.no_saves {
+        return Err("noSaves needs a program".into());
+    }
+    if let Some(rejected) = &release.rejected_locations {
+        if release.program.is_none() {
+            return Err("rejectedLocations needs a program".into());
+        }
+        if rejected.is_empty() {
+            return Err("rejectedLocations names no location".into());
+        }
+        if let Some(path) = rejected
+            .iter()
+            .find(|path| !super::release_paths::proposable(path))
+        {
+            return Err(format!(
+                "rejectedLocations `{path}` must be a folder under {{saves}}/…, outside {{saves}}/.layer"
+            ));
         }
     }
     if let Some(paths) = &release.paths {

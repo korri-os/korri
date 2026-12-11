@@ -519,6 +519,8 @@ impl DiscoveryCoordinator {
                 display: None,
                 program: None,
                 paths: None,
+                no_saves: false,
+                rejected_locations: None,
                 inheritable: InheritableLayer::default(),
             });
         }
