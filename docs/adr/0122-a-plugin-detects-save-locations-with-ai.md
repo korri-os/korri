@@ -130,3 +130,10 @@ guard).
   both use the key `save`. Accepting a proposal moves where the game
   writes; this needs an owner decision before the feature is used on a
   real game.
+
+## Owner decision, 2026-12-10: the "no saves" mark lives in the entry
+
+The "no saves" mark moves from korrid's device state (`save-detection.json`)
+into the game's library entry, beside its `paths`, so it reaches other
+devices once library sync exists. Its field name is shown to the owner
+before it lands (AGENTS.md, schema guard).
