@@ -65,7 +65,7 @@ The other product targets are `rg353m`, `rgds`, `r36tmax`, `odin2portal`,
    closure into the image. Original selected archives also stay in the system
    generation. Small original narinfo caches stay unpacked; duplicate NARs do
    not.
-5. `seed-catalog` uses the existing graph approval and receipt producers, with
+5. `seed-catalog` uses the existing graph and receipt producers, with
    `Provenance::Repository` taken from each selected catalog record. The
    Starter pack stays Disabled; its FAKE-08, Solarus and ZQuest Classic
    dependencies stay independently selected. The product's `officialCatalogUrl`
@@ -112,8 +112,8 @@ ARM seed checks execute the actual ARM host binary under QEMU user emulation,
 not a cross-platform validation bypass or an ARM hardware/lifecycle claim;
 missing-proof refusal; published mGBA route/launch dispatch and its interface
 negative control; product/delivery checks; and a cold, network-blocked Linux
-VM using the real SSH, mGBA and Starter pack outputs. The VM tests approval
-tampering, SSH access, dependency approvals, 27 Starter pack games and reboot
+VM using the real SSH, mGBA and Starter pack outputs. The VM tests receipt
+tampering, SSH access, dependency selections, 27 Starter pack games and reboot
 recovery.
 
 The real-repository test installs the published `any` and native outputs and

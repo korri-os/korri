@@ -117,6 +117,18 @@ the last catalog builds of moved plugins was refused (AGENTS.md).
   `hosts`, which the host refuses, so the published-plugin acceptance check
   leaves it out.
 
+## As built: approval removed everywhere (2026-12-11)
+
+Point 3 is built. The plugin host computes no approval digest, and a receipt
+(`selection.json`) and its `previous` slot carry no `approval`; a receipt that
+still names one is refused, not read. `korri-plugin install`, `update`,
+`repository install|update|switch` and korrid's install, update and archive
+install requests take no approval, and `PluginNeedsReview` is gone. The CLI's
+`plugins review` is `plugins inspect`. Settings, play-here installs and shared
+play install a plugin without a review question; publisher trust stays.
+Devices drop `approval` from their receipts with a one-off operational
+migration when this is deployed.
+
 ## Consequences
 
 - A plugin folder can do anything root can. The only protection is that a

@@ -30,14 +30,14 @@ producer the korrid port came from.
 | `plugin-repository-add` | `plugins repositories add URL` | Same repository validation |
 | `plugin-repository:official`, `plugin-repository:URL`, their `:status` rows | `plugins repositories list`; `plugins list URL` | Read-only official repository and catalog status |
 | `plugin-repository-remove:URL` | `plugins repositories remove URL --yes` | Installed plugins stay |
-| `plugin-release:TARGET` / `plugin-inspect:TARGET` | `plugins review URL PLUGIN VERSION` | Same exact release inspection |
-| `plugin-review:TARGET` | `plugins install URL PLUGIN VERSION --approval DIGEST`; `plugins on PLUGIN` | Explicit current inspection digest; `--yes` grants nothing |
-| `plugin-review-publisher:TARGET:NAMESPACE` (`reviewPublisherRowId`, read-only) | `plugins review URL PLUGIN VERSION` | Root and dependency publisher facts: Bound, Trusted, New, Key changed, Unsigned, fingerprint, disclosure/key-change warning |
-| `plugin-trust:TARGET:NAMESPACE` (`trustActionId`) | `plugins trust NAMESPACE --key FULL_PUBLIC_KEY`; trust prompt in `plugins review URL PLUGIN VERSION` | Same selected-device key; review reinspects after explicit terminal trust; `--yes` grants no trust or approval |
+| `plugin-release:TARGET` / `plugin-inspect:TARGET` | `plugins inspect URL PLUGIN VERSION` | Same exact release inspection |
+| `plugin-install:TARGET` | `plugins install URL PLUGIN VERSION`; `plugins on PLUGIN` | No approval (ADR 0117) |
+| `plugin-review-publisher:TARGET:NAMESPACE` (`reviewPublisherRowId`, read-only) | `plugins inspect URL PLUGIN VERSION` | Root and dependency publisher facts: Bound, Trusted, New, Key changed, Unsigned, fingerprint, disclosure/key-change warning |
+| `plugin-trust:TARGET:NAMESPACE` (`trustActionId`) | `plugins trust NAMESPACE --key FULL_PUBLIC_KEY`; trust prompt in `plugins inspect URL PLUGIN VERSION` | Same selected-device key; inspect reinspects after explicit terminal trust; `--yes` grants no trust |
 | `plugin-publisher:NAMESPACE` (`publisherRowId`) | `plugins publishers` | Namespace, fingerprint, bound or pinned state, and installed plugins; config-bound keys remain read-only |
 | `plugin-publisher-revoke:NAMESPACE` (`revokeActionId`) | `plugins revoke NAMESPACE [--yes]` | Same selected-device publisher pin; confirmation is required unless `--yes`; config-bound keys cannot be revoked |
 | `plugin-publishers:status` (`PUBLISHERS_STATUS_ROW`, read-only) | `plugins publishers` | Publisher-list empty or failure status; no stored change |
-| `plugin-toggle:ID` | `plugins on ID` / `plugins off ID` | Stale approval requires review and explicit reapproval |
+| `plugin-toggle:ID` | `plugins on ID` / `plugins off ID` | Same host refusals |
 | `plugin-credential:ID` set / clear | `plugins credential set ID --credential-stdin` / `plugins credential clear ID`; `plugins credential show ID` | Private input; never show the secret. Only a plugin that declares a secret has the row (ADR 0034). A person's other device may set it with `--device` |
 | `launch-device:cpu.min`, `cpu.max`, `gpu.min`, `gpu.max` | `launch-settings set KEY=PERCENT` | Same Device/Any place |
 | `launch-device:cpu.governor` | `launch-settings set cpu.governor=VALUE` | Device/Any only, when advertised |
@@ -112,12 +112,11 @@ interface method alone does not establish an editable portal action.
 `plugins new`, `build`, `publish` and `sideload` have no portal equivalent.
 They build and sign on the author computer only. New embeds the generated
 TypeScript contract. Publish writes a signed repository folder, not an upload.
-Sideload uses the same selected-device publisher trust and exact-digest approval
-as repository installation, after korrid's chunked staging transport. `--yes`
-never supplies either trust or approval. JSON owner/sideload replies remain the
-wire types. Fresh sideload includes its native begin response and resume ID;
-`--upload ID --approval DIGEST` reinspects and installs that existing upload
-without building or uploading again. Resumed JSON contains no fabricated begin
+Sideload uses the same selected-device publisher trust as repository
+installation, after korrid's chunked staging transport. `--yes` never supplies
+trust. JSON owner/sideload replies remain the wire types. Fresh sideload
+includes its native begin response and resume ID; `--upload ID` reinspects and
+installs that existing upload without building or uploading again. Resumed JSON contains no fabricated begin
 response. Offline author command JSON is a string, like `version`.
 
 Remaining limit: peers have no Nix platform producer. Native sideload needs an

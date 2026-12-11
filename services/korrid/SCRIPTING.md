@@ -7,8 +7,8 @@ korrid performs any resulting effects itself. Completion values, default exports
 
 Plugin source is evaluated at runtime rather than compiled into native code.
 The Linux administrator CLI in `plugin-host/` imports independently packaged
-services and games. It uses this same interpreter and requires exact-package
-approval before native execution. Linux discovery and launching read only the
+services and games. It uses this same interpreter and checks the exact package
+before native execution; nobody approves a plugin (ADR 0117). Linux discovery and launching read only the
 committed enabled selection projection. They never invoke the administrator CLI.
 
 ## Source authority and snapshot checkpoint
@@ -20,8 +20,7 @@ not register the research probe's graph or authorize a Nix closure as code.
 |---|---|
 | `plugin-host/builder.nix` | Trusted composition supplies `publisher` and a closed source root. The builder copies its admitted TypeScript and metadata files and records them in `manifest.json`; `plugin.ts` is the entry point. `packages`, `files`, `services` and `requires` are not JavaScript source grants. |
 | `plugin-host/src/package.rs` | The namespace comes from the generated manifest after verification against the device's bound full key. Nix's signed fingerprint binds the exact output path, `narHash`, `narSize` and sorted references. Reference membership alone does not register executable source. Admission snapshots the registered source before evaluating it. |
-| `Report.approval` | The existing approval digest covers policy, package, provenance, declaration, effective unit, complete `plugin.ts` bytes and manifest bytes. Evaluation and source approval must consume the **same** snapshot, not reopen source for hashing. No new receipt field or preparation cache is needed for the current single-file producer. |
-| `plugin-host/src/host.rs::publish_registry` and `plugin_installation.rs` | The owner-protected registry projects the existing Report fields `id`, `package`, `files`, `requires`. `package` selects the previously approved immutable output; `id` supplies the approved namespace. The reader does not verify a second signature or infer source grants from native files or required packages. |
+| `plugin-host/src/host.rs::publish_registry` and `plugin_installation.rs` | The owner-protected registry projects the existing Report fields `id`, `package`, `files`, `requires`. `package` selects the previously installed immutable output; `id` supplies the verified namespace. The reader does not verify a second signature or infer source grants from native files or required packages. |
 | `PluginRegistry::from_installed` | Read only the registered `plugin.ts` through bounded snapshot admission, then evaluate those bytes and verify the resulting ID. Do not use an independent unbounded source read. The filesystem adapter relies on the administrator's immutable-output authority; a temporary directory in a test is not installation authority. |
 | `plugin_policy.rs` | Reads installed packages through `plugin_installation.rs`. No plugin source is compiled into korrid. |
 | `services/korrid/tests/fixtures/script-packages/retroarch/package.json` and `bun.lock` | These core-owned fixtures pin the native package sources used by evaluator tests (`effect` is `4.0.1`; `fast-check` is listed directly because Effect 4.0.1 no longer depends on it). The plugin repository owns the production RetroArch source. These fixture packages are not registered runtime resolution inputs. |
@@ -55,7 +54,7 @@ enumerates that packaged subtree with bounded traversal, entry, name and byte
 accounting, accepts regular source files only, and keeps rejecting escapes,
 loops, special files and cross-output links. Enumeration replaces the earlier
 single-file rule for this producer because the plan forbids a second dependency
-manifest; nothing outside the packaged subtree becomes importable. Approval must
+manifest; nothing outside the packaged subtree becomes importable. Admission must
 cover every retained source, canonical identity and resolution input through the
 same snapshot evaluation consumed. Administrator, installed-registry and
 runtime-user launch consumers use that one admission path; no independent source
@@ -72,7 +71,7 @@ between parses cannot interrupt one parse. Hard preparation memory and cancellat
 2026-09-11 decision in
 `work/items/active/01M26Z12QCQ708KHWXSDK80GAC-effect-plugin-validation-runtime/work.md`.
 Preparation stays inside korrid. A pathological parse can stall or crash the
-process, even with approved source. Keep the source-admission checks; no helper
+process, even with admitted source. Keep the source-admission checks; no helper
 process, parser fork or hard preparation watchdog is implied. QuickJS stays at
 16 MiB / 1000 ms. This decision adds no platform APIs, timers, policy integration,
 device operations or deployment.
@@ -85,8 +84,7 @@ device operations or deployment.
 or read anything. `plugin(source)` and `package_plugin(package)` select the
 current single-file contract. `script::eval_plugin_snapshot` consumes that
 snapshot. `eval_plugin_ts`, bundled registration, installed registration and
-administrator declaration evaluation use this seam. The administrator passes
-that same source snapshot to its existing approval digest.
+administrator declaration evaluation use this seam.
 
 `SnapshotLimits` is a Rust call argument, not persisted configuration. Its
 `bytes` bounds aggregate content, `entries` bounds entry slots and per-entry
@@ -208,7 +206,7 @@ declares the plugin's one account sign-in: `{ title, program, offer?, logo? }`.
 `program` and `logo` (an `.svg`) are keys of the plugin's own `files`. The
 plugin host runs `program` for each korrid connection to a socket it generates
 for the plugin, as the plugin's first service's user; `services/korrid/src/account_sign_in/`
-holds the line protocol. Native `LimitRTPRIO=1..20` is a bounded, explicit privileged approval request; the plugin-host [native-unit reference](plugin-host/README.md) defines its strict scalar grammar and limits. It does not promote a service or grant `CAP_SYS_NICE`.
+holds the line protocol. Native `LimitRTPRIO=1..20` is a bounded, explicit privileged request; the plugin-host [native-unit reference](plugin-host/README.md) defines its strict scalar grammar and limits. It does not promote a service or grant `CAP_SYS_NICE`.
 
 `plugin::load_plugin_source(namespace, source)` and
 `decode_plugin_declaration(namespace, json)` receive publisher identity from
@@ -415,7 +413,7 @@ user. It does not evaluate plugin source again. In a private PID namespace it
 stays as PID 1 and supervises the composed command as its child; otherwise it
 replaces itself with that command. It refuses root. Callback-selected files,
 environment and cwd are applied only during execution, never during preparation.
-Approval authorizes output; runners and modifiers add no path or argument policy.
+Installing the plugin authorizes its output; runners and modifiers add no path or argument policy.
 
 A launch may ask for Korri's sandbox with `sandbox` in its plan, from the
 runner's `launch.prepare` or a modifier's `launch.compose` (ADR 0015, owner
@@ -2006,4 +2004,4 @@ Data conversion permits 8,192 nodes, 64 nesting levels, and 512 KiB of copied
 strings across declaration and callback output, except for the listening
 result node allowance above. Each callback starts with a
 fresh module instance. These limits govern interpreted code, not the separately
-approved native daemon or the existing Linux session sandbox.
+installed native daemon or the existing Linux session sandbox.

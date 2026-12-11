@@ -28,7 +28,8 @@ receipts even if the signing key stays the same. Ordinary updates do not solve
 this for installed dependency graphs because dependency discovery retains old
 receipt provenance and installed dependents veto individual replacement.
 
-The one-off `nix/cache/migrate-plugin-receipts.py` uses existing producers:
+The one-off `nix/cache/migrate-plugin-receipts.py` (removed with ADR 0117 on
+2026-12-11: receipts no longer carry an approval) used existing producers:
 
 - `services/korrid/plugin-host/src/selection.rs` defines Receipt and Previous.
 - `src/package.rs` defines PublisherBindings and graph loading.

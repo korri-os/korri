@@ -77,8 +77,9 @@ acceptance record or a publication.
 
 ## Plugin folders (ADR 0107)
 
-A plugin folder is loaded by korrid with no plugin host, plugin signature or
-approval (ADR 0107 point 6: security is parked). There are two roots with
+A plugin folder is loaded by korrid with no plugin host or plugin signature
+(ADR 0107 point 6: security is parked), and, as every plugin, with no approval
+(ADR 0117). There are two roots with
 one format (`src/dev_plugins.rs`):
 
 | Root | Id | Lasts |
