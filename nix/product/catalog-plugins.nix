@@ -9,7 +9,11 @@
 let
   lib = pkgs.lib;
   pin = import ./published-plugins.nix;
-  catalog = pkgs.fetchurl {
+  # Nix's own fetcher runs on any build machine. An evaluation for another
+  # system reads this file, and pkgs.fetchurl of that system could not be
+  # built here (CI's x86_64 runner and an aarch64 device, 2026-12-10). The
+  # output path is the same: a fixed-output path depends on the hash only.
+  catalog = import <nix/fetchurl.nix> {
     url = pin.catalogUrl;
     hash = pin.catalogSha256;
   };

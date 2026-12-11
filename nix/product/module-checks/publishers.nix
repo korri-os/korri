@@ -138,9 +138,17 @@ report "korri-product-module-publishers" (
       productConfig.systemd.services.korri-plugin-admin.serviceConfig.User
       "root"
     )
-    (expectEqual "the admin service writes where restore writes"
+    # ADR 0117: the admin service also encrypts plugin credentials into
+    # systemd's store, and the first encryption makes systemd's host key.
+    (expectEqual "the admin service writes where restore writes, and to the credential store"
       productConfig.systemd.services.korri-plugin-admin.serviceConfig.ReadWritePaths
-      productPluginRestore.serviceConfig.ReadWritePaths
+      (
+        productPluginRestore.serviceConfig.ReadWritePaths
+        ++ [
+          "/etc/credstore.encrypted"
+          "/var/lib/systemd"
+        ]
+      )
     )
     (expectEqual "korrid knows the admin socket"
       productConfig.systemd.services.korrid.environment.KORRID_PLUGIN_ADMIN_SOCKET
