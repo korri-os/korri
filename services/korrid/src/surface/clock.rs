@@ -41,6 +41,31 @@ fn label_at(now: libc::time_t) -> String {
     }
 }
 
+/// `SurfaceModel.publishedAt` for a model built at `now`: UTC epoch
+/// milliseconds. A clock that reads before the Unix epoch gives no time.
+pub fn published_at(now: std::time::SystemTime) -> Option<f64> {
+    now.duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map(|since| since.as_millis() as f64)
+}
+
+/// The present as a surface is told it. Both facts are read at one moment
+/// and change together, so the time adds no publish of its own.
+#[derive(Clone)]
+pub(super) struct ClockSample {
+    pub(super) label: String,
+    pub(super) published_at: Option<f64>,
+}
+
+impl ClockSample {
+    pub(super) fn now() -> Self {
+        Self {
+            label: clock_label(),
+            published_at: published_at(std::time::SystemTime::now()),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::label_at;

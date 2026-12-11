@@ -939,13 +939,13 @@ fn window_ids(model: &SurfaceModel) -> (u32, u32, Vec<String>) {
 fn published_at_is_utc_epoch_milliseconds_and_absent_before_the_epoch() {
     use std::time::UNIX_EPOCH;
     assert_eq!(
-        super::root::published_at(UNIX_EPOCH + Duration::from_millis(1_794_446_934_334)),
+        super::clock::published_at(UNIX_EPOCH + Duration::from_millis(1_794_446_934_334)),
         Some(1_794_446_934_334.0)
     );
-    assert_eq!(super::root::published_at(UNIX_EPOCH), Some(0.0));
+    assert_eq!(super::clock::published_at(UNIX_EPOCH), Some(0.0));
     // A clock that reads before the epoch gives no time, not a negative one.
     assert_eq!(
-        super::root::published_at(UNIX_EPOCH - Duration::from_secs(1)),
+        super::clock::published_at(UNIX_EPOCH - Duration::from_secs(1)),
         None
     );
 }

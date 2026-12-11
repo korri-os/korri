@@ -3,6 +3,7 @@
 //! from their facts, and performs each `SurfaceRequest` with the same rules
 //! the portal's `SurfaceHost` methods had.
 
+use super::clock::ClockSample;
 use super::launch_steps::{LaunchPlan, LaunchStep, CANCEL_LAUNCH};
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
@@ -317,31 +318,6 @@ type StartDone =
 fn finish(done: &StartDone, outcome: Option<SessionStartResult>) {
     if let Some(sender) = done.lock().expect("start poisoned").take() {
         let _ = sender.send(outcome);
-    }
-}
-
-/// `SurfaceModel.publishedAt` for a model built at `now`: UTC epoch
-/// milliseconds. A clock that reads before the Unix epoch gives no time.
-pub fn published_at(now: std::time::SystemTime) -> Option<f64> {
-    now.duration_since(std::time::UNIX_EPOCH)
-        .ok()
-        .map(|since| since.as_millis() as f64)
-}
-
-/// The present as a surface is told it. Both facts are read at one moment
-/// and change together, so the time adds no publish of its own.
-#[derive(Clone)]
-struct ClockSample {
-    label: String,
-    published_at: Option<f64>,
-}
-
-impl ClockSample {
-    fn now() -> Self {
-        Self {
-            label: super::clock::clock_label(),
-            published_at: published_at(std::time::SystemTime::now()),
-        }
     }
 }
 
