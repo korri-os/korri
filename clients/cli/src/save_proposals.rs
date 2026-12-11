@@ -29,13 +29,15 @@ pub(crate) fn commands(command: Command) -> Command {
         )
         .subcommand(
             Command::new("reject")
-                .about("Drop a proposed location")
+                .about("Reject a proposed location; save detection never proposes it again")
                 .arg(game())
                 .arg(path()),
         )
         .subcommand(
             Command::new("no-saves")
-                .about("Mark a game that never writes a save; save detection stops for it")
+                .about(
+                    "Mark a game's release that never writes a save; save detection stops for it",
+                )
                 .arg(game())
                 .arg(
                     Arg::new("clear")
