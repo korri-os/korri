@@ -1,6 +1,6 @@
 //! Build-host acquisition and offline proof registration for catalog images.
 //! These commands never install a receipt or activate a plugin. Nix alone
-//! imports and registers store paths; the runtime still checks every approval.
+//! imports and registers store paths; the runtime still checks every package.
 use crate::{
     archive,
     catalog::{Catalog, CatalogRecord},

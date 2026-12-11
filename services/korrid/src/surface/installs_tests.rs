@@ -11,7 +11,6 @@ use crate::{
     },
     surface::installs::{
         Checked, Holder, Installs, InstallsAccess, InstallsHost, LineEntry, LineState,
-        INSTALL_PLUGIN,
     },
     surface::model::{peer_release, PeerRelease},
     surface::plugins::{CatalogView, PluginFacts},
@@ -27,6 +26,9 @@ use korri_surface_treaty::{
 struct Configured {
     line: std::sync::Mutex<Vec<LineEntry>>,
     systems: std::sync::Mutex<Vec<String>>,
+    /// Systems a plugin install brings: they run here once the library
+    /// changes.
+    plugin_systems: std::sync::Mutex<Vec<String>>,
     check: std::sync::Mutex<Option<Result<Checked, (SurfaceInstallBlock, Option<u64>)>>>,
     jobs: std::sync::Mutex<HashMap<String, DeviceInstallStatus>>,
     started: std::sync::Mutex<Vec<(String, Place)>>,
@@ -148,6 +150,7 @@ fn controller(
     let calls = Arc::new(Calls::default());
     let (played, streamed, busy, read) =
         (calls.clone(), calls.clone(), calls.clone(), calls.clone());
+    let changed = access.clone();
     let installs = Installs::new(
         in_memory_korrid(Arc::new(std::sync::Mutex::new(outcomes))).with_installs(access),
         Arc::new(|| {}),
@@ -159,6 +162,8 @@ fn controller(
                 streamed.streamed.lock().unwrap().push((id, location))
             }),
             library_changed: Box::new(move || {
+                let added = std::mem::take(&mut *changed.plugin_systems.lock().unwrap());
+                changed.systems.lock().unwrap().extend(added);
                 read.library_reads
                     .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             }),
@@ -736,7 +741,7 @@ fn plugin_outcomes() -> HashMap<String, Value> {
         (
             "system.plugins.inspect",
             json!({ "_tag": "Ok", "payload": { "publisher": publisher, "id": "@korri:snes9x", "title": "Snes9x",
-                "approval": "sha256:digest", "warning": "Runs games.", "ports": { "allowedTCPPorts": [], "allowedUDPPorts": [] },
+                "warning": "Runs games.", "ports": { "allowedTCPPorts": [], "allowedUDPPorts": [] },
                 "nativeUnits": [], "brings": [] } }),
         ),
         (
@@ -766,61 +771,29 @@ fn snes_offered() -> PluginFacts {
 }
 
 /// ADR 0092, as ADR 0040: no runner here but a plugin offers one. The
-/// plugin's review comes first; approved, it installs, and then the game.
+/// plugin installs first, with no question (ADR 0117), and then the game.
 #[tokio::test]
-async fn a_plugin_that_offers_the_runner_is_reviewed_and_installed_first() {
+async fn a_plugin_that_offers_the_runner_is_installed_first() {
     let access = Arc::new(Configured::default());
     *access.check.lock().unwrap() = fits(1_000);
-    let (installs, _) = controller(access.clone(), plugin_outcomes(), snes_offered());
+    access.plugin_systems.lock().unwrap().push("snes".into());
+    let (installs, calls) = controller(access.clone(), plugin_outcomes(), snes_offered());
     installs.install(release(), true);
-    until("the review", || {
-        matches!(installs.status(), Some(SurfaceStatus::Confirm { .. }))
-    })
-    .await;
-    let Some(SurfaceStatus::Confirm {
-        kicker,
-        actions,
-        decline_action_id,
-        ..
-    }) = installs.status()
-    else {
-        unreachable!()
-    };
-    assert_eq!(kicker, "Install Snes9x?");
-    assert_eq!(actions[0].id, INSTALL_PLUGIN);
-    assert_eq!(decline_action_id.as_deref(), Some(installs::CANCEL_PLUGIN));
-    assert_eq!(
-        installs.here(&release()),
-        Some(SurfaceInstallHere::Checking)
-    );
-    // Approved: the plugin installs, the runner is read again, the game installs.
-    access.systems.lock().unwrap().push("snes".into());
-    assert!(installs.act(INSTALL_PLUGIN));
     until("the game installs", || {
         !access.started.lock().unwrap().is_empty()
     })
     .await;
     assert_eq!(
+        calls
+            .library_reads
+            .load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
+    assert_eq!(
         *access.started.lock().unwrap(),
         [(KEY.to_owned(), Place::Front)]
     );
     assert_eq!(installs.status(), None);
-}
-
-#[tokio::test]
-async fn cancel_backs_out_of_the_plugin_review_and_installs_nothing() {
-    let access = Arc::new(Configured::default());
-    *access.check.lock().unwrap() = fits(1_000);
-    let (installs, _) = controller(access.clone(), plugin_outcomes(), snes_offered());
-    installs.install(release(), false);
-    until("the review", || {
-        matches!(installs.status(), Some(SurfaceStatus::Confirm { .. }))
-    })
-    .await;
-    assert!(installs.act(installs::CANCEL_PLUGIN));
-    assert_eq!(installs.status(), None);
-    assert!(!installs.act(INSTALL_PLUGIN));
-    assert!(access.started.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

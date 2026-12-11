@@ -515,8 +515,7 @@ fn slim_real_nix_publish_install_security_and_offline() {
         review.provenance,
         Provenance::Sideload { signed: true, .. }
     ));
-    host.install_reviewed(review.clone(), &review.approval)
-        .unwrap();
+    host.install_or_reinstall(review.clone()).unwrap();
     assert_eq!(
         host.status("@slim:native").unwrap().unwrap().package,
         package
@@ -679,9 +678,7 @@ fn slim_real_nix_publish_install_security_and_offline() {
     assert!(
         matches!(&review.brings[0].report.provenance, Provenance::RawCache { cache_url } if cache_url == &good_uri)
     );
-    bound
-        .install_reviewed(review.clone(), &bound.review_approval(&review).unwrap())
-        .unwrap();
+    bound.install_or_reinstall(review.clone()).unwrap();
     bound.selection("@slim:pack").remove().unwrap();
     bound.selection("@slim:native").remove().unwrap();
     // A legitimate raw cache keeps working, but only at the bound address.
@@ -732,9 +729,7 @@ fn slim_real_nix_publish_install_security_and_offline() {
         .inspect_archive(&config, &offline_parent.archive_path)
         .unwrap();
     assert_ne!(review.brings[0].report.package, package);
-    offline
-        .install_reviewed(review.clone(), &offline.review_approval(&review).unwrap())
-        .unwrap();
+    offline.install_or_reinstall(review.clone()).unwrap();
     offline.selection("@slim:pack").remove().unwrap();
     offline.selection("@slim:native").remove().unwrap();
     drop(offline);
@@ -885,8 +880,7 @@ fn slim_real_nix_publish_install_security_and_offline() {
         assert!(
             matches!(review.provenance, Provenance::Sideload { signed, .. } if signed == signing_key.is_some())
         );
-        host.install_reviewed(review.clone(), &review.approval)
-            .unwrap();
+        host.install_or_reinstall(review.clone()).unwrap();
         host.selection("@slim:native").remove().unwrap();
     }
     let source = root.path().join(format!("source-only-{run_id}"));
@@ -1106,7 +1100,7 @@ fn present_signed_closure_installs_without_any_network_request() {
         "",
         "a present signed closure made network requests"
     );
-    assert_eq!(again.approval, first.approval);
+    assert_eq!(again.package, first.package);
     assert_eq!(again.provenance, first.provenance);
     drop(host);
 
@@ -1132,5 +1126,5 @@ fn present_signed_closure_installs_without_any_network_request() {
     fs::remove_file(&log).unwrap();
     let adopted = inspect(&host, &good).unwrap();
     assert!(requests().contains(&good.archive_url), "{}", requests());
-    assert_eq!(adopted.approval, first.approval);
+    assert_eq!(adopted.package, first.package);
 }

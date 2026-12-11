@@ -1,6 +1,6 @@
 //! The existing selection receipt is the atomic lifecycle commit point.
-//! The approved brief adds exactly one prior package/provenance/approval slot.
-//! Roots are repaired from that receipt, never used to infer an approval.
+//! The receipt keeps exactly one prior package/provenance slot.
+//! Roots are repaired from that receipt, never used to infer a selection.
 use crate::{provenance::Provenance, storage};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -11,7 +11,6 @@ pub struct Receipt {
     pub id: String,
     pub package: PathBuf,
     pub provenance: Provenance,
-    pub approval: String,
     pub desired: Desired,
     // Explicit null means no previous selection. Missing is an old receipt,
     // not permission for a runtime migration.
@@ -24,7 +23,6 @@ pub struct Receipt {
 pub struct Previous {
     pub package: PathBuf,
     pub provenance: Provenance,
-    pub approval: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -36,28 +34,20 @@ pub enum Desired {
 }
 
 impl Receipt {
-    pub fn select(
-        &self,
-        package: PathBuf,
-        provenance: Provenance,
-        approval: String,
-    ) -> Result<Self, String> {
+    pub fn select(&self, package: PathBuf, provenance: Provenance) -> Result<Self, String> {
         if matches!(self.desired, Desired::Removed { .. }) {
             return Err("plugin removal is unfinished".into());
         }
-        let changed =
-            self.package != package || self.provenance != provenance || self.approval != approval;
+        let changed = self.package != package || self.provenance != provenance;
         Ok(Self {
             id: self.id.clone(),
             package,
             provenance,
-            approval,
             desired: self.desired.clone(),
             previous: if changed {
                 Some(Previous {
                     package: self.package.clone(),
                     provenance: self.provenance.clone(),
-                    approval: self.approval.clone(),
                 })
             } else {
                 self.previous.clone()
@@ -70,15 +60,11 @@ impl Receipt {
             .previous
             .as_ref()
             .ok_or("plugin has no previous selection")?;
-        self.select(
-            previous.package.clone(),
-            previous.provenance.clone(),
-            previous.approval.clone(),
-        )
+        self.select(previous.package.clone(), previous.provenance.clone())
     }
 }
 
-/// Callers hold the host lock and complete approved service effects before
+/// Callers hold the host lock and complete checked service effects before
 /// commit/settle/remove. Failed effects must leave these receipts and roots
 /// intact. During a transition three builds can be pinned; at rest only two.
 pub struct SelectionStore {

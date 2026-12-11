@@ -160,7 +160,6 @@ pub fn surface_invites_from(invites: &[Invite], _state: &LaunchablesState) -> Ve
 
 const CANCEL: &str = "stream-play:cancel";
 const NETPLAY_CANCEL: &str = "netplay:cancel";
-const NETPLAY_INSTALL: &str = "netplay:install";
 const NETPLAY_LEAVE: &str = "netplay:leave:";
 
 /// "42% of 512 MB": how far the copy is.
@@ -302,14 +301,6 @@ pub enum SharedPlay {
         title: String,
         step: InstallStep,
     },
-    Reviewing {
-        op: u64,
-        invite: Invite,
-        title: String,
-        target: super::plugins::ReleaseTarget,
-        facts: Box<super::plugins::PluginFacts>,
-        question: SurfaceStatus,
-    },
     CancellingStream {
         pending: u64,
     },
@@ -345,13 +336,6 @@ pub enum SharedPlayEvent {
         op: u64,
         step: InstallStep,
     },
-    ReviewReady {
-        op: u64,
-        target: super::plugins::ReleaseTarget,
-        facts: Box<super::plugins::PluginFacts>,
-        question: SurfaceStatus,
-    },
-    Approved,
     CancelPressed,
     CancelSent,
     LeaveRequested {
@@ -377,7 +361,6 @@ pub fn shared_play_busy(model: &SharedPlay) -> bool {
         SharedPlay::StreamStarting { .. }
             | SharedPlay::NetplayStarting { .. }
             | SharedPlay::Installing { .. }
-            | SharedPlay::Reviewing { .. }
             | SharedPlay::CancellingStream { .. }
             | SharedPlay::CancellingNetplay { .. }
             | SharedPlay::Leaving { .. }
@@ -467,40 +450,7 @@ pub fn shared_play_step(model: SharedPlay, event: SharedPlayEvent) -> SharedPlay
             },
             other => other,
         },
-        SharedPlayEvent::ReviewReady {
-            op,
-            target,
-            facts,
-            question,
-        } => match model {
-            M::Installing {
-                op: current,
-                invite,
-                title,
-                ..
-            } if current == op => M::Reviewing {
-                op,
-                invite,
-                title,
-                target,
-                facts,
-                question,
-            },
-            other => other,
-        },
-        SharedPlayEvent::Approved => match model {
-            M::Reviewing {
-                op, invite, title, ..
-            } => M::Installing {
-                op,
-                invite,
-                title,
-                step: InstallStep::Installing,
-            },
-            other => other,
-        },
         SharedPlayEvent::CancelPressed => match model {
-            M::Reviewing { .. } => M::Unread { game_id: None },
             // Installing has no Cancel: the plugin is half in place until it ends.
             M::Installing {
                 step: InstallStep::Installing,
@@ -600,7 +550,6 @@ pub fn shared_play_status(model: &SharedPlay) -> Option<SurfaceStatus> {
             format!("{} {title}", step.word()),
             Some(vec![netplay_cancel()]),
         )),
-        SharedPlay::Reviewing { question, .. } => Some(question.clone()),
         SharedPlay::CancellingNetplay { .. } => Some(busy("Cancelling".into(), None)),
         SharedPlay::CancellingStream { .. } => Some(busy("Leaving stream".into(), None)),
         SharedPlay::Leaving { kicker, .. } => Some(busy(kicker.clone(), None)),
@@ -901,7 +850,6 @@ impl SharedPlayController {
             SharedPlay::StreamStarting { op, .. }
             | SharedPlay::NetplayStarting { op, .. }
             | SharedPlay::Installing { op, .. }
-            | SharedPlay::Reviewing { op, .. }
             | SharedPlay::Leaving { op, .. } => Some(*op),
             _ => None,
         };
@@ -1005,7 +953,7 @@ impl SharedPlayController {
     }
 
     /// Install the plugin korrid names, then netplay: Settings' own inspect
-    /// and approve flow, waiting in Reviewing for the person's answer.
+    /// and install steps. Nobody reviews the plugin (ADR 0117).
     async fn install(self: std::sync::Arc<Self>, invite: Invite, plugin_id: String, title: String) {
         use super::plugins::*;
         let op = self.next_op();
@@ -1045,7 +993,6 @@ impl SharedPlayController {
             .into_iter()
             .map(|publisher| publisher.namespace)
             .collect();
-        let name = review.report.title.clone().unwrap_or_else(|| title.clone());
         if !untrusted.is_empty() {
             self.install_failed(
                 SurfaceFailure::PublisherNotTrusted {
@@ -1055,41 +1002,12 @@ impl SharedPlayController {
             );
             return;
         }
-        let game_id = game_entry_id(&(self.context.state)(), invite.session.game_id.as_deref());
-        self.dispatch(SharedPlayEvent::ReviewReady {
+        self.dispatch(SharedPlayEvent::InstallStepped {
             op,
-            target,
-            facts: Box::new(checked),
-            question: SurfaceStatus::Confirm {
-                kicker: format!("Install {name}?"),
-                detail: Some(review_message(&review.report)),
-                actions: vec![
-                    SurfaceAction::new(NETPLAY_INSTALL, "Install and play here", true),
-                    netplay_cancel(),
-                ],
-                // A stray press must never approve a plugin or its permissions.
-                decline_action_id: Some(NETPLAY_CANCEL.into()),
-                game_id,
-            },
+            step: InstallStep::Installing,
         });
-    }
-
-    /// The person said yes to the review.
-    async fn approve(self: std::sync::Arc<Self>) {
-        let SharedPlay::Reviewing {
-            op,
-            invite,
-            title,
-            target,
-            facts,
-            ..
-        } = self.model()
-        else {
-            return;
-        };
-        self.dispatch(SharedPlayEvent::Approved);
         let (_, failure) = self
-            .controller_step(*facts, Some(super::plugins::review_action_id(&target)))
+            .controller_step(checked, Some(install_action_id(&target)))
             .await;
         if !self.still(op, InstallStep::Installing) {
             return;
@@ -1168,13 +1086,6 @@ impl SharedPlayController {
     pub fn act(self: &std::sync::Arc<Self>, id: &str) -> bool {
         if id == CANCEL || id == NETPLAY_CANCEL {
             return self.cancel();
-        }
-        if id == NETPLAY_INSTALL {
-            if !matches!(self.lock().model, SharedPlay::Reviewing { .. }) {
-                return false;
-            }
-            tokio::spawn(std::sync::Arc::clone(self).approve());
-            return true;
         }
         if let Some(held) = self
             .held_by()

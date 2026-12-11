@@ -1,6 +1,6 @@
 //! The unit is the permission request. Parse systemd.syntax(7), then accept
 //! only the service features exercised by the packaged daemon. Never sanitize
-//! unknown directives: systemd must see exactly the bytes that were approved.
+//! unknown directives: systemd must see exactly the bytes the package ships.
 use serde::Serialize;
 use std::collections::BTreeSet;
 
@@ -442,7 +442,7 @@ impl NativeUnit {
             return Err("unterminated unit continuation".into());
         }
         if unit.runtime_directory_mode.is_some() && unit.runtime_directory.is_none() {
-            return Err("RuntimeDirectoryMode requires an approved RuntimeDirectory".into());
+            return Err("RuntimeDirectoryMode requires a declared RuntimeDirectory".into());
         }
         if saw_service && saw_socket {
             return Err("one native unit cannot mix [Service] and [Socket]".into());

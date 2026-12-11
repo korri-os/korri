@@ -10,7 +10,7 @@ let
     export const runners = { fake08: { program: "fake08" } };
     EOF
     # With no systems or releases this is a settings-only native runner. It
-    # keeps a separate launch module to exercise source-graph approval.
+    # keeps a separate launch module to exercise source-graph loading.
     echo 'export const handlers = { "launch.prepare": (input: unknown) => input, "settings.render": () => ({ args: [] }) };' > "$out/launch.ts"
   '';
   packSource = pkgs.writeTextDir "plugin.ts" ''export const name = "starter-pack";'';

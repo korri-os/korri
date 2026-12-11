@@ -382,7 +382,6 @@ fn inspection() -> korrid::plugin_admin::PluginInspection {
     korrid::plugin_admin::PluginInspection {
         id: "plugin".into(),
         title: Some("Plugin".into()),
-        approval: "exact-digest".into(),
         warning: "Permission warning".into(),
         ports: plugin_admin::PluginPorts {
             allowed_tcp_ports: vec![80],
@@ -394,7 +393,7 @@ fn inspection() -> korrid::plugin_admin::PluginInspection {
             id: "dependency".into(),
             title: None,
             warning: "Dependency warning".into(),
-            already_approved: false,
+            already_installed: false,
             publisher: publisher(),
         }],
     }
@@ -407,13 +406,13 @@ fn inspect_request() -> RpcRequest {
     })
 }
 #[test]
-fn settings_plugin_review_shows_every_permission_before_approval() {
+fn settings_plugin_inspect_shows_every_permission() {
     let response = RpcResponse::PluginInspect(PluginInspectOutcome::Ok(inspection()));
     let server = RpcServer::start(vec![exchange(inspect_request(), response)]);
     let output = server.run(
         &[
             "plugins",
-            "review",
+            "inspect",
             "https://example.com/catalog",
             "plugin",
             "1",
@@ -423,7 +422,6 @@ fn settings_plugin_review_shows_every_permission_before_approval() {
     assert!(output.status.success());
     let human = String::from_utf8(output.stdout).unwrap();
     for value in [
-        "exact-digest",
         "Permission warning",
         "plugin.service",
         "80",
@@ -437,49 +435,7 @@ fn settings_plugin_review_shows_every_permission_before_approval() {
 }
 
 #[test]
-fn settings_plugin_yes_never_fabricates_review_and_stale_digest_never_installs() {
-    let server = RpcServer::start(vec![]);
-    let output = server.run(
-        &[
-            "plugins",
-            "install",
-            "https://example.com/catalog",
-            "plugin",
-            "1",
-            "--yes",
-            "--json",
-        ],
-        "",
-    );
-    assert_eq!(output.status.code(), Some(2));
-    assert!(server.service.calls.lock().unwrap().is_empty());
-    let server = RpcServer::start(vec![exchange(
-        inspect_request(),
-        RpcResponse::PluginInspect(PluginInspectOutcome::Ok(inspection())),
-    )]);
-    let output = server.run(
-        &[
-            "plugins",
-            "install",
-            "https://example.com/catalog",
-            "plugin",
-            "1",
-            "--approval",
-            "stale-digest",
-            "--yes",
-            "--json",
-        ],
-        "",
-    );
-    assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
-    let error: RpcFailure = serde_json::from_slice(&output.stderr).unwrap();
-    assert_eq!(error.code, "PluginNeedsReview");
-    server.done();
-}
-
-#[test]
-fn settings_plugin_install_passes_exact_reviewed_digest_and_keeps_host_refusals() {
+fn settings_plugin_install_inspects_then_installs_and_keeps_host_refusals() {
     let response = RpcResponse::PluginInstall(PluginChangeOutcome::Err(RpcFailure::new(
         "PluginHostRefused",
         "Publisher signature refused.",
@@ -494,7 +450,6 @@ fn settings_plugin_install_passes_exact_reviewed_digest_and_keeps_host_refusals(
                 url: "https://example.com/catalog".into(),
                 plugin_id: "plugin".into(),
                 release_version: "1".into(),
-                approval: "exact-digest".into(),
             }),
             response.clone(),
         ),
@@ -507,8 +462,6 @@ fn settings_plugin_install_passes_exact_reviewed_digest_and_keeps_host_refusals(
                 "https://example.com/catalog",
                 "plugin",
                 "1",
-                "--approval",
-                "exact-digest",
                 "--json",
             ],
             "",
@@ -546,7 +499,7 @@ fn repositories_request() -> RpcRequest {
 }
 
 #[test]
-fn settings_plugin_update_reviews_the_installed_source_and_sends_the_exact_digest() {
+fn settings_plugin_update_inspects_the_installed_source_then_updates() {
     let response = RpcResponse::PluginUpdate(PluginChangeOutcome::Ok(
         plugin_admin::PluginChangeApplied {},
     ));
@@ -560,24 +513,12 @@ fn settings_plugin_update_reviews_the_installed_source_and_sends_the_exact_diges
             RpcRequest::PluginUpdate(plugin_admin::PluginUpdateRequest {
                 plugin_id: "plugin".into(),
                 release_version: "1".into(),
-                approval: "exact-digest".into(),
             }),
             response.clone(),
         ),
     ]);
     assert_json(
-        &server.run(
-            &[
-                "plugins",
-                "update",
-                "plugin",
-                "1",
-                "--approval",
-                "exact-digest",
-                "--json",
-            ],
-            "",
-        ),
+        &server.run(&["plugins", "update", "plugin", "1", "--json"], ""),
         &response,
         0,
     );
@@ -585,52 +526,14 @@ fn settings_plugin_update_reviews_the_installed_source_and_sends_the_exact_diges
 }
 
 #[test]
-fn settings_plugin_update_never_sends_a_stale_digest_or_runs_without_one() {
-    // No digest: the error names the review command for the installed source.
-    let server = RpcServer::start(vec![exchange(
-        repositories_request(),
-        installed_repositories(),
-    )]);
-    let output = server.run(&["plugins", "update", "plugin", "1", "--yes", "--json"], "");
-    assert_eq!(output.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&output.stderr)
-        .contains("korri plugins review https://example.com/catalog plugin 1"));
-    server.done();
-
-    let server = RpcServer::start(vec![
-        exchange(repositories_request(), installed_repositories()),
-        exchange(
-            inspect_request(),
-            RpcResponse::PluginInspect(PluginInspectOutcome::Ok(inspection())),
-        ),
-    ]);
-    let output = server.run(
-        &[
-            "plugins",
-            "update",
-            "plugin",
-            "1",
-            "--approval",
-            "stale-digest",
-            "--json",
-        ],
-        "",
-    );
-    assert_eq!(output.status.code(), Some(1));
-    let error: RpcFailure = serde_json::from_slice(&output.stderr).unwrap();
-    assert_eq!(error.code, "PluginNeedsReview");
-    server.done();
-
+fn settings_plugin_update_needs_a_repository_install() {
     // Not installed, or installed without a repository: nothing is inspected.
     for id in ["missing", "seeded"] {
         let server = RpcServer::start(vec![exchange(
             repositories_request(),
             installed_repositories(),
         )]);
-        let output = server.run(
-            &["plugins", "update", id, "1", "--approval", "x", "--json"],
-            "",
-        );
+        let output = server.run(&["plugins", "update", id, "1", "--json"], "");
         assert_eq!(output.status.code(), Some(1));
         let error: RpcFailure = serde_json::from_slice(&output.stderr).unwrap();
         assert_eq!(error.code, "PluginHostRefused");
@@ -865,8 +768,8 @@ fn settings_repository_and_enable_actions_keep_existing_typed_requests_and_respo
                 enabled: true,
             }),
             RpcResponse::PluginSetEnabled(PluginChangeOutcome::Err(RpcFailure::new(
-                CODE_NEEDS_REVIEW,
-                "Approval changed; review again.",
+                CODE_REFUSED,
+                "Plugin removal is unfinished.",
             ))),
         ),
         (

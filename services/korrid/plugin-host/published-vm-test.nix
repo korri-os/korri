@@ -40,7 +40,7 @@ let
     pluginPackages = paths;
   };
   # Run the existing image producer unchanged, including its host-generated
-  # approval and unit-name policy. No fixture builder or parallel receipt format.
+  # receipts and unit-name policy. No fixture builder or parallel receipt format.
   imageSeed = pkgs.writeShellApplication {
     name = "published-image-seed";
     runtimeInputs = [ pkgs.coreutils ];
@@ -274,7 +274,7 @@ pkgs.testers.runNixOSTest {
     assert json.loads(machine.succeed("korri-plugin enabled-packages")) == []
     machine.succeed("${metadata}/verify", timeout=600)
 
-    # Actual image installation: catalog seed -> exact approvals -> restore.
+    # Actual image installation: catalog seed -> exact receipts -> restore.
     # No raw-cache source inference or fallback participates.
     machine.succeed("systemctl stop korrid.service korri-plugin-host.service; mkdir -p /run/published-image-stage; cd /run/published-image-stage; published-image-seed")
     machine.succeed("cp -a /run/published-image-stage/files/var/lib/korri-plugin-host/. /var/lib/korri-plugin-host/; cp -a /run/published-image-stage/files/nix/var/nix/gcroots/korri-plugin-host/. /nix/var/nix/gcroots/korri-plugin-host/")
@@ -289,6 +289,7 @@ pkgs.testers.runNixOSTest {
         receipt = json.loads(machine.succeed("cat " + receipt_path))
         assert receipt["id"] == id and receipt["package"] == package, receipt
         assert receipt["desired"] == {"state": desired} and receipt["previous"] is None, receipt
+        assert "approval" not in receipt, receipt
         record = records[id]
         assert receipt["provenance"] == {"kind": "Repository", "source_url": catalog_url, "plugin_id": id, "release_version": record['release_version'], "platform": record['platform'], "archive_sha256": record['archive_sha256'], "signed": True}, receipt
         assert machine.succeed("stat -c '%U:%a' " + receipt_path).strip() == "root:600"
@@ -320,12 +321,14 @@ pkgs.testers.runNixOSTest {
     machine.fail("systemctl cat sshd.service")
     machine.fail("test -e /etc/ssh/sshd_config")
     machine.succeed("getent passwd sshd; test -f /etc/pam.d/sshd")
-    # Tamper ONLY the seeded approval, never the manifest, package or binding.
-    # Restore must refuse before staging/starting the real SSH daemon or ports.
-    corrupt = dict(ssh_receipt, approval="0" * 64)
+    # Tamper ONLY the seeded provenance, never the manifest, package or
+    # binding: a cache this device does not bind. Restore must refuse before
+    # staging/starting the real SSH daemon or ports.
+    unbound = {"kind": "RawCache", "cache_url": "https://unbound.invalid/"}
+    corrupt = dict(ssh_receipt, provenance=unbound)
     machine.succeed("printf %s " + shlex.quote(json.dumps(corrupt)) + " > " + ssh_receipt_path)
     refusal = machine.fail("korri-plugin restore-all 2>&1", timeout=300)
-    assert "no longer matches its approval" in refusal, refusal
+    assert "is bound to cache" in refusal, refusal
     ports(False)
     machine.fail("systemctl is-active " + ssh_unit)
     machine.fail("test -e /run/systemd/system/" + ssh_unit)
@@ -333,8 +336,8 @@ pkgs.testers.runNixOSTest {
     remaining_packages = {id: package for id, package in expected_packages.items() if id not in ["@korri:ssh", "@korri:starter-pack"]}
     assert {p["id"]: p["package"] for p in json.loads(machine.succeed("korri-plugin enabled-packages"))} == remaining_packages
     assert {p["id"]: p["package"] for p in json.loads(machine.succeed("cat /run/korri-plugin-host/enabled-packages.json"))} == remaining_packages
-    # Repair from the original approved image producer bytes, not a migration
-    # or a hand-authored receipt. The current host re-derives approval offline.
+    # Repair from the original image producer bytes, not a migration or a
+    # hand-authored receipt. The current host re-derives the report offline.
     original = "/run/published-image-stage/files" + ssh_receipt_path
     machine.succeed("cp -a " + original + " " + ssh_receipt_path + "; korri-plugin restore-all", timeout=300)
     machine.succeed("cmp " + original + " " + ssh_receipt_path)
@@ -347,7 +350,7 @@ pkgs.testers.runNixOSTest {
     assert games() == []
     offline()
     brain_pid = machine.succeed("systemctl show korrid.service -p MainPID --value").strip()
-    # Enabling uses only approved store bytes and offline proofs.
+    # Enabling uses only selected store bytes and offline proofs.
     machine.succeed("korri-plugin enable @korri:starter-pack", timeout=300)
     pack_receipt = json.loads(machine.succeed("cat " + pack_receipt_path))
     pack_report = next(report for report in json.loads(machine.succeed("korri-plugin enabled-packages")) if report["id"] == "@korri:starter-pack")
@@ -372,20 +375,17 @@ pkgs.testers.runNixOSTest {
         manifest = json.loads(machine.succeed("cat " + package + "/manifest.json"))
         for field in ["entry", "sources", "files"]:
             assert report[field] == manifest[field], (field, report, manifest)
-    assert ssh["approval"] == ssh_receipt["approval"]
-    assert mgba["approval"] == mgba_receipt["approval"]
-    assert reports["@korri:fake08"]["approval"] == fake08_receipt["approval"]
-    assert reports["@korri:solarus"]["approval"] == solarus_receipt["approval"]
-    assert reports["@korri:zquest-classic"]["approval"] == zquest_receipt["approval"]
-    assert reports["@korri:starter-pack"]["approval"] == pack_receipt["approval"]
+    assert ssh["package"] == ssh_receipt["package"]
+    assert mgba["package"] == mgba_receipt["package"]
+    assert all("approval" not in report for report in reports.values()), reports
     assert reports["@korri:starter-pack"]["native_units"] == {}
-    # The signed pack must recover through the same exact graph approval as
-    # ordinary installation. A changed seeded digest cannot authorize it.
+    # The signed pack must recover through the same exact graph checks as
+    # ordinary installation. A changed seeded provenance cannot authorize it.
     machine.succeed("systemctl stop korrid.service korri-plugin-host.service")
-    corrupt_pack = dict(pack_receipt, approval="0" * 64)
+    corrupt_pack = dict(pack_receipt, provenance=unbound)
     machine.succeed("printf %s " + shlex.quote(json.dumps(corrupt_pack)) + " > " + pack_receipt_path)
     refusal = machine.fail("korri-plugin restore-all 2>&1", timeout=300)
-    assert "no longer matches its approval" in refusal, refusal
+    assert "is bound to cache" in refusal, refusal
     remaining_packages = {id: package for id, package in expected_packages.items() if id != "@korri:starter-pack"}
     assert {p["id"]: p["package"] for p in json.loads(machine.succeed("korri-plugin enabled-packages"))} == remaining_packages
     assert {p["id"]: p["package"] for p in json.loads(machine.succeed("cat /run/korri-plugin-host/enabled-packages.json"))} == remaining_packages

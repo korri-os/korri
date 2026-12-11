@@ -11,7 +11,6 @@ fn report(source: &str) -> package::Report {
         provenance: Provenance::RawCache {
             cache_url: "file:///cache".into(),
         },
-        approval: String::new(),
         policy: package::BASE_POLICY,
         warning: String::new(),
         unit: Some(String::new()),

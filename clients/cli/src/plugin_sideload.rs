@@ -13,7 +13,7 @@ use serde::Deserialize;
 use std::{io::Read, path::Path};
 
 struct PreparedArchive {
-    // Keep the local signed bytes until review finishes, including expiry recovery.
+    // Keep the local signed bytes until install finishes, including expiry recovery.
     _workspace: tempfile::TempDir,
     archive: Archive,
     namespace: String,
@@ -108,7 +108,7 @@ pub fn run(args: &ArgMatches, context: &Context) -> Result<Output, CliError> {
             publisher.namespace,
             plugin_author::fingerprint(&publisher.public_key)?
         );
-        prompt::confirm("Trust this author's key on the selected device? Plugin permissions still need separate approval.", false)?;
+        prompt::confirm("Trust this author's key on the selected device?", false)?;
         let applied = context.rpc(&RpcRequest::PluginTrustPublisher(publisher))?;
         if output::failure(&applied).is_some() {
             return Ok(finish(args, context, &upload_id, observed, applied, None));
@@ -143,14 +143,12 @@ pub fn run(args: &ArgMatches, context: &Context) -> Result<Output, CliError> {
     let Some(report) = plugins::inspection(&response) else {
         return Ok(finish(args, context, &upload_id, observed, response, None));
     };
-    if args.get_one::<String>("approval").is_none() && !plugins::can_prompt(args.get_flag("json")) {
-        return Ok(finish(args, context, &upload_id, observed, response, None));
+    if plugins::can_prompt(args.get_flag("json")) {
+        eprintln!("{}", plugins::describe_inspection(report));
     }
-    let approval = plugins::approval(args, report)?;
     let response = context.rpc(&RpcRequest::PluginArchiveInstall(
         PluginArchiveUploadInstallRequest {
             upload_id: upload_id.clone(),
-            approval,
         },
     ))?;
     Ok(finish(args, context, &upload_id, observed, response, None))
@@ -219,23 +217,15 @@ fn device<'a>(args: &'a ArgMatches, context: &'a Context) -> &'a str {
         .as_deref()
         .unwrap_or_else(|| args.get_one::<String>("device").expect("selected device"))
 }
-fn resume_command(
-    args: &ArgMatches,
-    context: &Context,
-    upload_id: &str,
-    approval: Option<&str>,
-) -> String {
+fn resume_command(args: &ArgMatches, context: &Context, upload_id: &str) -> String {
     let directory = args.get_one::<String>("dir").expect("default");
     let directory = if directory == "." {
         String::new()
     } else {
         format!(" {}", shell_word(directory))
     };
-    let approval = approval
-        .map(|digest| format!(" --approval {}", shell_word(digest)))
-        .unwrap_or_default();
     format!(
-        "korri plugins sideload{directory} --device {} --upload {}{approval}",
+        "korri plugins sideload{directory} --device {} --upload {}",
         shell_word(device(args, context)),
         shell_word(upload_id)
     )
@@ -245,7 +235,7 @@ fn announce(args: &ArgMatches, context: &Context, upload_id: &str) {
         eprintln!(
             "Upload: {}\nResume: {}",
             output::text(upload_id),
-            output::text(&resume_command(args, context, upload_id, None))
+            output::text(&resume_command(args, context, upload_id))
         );
     }
 }
@@ -302,10 +292,9 @@ fn finish(
             )
         })
     {
-        let approval = plugins::inspection(&response).map(|report| report.approval.as_str());
         human.push_str(&format!(
             "\nResume: {}",
-            output::text(&resume_command(args, context, upload_id, approval))
+            output::text(&resume_command(args, context, upload_id))
         ));
     }
     observed.push(response);

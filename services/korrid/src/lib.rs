@@ -4955,7 +4955,7 @@ async fn dispatch(
         RpcRequest::PluginArchiveInspect(request) => RpcResponse::PluginArchiveInspect(
             (match &state.plugin_admin {
                 Some(socket) => socket
-                    .use_archive(&request.upload_id, None)
+                    .use_archive(&request.upload_id, plugin_repositories::ArchiveUse::Inspect)
                     .await
                     .and_then(|r| match r {
                         PluginAdminResponse::Inspection(payload) => Ok(payload),
@@ -4969,7 +4969,7 @@ async fn dispatch(
         RpcRequest::PluginArchiveInstall(request) => RpcResponse::PluginArchiveInstall(
             (match &state.plugin_admin {
                 Some(socket) => socket
-                    .use_archive(&request.upload_id, Some(request.approval))
+                    .use_archive(&request.upload_id, plugin_repositories::ArchiveUse::Install)
                     .await
                     .and_then(|r| (applied)(r).ok_or_else(plugin_repositories::wrong_response)),
                 None => Err(plugin_repositories::not_configured()),

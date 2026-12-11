@@ -573,7 +573,7 @@ fn remote_process_owner_revocation_and_unavailable_refusals_have_no_launch_effec
 
 #[test]
 #[ignore = "requires KORRI_REMOTE_PLUGIN_HOST_TEST_BINARY built from plugin-host; see README"]
-fn remote_process_plugin_approval_and_admin_boundary() {
+fn remote_process_plugin_install_and_admin_boundary() {
     let binary = std::env::var_os("KORRI_REMOTE_PLUGIN_HOST_TEST_BINARY")
         .expect("plugin-host libtest binary");
     let plugin = tempfile::tempdir().unwrap();
@@ -615,16 +615,8 @@ fn remote_process_plugin_approval_and_admin_boundary() {
         "system.plugins.inspect",
         source.clone(),
     );
-    assert_eq!(review["approval"], "clock-v1-approval");
-    let mut install = source.clone();
-    install["approval"] = "stale-approval".into();
-    refused(
-        caller.path(),
-        &target_key,
-        "system.plugins.install",
-        install.clone(),
-        "PluginHostRefused",
-    );
+    assert_eq!(review["id"], "@test:clock");
+    let install = source.clone();
     let repos = ok(
         caller.path(),
         Some(&target_key),
@@ -632,7 +624,6 @@ fn remote_process_plugin_approval_and_admin_boundary() {
         json!({}),
     );
     assert!(repos["repositoryInstalls"].as_array().unwrap().is_empty());
-    install["approval"] = review["approval"].clone();
     if let Some(binary) = std::env::var_os("KORRI_REMOTE_CLI_BINARY") {
         let result = Command::new(binary)
             .arg("--socket")
@@ -646,8 +637,6 @@ fn remote_process_plugin_approval_and_admin_boundary() {
                 "https://catalog.example/",
                 "@test:clock",
                 "v1",
-                "--approval",
-                "clock-v1-approval",
                 "--yes",
             ])
             .output()
@@ -685,14 +674,6 @@ fn remote_process_plugin_approval_and_admin_boundary() {
         "system.plugins.setEnabled",
         json!({"id":"@test:clock", "enabled":false}),
     );
-    fs::write(plugin.path().join("stale-policy"), "changed").unwrap();
-    refused(
-        caller.path(),
-        &target_key,
-        "system.plugins.setEnabled",
-        json!({"id":"@test:clock", "enabled":true}),
-        "PluginNeedsReview",
-    );
     let repos = ok(
         caller.path(),
         Some(&target_key),
@@ -700,7 +681,7 @@ fn remote_process_plugin_approval_and_admin_boundary() {
         json!({}),
     );
     assert_eq!(repos["repositoryInstalls"][0]["enabled"], false);
-    // Catalog configuration does not approve anything or affect installations.
+    // Catalog configuration does not affect installations.
     // Adding the configured official source is the host's real no-op success.
     ok(
         caller.path(),
@@ -847,13 +828,11 @@ fn remote_process_plugin_approval_and_admin_boundary() {
         json!({"id":"@test:clock","enabled":true}),
         "PeerAuthorizationDenied",
     );
-    let mut install = source;
-    install["approval"] = "changed-policy-approval".into();
     refused(
         caller.path(),
         &target_key,
         "system.plugins.install",
-        install,
+        source,
         "PeerAuthorizationDenied",
     );
     assert_eq!(

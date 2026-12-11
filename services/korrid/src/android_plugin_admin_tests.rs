@@ -29,17 +29,16 @@ fn admin(dir: &Path, archive: Vec<u8>, sha: &str, platform: &str) -> AndroidPlug
     )
 }
 
-fn install(admin: &AndroidPluginAdmin, approval: &str) -> Result<PluginAdminResponse, RpcFailure> {
+fn install(admin: &AndroidPluginAdmin) -> Result<PluginAdminResponse, RpcFailure> {
     admin.handle(PluginAdminRequest::Install(PluginInstallRequest {
         url: REPO.into(),
         plugin_id: "@korri:homebrewhub".into(),
         release_version: "r1".into(),
-        approval: approval.into(),
     }))
 }
 
 #[test]
-fn catalog_offers_only_android_releases_and_install_needs_trust_and_review() {
+fn catalog_offers_only_android_releases_and_install_needs_trust() {
     let nar = nar_of(&[("manifest.json", &manifest("")), ("plugin.ts", b"x")]);
     let f = fixture_with(&nar, "", true);
     let dir = tempfile::tempdir().unwrap();
@@ -70,9 +69,9 @@ fn catalog_offers_only_android_releases_and_install_needs_trust_and_review() {
         PluginPublisherState::New
     );
 
-    // Untrusted publisher, then a stale approval, then success.
+    // Untrusted publisher, then success.
     assert_eq!(
-        install(&admin, &f.sha256).unwrap_err().code,
+        install(&admin).unwrap_err().code,
         CODE_PUBLISHER_NOT_TRUSTED
     );
     admin
@@ -83,11 +82,7 @@ fn catalog_offers_only_android_releases_and_install_needs_trust_and_review() {
             },
         ))
         .unwrap();
-    assert_eq!(
-        install(&admin, "stale").unwrap_err().code,
-        CODE_NEEDS_REVIEW
-    );
-    install(&admin, &f.sha256).unwrap();
+    install(&admin).unwrap();
     assert_eq!(admin.store.read().unwrap()[0].id, "@korri:homebrewhub");
 
     // Disable keeps the files; enable brings it back.
@@ -108,15 +103,14 @@ fn update_uses_the_installed_source_and_keeps_an_off_plugin_off() {
     let f = fixture_with(&nar, "", true);
     let dir = tempfile::tempdir().unwrap();
     let admin = admin(dir.path(), f.archive.clone(), &f.sha256, "any");
-    let update = |approval: &str| {
+    let update = || {
         admin.handle(PluginAdminRequest::Update(PluginUpdateRequest {
             plugin_id: "@korri:homebrewhub".into(),
             release_version: "r1".into(),
-            approval: approval.into(),
         }))
     };
     assert_eq!(
-        update(&f.sha256).unwrap_err().message,
+        update().unwrap_err().message,
         "this plugin is not installed"
     );
     admin
@@ -132,15 +126,14 @@ fn update_uses_the_installed_source_and_keeps_an_off_plugin_off() {
             },
         ))
         .unwrap();
-    install(&admin, &f.sha256).unwrap();
+    install(&admin).unwrap();
     admin
         .handle(PluginAdminRequest::SetEnabled(PluginSetEnabledRequest {
             id: "@korri:homebrewhub".into(),
             enabled: false,
         }))
         .unwrap();
-    assert_eq!(update("stale").unwrap_err().code, CODE_NEEDS_REVIEW);
-    update(&f.sha256).unwrap();
+    update().unwrap();
     assert!(admin.store.read().unwrap().is_empty(), "still off");
     let PluginAdminResponse::Repositories(repositories) = admin
         .handle(PluginAdminRequest::Repositories(
@@ -208,22 +201,11 @@ fn installs_from_a_real_https_catalog_when_given() {
         "@korri:homebrewhub",
         "@simonwjackson:savagewind",
     ] {
-        let PluginAdminResponse::Inspection(inspection) = admin
-            .handle(PluginAdminRequest::Inspect(PluginInspectRequest {
-                url: url.clone(),
-                plugin_id: id.into(),
-                release_version: "android-test-1".into(),
-            }))
-            .unwrap()
-        else {
-            panic!("wrong response")
-        };
         admin
             .handle(PluginAdminRequest::Install(PluginInstallRequest {
                 url: url.clone(),
                 plugin_id: id.into(),
                 release_version: "android-test-1".into(),
-                approval: inspection.approval,
             }))
             .unwrap();
     }

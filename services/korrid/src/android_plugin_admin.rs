@@ -8,9 +8,8 @@
 //!
 //! Differences from the Linux host, all narrower:
 //! - Only catalog records for `aarch64-android` or `any` are offered.
-//! - A release's approval digest is its catalog `archive_sha256`: an Android
-//!   release has no ports, units or native files to approve, so the archive
-//!   identity is the whole of what the person reviews.
+//! - An Android release has no ports, units or native files; the archive is
+//!   checked against its catalog `archive_sha256` (ADR 0117: no approval).
 //! - Publishers are bound per namespace in app storage (ADR 0044).
 
 use crate::nixfree_install::{self, AndroidPluginStore, ReleaseRef};
@@ -318,7 +317,6 @@ impl AndroidPluginAdmin {
                     publisher: self.publisher(&state, &record.plugin_id),
                     id: record.plugin_id,
                     title: record.title,
-                    approval: record.archive_sha256,
                     warning: "Runs plugin declarations only. Android plugins bring no programs, services or open ports.".into(),
                     ports: PluginPorts { allowed_tcp_ports: vec![], allowed_udp_ports: vec![] },
                     native_units: vec![],
@@ -329,12 +327,6 @@ impl AndroidPluginAdmin {
                 self.known_url(&state, &request.url)?;
                 let record =
                     self.record(&request.url, &request.plugin_id, &request.release_version)?;
-                if request.approval != record.archive_sha256 {
-                    return Err(refused(
-                        PluginRefusalCategory::NeedsReview,
-                        "the release changed since it was reviewed",
-                    ));
-                }
                 let namespace = record.plugin_id.split_once(':').map_or("", |(ns, _)| ns);
                 let key = state.publishers.get(namespace).cloned().ok_or_else(|| {
                     refused(
@@ -376,7 +368,6 @@ impl AndroidPluginAdmin {
                     url: installed.source_url,
                     plugin_id: request.plugin_id.clone(),
                     release_version: request.release_version,
-                    approval: request.approval,
                 }))?;
                 if !installed.enabled {
                     self.handle(PluginAdminRequest::SetEnabled(PluginSetEnabledRequest {

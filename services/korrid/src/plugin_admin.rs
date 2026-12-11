@@ -4,8 +4,7 @@
 //! or store. The host's `korri-plugin serve-admin` accepts only the typed
 //! requests below from korrid's uid only, and runs each through the same
 //! `Host` method the `korri-plugin` CLI uses. Lock, catalog validation,
-//! archive hash, publisher signature and approval-digest checks stay in the
-//! host. Every shape is a subset of an existing host producer, cited per type.
+//! archive hash and publisher signature checks stay in the host. Every shape is a subset of an existing host producer, cited per type.
 //! The plugin host compiles this file through `#[path]`, so both sides share
 //! one definition. korrid's `/rpc` returns these payloads unchanged.
 use serde::{Deserialize, Serialize};
@@ -22,13 +21,10 @@ pub const CODE_UNAVAILABLE: &str = "PluginHostUnavailable";
 pub const CODE_REFUSED: &str = "PluginHostRefused";
 /// The repository address failed `https_url::parse`; the message is its text.
 pub const CODE_URL_INVALID: &str = "PluginRepositoryUrlInvalid";
-/// Enable was refused because the stored approval no longer matches the
-/// installed package or host policy (`host.rs` approved_in).
 pub const CODE_PUBLISHER_NOT_TRUSTED: &str = "PluginPublisherNotTrusted";
 pub const CODE_PUBLISHER_KEY_CHANGED: &str = "PluginPublisherKeyChanged";
 pub const CODE_NAMESPACE_TAKEN: &str = "PluginNamespaceTaken";
 pub const CODE_REQUIREMENT_CONFLICT: &str = "PluginRequirementConflict";
-pub const CODE_NEEDS_REVIEW: &str = "PluginNeedsReview";
 
 /// Internal refusal categories. These are not a new persisted or wire shape;
 /// the admin socket still sends PluginAdminFailure { code, message }.
@@ -39,7 +35,6 @@ pub enum PluginRefusalCategory {
     NamespaceTaken,
     RequirementConflict,
     UploadNotFound,
-    NeedsReview,
     Other,
 }
 
@@ -51,7 +46,6 @@ impl PluginRefusalCategory {
             Self::NamespaceTaken => CODE_NAMESPACE_TAKEN,
             Self::RequirementConflict => CODE_REQUIREMENT_CONFLICT,
             Self::UploadNotFound => CODE_UPLOAD_NOT_FOUND,
-            Self::NeedsReview => CODE_NEEDS_REVIEW,
             Self::Other => CODE_REFUSED,
         }
     }
@@ -236,7 +230,6 @@ pub struct PluginInspection {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    pub approval: String,
     pub warning: String,
     pub ports: PluginPorts,
     pub native_units: Vec<String>,
@@ -255,7 +248,7 @@ pub struct PluginPorts {
 }
 
 // Producer: `package.rs` DependencyReport (its Report's id, declaration title
-// and warning, plus `already_approved`).
+// and warning, plus `already_installed`).
 #[typeshare]
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -265,7 +258,8 @@ pub struct PluginDependency {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub warning: String,
-    pub already_approved: bool,
+    /// This exact package is already installed from this source.
+    pub already_installed: bool,
 }
 
 /// The host committed the change. Install leaves the plugin Disabled.
@@ -302,12 +296,10 @@ pub struct PluginInstallRequest {
     pub url: String,
     pub plugin_id: String,
     pub release_version: String,
-    /// The exact approval digest the person reviewed from PluginInspection.
-    pub approval: String,
 }
 
 /// A new release of an installed repository plugin, from the source in its
-/// receipt. Producer: `korri-plugin repository update ID RELEASE APPROVAL`
+/// receipt. Producer: `korri-plugin repository update ID RELEASE`
 /// (`main.rs`), which resolves only that stored source.
 #[typeshare]
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -315,9 +307,6 @@ pub struct PluginInstallRequest {
 pub struct PluginUpdateRequest {
     pub plugin_id: String,
     pub release_version: String,
-    /// The exact approval digest the person reviewed from PluginInspection
-    /// of this release at the installed source.
-    pub approval: String,
 }
 
 #[typeshare]
@@ -405,7 +394,6 @@ pub struct PluginArchiveRequest {
 #[serde(deny_unknown_fields)]
 pub struct PluginArchiveInstallRequest {
     pub path: String,
-    pub approval: String,
 }
 
 /// ADR 0117: one of a plugin's credentials, by `{credential:<name>}`'s name.
@@ -467,9 +455,9 @@ pub enum PluginAdminRequest {
     Catalog(PluginRepositoryRequest),
     /// `repository inspect URL ID RELEASE`
     Inspect(PluginInspectRequest),
-    /// `repository install URL ID RELEASE APPROVAL`
+    /// `repository install URL ID RELEASE`
     Install(PluginInstallRequest),
-    /// `repository update ID RELEASE APPROVAL`
+    /// `repository update ID RELEASE`
     Update(PluginUpdateRequest),
     /// `enable ID` / `disable ID`
     SetEnabled(PluginSetEnabledRequest),
@@ -539,5 +527,4 @@ pub struct PluginArchiveUploadRequest {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PluginArchiveUploadInstallRequest {
     pub upload_id: String,
-    pub approval: String,
 }

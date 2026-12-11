@@ -14,23 +14,24 @@ fn update(old: &Receipt, name: &str) -> Receipt {
             "/nix/store/00000000000000000000000000000000-{name}"
         )),
         old.provenance.clone(),
-        format!("{name}-approval"),
     )
     .unwrap()
 }
 
 #[test]
-fn update_and_restore_swap_exact_approvals_and_preserve_current_intent() {
+fn update_and_restore_swap_exact_selections_and_preserve_current_intent() {
     for desired in [Desired::Disabled, Desired::Enabled] {
         let mut first = receipt();
         first.desired = desired.clone();
         let second = update(&first, "second");
         assert_eq!(second.previous.as_ref().unwrap().package, first.package);
-        assert_eq!(second.previous.as_ref().unwrap().approval, first.approval);
+        assert_eq!(
+            second.previous.as_ref().unwrap().provenance,
+            first.provenance
+        );
         let restored = second.rollback().unwrap();
         assert_eq!(restored.package, first.package);
         assert_eq!(restored.provenance, first.provenance);
-        assert_eq!(restored.approval, first.approval);
         assert_eq!(restored.desired, desired);
         assert_eq!(restored.rollback().unwrap(), second);
     }
@@ -38,14 +39,12 @@ fn update_and_restore_swap_exact_approvals_and_preserve_current_intent() {
 }
 
 #[test]
-fn previous_is_bounded_and_enable_or_reapproval_does_not_erase_it() {
+fn previous_is_bounded_and_enable_or_the_same_selection_does_not_erase_it() {
     let first = receipt();
     let second = update(&first, "second");
     let third = update(&second, "third");
     assert_eq!(third.previous.as_ref().unwrap().package, second.package);
-    assert!(!serde_json::to_string(&third)
-        .unwrap()
-        .contains("current-approval"));
+    assert!(!serde_json::to_string(&third).unwrap().contains("-current"));
     assert_eq!(update(&second, "second"), second);
     let mut disabled = second.clone();
     disabled.desired = Desired::Disabled;
@@ -53,9 +52,7 @@ fn previous_is_bounded_and_enable_or_reapproval_does_not_erase_it() {
     let mut removed = second;
     removed.desired = Desired::Removed { purge: true };
     assert!(removed.rollback().is_err());
-    assert!(removed
-        .select(first.package, first.provenance, first.approval)
-        .is_err());
+    assert!(removed.select(first.package, first.provenance).is_err());
 }
 
 #[test]
@@ -66,11 +63,7 @@ fn source_switch_and_restore_keep_the_exact_provenance() {
         *cache_url = "https://other.example".into();
     }
     let second = first
-        .select(
-            first.package.clone(),
-            other_source.clone(),
-            "new-source-approval".into(),
-        )
+        .select(first.package.clone(), other_source.clone())
         .unwrap();
     assert_eq!(second.provenance, other_source);
     assert_eq!(second.rollback().unwrap().provenance, first.provenance);

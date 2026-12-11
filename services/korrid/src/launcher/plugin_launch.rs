@@ -180,7 +180,7 @@ pub(crate) fn validate_android_plan(
 }
 
 /// Legacy launch plan plus the existing provisioned files/directories.
-/// Approval authorizes output; this treaty adds no path or argument policy.
+/// Installing the plugin authorizes output; this treaty adds no path or argument policy.
 #[typeshare]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

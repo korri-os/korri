@@ -1595,7 +1595,6 @@ export interface PluginArchiveChunkRequest {
 
 export interface PluginArchiveInstallRequest {
 	path: string;
-	approval: string;
 }
 
 export interface PluginArchiveRequest {
@@ -1608,7 +1607,6 @@ export interface PluginArchiveUpload {
 
 export interface PluginArchiveUploadInstallRequest {
 	uploadId: string;
-	approval: string;
 }
 
 export interface PluginArchiveUploadRequest {
@@ -1675,7 +1673,7 @@ export interface PluginSettingsDiagnostic {
 
 /**
  * Legacy launch plan plus the existing provisioned files/directories.
- * Approval authorizes output; this treaty adds no path or argument policy.
+ * Installing the plugin authorizes output; this treaty adds no path or argument policy.
  */
 export interface PluginLaunchOutput {
 	command: string;
@@ -1811,7 +1809,8 @@ export interface PluginDependency {
 	id: string;
 	title?: string;
 	warning: string;
-	alreadyApproved: boolean;
+	/** This exact package is already installed from this source. */
+	alreadyInstalled: boolean;
 }
 
 /**
@@ -1892,7 +1891,6 @@ export interface PluginInspection {
 	publisher: PluginPublisher;
 	id: string;
 	title?: string;
-	approval: string;
 	warning: string;
 	ports: PluginPorts;
 	nativeUnits: string[];
@@ -1903,8 +1901,6 @@ export interface PluginInstallRequest {
 	url: string;
 	pluginId: string;
 	releaseVersion: string;
-	/** The exact approval digest the person reviewed from PluginInspection. */
-	approval: string;
 }
 
 export interface PluginLaunchOverrides {
@@ -2118,17 +2114,12 @@ export interface PluginTrustPublisherRequest {
 
 /**
  * A new release of an installed repository plugin, from the source in its
- * receipt. Producer: `korri-plugin repository update ID RELEASE APPROVAL`
+ * receipt. Producer: `korri-plugin repository update ID RELEASE`
  * (`main.rs`), which resolves only that stored source.
  */
 export interface PluginUpdateRequest {
 	pluginId: string;
 	releaseVersion: string;
-	/**
-	 * The exact approval digest the person reviewed from PluginInspection
-	 * of this release at the installed source.
-	 */
-	approval: string;
 }
 
 /** `podcasts.list` result entry. */

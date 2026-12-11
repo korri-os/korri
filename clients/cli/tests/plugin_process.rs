@@ -50,7 +50,7 @@ fn publisher(state: &str) -> Value {
     value
 }
 fn inspection(state: &str) -> Value {
-    json!({"id":"@author:hello","title":"Hello","approval":"exact-digest","warning":"Privileged warning","ports":{"allowedTCPPorts":[80],"allowedUDPPorts":[90]},"nativeUnits":["plugin.service"],"publisher":publisher(state),"brings":[{"id":"@author:dependency","title":"Dependency","warning":"Dependency warning","alreadyApproved":false,"publisher":publisher(state)}]})
+    json!({"id":"@author:hello","title":"Hello","warning":"Privileged warning","ports":{"allowedTCPPorts":[80],"allowedUDPPorts":[90]},"nativeUnits":["plugin.service"],"publisher":publisher(state),"brings":[{"id":"@author:dependency","title":"Dependency","warning":"Dependency warning","alreadyInstalled":false,"publisher":publisher(state)}]})
 }
 #[derive(Clone)]
 struct Exchange {
@@ -226,7 +226,7 @@ fn assert_staged_json(output: Output, response: &Value, exit: i32) {
 }
 
 #[test]
-fn plugin_review_shows_all_publisher_states_and_each_dependency_locally_and_on_device() {
+fn plugin_inspect_shows_all_publisher_states_and_each_dependency_locally_and_on_device() {
     for remote in [false, true] {
         for state in ["Bound", "Trusted", "New", "KeyChanged", "Unsigned"] {
             for json in [false, true] {
@@ -239,7 +239,7 @@ fn plugin_review_shows_all_publisher_states_and_each_dependency_locally_and_on_d
                     response.clone(),
                 ));
                 let server = Server::new(exchanges);
-                let mut args = vec!["plugins", "review", SOURCE, "@author:hello", "v1", "--yes"];
+                let mut args = vec!["plugins", "inspect", SOURCE, "@author:hello", "v1", "--yes"];
                 if remote {
                     args.extend(["--device", "There"]);
                 }
@@ -265,7 +265,6 @@ fn plugin_review_shows_all_publisher_states_and_each_dependency_locally_and_on_d
                         "@author:dependency",
                         "Dependency warning",
                         "Publisher: @author",
-                        "Approval: exact-digest",
                     ] {
                         assert!(text.contains(expected), "{expected}: {text}");
                     }
@@ -375,7 +374,7 @@ fn plugin_publisher_refusals_remain_the_wire_failure_and_exit_one() {
     }
 }
 #[test]
-fn plugin_review_trusts_new_or_changed_keys_only_after_the_terminal_choice_then_reinspects() {
+fn plugin_inspect_trusts_new_or_changed_keys_only_after_the_terminal_choice_then_reinspects() {
     for state in ["New", "KeyChanged"] {
         for answer in ["yes", "no"] {
             let mut exchanges = vec![exchange(
@@ -403,7 +402,7 @@ fn plugin_review_trusts_new_or_changed_keys_only_after_the_terminal_choice_then_
             let server = Server::new(exchanges);
             let output = server
                 .terminal(
-                    &["plugins", "review", SOURCE, "@author:hello", "v1", "--yes"],
+                    &["plugins", "inspect", SOURCE, "@author:hello", "v1", "--yes"],
                     json!([["Trust @author with key", answer]]),
                 )
                 .output()
@@ -479,8 +478,8 @@ fn sideload_command(tools: &AuthorTools, server: &Server, bytes: &[u8]) -> Comma
     command
 }
 #[test]
-fn plugin_sideload_builds_locally_uploads_sequential_chunks_and_requires_exact_approval() {
-    for approval in [None, Some("stale"), Some("exact-digest")] {
+fn plugin_sideload_builds_locally_uploads_sequential_chunks_and_installs() {
+    for self_contained in [false, true] {
         let tools = AuthorTools::new();
         let bytes = archive_bytes();
         let mut exchanges = upload_exchanges(&bytes, false);
@@ -491,47 +490,24 @@ fn plugin_sideload_builds_locally_uploads_sequential_chunks_and_requires_exact_a
             ok("system.plugins.archive.inspect", inspection("Trusted")),
         ));
         let response = ok("system.plugins.archive.install", json!({}));
-        if approval == Some("exact-digest") {
-            exchanges.push(exchange(
-                true,
-                "system.plugins.archive.install",
-                json!({"uploadId":"upload-1","approval":"exact-digest"}),
-                response.clone(),
-            ));
-        }
+        exchanges.push(exchange(
+            true,
+            "system.plugins.archive.install",
+            json!({"uploadId":"upload-1"}),
+            response.clone(),
+        ));
         let server = Server::new(exchanges);
         let mut command = sideload_command(&tools, &server, &bytes);
-        if approval == Some("exact-digest") {
+        if self_contained {
             command.arg("--self-contained");
         }
-        if let Some(approval) = approval {
-            command.args(["--approval", approval]);
-        }
         let output = command.output().unwrap();
-        match approval {
-            None => assert_staged_json(
-                output,
-                &ok("system.plugins.archive.inspect", inspection("Trusted")),
-                0,
-            ),
-            Some("stale") => {
-                assert_eq!(output.status.code(), Some(1));
-                assert!(output.stdout.is_empty());
-                assert_eq!(
-                    serde_json::from_slice::<Value>(&output.stderr).unwrap()["code"],
-                    "PluginNeedsReview"
-                );
-            }
-            _ => assert_staged_json(output, &response, 0),
-        }
+        assert_staged_json(output, &response, 0);
         let calls = fs::read_to_string(tools.root.path().join("nix.calls")).unwrap();
         assert!(calls.contains(".#packages.aarch64-linux.default"));
         assert!(!calls.contains(".#packages.x86_64-linux.default"));
         let calls = fs::read_to_string(tools.root.path().join("publisher.calls")).unwrap();
-        assert_eq!(
-            calls.contains("--self-contained"),
-            approval == Some("exact-digest")
-        );
+        assert_eq!(calls.contains("--self-contained"), self_contained);
         server.done();
     }
 }
@@ -564,10 +540,7 @@ fn plugin_sideload_yes_does_not_trust_the_author() {
     ));
     let server = Server::new(exchanges);
     assert_staged_json(
-        sideload_command(&tools, &server, &bytes)
-            .args(["--approval", "exact-digest"])
-            .output()
-            .unwrap(),
+        sideload_command(&tools, &server, &bytes).output().unwrap(),
         &response,
         1,
     );
@@ -575,7 +548,7 @@ fn plugin_sideload_yes_does_not_trust_the_author() {
 }
 
 #[test]
-fn plugin_sideload_terminal_trust_and_approval_are_separate_even_with_yes() {
+fn plugin_sideload_terminal_trust_is_explicit_even_with_yes() {
     for expires in [false, true] {
         let tools = AuthorTools::new();
         let bytes = archive_bytes();
@@ -629,7 +602,7 @@ fn plugin_sideload_terminal_trust_and_approval_are_separate_even_with_yes() {
             exchange(
                 true,
                 "system.plugins.archive.install",
-                json!({"uploadId":id,"approval":"exact-digest"}),
+                json!({"uploadId":id}),
                 ok("system.plugins.archive.install", json!({})),
             ),
         ]);
@@ -644,10 +617,7 @@ fn plugin_sideload_terminal_trust_and_approval_are_separate_even_with_yes() {
                 "aarch64-linux",
                 "--yes",
             ],
-            json!([
-                ["Trust this author's key", "yes"],
-                ["then type the exact approval digest", "exact-digest"]
-            ]),
+            json!([["Trust this author's key", "yes"]]),
         );
         tools.configure(&mut command);
         let output = command
@@ -664,7 +634,6 @@ fn plugin_sideload_terminal_trust_and_approval_are_separate_even_with_yes() {
         assert!(text.contains(FP));
         assert!(text.contains("Uploaded 1048649 of 1048649 bytes"));
         assert!(text.contains("Privileged warning"));
-        assert!(text.contains("Approval: exact-digest"));
         assert!(text.contains("Plugin installed, off"));
         if expires {
             assert!(text.contains("staged archive expired"));
@@ -691,6 +660,12 @@ fn plugin_sideload_platform_is_explicit_unless_the_publisher_proves_any_architec
                 json!({"uploadId":"upload-1"}),
                 ok("system.plugins.archive.inspect", inspection("Trusted")),
             ));
+            exchanges.push(exchange(
+                true,
+                "system.plugins.archive.install",
+                json!({"uploadId":"upload-1"}),
+                ok("system.plugins.archive.install", json!({})),
+            ));
         }
         let server = Server::new(exchanges);
         let output = tools
@@ -703,11 +678,7 @@ fn plugin_sideload_platform_is_explicit_unless_the_publisher_proves_any_architec
             .output()
             .unwrap();
         if platform == "any" {
-            assert_staged_json(
-                output,
-                &ok("system.plugins.archive.inspect", inspection("Trusted")),
-                0,
-            );
+            assert_staged_json(output, &ok("system.plugins.archive.install", json!({})), 0);
         } else {
             assert_eq!(output.status.code(), Some(2));
             assert!(output.stdout.is_empty());
@@ -785,10 +756,16 @@ fn plugin_sideload_accepts_host_platform_names_and_any_architecture() {
         let bytes = b"archive";
         fs::write(tools.root.path().join("archive.bytes"), bytes).unwrap();
         let mut exchanges = upload_exchanges(bytes, false);
-        let response = ok("system.plugins.archive.inspect", inspection("Trusted"));
         exchanges.push(exchange(
             true,
             "system.plugins.archive.inspect",
+            json!({"uploadId":"upload-1"}),
+            ok("system.plugins.archive.inspect", inspection("Trusted")),
+        ));
+        let response = ok("system.plugins.archive.install", json!({}));
+        exchanges.push(exchange(
+            true,
+            "system.plugins.archive.install",
             json!({"uploadId":"upload-1"}),
             response.clone(),
         ));
@@ -916,7 +893,7 @@ fn plugin_sideload_any_refuses_native_archives_before_upload() {
 }
 
 #[test]
-fn plugin_sideload_review_then_resume_installs_the_same_staged_upload() {
+fn plugin_sideload_installs_the_staged_upload_in_one_run() {
     let tools = AuthorTools::new();
     let server = Server::staging(true);
     let first = sideload_command(&tools, &server, b"archive")
@@ -929,52 +906,13 @@ fn plugin_sideload_review_then_resume_installs_the_same_staged_upload() {
         String::from_utf8_lossy(&first.stderr)
     );
     let responses: Value = serde_json::from_slice(&first.stdout).unwrap();
+    let responses = responses
+        .as_array()
+        .expect("sideload returns observed RPC responses");
+    assert_eq!(responses.len(), 2);
     assert_eq!(
-        responses
-            .as_array()
-            .expect("sideload returns observed RPC responses")
-            .len(),
-        2
-    );
-    let upload = responses[0]["outcome"]["payload"]["uploadId"]
-        .as_str()
-        .expect("begin response exposes the resumable upload ID");
-    let approval = responses[1]["outcome"]["payload"]["approval"]
-        .as_str()
-        .unwrap();
-    let builds = fs::read(tools.root.path().join("nix.calls")).unwrap();
-    let publications = fs::read(tools.root.path().join("publisher.calls")).unwrap();
-    let output = tools
-        .cli()
-        .arg("--socket")
-        .arg(server.root.path().join("cli.sock"))
-        .args([
-            "plugins",
-            "sideload",
-            "--device",
-            "There",
-            "--upload",
-            upload,
-            "--approval",
-            approval,
-            "--json",
-        ])
-        .env("NIX_EXIT", "7")
-        .env("PUBLISH_EXIT", "7")
-        .output()
-        .unwrap();
-    assert_json(
-        output,
-        &json!([ok("system.plugins.archive.install", json!({}))]),
-        0,
-    );
-    assert_eq!(
-        fs::read(tools.root.path().join("nix.calls")).unwrap(),
-        builds
-    );
-    assert_eq!(
-        fs::read(tools.root.path().join("publisher.calls")).unwrap(),
-        publications
+        responses[1],
+        ok("system.plugins.archive.install", json!({}))
     );
     let staged = server.state.staging.as_ref().unwrap().lock().unwrap();
     assert_eq!(staged.begins, 1);
@@ -1000,44 +938,12 @@ fn plugin_sideload_trust_then_resume_keeps_the_original_upload() {
         &ok("system.plugins.publisher.trust", json!({})),
         0,
     );
-    let reviewed = tools
-        .cli()
-        .arg("--socket")
-        .arg(server.root.path().join("cli.sock"))
-        .args([
-            "plugins", "sideload", "--device", "There", "--upload", upload, "--json",
-        ])
-        .env("NIX_EXIT", "7")
-        .env("PUBLISH_EXIT", "7")
-        .output()
-        .unwrap();
-    assert!(
-        reviewed.status.success(),
-        "{}",
-        String::from_utf8_lossy(&reviewed.stderr)
-    );
-    let reviewed: Value = serde_json::from_slice(&reviewed.stdout).unwrap();
-    assert_eq!(
-        reviewed,
-        json!([ok("system.plugins.archive.inspect", inspection("Trusted"))])
-    );
-    let approval = reviewed[0]["outcome"]["payload"]["approval"]
-        .as_str()
-        .unwrap();
     let output = tools
         .cli()
         .arg("--socket")
         .arg(server.root.path().join("cli.sock"))
         .args([
-            "plugins",
-            "sideload",
-            "--device",
-            "There",
-            "--upload",
-            upload,
-            "--approval",
-            approval,
-            "--json",
+            "plugins", "sideload", "--device", "There", "--upload", upload, "--json",
         ])
         .env("NIX_EXIT", "7")
         .env("PUBLISH_EXIT", "7")
@@ -1114,10 +1020,7 @@ fn plugin_sideload_resumed_terminal_trust_uses_the_project_and_existing_key() {
         &[
             "plugins", "sideload", "--device", "There", "--upload", upload, "--yes",
         ],
-        json!([
-            ["Trust this author's key", "yes"],
-            ["then type the exact approval digest", "exact-digest"]
-        ]),
+        json!([["Trust this author's key", "yes"]]),
     );
     tools.configure(&mut command);
     let output = command.env("PUBLISH_EXIT", "7").output().unwrap();
@@ -1209,9 +1112,9 @@ fn plugin_sideload_resumed_terminal_without_project_or_key_never_prompts_or_crea
 }
 
 #[test]
-fn plugin_sideload_human_review_prints_an_executable_resume_command() {
+fn plugin_sideload_human_trust_refusal_prints_an_executable_resume_command() {
     let tools = AuthorTools::new();
-    let server = Server::staging(true);
+    let server = Server::staging(false);
     fs::create_dir(tools.root.path().join("plugin project")).unwrap();
     fs::write(tools.root.path().join("archive.bytes"), b"archive").unwrap();
     let first = tools
@@ -1233,8 +1136,9 @@ fn plugin_sideload_human_review_prints_an_executable_resume_command() {
         )
         .output()
         .unwrap();
-    assert!(
-        first.status.success(),
+    assert_eq!(
+        first.status.code(),
+        Some(1),
         "{}",
         String::from_utf8_lossy(&first.stderr)
     );
@@ -1245,7 +1149,14 @@ fn plugin_sideload_human_review_prints_an_executable_resume_command() {
         .find_map(|line| line.strip_prefix("Resume: "))
         .expect("exact resume command");
     assert!(resume.contains("'plugin project'"));
-    assert!(resume.contains("--upload 'upload-1' --approval 'exact-digest'"));
+    assert!(resume.ends_with("--upload 'upload-1'"), "{resume}");
+    assert_json(
+        server.run(&[
+            "plugins", "trust", "@author", "--key", KEY, "--device", "There", "--json",
+        ]),
+        &ok("system.plugins.publisher.trust", json!({})),
+        0,
+    );
     std::os::unix::fs::symlink(
         env!("CARGO_BIN_EXE_korri"),
         tools.root.path().join("bin/korri"),

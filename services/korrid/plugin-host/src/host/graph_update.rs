@@ -1,7 +1,7 @@
 //! A transient decision joins the existing exact receipts and pending roots.
-//! This finishes an interrupted approved update; it is not graph rollback.
+//! This finishes an interrupted update; it is not graph rollback.
 use super::Host;
-use crate::plugin_admin::{PluginRefusal as Refusal, PluginRefusalCategory as Category};
+use crate::plugin_admin::PluginRefusal as Refusal;
 use crate::{
     declaration::validate_id,
     package::{self, Report},
@@ -19,8 +19,8 @@ pub(super) const JOURNAL: &str = "graph-update.json";
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct GraphUpdate {
-    // Anchor membership to the owner-reviewed root, never to a guessed entry
-    // or to a collection of individually reproducible dependency approvals.
+    // Anchor membership to the root being updated, never to a guessed entry
+    // or to a collection of individually reproducible dependency selections.
     root: String,
     phase: Phase,
     selections: Vec<Selection>,
@@ -45,7 +45,7 @@ impl Host {
         Ok(())
     }
 
-    /// The caller has re-inspected and approved the root, and checked both
+    /// The caller has re-inspected the root, and checked both
     /// shared-root refusals and the committed graph's provenance retention.
     pub(super) fn update_root_graph(&self, report: Report) -> Result<(), Refusal> {
         self.verify_report(&report, None, package::StoreContents::Rehash)?;
@@ -61,10 +61,7 @@ impl Host {
                 .into());
             }
             self.settled(receipt)?;
-            final_graph.insert(
-                receipt.id.clone(),
-                (receipt.clone(), self.approved(receipt)?),
-            );
+            final_graph.insert(receipt.id.clone(), (receipt.clone(), self.loaded(receipt)?));
         }
         let mut selections = Vec::new();
         for target in report
@@ -84,16 +81,11 @@ impl Host {
                 ).into());
             }
             let mut after = match &before {
-                Some(before) => before.select(
-                    target.package.clone(),
-                    target.provenance.clone(),
-                    target.approval.clone(),
-                )?,
+                Some(before) => before.select(target.package.clone(), target.provenance.clone())?,
                 None => Receipt {
                     id: target.id.clone(),
                     package: target.package.clone(),
                     provenance: target.provenance.clone(),
-                    approval: target.approval.clone(),
                     desired: Desired::Disabled,
                     previous: None,
                 },
@@ -115,7 +107,7 @@ impl Host {
             selections,
         };
         let switched = (|| {
-            // Recovery must be able to reload the approved root even if a
+            // Recovery must be able to reload the root even if a
             // crash/error precedes the remaining staging operations. Its
             // validated Nix closure pins every exact required output too.
             self.selection(&root.id).stage(&report.package)?;
@@ -177,7 +169,7 @@ impl Host {
                 reports
                     .get(path)
                     .cloned()
-                    .ok_or_else(|| "missing approved graph relationship".into())
+                    .ok_or_else(|| "missing graph relationship".into())
             },
         )?;
         for path in order.iter().rev() {
@@ -189,12 +181,9 @@ impl Host {
                 let before = selection.before.as_ref().unwrap();
                 if before.package == selection.after.package
                     && before.provenance == selection.after.provenance
-                    && before.approval == selection.after.approval
                     && !update.selections.iter().any(|s| {
                         s.before.as_ref().is_some_and(|b| {
-                            b.package != s.after.package
-                                || b.provenance != s.after.provenance
-                                || b.approval != s.after.approval
+                            b.package != s.after.package || b.provenance != s.after.provenance
                         })
                     })
                 {
@@ -233,11 +222,8 @@ impl Host {
                     return Err("invalid pending graph update selections".into());
                 }
                 if let Some(before) = &selection.before {
-                    let mut expected = before.select(
-                        after.package.clone(),
-                        after.provenance.clone(),
-                        after.approval.clone(),
-                    )?;
+                    let mut expected =
+                        before.select(after.package.clone(), after.provenance.clone())?;
                     expected.desired = after.desired.clone();
                     if before.id != after.id || expected != *after {
                         return Err("invalid pending graph update history".into());
@@ -260,7 +246,7 @@ impl Host {
                     // Retire the decision durably before releasing its target
                     // roots. storage::remove fsyncs the parent directory. A
                     // later crash resumes ordinary receipt/pending cleanup,
-                    // which does not need a discarded target's approval.
+                    // which does not need a discarded target's report.
                     storage::remove(&path)?;
                     self.graph_checkpoint("prepared-before-settle")?;
                     for selection in &update.selections {
@@ -272,7 +258,7 @@ impl Host {
                     self.graph_checkpoint("prepared-settled")?;
                 }
                 Phase::Switching => {
-                    // This decision performs no starts. Complete the approved
+                    // This decision performs no starts. Complete the recorded
                     // receipts even if a publisher was since revoked; ordinary
                     // restore checks current authority before any activation.
                     self.finish_graph_update(&update)?;
@@ -288,7 +274,7 @@ impl Host {
             .selections
             .iter()
             .find(|selection| selection.after.id == update.root)
-            .ok_or("pending graph update omits its approved root")?;
+            .ok_or("pending graph update omits its root")?;
         let before = root
             .before
             .as_ref()
@@ -301,7 +287,7 @@ impl Host {
             Some(&before.provenance),
             &root.after.provenance,
         )?;
-        let report = self.approved_graph_candidate(&root.after, update)?;
+        let report = self.graph_candidate(&root.after, update)?;
         let mut candidates: BTreeMap<_, _> = report
             .brings
             .iter()
@@ -309,23 +295,16 @@ impl Host {
             .collect();
         candidates.insert(report.id.clone(), report);
         if candidates.len() != update.selections.len() {
-            return Err(
-                "pending graph update selections differ from the approved root closure".into(),
-            );
+            return Err("pending graph update selections differ from the root closure".into());
         }
         let mut updating = BTreeSet::from([update.root.clone()]);
         for selection in &update.selections {
             let after = &selection.after;
-            let approved = candidates.get(&after.id).ok_or(
-                "pending graph update includes a plugin outside the approved root closure",
-            )?;
-            if after.package != approved.package
-                || after.provenance != approved.provenance
-                || after.approval != approved.approval
-            {
-                return Err(
-                    "pending graph update dependency differs from the approved root closure".into(),
-                );
+            let candidate = candidates
+                .get(&after.id)
+                .ok_or("pending graph update includes a plugin outside the root closure")?;
+            if after.package != candidate.package || after.provenance != candidate.provenance {
+                return Err("pending graph update dependency differs from the root closure".into());
             }
             let desired = if root.after.desired == Desired::Enabled {
                 Desired::Enabled
@@ -340,16 +319,14 @@ impl Host {
                 return Err("pending graph update changes a dependency's desired state".into());
             }
             if selection.before.as_ref().is_some_and(|before| {
-                before.package != after.package
-                    || before.provenance != after.provenance
-                    || before.approval != after.approval
+                before.package != after.package || before.provenance != after.provenance
             }) {
                 updating.insert(after.id.clone());
             }
         }
         // Recheck installed dependents, including disabled ones and any
         // unfinished native cleanup. The host may have been reopened after a
-        // crash; current state must not silently expand the approved scope.
+        // crash; current state must not silently expand the update's scope.
         self.check_required_by(&update.root, false)?;
         for id in updating.iter().filter(|id| **id != update.root) {
             self.check_required_by_except(id, false, &updating)?;
@@ -363,7 +340,7 @@ impl Host {
                 return Err("installed plugin removal is unfinished during graph recovery".into());
             }
             self.settled(&receipt)?;
-            let report = self.approved(&receipt)?;
+            let report = self.loaded(&receipt)?;
             final_graph.insert(receipt.id.clone(), (receipt, report));
         }
         for selection in &update.selections {
@@ -378,24 +355,20 @@ impl Host {
         validate_final_graph(&final_graph)
     }
 
-    fn approved_graph_candidate(
-        &self,
-        receipt: &Receipt,
-        update: &GraphUpdate,
-    ) -> Result<Report, Refusal> {
+    fn graph_candidate(&self, receipt: &Receipt, update: &GraphUpdate) -> Result<Report, Refusal> {
         #[cfg(test)]
         if self
             .test_runtime
             .as_ref()
             .is_some_and(|runtime| !runtime.real_packages)
         {
-            return self.approved(receipt);
+            return self.loaded(receipt);
         }
-        // The durable decision already records the independently approved
-        // provenance of every target. A mixed set of live receipts cannot
-        // supply it reliably, and current publisher bindings may have changed
-        // since approval. Re-derive exact approvals from these recorded inputs;
-        // ordinary restore still checks current authority before any start.
+        // The durable decision already records the provenance of every
+        // target. A mixed set of live receipts cannot supply it reliably, and
+        // current publisher bindings may have changed since. Re-derive exact
+        // reports from these recorded inputs; ordinary restore still checks
+        // current authority before any start.
         self.graph_selection_report(receipt, update, true)
     }
 
@@ -407,7 +380,7 @@ impl Host {
     ) -> Result<Report, Refusal> {
         #[cfg(test)]
         if self.test_runtime.as_ref().is_some_and(|r| !r.real_packages) {
-            return self.approved(receipt);
+            return self.loaded(receipt);
         }
         let mut selected = self.receipts()?;
         for selection in &update.selections {
@@ -426,8 +399,12 @@ impl Host {
             |path| Self::locked_releases(path, &selected),
             |path| super::dependency_provenance(path, &selected, &self.publishers),
         )?;
-        if report.id != receipt.id || report.approval != receipt.approval {
-            return Err(Refusal::new(Category::NeedsReview, super::APPROVAL_STALE));
+        if report.id != receipt.id {
+            return Err(format!(
+                "installed package is plugin {}, not {}",
+                report.id, receipt.id
+            )
+            .into());
         }
         Ok(report)
     }
@@ -459,7 +436,6 @@ fn validate_final_graph(graph: &BTreeMap<String, (Receipt, Report)>) -> Result<(
             })?;
             if selected.0.package != dep.report.package
                 || selected.0.provenance != dep.report.provenance
-                || selected.0.approval != dep.report.approval
             {
                 return Err(format!(
                     "incomplete root update: {} requires exact output {} of {}",

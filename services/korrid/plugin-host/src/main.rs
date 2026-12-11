@@ -13,9 +13,9 @@ use std::{env, path::Path, process::ExitCode};
 
 fn main() -> ExitCode {
     let args = env::args().skip(1).collect::<Vec<_>>();
-    // Image-time seeding computes the approval digest for a package that is
-    // already in the store. It reads no host state and changes nothing, so it
-    // needs neither administrator access nor nix. The device re-derives the
+    // Image-time seeding writes the receipt for a package that is already in
+    // the store. It reads no host state and changes nothing, so it needs
+    // neither administrator access nor nix. The device re-derives the
     // same report with the full closure check before it trusts the receipt.
     if let ["seed", package, cache_url] = args
         .iter()
@@ -229,16 +229,13 @@ fn seed_selection(report: &package::Report) -> Receipt {
         id: report.id.clone(),
         package: report.package.clone(),
         provenance: report.provenance.clone(),
-        approval: report.approval.clone(),
         desired: Desired::Enabled,
         previous: None,
     }
 }
 
-fn print_review(host: &Host, report: &package::Report) -> Result<(), Refusal> {
-    let mut reviewed = report.clone();
-    reviewed.approval = host.review_approval(report)?;
-    print_json(&reviewed).map_err(Refusal::from)
+fn print_report(report: &package::Report) -> Result<(), Refusal> {
+    print_json(report).map_err(Refusal::from)
 }
 
 fn print_json(value: &impl serde::Serialize) -> Result<(), String> {
@@ -377,27 +374,23 @@ fn run(args: Vec<String>) -> Result<(), Refusal> {
             repository_command(&host, &repository_configuration()?, commands)
         }
         ["inspect", source, path] => {
-            print_review(&host, &host.inspect(&repository_configuration()?, source, Path::new(path))?)?;
+            print_report(&host.inspect(&repository_configuration()?, source, Path::new(path))?)?;
             host.release_download()
         }
         ["install", source, id, "--release", revision] => {
             let report = host.inspect_release(&repository_configuration()?, source, id, revision)?;
-            print_review(&host, &report)?;
-            eprintln!(
-                "Release {revision}: not installed. Review this exact package and approval report, then run:\nsudo korri-plugin install '{}' '{}' '{}'\nEnable the plugin separately after installation.",
-                source, report.package.display(), host.review_approval(&report)?,
-            );
-            host.release_download()
+            print_report(&report)?;
+            host.install(report, SelectionIntent::Install)
         }
-        ["install", source, path, approval] => {
+        ["install", source, path] => {
             let report = host.inspect(&repository_configuration()?, source, Path::new(path))?;
-            print_review(&host, &report)?;
-            host.install(report, approval, SelectionIntent::Install)
+            print_report(&report)?;
+            host.install(report, SelectionIntent::Install)
         }
-        ["update", id, source, path, approval] => {
+        ["update", id, source, path] => {
             let report = host.inspect(&repository_configuration()?, source, Path::new(path))?;
-            print_review(&host, &report)?;
-            host.install(report, approval, SelectionIntent::Update { id })
+            print_report(&report)?;
+            host.install(report, SelectionIntent::Update { id })
         }
         ["enable", id] => host.set_enabled(id, true),
         ["disable", id] => host.set_enabled(id, false),
@@ -419,7 +412,7 @@ fn run(args: Vec<String>) -> Result<(), Refusal> {
             println!("{}.service", package::unit_name(id));
             Ok(())
         }
-        _ => Err("usage: korri-plugin seed PACKAGE CACHE_URL | seed-graph [--disabled ID]... PUBLISHER_BINDINGS PACKAGE... | inspect CACHE PACKAGE | install CACHE ID --release COMMIT (inspect, then approve the exact path) | install CACHE PACKAGE APPROVAL | update ID CACHE PACKAGE APPROVAL | enable ID | disable ID | remove ID [--purge] | status ID | unit ID | restore-all | restore ID | folder start NAME | folder stop NAME | enabled-packages | repository COMMAND | serve-admin".into()),
+        _ => Err("usage: korri-plugin seed PACKAGE CACHE_URL | seed-graph [--disabled ID]... PUBLISHER_BINDINGS PACKAGE... | inspect CACHE PACKAGE | install CACHE ID --release COMMIT | install CACHE PACKAGE | update ID CACHE PACKAGE | enable ID | disable ID | remove ID [--purge] | status ID | unit ID | restore-all | restore ID | folder start NAME | folder stop NAME | enabled-packages | repository COMMAND | serve-admin".into()),
     }
 }
 
@@ -450,26 +443,26 @@ fn repository_command(host: &Host, config: &Configuration, args: &[&str]) -> Res
         }
         ["catalog", source] => print_json(&host.catalog(config, &SourceUrl::parse(source)?)?).map_err(Refusal::from),
         ["inspect", source, id, release] => {
-            print_review(host, &host.inspect_repository(config, &SourceUrl::parse(source)?, id, release)?)?;
+            print_report(&host.inspect_repository(config, &SourceUrl::parse(source)?, id, release)?)?;
             host.release_download()
         }
-        ["install", source, id, release, approval] => {
+        ["install", source, id, release] => {
             let report = host.inspect_repository(config, &SourceUrl::parse(source)?, id, release)?;
-            print_review(host, &report)?;
-            host.install(report, approval, SelectionIntent::Install)
+            print_report(&report)?;
+            host.install(report, SelectionIntent::Install)
         }
-        ["update", id, release, approval] => {
+        ["update", id, release] => {
             let source = host.installed_source(id)?;
             let report = host.inspect_repository(config, &source, id, release)?;
-            print_review(host, &report)?;
-            host.install(report, approval, SelectionIntent::Update { id })
+            print_report(&report)?;
+            host.install(report, SelectionIntent::Update { id })
         }
-        ["switch", id, source, release, approval] => {
+        ["switch", id, source, release] => {
             let report = host.inspect_repository(config, &SourceUrl::parse(source)?, id, release)?;
-            print_review(host, &report)?;
-            host.install(report, approval, SelectionIntent::SwitchSource { id })
+            print_report(&report)?;
+            host.install(report, SelectionIntent::SwitchSource { id })
         }
-        _ => Err("usage: korri-plugin repository add URL | remove URL | list | catalog URL | inspect URL ID RELEASE | install URL ID RELEASE APPROVAL | update ID RELEASE APPROVAL | switch ID URL RELEASE APPROVAL".into()),
+        _ => Err("usage: korri-plugin repository add URL | remove URL | list | catalog URL | inspect URL ID RELEASE | install URL ID RELEASE | update ID RELEASE | switch ID URL RELEASE".into()),
     }
 }
 
@@ -485,7 +478,6 @@ mod seed_tests {
             provenance: Provenance::RawCache {
                 cache_url: "https://cache.example".into(),
             },
-            approval: "approval".into(),
             policy: package::BASE_POLICY,
             warning: String::new(),
             unit: None,
@@ -519,7 +511,7 @@ mod seed_tests {
         .unwrap();
         assert_eq!(receipts[0].desired, Desired::Enabled);
         assert_eq!(receipts[1].desired, Desired::Disabled);
-        assert_eq!(receipts[1].approval, reports[1].approval);
+        assert_eq!(receipts[1].package, reports[1].package);
         assert!(seed_selections(
             &reports,
             &std::collections::BTreeSet::from(["@korri:missing"])

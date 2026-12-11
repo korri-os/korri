@@ -17,7 +17,7 @@ use std::{
     time::Duration,
 };
 
-pub const BASE_POLICY: &str = "policy-v4: exact named native service and socket sets; validated systemd directives; collision-safe runtime ownership; approved capabilities and device access; host hardening drop-ins; dynamic unprivileged services by default; host-owned IPv4/IPv6 ports; no install scripts; no host module loading";
+pub const BASE_POLICY: &str = "policy-v4: exact named native service and socket sets; validated systemd directives; collision-safe runtime ownership; declared capabilities and device access; host hardening drop-ins; dynamic unprivileged services by default; host-owned IPv4/IPv6 ports; no install scripts; no host module loading";
 
 pub const ROOT_POLICY: &str = "policy-root-v3: exact named native service and socket sets; explicit native User=root; collision-safe runtime ownership; device-wide root authority including account switching, host files, devices and network; host-owned lifecycle, private state and declared IPv4/IPv6 ports; no host module loading";
 
@@ -25,7 +25,8 @@ pub const ROOT_POLICY: &str = "policy-root-v3: exact named native service and so
 pub struct DependencyReport {
     #[serde(flatten)]
     pub report: Report,
-    pub already_approved: bool,
+    /// The plugin is installed at this exact package from this source.
+    pub already_installed: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -35,7 +36,6 @@ pub struct Report {
     pub publisher: Option<crate::plugin_admin::PluginPublisher>,
     pub package: PathBuf,
     pub provenance: Provenance,
-    pub approval: String,
     pub policy: &'static str,
     pub warning: String,
     pub unit: Option<String>,
@@ -943,36 +943,10 @@ pub fn load_resolved_graph<E: From<String>>(
         .filter(|path| closures[package].contains(*path))
         .map(|path| DependencyReport {
             report: reports[path].clone(),
-            already_approved: false,
+            already_installed: false,
         })
         .collect();
     Ok(report)
-}
-
-pub fn review_approval(report: &Report) -> Result<String, String> {
-    if manifest_releases(&report.package)?.is_empty()
-        && report
-            .brings
-            .iter()
-            .all(|d| manifest_releases(&d.report.package).is_ok_and(|r| r.is_empty()))
-    {
-        return Ok(report.approval.clone());
-    }
-    let deps: Vec<_> = report
-        .brings
-        .iter()
-        .map(|d| {
-            (
-                &d.report.id,
-                &d.report.package,
-                &d.report.provenance,
-                &d.report.approval,
-            )
-        })
-        .collect();
-    Ok(hex::encode(Sha256::digest(
-        serde_json::to_vec(&(&report.approval, deps)).map_err(|e| e.to_string())?,
-    )))
 }
 
 struct AssembledGraph {
@@ -1004,7 +978,7 @@ fn assemble_graph<E: From<String>>(
     let mut closures: BTreeMap<PathBuf, BTreeSet<PathBuf>> = BTreeMap::new();
     let mut exact_closures: BTreeMap<PathBuf, BTreeSet<PathBuf>> = BTreeMap::new();
     for path in &order {
-        let mut report = reports.remove(path).unwrap();
+        let report = reports.remove(path).unwrap();
         let mut reachable = BTreeSet::new();
         for required in &report.requires {
             reachable.insert(required.clone());
@@ -1014,23 +988,6 @@ fn assemble_graph<E: From<String>>(
         for required in manifest_requires(path)? {
             exact.insert(required.clone());
             exact.extend(exact_closures[&required].iter().cloned());
-        }
-        let dependencies: Vec<_> = order.iter().filter(|p| exact.contains(*p)).collect();
-        // Keep one full report per node. Intermediate closures store only
-        // paths, not quadratic copies of every source/native authority report.
-        // Leaf approvals remain unchanged; non-leaf summaries preserve the
-        // f3aa66d91 ID/output/approval binding and dependency-first order.
-        if !dependencies.is_empty() {
-            let summaries: Vec<_> = dependencies
-                .iter()
-                .map(|path| {
-                    let dep = &reports[*path];
-                    (&dep.id, &dep.package, &dep.approval)
-                })
-                .collect();
-            let bytes =
-                serde_json::to_vec(&(&report.approval, summaries)).map_err(|e| e.to_string())?;
-            report.approval = hex::encode(Sha256::digest(bytes));
         }
         exact_closures.insert(path.clone(), exact);
         closures.insert(path.clone(), reachable);
@@ -1043,7 +1000,7 @@ fn assemble_graph<E: From<String>>(
     })
 }
 
-/// Digest-only report for image-time seeding.
+/// Report for image-time seeding, without the store closure check.
 ///
 /// The runtime `load` re-derives this report with the full closure check
 /// before any receipt is trusted, so a seeded receipt can never authorize a
@@ -1053,10 +1010,10 @@ pub fn load_for_seed(package: &Path, provenance: Provenance) -> Result<Report, S
     leaf_report(build_report(package, provenance, None)?)
 }
 
-/// Digest-only image reports for an explicitly selected, closed graph.
-/// Each namespace uses its own product binding. No host state is read and no
-/// dependency is added implicitly. Runtime admission still verifies signatures,
-/// immutable closures and these approvals before activation, just as for `seed`.
+/// Image reports for an explicitly selected, closed graph, without the store
+/// closure check. Each namespace uses its own product binding. No host state
+/// is read and no dependency is added implicitly. Runtime admission still
+/// verifies signatures and immutable closures before activation, as for `seed`.
 pub fn load_graph_for_seed(
     packages: &[PathBuf],
     bindings: &PublisherBindings,
@@ -1075,7 +1032,7 @@ pub fn load_graph_for_seed(
 }
 
 /// Row 13: image receipts bind the catalog's exact release and archive digest.
-/// This is digest-only, like the raw-cache seed producer. Import/proof checking
+/// Like the raw-cache seed producer, it skips the closure check. Import/proof checking
 /// happens before seeding; runtime recovery independently rechecks authority.
 pub fn load_catalog_graph_for_seed(
     packages: &[PathBuf],
@@ -1159,11 +1116,10 @@ pub fn authority_warning(
     native_units: &BTreeMap<String, crate::native_unit::NativeUnit>,
 ) -> String {
     if native_units.is_empty() {
-        return "No native service is activated by this package. Approval covers the exact declaration and launch callback source. Game launch effects can access the runtime user's files and display; they must run in the existing runtime-user systemd sandbox, never as the administrator.".into();
+        return "No native service is activated by this package. Game launch effects can access the runtime user's files and display; they run in the existing runtime-user systemd sandbox, never as the administrator.".into();
     }
 
-    let mut report =
-        String::from("NATIVE AUTHORITY REQUEST: approval is limited to this exact plugin build.");
+    let mut report = String::from("NATIVE AUTHORITY:");
     if native_units
         .values()
         .any(|unit| unit.user.as_deref() == Some("root"))
@@ -1227,19 +1183,14 @@ fn build_report(
     provenance: Provenance,
     closure: Option<&BTreeSet<PathBuf>>,
 ) -> Result<Report, String> {
-    report_from(
-        package,
-        provenance,
-        closure,
-        load_declaration_snapshot(package)?,
-    )
+    report_from(package, provenance, closure, load_declaration(package)?)
 }
 
 fn report_from(
     package: &Path,
     provenance: Provenance,
     closure: Option<&BTreeSet<PathBuf>>,
-    (declaration, source): (Declaration, SourceSnapshot),
+    declaration: Declaration,
 ) -> Result<Report, String> {
     let id = declaration.id();
     provenance.validate(&id)?;
@@ -1302,7 +1253,6 @@ fn report_from(
         publisher: None,
         package: package.into(),
         provenance,
-        approval: String::new(),
         policy: if has_root { ROOT_POLICY } else { BASE_POLICY },
         warning: if native_units
             .values()
@@ -1327,38 +1277,7 @@ fn report_from(
         brings: Vec::new(),
     };
     report.unit_configuration = crate::unit::render(&report)?;
-    report.approval = approval_digest(
-        &report.package,
-        &report.provenance,
-        &report.declaration,
-        report.policy,
-        &report.unit_configuration,
-        &source,
-    )?;
     Ok(report)
-}
-
-fn approval_digest(
-    package: &Path,
-    provenance: &Provenance,
-    declaration: &Declaration,
-    policy: &str,
-    unit: &str,
-    source: &SourceSnapshot,
-) -> Result<String, String> {
-    let sources = source.canonical_entries();
-    let manifest = read_regular(&package.join("manifest.json"), MANIFEST_BYTES)?;
-    let bytes = serde_json::to_vec(&(
-        policy,
-        package,
-        provenance,
-        declaration,
-        unit,
-        sources,
-        manifest,
-    ))
-    .map_err(|e| e.to_string())?;
-    Ok(hex::encode(Sha256::digest(bytes)))
 }
 
 pub fn unit_name(id: &str) -> String {
@@ -1450,11 +1369,11 @@ printf '{"%s":null}' "$last"
 }
 
 #[cfg(test)]
-mod approval_tests {
+mod report_tests {
     use super::*;
 
     #[test]
-    fn native_udev_rule_requests_are_named_in_the_approval_warning() {
+    fn native_udev_rule_requests_are_named_in_the_warning() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("99-z-korri-sunshine-input.rules");
         fs::write(
@@ -1466,26 +1385,6 @@ mod approval_tests {
         assert!(warning.contains("native udev rules input-rules"));
         assert!(warning.contains("uinput"));
         assert!(warning.contains("korri-sunshine-input-seat"));
-    }
-
-    fn snapshot(package: &Path) -> Result<SourceSnapshot, String> {
-        SourceSnapshot::package_plugin(package, "plugin.ts", &["plugin.ts".into()])
-    }
-
-    fn approval_digest(
-        package: &Path,
-        provenance: &Provenance,
-        declaration: &Declaration,
-        unit: &str,
-    ) -> Result<String, String> {
-        super::approval_digest(
-            package,
-            provenance,
-            declaration,
-            BASE_POLICY,
-            unit,
-            &snapshot(package)?,
-        )
     }
 
     #[test]
@@ -1527,7 +1426,7 @@ mod approval_tests {
     /// A temporary directory is not installation authority, so the test
     /// supplies the evaluated package the store-path check would admit.
     #[test]
-    fn rtprio_is_visible_and_changes_approval_without_changing_other_units() {
+    fn rtprio_is_visible_without_changing_other_units() {
         let directory = tempfile::tempdir().unwrap();
         let package = provider_package(directory.path(), None, false);
         fs::write(
@@ -1550,13 +1449,11 @@ mod approval_tests {
         let before = provider_report(&package).unwrap();
         fs::write(&unit_path, format!("{original}LimitRTPRIO=15\n")).unwrap();
         let after = provider_report(&package).unwrap();
-        assert_ne!(before.approval, after.approval);
         assert!(after.warning.contains("LimitRTPRIO=15"));
         assert!(after.unit_configuration.contains("LimitRTPRIO=15"));
         assert!(!before.warning.contains("LimitRTPRIO="));
         fs::write(&unit_path, original).unwrap();
         let restored = provider_report(&package).unwrap();
-        assert_eq!(before.approval, restored.approval);
         assert_eq!(before.unit_configuration, restored.unit_configuration);
     }
 
@@ -1567,223 +1464,7 @@ mod approval_tests {
                 cache_url: "file:///cache".into(),
             },
             None,
-            evaluate_package(package)?,
+            evaluate_package(package)?.0,
         )
-    }
-
-    #[test]
-    fn source_approval_consumes_the_evaluated_snapshot_without_reopening_source() {
-        let directory = tempfile::tempdir().unwrap();
-        let package = directory.path();
-        fs::write(package.join("plugin.ts"), "export const name = 'snapshot';").unwrap();
-        fs::write(package.join("manifest.json"), "approved manifest").unwrap();
-        let source = snapshot(package).unwrap();
-        let declaration = Declaration::evaluate_snapshot("@test", &source).unwrap();
-        let origin = Provenance::RawCache {
-            cache_url: "file:///cache".into(),
-        };
-        let digest =
-            super::approval_digest(package, &origin, &declaration, BASE_POLICY, "unit", &source)
-                .unwrap();
-        // Snapshot ownership does not change the existing approval tuple or
-        // the source's JSON byte-array representation.
-        let approved = serde_json::to_vec(&(
-            BASE_POLICY,
-            package,
-            &origin,
-            &declaration,
-            "unit",
-            source.canonical_entries(),
-            fs::read(package.join("manifest.json")).unwrap(),
-        ))
-        .unwrap();
-        assert_eq!(digest, hex::encode(Sha256::digest(approved)));
-        fs::remove_file(package.join("plugin.ts")).unwrap();
-        assert_eq!(
-            digest,
-            super::approval_digest(package, &origin, &declaration, BASE_POLICY, "unit", &source,)
-                .unwrap()
-        );
-        assert_eq!(
-            Declaration::evaluate_snapshot("@test", &source)
-                .unwrap()
-                .id(),
-            "@test:snapshot"
-        );
-    }
-
-    #[test]
-    fn approval_binds_every_selected_source_module() {
-        let directory = tempfile::tempdir().unwrap();
-        let package = directory.path();
-        fs::write(
-            package.join("plugin.ts"),
-            "import { title } from './helper.ts'; export const name = title;",
-        )
-        .unwrap();
-        fs::write(package.join("helper.ts"), "export const title = 'first';").unwrap();
-        fs::write(package.join("manifest.json"), "approved manifest").unwrap();
-        let declaration = Declaration::evaluate_snapshot(
-            "@test",
-            &SourceSnapshot::package_plugin(
-                package,
-                "plugin.ts",
-                &["helper.ts".into(), "plugin.ts".into()],
-            )
-            .unwrap(),
-        )
-        .unwrap();
-        let origin = Provenance::RawCache {
-            cache_url: "file:///cache".into(),
-        };
-        let digest = super::approval_digest(
-            package,
-            &origin,
-            &declaration,
-            BASE_POLICY,
-            "unit",
-            &SourceSnapshot::package_plugin(
-                package,
-                "plugin.ts",
-                &["helper.ts".into(), "plugin.ts".into()],
-            )
-            .unwrap(),
-        )
-        .unwrap();
-        fs::write(package.join("helper.ts"), "export const title = 'second';").unwrap();
-        let changed = super::approval_digest(
-            package,
-            &origin,
-            &declaration,
-            BASE_POLICY,
-            "unit",
-            &SourceSnapshot::package_plugin(
-                package,
-                "plugin.ts",
-                &["helper.ts".into(), "plugin.ts".into()],
-            )
-            .unwrap(),
-        )
-        .unwrap();
-        assert_ne!(digest, changed);
-    }
-
-    #[test]
-    fn approval_binds_source_release_archive_plugin_identity_authority_and_policy_version_not_staging(
-    ) {
-        let declaration = Declaration::evaluate(
-            "@test",
-            "export const name = 'plugin'; export const services = [];",
-        )
-        .unwrap();
-        let directory = tempfile::tempdir().unwrap();
-        let package_path = directory.path().join("package");
-        let other_package = directory.path().join("other-package");
-        for path in [&package_path, &other_package] {
-            fs::create_dir(path).unwrap();
-            fs::write(path.join("plugin.ts"), "approved source").unwrap();
-            fs::write(path.join("manifest.json"), "approved manifest").unwrap();
-        }
-        let package = package_path.as_path();
-        let origin = Provenance::Repository {
-            signed: true,
-            source_url: "https://a.example/catalog".into(),
-            plugin_id: declaration.id(),
-            release_version: "1".into(),
-            platform: crate::provenance::current_platform().into(),
-            archive_sha256: "a".repeat(64),
-        };
-        let digest = approval_digest(package, &origin, &declaration, "effective unit").unwrap();
-        assert_eq!(
-            digest,
-            approval_digest(package, &origin.clone(), &declaration, "effective unit").unwrap()
-        );
-        fs::write(package.join("plugin.ts"), "different launch callback").unwrap();
-        assert_ne!(
-            digest,
-            approval_digest(package, &origin, &declaration, "effective unit").unwrap()
-        );
-        fs::write(package.join("plugin.ts"), "approved source").unwrap();
-        fs::write(package.join("manifest.json"), "different publisher").unwrap();
-        assert_ne!(
-            digest,
-            approval_digest(package, &origin, &declaration, "effective unit").unwrap()
-        );
-        fs::write(package.join("manifest.json"), "approved manifest").unwrap();
-        for field in ["source_url", "release_version", "archive_sha256"] {
-            let mut changed = serde_json::to_value(&origin).unwrap();
-            changed[field] = serde_json::Value::String("different".into());
-            let changed: Provenance = serde_json::from_value(changed).unwrap();
-            assert_ne!(
-                digest,
-                approval_digest(package, &changed, &declaration, "effective unit").unwrap()
-            );
-        }
-        assert_ne!(
-            digest,
-            approval_digest(&other_package, &origin, &declaration, "effective unit").unwrap()
-        );
-        for changed_authority in [
-            "# native unit: other.service\neffective unit",
-            "effective unit\nEnvironmentFile=/etc/environment",
-            "effective unit\nDeviceAllow=/dev/sda rw",
-            "effective unit\nDevicePolicy=closed",
-            "effective unit\nDevicePolicy=auto",
-            "effective unit\nCapabilityBoundingSet=CAP_SYS_BOOT",
-        ] {
-            assert_ne!(
-                digest,
-                approval_digest(package, &origin, &declaration, changed_authority).unwrap(),
-                "{changed_authority}"
-            );
-        }
-        let closed_devices = approval_digest(
-            package,
-            &origin,
-            &declaration,
-            "PrivateDevices=false\nDevicePolicy=closed",
-        )
-        .unwrap();
-        let automatic_devices = approval_digest(
-            package,
-            &origin,
-            &declaration,
-            "PrivateDevices=false\nDevicePolicy=auto",
-        )
-        .unwrap();
-        assert_ne!(closed_devices, automatic_devices);
-        assert_ne!(
-            digest,
-            super::approval_digest(
-                package,
-                &origin,
-                &declaration,
-                "policy-v999",
-                "effective unit",
-                &snapshot(package).unwrap(),
-            )
-            .unwrap()
-        );
-        let other_plugin = Declaration::evaluate(
-            "@other",
-            "export const name = 'plugin'; export const services = [];",
-        )
-        .unwrap();
-        assert_ne!(
-            digest,
-            approval_digest(package, &origin, &other_plugin, "effective unit").unwrap()
-        );
-        assert_ne!(
-            digest,
-            approval_digest(
-                package,
-                &Provenance::RawCache {
-                    cache_url: "file:///staging/cache".into()
-                },
-                &declaration,
-                "effective unit"
-            )
-            .unwrap()
-        );
     }
 }

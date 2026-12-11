@@ -450,11 +450,11 @@ with socketserver.UnixStreamServer(socket_path, Handler) as server:
             ),
             (
                 "system.plugins.install",
-                serde_json::json!({"url":"https://example.com","pluginId":"@test:a","releaseVersion":"v1","approval":"reviewed"}),
+                serde_json::json!({"url":"https://example.com","pluginId":"@test:a","releaseVersion":"v1"}),
             ),
             (
                 "system.plugins.update",
-                serde_json::json!({"pluginId":"@test:a","releaseVersion":"v2","approval":"reviewed"}),
+                serde_json::json!({"pluginId":"@test:a","releaseVersion":"v2"}),
             ),
             (
                 "system.plugins.setEnabled",
@@ -504,7 +504,6 @@ with socketserver.UnixStreamServer(socket_path, Handler) as server:
             }),
             RpcRequest::PluginArchiveInstall(PluginArchiveUploadInstallRequest {
                 upload_id: "upload".into(),
-                approval: "reviewed".into(),
             }),
         ];
         for request in requests {

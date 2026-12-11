@@ -51,9 +51,6 @@ in
           jq -e '.id == "@korri:sunshine" and .desired.state == "Enabled" and .previous == null' receipt.json
           touch "$out"
         '';
-    korri-plugin-cache-cutover = import ../../../nix/cache/migrate-plugin-receipts-check.nix {
-      inherit pkgs hostPackage mkPlugin;
-    };
     korri-plugin-image-seed = import ./image-seed-check.nix {
       inherit
         pkgs
@@ -160,7 +157,7 @@ in
   };
   help = ''
     nix run .#korri-plugin -- COMMAND
-        Manage independently packaged Linux plugins with explicit administrator approval.
+        Manage independently packaged Linux plugins: install, update, on, off, restore.
     nix run .#korri-publish -- repository --secret-key FILE --release LABEL --base-url URL OUTPUT_DIR STORE_PATH...
         Sign slim native archives and write a repository catalog with latest marks; --self-contained includes shared packages.
     nix run .#korri-publish -- archive --secret-key FILE OUTPUT_DIR STORE_PATH

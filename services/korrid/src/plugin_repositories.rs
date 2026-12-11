@@ -336,7 +336,7 @@ impl PluginAdminSocket {
     pub async fn use_archive(
         &self,
         id: &str,
-        approval: Option<String>,
+        use_: ArchiveUse,
     ) -> Result<PluginAdminResponse, RpcFailure> {
         let mut uploads = self.uploads.lock().await;
         let result = async {
@@ -349,18 +349,19 @@ impl PluginAdminSocket {
                 .to_str()
                 .ok_or_else(|| upload_failure("invalid archive staging path"))?
                 .to_owned();
-            let request = match &approval {
-                Some(approval) => PluginAdminRequest::InstallArchive(PluginArchiveInstallRequest {
-                    path,
-                    approval: approval.clone(),
-                }),
-                None => PluginAdminRequest::InspectArchive(PluginArchiveRequest { path }),
+            let request = match use_ {
+                ArchiveUse::Install => {
+                    PluginAdminRequest::InstallArchive(PluginArchiveInstallRequest { path })
+                }
+                ArchiveUse::Inspect => {
+                    PluginAdminRequest::InspectArchive(PluginArchiveRequest { path })
+                }
             };
             let response = self.request(&request).await?;
             if matches!(
-                (&approval, &response),
-                (None, PluginAdminResponse::Inspection(_))
-                    | (Some(_), PluginAdminResponse::Applied(_))
+                (use_, &response),
+                (ArchiveUse::Inspect, PluginAdminResponse::Inspection(_))
+                    | (ArchiveUse::Install, PluginAdminResponse::Applied(_))
             ) {
                 Ok(response)
             } else {
@@ -368,16 +369,25 @@ impl PluginAdminSocket {
             }
         }
         .await;
-        let trust_review = approval.is_none()
+        let trust_review = use_ == ArchiveUse::Inspect
             && result.as_ref().is_err_and(|error| {
                 error.code == PluginRefusalCategory::PublisherNotTrusted.code()
                     || error.code == PluginRefusalCategory::PublisherKeyChanged.code()
             });
-        if (result.is_err() && !trust_review) || approval.is_some() {
+        if (result.is_err() && !trust_review) || use_ == ArchiveUse::Install {
             uploads.active = None;
         }
         result
     }
+}
+
+/// What korrid asks the host to do with a finished archive upload. Install
+/// ends the upload; an inspection refused only for publisher trust keeps it,
+/// so the person can trust the publisher and inspect it again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArchiveUse {
+    Inspect,
+    Install,
 }
 
 /// Strict RFC 4648 decoding with a bound checked before allocation. Keeping
@@ -536,7 +546,10 @@ mod archive_tests {
             fs::read(root.path().join("plugin-archive/archive.tar")).unwrap(),
             b"abc"
         );
-        assert!(socket.use_archive(&upload.upload_id, None).await.is_err());
+        assert!(socket
+            .use_archive(&upload.upload_id, ArchiveUse::Inspect)
+            .await
+            .is_err());
         assert!(!root.path().join("plugin-archive/archive.tar").exists());
     }
     #[tokio::test]
@@ -577,7 +590,6 @@ mod archive_tests {
                             },
                             id: "@test:a".into(),
                             title: None,
-                            approval: "digest".into(),
                             warning: String::new(),
                             ports: PluginPorts {
                                 allowed_tcp_ports: vec![],
@@ -588,7 +600,6 @@ mod archive_tests {
                         })
                     }
                     PluginAdminRequest::InstallArchive(request) => {
-                        assert_eq!(request.approval, "digest");
                         assert_eq!(fs::read(request.path).unwrap(), b"abc");
                         PluginAdminResponse::Applied(PluginChangeApplied {})
                     }
@@ -621,7 +632,7 @@ mod archive_tests {
             .unwrap();
         assert_eq!(
             socket
-                .use_archive(&upload.upload_id, None)
+                .use_archive(&upload.upload_id, ArchiveUse::Inspect)
                 .await
                 .unwrap_err()
                 .code,
@@ -638,17 +649,20 @@ mod archive_tests {
             .await
             .unwrap();
         assert!(matches!(
-            socket.use_archive(&upload.upload_id, None).await.unwrap(),
+            socket
+                .use_archive(&upload.upload_id, ArchiveUse::Inspect)
+                .await
+                .unwrap(),
             PluginAdminResponse::Inspection(_)
         ));
         socket
-            .use_archive(&upload.upload_id, Some("digest".into()))
+            .use_archive(&upload.upload_id, ArchiveUse::Install)
             .await
             .unwrap();
         assert!(!root.path().join("plugin-archive/archive.tar").exists());
         assert_eq!(
             socket
-                .use_archive(&upload.upload_id, None)
+                .use_archive(&upload.upload_id, ArchiveUse::Inspect)
                 .await
                 .unwrap_err()
                 .code,

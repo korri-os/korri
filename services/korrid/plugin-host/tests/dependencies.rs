@@ -38,7 +38,7 @@ fn load(name: &str) -> Result<package::Report, String> {
 
 #[test]
 #[ignore = "requires builder dependency fixtures and real build-machine Nix"]
-fn pack_requires_an_independent_runner_with_its_own_sources_files_and_approval() {
+fn pack_requires_an_independent_runner_with_its_own_sources_and_files() {
     let runner = fixture("runner");
     let inspected = load("pack").unwrap();
     assert_eq!(inspected.id, "@games:starter-pack");
@@ -53,10 +53,10 @@ fn pack_requires_an_independent_runner_with_its_own_sources_files_and_approval()
     assert!(dependency.files["fake08"].is_file());
     assert_eq!(dependency.provenance, origin("file:///runtime-cache"));
     assert_eq!(
-        dependency.approval,
+        dependency.package,
         package::load(&nix(), &runner, dependency.provenance.clone())
             .unwrap()
-            .approval
+            .package
     );
     let changed_cache = package::load_graph(
         &nix(),
@@ -66,7 +66,7 @@ fn pack_requires_an_independent_runner_with_its_own_sources_files_and_approval()
         |_| Ok(origin("file:///another-runtime-cache")),
     )
     .unwrap();
-    assert_ne!(changed_cache.approval, inspected.approval);
+    assert_eq!(changed_cache.package, inspected.package);
     let transitive = load("transitive").unwrap();
     assert_eq!(
         transitive
@@ -76,13 +76,16 @@ fn pack_requires_an_independent_runner_with_its_own_sources_files_and_approval()
             .collect::<Vec<_>>(),
         ["@runtime:fake08", "@games:starter-pack"]
     );
-    assert_eq!(transitive.brings[1].report.approval, inspected.approval);
+    assert_eq!(transitive.brings[1].report.package, inspected.package);
     assert_eq!(transitive.brings[1].report.provenance, inspected.provenance);
     assert!(transitive
         .brings
         .iter()
         .all(|dep| dep.report.brings.is_empty()));
-    assert_ne!(changed_cache.brings[0].report.approval, dependency.approval);
+    assert_ne!(
+        changed_cache.brings[0].report.provenance,
+        dependency.provenance
+    );
     assert!(
         package::load_for_seed(&fixture("pack"), origin("file:///games-cache"))
             .err()
@@ -101,10 +104,10 @@ fn every_dependency_discloses_current_multiunit_native_authority() {
     assert!(dependency.warning.contains("DEVICE-WIDE ROOT AUTHORITY"));
     assert_eq!(dependency.policy, package::ROOT_POLICY);
     assert_eq!(
-        dependency.approval,
+        dependency.warning,
         package::load(&nix(), &fixture("native"), dependency.provenance.clone())
             .unwrap()
-            .approval
+            .warning
     );
     assert!(inspected.native_units.is_empty());
     assert!(inspected.brings[0]
@@ -254,7 +257,7 @@ fn image_graph_receipts_equal_runtime_graphs_with_transitive_and_cross_publisher
             },
         )
         .unwrap();
-        assert_eq!(receipt.approval, runtime.approval);
+        assert_eq!(receipt.package, runtime.package);
         assert_eq!(receipt.id, runtime.id);
         assert_eq!(receipt.desired, Desired::Enabled);
         assert!(receipt.previous.is_none());
@@ -271,25 +274,28 @@ fn image_graph_receipts_equal_runtime_graphs_with_transitive_and_cross_publisher
                 .iter()
                 .find(|r| r.package == dependency.report.package)
                 .unwrap();
-            assert_eq!(seeded.approval, dependency.report.approval);
+            assert_eq!(seeded.package, dependency.report.package);
             assert_eq!(seeded.provenance, dependency.report.provenance);
         }
     }
     let seeded = package::load_graph_for_seed(&selected, &bindings()).unwrap();
     assert_eq!(
-        seeded.iter().map(|r| &r.approval).collect::<Vec<_>>(),
-        receipts.iter().map(|r| &r.approval).collect::<Vec<_>>()
+        seeded.iter().map(|r| &r.package).collect::<Vec<_>>(),
+        receipts.iter().map(|r| &r.package).collect::<Vec<_>>()
     );
     let leaf = package::load_for_seed(&fixture("runner"), origin("file:///runtime-cache")).unwrap();
-    assert_eq!(leaf.approval, receipts[0].approval);
+    assert_eq!(leaf.package, receipts[0].package);
     assert!(package::load_for_seed(&fixture("transitive"), origin("file:///games-cache")).is_err());
 
-    // Provenance is digest-bound at every ancestor, not just the leaf.
+    // Each namespace's binding names its own provenance.
     let mut changed_bindings = bindings();
     changed_bindings.get_mut("@runtime").unwrap().cache_url = "file:///another-cache".into();
     let changed = package::load_graph_for_seed(&selected, &changed_bindings).unwrap();
     for (before, after) in seeded.iter().zip(changed) {
-        assert_ne!(before.approval, after.approval);
+        assert_eq!(
+            before.provenance != after.provenance,
+            before.id.starts_with("@runtime:")
+        );
     }
 }
 

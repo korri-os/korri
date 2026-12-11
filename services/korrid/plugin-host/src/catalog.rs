@@ -18,7 +18,7 @@
 // - `archive_sha256`: lowercase hex SHA-256 of the archive bytes, measured by
 //   the publisher over the file it produced. The device re-measures before use.
 //
-// The catalog carries no approval, unit policy, or device-specific data.
+// The catalog carries no unit policy or device-specific data.
 // Those are the host's responsibility (package.rs, host.rs).
 
 use crate::declaration::validate_id;

@@ -4,8 +4,8 @@
 //! This server also checks the peer with SO_PEERCRED and serves only korrid's
 //! uid. Each accepted request maps 1:1 to the `Host` method that the CLI
 //! command named on its `PluginAdminRequest` variant already calls. The host
-//! keeps its lock, catalog validation, archive hash, publisher signature and
-//! approval-digest checks. Raw-cache install, update, switch, remove, purge,
+//! keeps its lock, catalog validation, archive hash and publisher signature
+//! checks. Raw-cache install, update, switch, remove, purge,
 //! restore and enabled-packages are not reachable from here; repository
 //! update is.
 pub use crate::plugin_admin::*;
@@ -174,7 +174,7 @@ pub fn handle(
             .map_err(host_failure),
         PluginAdminRequest::InstallArchive(request) => host
             .inspect_archive(config, std::path::Path::new(&request.path))
-            .and_then(|report| host.install_reviewed(report, &request.approval))
+            .and_then(|report| host.install_or_reinstall(report))
             .map(|()| PluginAdminResponse::Applied(PluginChangeApplied {}))
             .map_err(host_failure),
         PluginAdminRequest::Repositories(PluginRepositoriesRequest {}) => {
@@ -212,8 +212,7 @@ pub fn handle(
             let report = host
                 .inspect_repository(config, &url, &request.plugin_id, &request.release_version)
                 .map_err(host_failure)?;
-            host.install_reviewed(report, &request.approval)
-                .map_err(host_failure)?;
+            host.install_or_reinstall(report).map_err(host_failure)?;
             Ok(PluginAdminResponse::Applied(PluginChangeApplied {}))
         }),
         // The same steps as `repository update`: only the receipt's source.
@@ -227,7 +226,6 @@ pub fn handle(
             )?;
             host.install(
                 report,
-                &request.approval,
                 SelectionIntent::Update {
                     id: &request.plugin_id,
                 },
@@ -355,7 +353,6 @@ pub fn inspection(host: &Host, report: &Report) -> Result<PluginInspection, Plug
         ),
         id: report.id.clone(),
         title: report.declaration.title.clone(),
-        approval: host.review_approval(report)?,
         warning: report.warning.clone(),
         ports: PluginPorts {
             allowed_tcp_ports: report.ports.allowed_tcp_ports.clone(),
@@ -377,7 +374,7 @@ pub fn inspection(host: &Host, report: &Report) -> Result<PluginInspection, Plug
                 id: dependency.report.id.clone(),
                 title: dependency.report.declaration.title.clone(),
                 warning: dependency.report.warning.clone(),
-                already_approved: dependency.already_approved,
+                already_installed: dependency.already_installed,
             })
             .collect(),
     })
@@ -419,7 +416,6 @@ mod tests {
             (NamespaceTaken, CODE_NAMESPACE_TAKEN),
             (RequirementConflict, CODE_REQUIREMENT_CONFLICT),
             (UploadNotFound, CODE_UPLOAD_NOT_FOUND),
-            (NeedsReview, CODE_NEEDS_REVIEW),
         ] {
             let failure = host_failure(PluginRefusal::new(
                 category,
@@ -488,8 +484,8 @@ mod tests {
             r#"{"_tag":"RepositoryRemove","payload":{"url":"https://a.example/"}}"#,
             r#"{"_tag":"Catalog","payload":{"url":"https://a.example/"}}"#,
             r#"{"_tag":"Inspect","payload":{"url":"https://a.example/","pluginId":"@a:b","releaseVersion":"1"}}"#,
-            r#"{"_tag":"Install","payload":{"url":"https://a.example/","pluginId":"@a:b","releaseVersion":"1","approval":"x"}}"#,
-            r#"{"_tag":"Update","payload":{"pluginId":"@a:b","releaseVersion":"2","approval":"x"}}"#,
+            r#"{"_tag":"Install","payload":{"url":"https://a.example/","pluginId":"@a:b","releaseVersion":"1"}}"#,
+            r#"{"_tag":"Update","payload":{"pluginId":"@a:b","releaseVersion":"2"}}"#,
             r#"{"_tag":"SetEnabled","payload":{"id":"@a:b","enabled":false}}"#,
         ] {
             serde_json::from_str::<PluginAdminRequest>(request).unwrap();

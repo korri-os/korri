@@ -681,7 +681,7 @@ pkgs.testers.runNixOSTest {
         security.pki.certificateFiles = [ "${certificate}/cert.pem" ];
         # korrid is the device's own brain, not a plugin. It reads the registry
         # this host publishes, so the two belong on one machine to prove the
-        # seam between an approved selection and a listed game.
+        # seam between a selected package and a listed game.
         environment.systemPackages = [
           pkgs.jq
           pkgs.iptables
@@ -793,10 +793,10 @@ pkgs.testers.runNixOSTest {
 
     def install(package):
         report = inspect(package)
-        machine.succeed("korri-plugin install http://cache:5000 " + package + " " + report["approval"])
+        machine.succeed("korri-plugin install http://cache:5000 " + package)
         return report
 
-    # Real CLI graph cut, with approvals from the existing host-side producer.
+    # Real CLI graph cut, with receipts from the existing host-side producer.
     # The cold client imports every native package from the signed VM cache.
     old_graph_pack = install("${graphOldPack}")
     old_graph_paths = ${builtins.toJSON (map toString (graphOld ++ [ graphOldPack ]))}
@@ -806,16 +806,14 @@ pkgs.testers.runNixOSTest {
         "korri-plugin seed-graph $(readlink -f /etc/korri-plugin-host/publishers.json) " + " ".join(new_graph_paths)))
     seeded = {receipt["id"]: receipt for receipt in target_seed}
     for report in new_graph_reports:
-        assert report["approval"] == seeded[report["id"]]["approval"]
+        assert report["package"] == seeded[report["id"]]["package"]
     ids = [report["id"] for report in new_graph_reports]
     machine.succeed("korri-plugin enable @korri:graph-fake08")
     before_graph = {id: json.loads(machine.succeed("korri-plugin status " + id)) for id in ids}
     def root_update(report):
-        return "korri-plugin update " + report["id"] + " http://cache:5000 " + report["package"] + " " + report["approval"]
+        return "korri-plugin update " + report["id"] + " http://cache:5000 " + report["package"]
     next_pack = new_graph_reports[-1]
-    mismatch = machine.fail(root_update(next_pack) + "bad 2>&1")
-    assert "approval" in mismatch, mismatch
-    # One root approval covers the exact individual approvals shown in brings.
+    # One root update brings the exact packages shown in brings.
     machine.succeed(root_update(next_pack))
     for report in new_graph_reports:
         current = json.loads(machine.succeed("korri-plugin status " + report["id"]))
@@ -828,7 +826,7 @@ pkgs.testers.runNixOSTest {
     machine.succeed("korri-plugin restore-all")
     machine.succeed("korri-plugin enable @korri:graph-starter-pack")
     # Existing raw-cache update rules permit older exact outputs. No version
-    # ordering is invented for store paths; all four approvals are still exact.
+    # ordering is invented for store paths; all four selections are still exact.
     old_graph_reports = [inspect(path) for path in old_graph_paths]
     machine.succeed(root_update(old_graph_reports[-1]))
     for id in ids:
@@ -971,7 +969,7 @@ pkgs.testers.runNixOSTest {
     recovery_client = ssh_command + "-o UserKnownHostsFile=/root/recovery-known-hosts -i /root/plugin-login root@cache id -u"
     assert cache.succeed(recovery_client).strip() == "0"
     coexist = json.loads(cache.succeed("korri-plugin inspect http://cache:5000 ${sshPackage}"))
-    cache.succeed("korri-plugin install http://cache:5000 ${sshPackage} " + coexist["approval"])
+    cache.succeed("korri-plugin install http://cache:5000 ${sshPackage}")
     cache.succeed("korri-plugin enable @korri:ssh")
     cache.wait_for_open_port(2222)
     cache.succeed("ssh-keyscan -p 2222 cache > /root/coexist-known-hosts")
@@ -1038,9 +1036,7 @@ pkgs.testers.runNixOSTest {
     machine.succeed("korri-plugin restore-all")
     multiple_broken = inspect("${multipleBroken}")
     failed_multiple_update = machine.fail(
-        "korri-plugin update @example:multiple http://cache:5000 ${multipleBroken} "
-        + multiple_broken["approval"]
-        + " 2>&1"
+        "korri-plugin update @example:multiple http://cache:5000 ${multipleBroken} 2>&1"
     )
     # systemd 258 can report a failed service start without a unit-specific
     # message; the checks below prove the old selection and units recovered.
@@ -1099,14 +1095,16 @@ pkgs.testers.runNixOSTest {
     machine.succeed("ln -sfn ${gameRuntimePackage} " + game_root + "/active")
     game_receipt_path = "/var/lib/korri-plugin-host/" + managed_name(game_runtime) + "/selection.json"
     game_receipt = json.loads(machine.succeed("cat " + game_receipt_path))
+    # ADR 0117: a receipt from before the cut still names an approval. The
+    # host refuses it; there is no fallback read.
     machine.succeed("printf %s " + shlex.quote(json.dumps(dict(game_receipt, approval="0" * 64))) + " > " + game_receipt_path)
-    assert "no longer matches its approval" in machine.fail("korri-plugin enabled-packages 2>&1")
+    assert "unknown field" in machine.fail("korri-plugin enabled-packages 2>&1")
     machine.succeed("printf %s " + shlex.quote(json.dumps(game_receipt)) + " > " + game_receipt_path)
 
     # korrid lists a game only when a route resolves, and a route resolves only
-    # against the registry this host publishes. The approved mgba selection is
+    # against the registry this host publishes. The selected mgba package is
     # the machine's only runner, so listing Wario Land 4 proves the whole seam:
-    # approval, publication, admission, resolution. An ordinary development
+    # selection, publication, admission, resolution. An ordinary development
     # machine cannot prove it, because no unprivileged process can write the
     # registry.
     capability = "plugin-host-vm-capability"
@@ -1143,7 +1141,7 @@ pkgs.testers.runNixOSTest {
         assert snapshot["state"]["_tag"] == "Idle", snapshot
 
     # Install the fixture before cutting all non-loopback networking. Enable,
-    # reconcile and listing must then work with only the approved package.
+    # reconcile and listing must then work with only the selected package.
     install("${offlinePack}")
     assert brain_rpc("app.local-games.list")["outcome"]["payload"]["games"] == []
     machine.succeed("iptables -w -N starter-offline; iptables -w -A starter-offline -o lo -j RETURN; iptables -w -A starter-offline -j REJECT; iptables -w -I OUTPUT 1 -j starter-offline; ip6tables -w -N starter-offline; ip6tables -w -A starter-offline -o lo -j RETURN; ip6tables -w -A starter-offline -j REJECT; ip6tables -w -I OUTPUT 1 -j starter-offline")
@@ -1272,8 +1270,7 @@ pkgs.testers.runNixOSTest {
     # dependency's signing key is no longer trusted (realization can skip it).
     machine.fail(split_command("", split_inspect))
     machine.fail("korri-plugin status @split:split-cache")
-    machine.fail(split_command("${upstreamPublicKey}", "install " + plugin_cache + " ${splitPlugin} wrong-approval"))
-    machine.succeed(split_command("${upstreamPublicKey}", "install " + plugin_cache + " ${splitPlugin} " + split_report["approval"]))
+    machine.succeed(split_command("${upstreamPublicKey}", "install " + plugin_cache + " ${splitPlugin}"))
     split_receipt = json.loads(machine.succeed("korri-plugin status @split:split-cache"))
     assert split_receipt["provenance"] == split_report["provenance"]
     machine.succeed("korri-plugin enable @split:split-cache")
@@ -1281,14 +1278,14 @@ pkgs.testers.runNixOSTest {
     machine.succeed("korri-plugin remove @split:split-cache --purge")
     # NixOS store images can contain paths without locally registered cache
     # signatures. An unsigned input-addressed local path is the root's own
-    # registration, as for slim archives, and keeps the same approval.
+    # registration, as for slim archives, and keeps the same package.
     machine.succeed("nix-store --delete ${splitPlugin} ${splitDependency}")
     machine.succeed("nix --extra-experimental-features nix-command copy --no-check-sigs --from " + ambient_cache + " ${splitDependency}")
     machine.succeed("nix --extra-experimental-features nix-command store copy-sigs --substituter " + ambient_cache + " ${splitDependency} || true")
     dependency_info = json.loads(machine.succeed("nix --extra-experimental-features nix-command path-info --json ${splitDependency}"))
     assert not dependency_info["${splitDependency}"].get("signatures", []) or True
     reused = json.loads(machine.succeed(split_command("${upstreamPublicKey}", split_inspect)))
-    assert reused["approval"] == split_report["approval"]
+    assert reused["package"] == split_report["package"]
     machine.fail("test -e /tmp/korri-plugin-build-attempt")
 
     source_a = "https://cache/repositories/a.json"
@@ -1355,16 +1352,10 @@ pkgs.testers.runNixOSTest {
     report = repository_inspect(source_a, "v1")
     alternative = repository_inspect(source_b, "v1")
     assert report["package"] == alternative["package"]
-    assert report["approval"] != alternative["approval"]
+    assert report["provenance"] != alternative["provenance"]
     assert "CAP_NET_ADMIN" in report["warning"]
     assert "/dev/net/tun rw" in report["warning"]
-    machine.fail("korri-plugin repository install " + source_a + " @korri:tailscale v1 wrong-approval")
-    machine.fail("korri-plugin repository install " + source_b + " @korri:tailscale v1 " + report["approval"])
     machine.fail("korri-plugin status @korri:tailscale")
-    # A changed release between inspection and installation invalidates approval.
-    changed = dict(records[1], release_version="v1")
-    write_catalog("a", [changed])
-    machine.fail("korri-plugin repository install " + source_a + " @korri:tailscale v1 " + report["approval"])
     # Identity, platform and archive hashes are checked before selection.
     write_catalog("a", [dict(records[0], archive_sha256="0" * 64)])
     assert "SHA256" in machine.fail("korri-plugin repository inspect " + source_a + " @korri:tailscale v1 2>&1")
@@ -1433,14 +1424,12 @@ pkgs.testers.runNixOSTest {
     assert all(entry["pluginId"] == "@korri:tailscale" and entry["publisher"]["state"] == "Bound" and "installed" not in entry for entry in catalog), catalog
 
     inspection = plugin_ok("system.plugins.inspect", {"url": source_a, "pluginId": "@korri:tailscale", "releaseVersion": "v1"})
-    assert inspection["approval"] == report["approval"], inspection
+    assert inspection["id"] == "@korri:tailscale", inspection
+    assert "approval" not in inspection, inspection
     assert "CAP_NET_ADMIN" in inspection["warning"], inspection
     tailscale_selection = {"url": source_a, "pluginId": "@korri:tailscale", "releaseVersion": "v1"}
-    for wrong in ["", alternative["approval"]]:
-        refused = plugin_err("system.plugins.install", dict(tailscale_selection, approval=wrong))
-        assert "approval does not match" in refused["message"], refused
     machine.fail("korri-plugin status @korri:tailscale")
-    assert plugin_ok("system.plugins.install", dict(tailscale_selection, approval=inspection["approval"])) == {}
+    assert plugin_ok("system.plugins.install", tailscale_selection) == {}
     assert json.loads(machine.succeed("korri-plugin status @korri:tailscale"))["desired"] == {"state": "Disabled"}
     machine.fail("systemctl is-active " + report["unit"])
     assert [entry.get("installed") for entry in plugin_ok("system.plugins.catalog", {"url": source_a})["entries"]] == ["Disabled"] * len(records)
@@ -1468,7 +1457,7 @@ pkgs.testers.runNixOSTest {
     machine.succeed("korri-plugin remove @korri:tailscale --purge")
     assert plugin_ok("system.plugins.repositories", {})["userAdded"] == [source_b, source_a]
 
-    machine.succeed("korri-plugin repository install " + source_a + " @korri:tailscale v1 " + report["approval"])
+    machine.succeed("korri-plugin repository install " + source_a + " @korri:tailscale v1")
     unit = report["unit"]
     machine.fail("systemctl is-active " + unit)
     ipv4_rules = json.loads(machine.succeed("ip -j rule show"))
@@ -1561,16 +1550,16 @@ pkgs.testers.runNixOSTest {
     update = repository_inspect(source_a, "v2")
     available_alternative = repository_inspect(source_b, "v2")
     machine.succeed("korri-plugin repository remove " + source_a)
-    machine.fail("korri-plugin repository update @korri:tailscale v2 " + available_alternative["approval"])
+    # The installed source must be configured: update never picks another.
+    machine.fail("korri-plugin repository update @korri:tailscale v2")
     machine.succeed("korri-plugin repository add " + source_a)
-    machine.fail("korri-plugin repository update @korri:tailscale v2 " + available_alternative["approval"])
-    machine.succeed("korri-plugin repository update @korri:tailscale v2 " + update["approval"])
+    machine.succeed("korri-plugin repository update @korri:tailscale v2")
     selected = json.loads(machine.succeed("korri-plugin status @korri:tailscale"))
     assert selected["provenance"]["source_url"] == source_a
-    machine.fail("korri-plugin repository switch @korri:tailscale " + source_b + " v2 " + update["approval"])
-    machine.succeed("korri-plugin repository switch @korri:tailscale " + source_b + " v2 " + available_alternative["approval"])
-    assert json.loads(machine.succeed("korri-plugin status @korri:tailscale"))["provenance"]["source_url"] == source_b
-    machine.succeed("korri-plugin repository switch @korri:tailscale " + source_a + " v2 " + update["approval"])
+    assert selected["package"] == update["package"]
+    machine.succeed("korri-plugin repository switch @korri:tailscale " + source_b + " v2")
+    assert json.loads(machine.succeed("korri-plugin status @korri:tailscale"))["provenance"] == available_alternative["provenance"]
+    machine.succeed("korri-plugin repository switch @korri:tailscale " + source_a + " v2")
     ts = plugin_file(update, "tailscale") + " --socket=" + update["runtime_directory"] + "/tailscaled.sock"
     machine.wait_until_succeeds(ts + " ping --timeout=5s --c=1 cache")
     assert machine.succeed("systemctl show " + clock["unit"] + " --property=MainPID --value").strip() == pid
@@ -1579,7 +1568,7 @@ pkgs.testers.runNixOSTest {
     lifecycle_root = "/nix/var/nix/gcroots/korri-plugin-host/" + managed_name(report)
     assert machine.succeed("readlink " + lifecycle_root + "/previous").strip() == before_failed_update["previous"]["package"]
     candidate = repository_inspect(source_b, "broken")
-    machine.fail("korri-plugin repository switch @korri:tailscale " + source_b + " broken " + candidate["approval"])
+    machine.fail("korri-plugin repository switch @korri:tailscale " + source_b + " broken")
     assert json.loads(machine.succeed("korri-plugin status @korri:tailscale")) == before_failed_update
     machine.wait_for_unit(unit)
     assert_ports(update, True)
@@ -1588,10 +1577,10 @@ pkgs.testers.runNixOSTest {
     assert restored["package"] == update["package"]
     assert restored["provenance"] == update["provenance"]
 
-    # Retain an approved but non-starting build while disabled, then prove a
+    # Retain a selected but non-starting build while disabled, then prove a
     # failed explicit restore preserves both selections and enabled intent.
     machine.succeed("korri-plugin disable @korri:tailscale")
-    machine.succeed("korri-plugin repository switch @korri:tailscale " + source_b + " broken " + candidate["approval"])
+    machine.succeed("korri-plugin repository switch @korri:tailscale " + source_b + " broken")
     machine.succeed("korri-plugin restore @korri:tailscale; korri-plugin enable @korri:tailscale")
     before_failed_update = json.loads(machine.succeed("korri-plugin status @korri:tailscale"))
     assert before_failed_update["previous"]["package"] == candidate["package"]
@@ -1601,7 +1590,7 @@ pkgs.testers.runNixOSTest {
     assert_ports(update, True)
 
     pending = repository_inspect(source_b, "pending")
-    machine.succeed("systemd-run --unit=interrupted-plugin-update /run/current-system/sw/bin/korri-plugin repository switch @korri:tailscale " + source_b + " pending " + pending["approval"])
+    machine.succeed("systemd-run --unit=interrupted-plugin-update /run/current-system/sw/bin/korri-plugin repository switch @korri:tailscale " + source_b + " pending")
     machine.wait_until_succeeds("grep -Fx 'Type=notify' /run/systemd/system/" + pending["unit"])
     machine.wait_until_succeeds("grep -F 'sleep 30' /run/systemd/system/" + pending["unit"])
     machine.wait_until_succeeds("test $(systemctl show " + pending["unit"] + " --property=ActiveState --value) = activating")
@@ -1638,7 +1627,7 @@ pkgs.testers.runNixOSTest {
     assert json.loads(machine.succeed("ip -j rule show")) == ipv4_rules
     assert json.loads(machine.succeed("ip -6 -j rule show")) == ipv6_rules
     report = repository_inspect(source_a, "v1")
-    machine.succeed("korri-plugin repository update @korri:tailscale v1 " + report["approval"])
+    machine.succeed("korri-plugin repository update @korri:tailscale v1")
     machine.fail("systemctl is-active " + unit)
     machine.succeed("korri-plugin repository remove " + source_a)
     cache.succeed("systemctl stop nginx.service")
@@ -1647,7 +1636,7 @@ pkgs.testers.runNixOSTest {
     offline_current = json.loads(machine.succeed("korri-plugin status @korri:tailscale"))
     machine.succeed("korri-plugin restore @korri:tailscale")
     offline_previous = json.loads(machine.succeed("korri-plugin status @korri:tailscale"))
-    for key in ["package", "provenance", "approval"]:
+    for key in ["package", "provenance"]:
         assert offline_previous[key] == offline_current["previous"][key]
         assert offline_previous["previous"][key] == offline_current[key]
     assert offline_previous["desired"] == {"state": "Disabled"}
@@ -1718,7 +1707,7 @@ pkgs.testers.runNixOSTest {
     # after reboot, when neither the selected package nor /run has that unit.
     machine.succeed("touch " + clock["state_directory"] + "/retained-data")
     empty_clock = inspect("${emptyClock}")
-    machine.succeed("korri-plugin update @example:clock http://cache:5000 ${emptyClock} " + empty_clock["approval"])
+    machine.succeed("korri-plugin update @example:clock http://cache:5000 ${emptyClock}")
     machine.fail("test -e /run/systemd/system/" + clock["unit"])
     machine.succeed("test -e " + clock["state_directory"] + "/retained-data")
     assert_ports(clock, False)
@@ -1754,7 +1743,7 @@ pkgs.testers.runNixOSTest {
     machine.fail("systemctl is-active " + staged["unit"])
     machine.succeed("korri-plugin remove @korri:tailscale --purge")
     # Revocation changes START authority, not the exact receipt's authority to
-    # stop and run its already approved native cleanup. Exercise both forms.
+    # stop and run its already selected native cleanup. Exercise both forms.
     bindings_path = "/etc/korri-plugin-host/publishers.json"
     bindings = json.loads(machine.succeed("cat " + bindings_path))
     machine.succeed("mv " + bindings_path + " " + bindings_path + ".saved")
@@ -1768,7 +1757,7 @@ pkgs.testers.runNixOSTest {
         revoked_unit = revoked["unit"]
         revoked_root = "/nix/var/nix/gcroots/korri-plugin-host/" + managed_name(revoked)
         revoked_update = inspect("${updated}")
-        machine.succeed("korri-plugin update @korri:tailscale http://cache:5000 ${updated} " + revoked_update["approval"])
+        machine.succeed("korri-plugin update @korri:tailscale http://cache:5000 ${updated}")
         machine.succeed("korri-plugin enable @korri:tailscale")
         machine.succeed("touch " + revoked["state_directory"] + "/revocation-data")
         changed_bindings = json.loads(json.dumps(bindings))
@@ -1786,12 +1775,12 @@ pkgs.testers.runNixOSTest {
         assert json.loads(machine.succeed("korri-plugin status @korri:tailscale"))["desired"] == {"state": "Disabled"}
         machine.fail("systemctl is-active " + revoked_unit)
         # Failed enable denies the running selection. Restore legitimate start
-        # authority and enable normally before testing malformed stop approval.
+        # authority and enable normally before testing a receipt from before the cut.
         write_bindings(bindings)
         machine.succeed("korri-plugin enable @korri:tailscale")
         write_bindings(changed_bindings)
         # Deactivation must not recover an Enabled receipt first, even when an
-        # interrupted operation left a GC root. It still requires exact approval.
+        # interrupted operation left a GC root. It still requires a readable receipt.
         receipt_path = "/var/lib/korri-plugin-host/" + managed_name(revoked) + "/selection.json"
         receipt = json.loads(machine.succeed("cat " + receipt_path))
 
@@ -1801,7 +1790,7 @@ pkgs.testers.runNixOSTest {
         write_receipt(dict(receipt, approval="0" * 64))
         for command in ["disable", "remove"]:
             error = machine.fail("korri-plugin " + command + " @korri:tailscale 2>&1")
-            assert "no longer matches its approval" in error, error
+            assert "unknown field" in error, error
         machine.succeed("systemctl is-active " + revoked_unit)
         write_receipt(receipt)
         machine.succeed("ln -s " + revoked["package"] + " " + revoked_root + "/pending")

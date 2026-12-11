@@ -11,16 +11,14 @@ use std::io::{self, IsTerminal};
 pub struct Plugins;
 impl Module for Plugins {
     fn command(&self) -> Command {
-        let mut command = Command::new("plugins").about("Review and manage plugins without bypassing host policy").subcommand_required(true)
+        let mut command = Command::new("plugins").about("Install and manage plugins").subcommand_required(true)
             .subcommand(Command::new("list").about("List installed plugins, or the catalog at an exact repository URL").arg(Arg::new("url").value_name("SOURCE_URL")))
-            .subcommand(source_command("review").about("Inspect publisher policy, native units, ports and dependencies before approval"))
-            .subcommand(source_command("install").about("Install disabled using the exact reviewed approval digest; --yes never grants permissions")
-                .arg(Arg::new("approval").long("approval").value_name("REVIEWED_DIGEST").help("The exact approval field from plugins review")))
+            .subcommand(source_command("inspect").about("Show a release's publisher, native units, ports and dependencies"))
+            .subcommand(source_command("install").about("Install a release, off; an untrusted publisher is asked about first"))
             .subcommand(Command::new("update").about("Move an installed plugin to another release from the repository it came from; it keeps its on/off state")
                 .arg(Arg::new("id").value_name("PLUGIN_ID"))
-                .arg(Arg::new("version").value_name("RELEASE_VERSION"))
-                .arg(Arg::new("approval").long("approval").value_name("REVIEWED_DIGEST").help("The exact approval field from plugins review of this release")))
-            .subcommand(Command::new("on").about("Enable an already-approved plugin; the host rechecks its approval").arg(Arg::new("id").value_name("PLUGIN_ID")))
+                .arg(Arg::new("version").value_name("RELEASE_VERSION")))
+            .subcommand(Command::new("on").about("Enable an installed plugin").arg(Arg::new("id").value_name("PLUGIN_ID")))
             .subcommand(Command::new("off").about("Disable an installed plugin").arg(Arg::new("id").value_name("PLUGIN_ID")));
         let repositories = Command::new("repositories")
             .about("Manage catalog sources; removing a source retains its installed plugins")
@@ -94,7 +92,7 @@ impl Module for Plugins {
                 }
                 None => RpcRequest::PluginRepositories(PluginRepositoriesRequest {}),
             },
-            Some(("review", args)) => return review(args, context),
+            Some(("inspect", args)) => return inspect(args, context),
             Some(("sideload", args)) => return crate::plugin_sideload::run(args, context),
             Some(("publishers", _)) => RpcRequest::PluginPublishers(PluginPublishersRequest {}),
             Some(("trust", args)) => {
@@ -106,7 +104,7 @@ impl Module for Plugins {
                 let public_key = args.get_one::<String>("key").expect("required").clone();
                 if plugin_author::fingerprint(&public_key).is_err() {
                     return Err(CliError {
-                        next: "Run korri plugins review <source> <plugin> <release> to trust the key it shows, or pass the full public key.".into(),
+                        next: "Run korri plugins inspect <source> <plugin> <release> to trust the key it shows, or pass the full public key.".into(),
                         ..CliError::usage("A fingerprint is not a full publisher public key.")
                     });
                 }
@@ -155,7 +153,7 @@ impl Module for Plugins {
             },
             _ => {
                 return Err(CliError::usage(
-                    "Choose plugins list, review, install, update, on, off, credential or repositories.",
+                    "Choose plugins list, inspect, install, update, on, off, credential or repositories.",
                 ))
             }
         };
@@ -257,33 +255,26 @@ fn source(args: &ArgMatches) -> Result<PluginInspectRequest, CliError> {
 }
 fn install(args: &ArgMatches, context: &Context) -> Result<Output, CliError> {
     let source = source(args)?;
-    let explicit = args.get_one::<String>("approval");
-    if explicit.is_none()
-        && (args.get_flag("json")
-            || !prompt::interactive(io::stdin().is_terminal(), io::stdout().is_terminal()))
-    {
-        return Err(CliError::usage("Plugin installation needs --approval with the exact digest you reviewed using plugins review. --yes does not grant permissions."));
-    }
     let response = inspect_with_trust(
         context,
         &RpcRequest::PluginInspect(source.clone()),
         args.get_flag("json"),
     )?;
-    let inspection = match &response {
-        RpcResponse::PluginInspect(PluginInspectOutcome::Ok(inspection)) => inspection,
-        _ => return Ok(result(response)),
-    };
-    let approval = approval(args, inspection)?;
+    if !matches!(
+        &response,
+        RpcResponse::PluginInspect(PluginInspectOutcome::Ok(_))
+    ) {
+        return Ok(result(response));
+    }
     let request = RpcRequest::PluginInstall(PluginInstallRequest {
         url: source.url,
         plugin_id: source.plugin_id,
         release_version: source.release_version,
-        approval,
     });
     Ok(result(context.rpc(&request)?))
 }
 /// `korri-plugin repository update`: the host resolves only the source in the
-/// plugin's receipt, so the review here uses that same source.
+/// plugin's receipt, so the inspection here uses that same source.
 fn update(args: &ArgMatches, context: &Context) -> Result<Output, CliError> {
     let plugin_id = settings_input::required(args, "id", "Exact plugin ID")?;
     let release_version =
@@ -320,28 +311,20 @@ fn update(args: &ArgMatches, context: &Context) -> Result<Output, CliError> {
         plugin_id,
         release_version,
     };
-    if args.get_one::<String>("approval").is_none() && !can_prompt(args.get_flag("json")) {
-        return Err(CliError::usage(format!(
-            "Plugin update needs --approval with the exact digest you reviewed. Review it with korri plugins review {} {} {}. --yes does not grant permissions.",
-            output::text(&source.url),
-            output::text(&source.plugin_id),
-            output::text(&source.release_version),
-        )));
-    }
     let response = inspect_with_trust(
         context,
         &RpcRequest::PluginInspect(source.clone()),
         args.get_flag("json"),
     )?;
-    let inspection = match &response {
-        RpcResponse::PluginInspect(PluginInspectOutcome::Ok(inspection)) => inspection,
-        _ => return Ok(result(response)),
-    };
-    let approval = approval(args, inspection)?;
+    if !matches!(
+        &response,
+        RpcResponse::PluginInspect(PluginInspectOutcome::Ok(_))
+    ) {
+        return Ok(result(response));
+    }
     let request = RpcRequest::PluginUpdate(PluginUpdateRequest {
         plugin_id: source.plugin_id,
         release_version: source.release_version,
-        approval,
     });
     Ok(result(context.rpc(&request)?))
 }
@@ -432,7 +415,7 @@ pub(crate) fn result(response: RpcResponse) -> Output {
                 entry.installed.iter().map(|id| output::text(id)).collect::<Vec<_>>().join(", ")
             )).collect::<Vec<_>>().join("\n") }
         }
-        RpcResponse::PluginTrustPublisher(PluginChangeOutcome::Ok(_)) => "Publisher trusted on this device. Plugin permissions still need review and approval.".into(),
+        RpcResponse::PluginTrustPublisher(PluginChangeOutcome::Ok(_)) => "Publisher trusted on this device.".into(),
         RpcResponse::PluginRevokePublisher(PluginChangeOutcome::Ok(_)) => "Publisher revoked on this device. Its plugins can no longer start; stop and cleanup remain available.".into(),
         RpcResponse::PluginArchiveInspect(PluginInspectOutcome::Ok(inspection)) => describe_inspection(inspection),
         RpcResponse::PluginArchiveInstall(PluginChangeOutcome::Ok(_)) => "Plugin installed, off. Use korri plugins on with its ID to enable it.".into(),
@@ -477,23 +460,22 @@ pub(crate) fn describe_inspection(inspection: &PluginInspection) -> String {
     ];
     for dependency in &inspection.brings {
         lines.push(format!(
-            "Dependency: {}  {}  already approved: {}\n{}\nWarning: {}",
+            "Dependency: {}  {}  already installed: {}\n{}\nWarning: {}",
             output::text(&dependency.id),
             dependency
                 .title
                 .as_deref()
                 .map(output::text)
                 .unwrap_or_default(),
-            dependency.already_approved,
+            dependency.already_installed,
             describe_publisher(&dependency.publisher),
             output::text(&dependency.warning)
         ));
     }
-    lines.push(format!("Approval: {}", output::text(&inspection.approval)));
     lines.join("\n")
 }
 
-fn review(args: &ArgMatches, context: &Context) -> Result<Output, CliError> {
+fn inspect(args: &ArgMatches, context: &Context) -> Result<Output, CliError> {
     Ok(result(inspect_with_trust(
         context,
         &RpcRequest::PluginInspect(source(args)?),
@@ -551,7 +533,7 @@ pub(crate) fn inspect_with_trust(
             CliError::failure(
                 "PluginPublicKeyRequired",
                 "This inspection did not include the publisher's public key.",
-                "Check that korri and korrid use the same version, then review again.",
+                "Check that korri and korrid use the same version, then inspect again.",
             )
         })?;
         prompt::confirm(
@@ -577,21 +559,6 @@ pub(crate) fn inspect_with_trust(
         }
     }
     context.rpc(request)
-}
-
-pub(crate) fn approval(args: &ArgMatches, report: &PluginInspection) -> Result<String, CliError> {
-    let approval = match args.get_one::<String>("approval") {
-        Some(approval) => approval.clone(),
-        None if !can_prompt(args.get_flag("json")) => return Err(CliError::usage("Plugin installation needs --approval with the exact digest you reviewed. --yes does not grant permissions.")),
-        None => {
-            eprintln!("{}", describe_inspection(report));
-            prompt::read("Review these permissions, then type the exact approval digest to continue")?
-        }
-    };
-    if approval != report.approval {
-        return Err(CliError::failure(CODE_NEEDS_REVIEW, "The supplied approval digest does not match the current inspection. Nothing was changed.", "Review the current plugin permissions, then use its exact approval digest."));
-    }
-    Ok(approval)
 }
 
 fn describe_publisher(publisher: &PluginPublisher) -> String {
@@ -625,7 +592,6 @@ fn next_step(code: &str) -> &'static str {
         CODE_PUBLISHER_NOT_TRUSTED | CODE_PUBLISHER_KEY_CHANGED => "Review the publisher key, then explicitly trust it on this device with korri plugins trust NAMESPACE --key PUBLIC_KEY.",
         CODE_NAMESPACE_TAKEN => "Remove the unsigned plugins in this namespace before trusting its publisher.",
         CODE_REQUIREMENT_CONFLICT => "Review the installed plugins that lock this dependency before changing releases.",
-        CODE_NEEDS_REVIEW => "Run korri plugins review and approve its exact current digest.",
         _ => "Check korri status and the repository address, then try again.",
     }
 }

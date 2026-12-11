@@ -17,7 +17,7 @@ fn packaged_native_ssh_requests_root_authority_before_any_service_effect() {
     .unwrap();
     assert_eq!(report.id, "@korri:ssh");
     assert_eq!(report.policy, package::ROOT_POLICY);
-    assert!(report.warning.starts_with("NATIVE AUTHORITY REQUEST:"));
+    assert!(report.warning.starts_with("NATIVE AUTHORITY:"));
     assert!(report.warning.contains("DEVICE-WIDE ROOT AUTHORITY:"));
     assert!(report.warning.contains("User=root"));
     assert!(report
@@ -37,7 +37,6 @@ fn packaged_native_ssh_requests_root_authority_before_any_service_effect() {
     assert!(report.unit_configuration.contains(package::ROOT_POLICY));
     assert!(report.unit_configuration.contains("DynamicUser=no"));
     assert!(!report.unit_configuration.contains("DynamicUser=yes"));
-    assert_eq!(report.approval.len(), 64);
     let start = std::fs::read_to_string(&report.files["start"]).unwrap();
     assert!(start.contains("$STATE_DIRECTORY/ssh_host_ed25519_key"));
     assert!(start.contains("$RUNTIME_DIRECTORY/sshd.pid"));

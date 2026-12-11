@@ -1,4 +1,4 @@
-"""Drive explicit publisher trust and approval choices through the real CLI."""
+"""Drive explicit publisher trust choices through the real CLI."""
 import errno
 import json
 import os

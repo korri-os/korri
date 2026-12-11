@@ -102,7 +102,6 @@ impl Staging {
                     }
                     "system.plugins.archive.install" => {
                         assert!(archive.finished && self.trusted);
-                        assert_eq!(payload["approval"], "exact-digest");
                         self.active = None;
                         self.installed = true;
                         ok(tag, json!({}))

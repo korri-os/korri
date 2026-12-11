@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # korri-plugin-dev: put a plugin folder (ADR 0107) on a device, without the
-# plugin host, a plugin signature or an approval
+# plugin host or a plugin signature
 # (services/korrid/src/dev_plugins.rs). The device's korrid must carry
 # plugin folders (korrid-dev-device or a later bundle).
 #

@@ -38,7 +38,7 @@ use super::{
     korrid::{ask, Korrid},
     launchables::state::{Entry, LaunchablesState},
     model::PeerRelease,
-    plugins::{self, PluginFacts, ReleaseTarget},
+    plugins::{self, PluginFacts},
     Notify,
 };
 use crate::{
@@ -74,7 +74,6 @@ const IDLE_POLL: Duration = if cfg!(test) {
     Duration::from_secs(5)
 };
 
-pub const INSTALL_PLUGIN: &str = "install-here:install-plugin";
 pub const CANCEL_PLUGIN: &str = "install-here:cancel";
 
 // ---------------------------------------------------------------- korrid
@@ -302,11 +301,6 @@ struct Job {
 enum PluginPhase {
     Finding,
     Checking,
-    Reviewing {
-        target: ReleaseTarget,
-        facts: Box<PluginFacts>,
-        question: SurfaceStatus,
-    },
     Installing,
 }
 
@@ -314,7 +308,6 @@ enum PluginPhase {
 #[derive(Clone, Debug)]
 struct PluginFlow {
     release: PeerRelease,
-    play: bool,
     title: String,
     phase: PluginPhase,
 }
@@ -549,7 +542,7 @@ impl Installs {
         Some(list)
     }
 
-    /// The plugin review and its steps, or a problem, until dismissed.
+    /// The plugin's install steps, or a problem, until dismissed.
     pub fn status(&self) -> Option<SurfaceStatus> {
         let inner = self.lock();
         if let Some(problem) = &inner.problem {
@@ -570,7 +563,6 @@ impl Installs {
         Some(match &flow.phase {
             PluginPhase::Finding => busy(format!("Finding {}", flow.title), true),
             PluginPhase::Checking => busy(format!("Checking {}", flow.title), true),
-            PluginPhase::Reviewing { question, .. } => question.clone(),
             // Installing has no Cancel: the plugin is half in place until it ends.
             PluginPhase::Installing => busy(format!("Installing {}", flow.title), false),
         })
@@ -822,8 +814,8 @@ impl Installs {
         (self.notify)();
     }
 
-    /// Install the plugin that offers the runner, with its review (ADR
-    /// 0040), then go on with the game.
+    /// Install the plugin that offers the runner (ADR 0040), then go on
+    /// with the game. Nobody reviews the plugin (ADR 0117).
     async fn install_plugin(
         self: Arc<Self>,
         release: PeerRelease,
@@ -838,7 +830,6 @@ impl Installs {
             }
             inner.plugin = Some(PluginFlow {
                 release: release.clone(),
-                play,
                 title: title.clone(),
                 phase: PluginPhase::Finding,
             });
@@ -879,7 +870,6 @@ impl Installs {
             .into_iter()
             .map(|publisher| publisher.namespace)
             .collect();
-        let name = review.report.title.clone().unwrap_or_else(|| title.clone());
         if !untrusted.is_empty() {
             return self.flow_failed(
                 SurfaceFailure::PublisherNotTrusted {
@@ -888,41 +878,11 @@ impl Installs {
                 None,
             );
         }
-        let question = SurfaceStatus::Confirm {
-            kicker: format!("Install {name}?"),
-            detail: Some(plugins::review_message(&review.report)),
-            actions: vec![
-                SurfaceAction::new(INSTALL_PLUGIN, format!("Install {name}"), true),
-                SurfaceAction::new(CANCEL_PLUGIN, "Cancel", true),
-            ],
-            // A stray press must never approve a plugin or its permissions.
-            decline_action_id: Some(CANCEL_PLUGIN.into()),
-            game_id: Some(release.game_id.clone()),
-        };
-        self.set_phase(PluginPhase::Reviewing {
-            target,
-            facts: Box::new(checked),
-            question,
-        });
-    }
-
-    async fn approve(self: Arc<Self>) {
-        let (release, play, target, facts) = {
-            let mut inner = self.lock();
-            let Some(flow) = inner.plugin.as_mut() else {
-                return;
-            };
-            let PluginPhase::Reviewing { target, facts, .. } = flow.phase.clone() else {
-                return;
-            };
-            flow.phase = PluginPhase::Installing;
-            (flow.release.clone(), flow.play, target, facts)
-        };
-        (self.notify)();
+        self.set_phase(PluginPhase::Installing);
         let (_, failure) = super::shared_play::plugin_step(
             &self.korrid,
-            *facts,
-            Some(plugins::review_action_id(&target)),
+            checked,
+            Some(plugins::install_action_id(&target)),
             Box::new(|| {}),
         )
         .await;
@@ -981,16 +941,9 @@ impl Installs {
         (self.notify)();
     }
 
-    /// Run an action of the plugin review. True when it was ours.
+    /// Run an action of the plugin install. True when it was ours.
     pub fn act(self: &Arc<Self>, action_id: &str) -> bool {
         match action_id {
-            INSTALL_PLUGIN => {
-                if !self.flow_in(|phase| matches!(phase, PluginPhase::Reviewing { .. })) {
-                    return false;
-                }
-                tokio::spawn(Arc::clone(self).approve());
-                true
-            }
             CANCEL_PLUGIN => {
                 let cancelled = {
                     let mut inner = self.lock();

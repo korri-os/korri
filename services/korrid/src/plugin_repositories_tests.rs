@@ -112,7 +112,6 @@ fn answer(request: PluginAdminRequest) -> PluginAdminResponse {
                 publisher: publisher(),
                 id: "@example:clock".into(),
                 title: None,
-                approval: "digest".into(),
                 warning: String::new(),
                 ports: PluginPorts {
                     allowed_tcp_ports: vec![],
@@ -156,8 +155,8 @@ fn answer(request: PluginAdminRequest) -> PluginAdminResponse {
         }),
         PluginAdminRequest::SetEnabled(request) if request.enabled => {
             PluginAdminResponse::Refused(PluginAdminFailure {
-                code: CODE_NEEDS_REVIEW.into(),
-                message: crate_host_stale_text().into(),
+                code: CODE_REFUSED.into(),
+                message: host_refusal_text().into(),
             })
         }
         PluginAdminRequest::SetEnabled(_) => PluginAdminResponse::Applied(PluginChangeApplied {}),
@@ -166,8 +165,8 @@ fn answer(request: PluginAdminRequest) -> PluginAdminResponse {
     }
 }
 
-fn crate_host_stale_text() -> &'static str {
-    "installed package or host policy no longer matches its approval"
+fn host_refusal_text() -> &'static str {
+    "plugin removal is unfinished"
 }
 
 #[tokio::test]
@@ -233,11 +232,8 @@ async fn plugin_requests_reach_the_host_socket_and_return_its_answers() {
     )
     .await;
     assert_eq!(value["outcome"]["_tag"], "Err");
-    assert_eq!(value["outcome"]["payload"]["code"], "PluginNeedsReview");
-    assert_eq!(
-        value["outcome"]["payload"]["message"],
-        crate_host_stale_text()
-    );
+    assert_eq!(value["outcome"]["payload"]["code"], "PluginHostRefused");
+    assert_eq!(value["outcome"]["payload"]["message"], host_refusal_text());
 
     let (_, value) = call(
         &app,
@@ -431,7 +427,7 @@ fn plugin_admin_authority_requires_a_person_surface_or_verified_owner_peer() {
         json!({"_tag":"system.plugins.repository.remove","payload":{"url":"https://a.example/"}}),
         json!({"_tag":"system.plugins.catalog","payload":{"url":"https://a.example/"}}),
         json!({"_tag":"system.plugins.inspect","payload":{"url":"https://a.example/","pluginId":"@a:b","releaseVersion":"v1"}}),
-        json!({"_tag":"system.plugins.install","payload":{"url":"https://a.example/","pluginId":"@a:b","releaseVersion":"v1","approval":"reviewed"}}),
+        json!({"_tag":"system.plugins.install","payload":{"url":"https://a.example/","pluginId":"@a:b","releaseVersion":"v1"}}),
         json!({"_tag":"system.plugins.setEnabled","payload":{"id":"@a:b","enabled":true}}),
     ] {
         let request: RpcRequest = serde_json::from_value(body).unwrap();

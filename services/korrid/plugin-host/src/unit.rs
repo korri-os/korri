@@ -142,7 +142,7 @@ impl Units {
             self.checked(["is-active", "--quiet", unit.name.as_str()])?;
         }
         // Do not expose a competing listener while activation is pending.
-        // Every approved unit must be active before the host opens ports.
+        // Every selected unit must be active before the host opens ports.
         self.firewall.apply(id, ports)?;
         Ok(())
     }
@@ -454,7 +454,7 @@ impl Units {
     }
 
     // systemd's native .upholds directory expresses Enabled intent without
-    // modifying either the approved unit source or korrid's NixOS fragment.
+    // modifying either the shipped unit source or korrid's NixOS fragment.
     fn uphold(&self, unit: &str) -> PathBuf {
         self.unit_directory
             .join("korrid.service.upholds")
@@ -631,7 +631,7 @@ const ACCOUNT_POLICY: &str = "account-policy-v1: host-generated account sign-in 
 /// korrid can connect to, and the service template systemd starts for each
 /// connection, with the connection as the program's input and output. The
 /// program runs as the plugin's first declared service's user, beside that
-/// service (`Requisite=`), in its runtime directory with its approved
+/// service (`Requisite=`), in its runtime directory with its declared
 /// credentials, and with no capabilities. Every property is the host's; the
 /// package supplies only the program.
 fn account_units(report: &Report) -> Result<Vec<ManagedUnit>, String> {
@@ -655,7 +655,7 @@ fn account_units(report: &Report) -> Result<Vec<ManagedUnit>, String> {
     {
         return Err(NO_SERVICE.into());
     }
-    // Only the dynamic user is the approved shape: systemd names it after
+    // Only the dynamic user is the allowed shape: systemd names it after
     // the unit when User= is unset, so this shares the running service's uid
     // and its runtime directory. A named user, root or not, is refused.
     if service.user.is_some() {
@@ -830,7 +830,7 @@ fn hardening_for(id: &str, native: &crate::native_unit::NativeUnit) -> String {
         "yes"
     };
     // The native limit is the explicit permission; leaving the seccomp RT
-    // filter enabled would silently nullify that approved request.
+    // filter enabled would silently nullify that declared request.
     let restrict_realtime = if native
         .privileged_directives
         .iter()
@@ -856,7 +856,7 @@ fn hardening_for(id: &str, native: &crate::native_unit::NativeUnit) -> String {
         .unwrap_or("yes");
     let device_policy = native.effective_device_policy().as_str();
     // List directives merge across fragments. Reset them explicitly before
-    // installing the approved request. The native unit owns commands; the
+    // installing the declared request. The native unit owns commands; the
     // host owns execution policy and never translates service templates.
     let mut policy = format!(
         "{owner}# {}\n[Unit]\nAfter=network.target\n\n[Service]\n{user_policy}DynamicUser={dynamic_user}\nStateDirectory=\nStateDirectory={name}\nStateDirectoryMode=0700\nRuntimeDirectory=\nRuntimeDirectory={runtime_directory}\nRuntimeDirectoryMode={runtime_directory_mode}\nUMask=0077\nRestart=on-failure\nRestartSec=1\nTimeoutStartSec=30\nTimeoutStopSec=30\nKillMode=control-group\nNoNewPrivileges={no_new_privileges}\nProtectSystem=strict\nProtectHome={protect_home}\nPrivateTmp={private_tmp}\nProtectKernelTunables=yes\nProtectKernelModules=yes\nProtectKernelLogs=yes\nProtectControlGroups=yes\nProtectProc=invisible\nRestrictSUIDSGID=yes\nRestrictRealtime={restrict_realtime}\nRestrictNamespaces=yes\nLockPersonality=yes\nRestrictAddressFamilies=\nRestrictAddressFamilies={address_families}\nDevicePolicy={device_policy}\nDeviceAllow=\nCapabilityBoundingSet=\nCapabilityBoundingSet={capabilities}\nAmbientCapabilities=\nAmbientCapabilities={capabilities}\nLoadCredential=\n",
@@ -912,7 +912,6 @@ mod tests {
             provenance: crate::provenance::Provenance::RawCache {
                 cache_url: "file:///cache".into(),
             },
-            approval: String::new(),
             policy: package::BASE_POLICY,
             warning: String::new(),
             unit: Some("korri-sunshine.service".into()),
@@ -1076,7 +1075,7 @@ mod tests {
         for unit in [socket, template] {
             assert!(unit.policy.starts_with(&owner_marker("@korri:tailscale")));
         }
-        // Approval binds the generated units: they are in the rendered set.
+        // The generated units are in the rendered set.
         let rendered = render(&report).unwrap();
         assert!(rendered.contains(&format!("# account unit: {base}@.service")));
         assert!(rendered.contains("RuntimeMaxSec=20min"));
@@ -1088,7 +1087,7 @@ mod tests {
 
     #[test]
     fn an_account_needs_a_dynamic_user_service_and_a_plugin_without_one_gets_no_units() {
-        // Root or a named user: only the dynamic user is the approved shape.
+        // Root or a named user: only the dynamic user is the allowed shape.
         for user in ["root", "tailscale"] {
             assert_eq!(
                 managed_units(&account_report(&format!(

@@ -1,4 +1,4 @@
-//! Image-time seeding must produce exactly the approval the device re-derives.
+//! Image-time seeding must produce exactly the report the device re-derives.
 //!
 //! The device trusts a seeded receipt only because `restore-all` calls the same
 //! `package::load` it always used. These tests prove the seed entry point agrees
@@ -60,7 +60,7 @@ fn seeding_refuses_anything_that_is_not_an_exact_store_output() {
 
 #[test]
 #[ignore = "writes build-machine Nix store; run korri-publisher-check"]
-fn seeded_approval_equals_the_runtime_report_and_round_trips() {
+fn seeded_report_equals_the_runtime_report_and_round_trips() {
     let directory = tempfile::tempdir().unwrap();
     let source = write_package(directory.path(), "seed");
     let path = nix(&["store", "add-path", &source]);
@@ -75,14 +75,14 @@ fn seeded_approval_equals_the_runtime_report_and_round_trips() {
         provenance.clone(),
     )
     .unwrap();
-    assert_eq!(seeded.approval, runtime.approval);
+    assert_eq!(seeded.package, runtime.package);
+    assert_eq!(seeded.unit_configuration, runtime.unit_configuration);
     assert_eq!(seeded.id, runtime.id);
 
     let receipt = Receipt {
         id: seeded.id.clone(),
         package: seeded.package.clone(),
         provenance,
-        approval: seeded.approval.clone(),
         desired: Desired::Enabled,
         previous: None,
     };
@@ -90,7 +90,7 @@ fn seeded_approval_equals_the_runtime_report_and_round_trips() {
     let decoded: Receipt = serde_json::from_slice(&encoded).unwrap();
     assert_eq!(decoded, receipt);
 
-    // The digest binds the source, so a changed plugin cannot reuse it.
+    // A changed plugin is another package.
     let other_source = write_package(directory.path(), "changed");
     fs::write(
         Path::new(&other_source).join("plugin.ts"),
@@ -99,5 +99,5 @@ fn seeded_approval_equals_the_runtime_report_and_round_trips() {
     .unwrap();
     let other = nix(&["store", "add-path", &other_source]);
     let changed = package::load_for_seed(Path::new(&other), receipt.provenance.clone()).unwrap();
-    assert_ne!(changed.approval, receipt.approval);
+    assert_ne!(changed.package, receipt.package);
 }

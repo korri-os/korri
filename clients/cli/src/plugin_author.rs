@@ -36,21 +36,16 @@ pub fn commands() -> Vec<Command> {
         ),
         Command::new("sideload")
             .arg(self_contained_option())
-            .about("Build locally, then review and approve a signed archive on a device")
+            .about("Build locally, then install a signed archive on a device, off")
             .arg(Arg::new("dir").default_value("."))
             .arg(Arg::new("upload").long("upload").value_name("ID")
                 .value_parser(clap::builder::NonEmptyStringValueParser::new())
-                .help("Review or install this existing upload without building or sending it again"))
+                .help("Install this existing upload without building or sending it again"))
             .arg(
                 Arg::new("platform")
                     .long("platform")
                     .value_name("NIX_SYSTEM_OR_ANY")
                     .help("Target platform, or any for a source-only plugin; peers do not report platforms yet"),
-            )
-            .arg(
-                Arg::new("approval")
-                    .long("approval")
-                    .value_name("REVIEWED_DIGEST"),
             ),
     ]
 }

@@ -27,14 +27,21 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// The host's refusal when a stored approval no longer matches the installed
-/// package or the current host policy. The admin socket reports exactly this
-/// refusal as needing a new review.
-pub const APPROVAL_STALE: &str = "installed package or host policy no longer matches its approval";
-
 /// The installed receipt names exactly this package from exactly this source.
 fn same_selection(receipt: &Receipt, report: &Report) -> bool {
     receipt.package == report.package && receipt.provenance == report.provenance
+}
+
+/// Two reports of one root name the same plugin, package and source, and the
+/// same exact packages and sources for its whole closure.
+fn same_graph(one: &Report, other: &Report) -> bool {
+    let graph = |report: &Report| {
+        std::iter::once(report)
+            .chain(report.brings.iter().map(|dep| &dep.report))
+            .map(|r| (r.id.clone(), r.package.clone(), r.provenance.clone()))
+            .collect::<Vec<_>>()
+    };
+    graph(one) == graph(other)
 }
 
 /// A signed sideload has no repository to update from, so a newer signed
@@ -111,7 +118,7 @@ struct RestorePlan {
 /// What boot restore did with one state directory.
 enum Restored {
     Nothing,
-    /// Enabled, checked and already running as approved.
+    /// Enabled, checked and already running as selected.
     Running(Receipt, Report),
     /// Enabled and checked, but stopped: the caller starts it.
     Stopped(Receipt, Report),
@@ -377,7 +384,7 @@ impl Host {
         validate_id(id)?;
         crate::catalog::validate_release_version(release)?;
         // The configured test runtime supplies reports instead of downloading
-        // packages. Admin-socket process tests still use the real Host approval,
+        // packages. Admin-socket process tests still use the real Host
         // receipt, enablement and lifecycle boundaries below.
         #[cfg(test)]
         if let Some(runtime) = self
@@ -591,7 +598,7 @@ impl Host {
     }
 
     /// Record a verified package as this request's candidate, with the
-    /// provenance and publisher state that its approval binds.
+    /// provenance and publisher state its receipt records.
     fn admit_candidate(
         &self,
         package: &Path,
@@ -644,8 +651,8 @@ impl Host {
     /// A signed record whose exact package and complete closure are already
     /// valid here with trusted local signatures needs neither its archive nor
     /// cache.nixos.org (owner decision 2026-11-05). `None` means the caller
-    /// takes the normal download route. The approval is still computed from
-    /// this exact, locally verified package.
+    /// takes the normal download route. The report is still built from this
+    /// exact, locally verified package.
     fn fetch_present_record(
         &self,
         config: &Configuration,
@@ -1226,9 +1233,8 @@ impl Host {
         )?;
         for dependency in &mut report.brings {
             let dep = &dependency.report;
-            dependency.already_approved = self.receipt(&dep.id)?.is_some_and(|receipt| {
+            dependency.already_installed = self.receipt(&dep.id)?.is_some_and(|receipt| {
                 receipt.package == dep.package
-                    && receipt.approval == dep.approval
                     && receipt.provenance == dep.provenance
                     && !matches!(receipt.desired, Desired::Removed { .. })
             });
@@ -1457,7 +1463,7 @@ impl Host {
         Ok(())
     }
 
-    /// Build the complete approval surface before changing any plugin
+    /// Build the complete required set before changing any plugin
     /// selection. Optional recommendations are recorded only for the caller's
     /// UI; this transaction never installs them on an existing device.
     pub fn review_release_update(
@@ -1469,14 +1475,13 @@ impl Host {
     }
 
     /// Install every newly required plugin before the caller selects its new
-    /// release. Approval refusal, an installation failure, or a release-select
-    /// failure leaves the caller's current release selected. New selections
+    /// release. A refused or failed installation, or a release-select
+    /// failure, leaves the caller's current release selected. New selections
     /// made by this transaction are removed on failure; pre-existing enabled,
     /// disabled, and selected plugins are not changed.
     pub fn apply_release_update<F>(
         &self,
         review: ReleaseUpdateReview,
-        approvals: &BTreeMap<String, String>,
         select_release: F,
     ) -> Result<(), Refusal>
     where
@@ -1485,28 +1490,17 @@ impl Host {
         self.graph_update_pending()?;
         let (roots, _optional_ids) = review.into_parts();
         let mut required = Vec::<Report>::new();
-        // Root approval covers its disclosed closure. Keep the existing
-        // release rule: pre-existing selections are never replaced here.
+        // A root brings its closure. Keep the existing release rule:
+        // pre-existing selections are never replaced here.
         for report in roots {
-            let approval = approvals
-                .get(&report.id)
-                .ok_or_else(|| format!("required plugin {} was not approved", report.id))?;
-            if approval != &report.approval {
-                return Err(format!(
-                    "approval for required plugin {} does not match its disclosed permissions",
-                    report.id
-                )
-                .into());
-            }
             let checked = self.load(&report.package, report.provenance.clone())?;
-            if checked.approval != report.approval {
-                return Err("release dependency closure no longer matches its approval".into());
+            if !same_graph(&checked, &report) {
+                return Err("release dependency closure changed since it was read".into());
             }
             if self.receipt(&report.id)?.is_none() {
                 for dep in &checked.brings {
                     if let Some(receipt) = self.receipt(&dep.report.id)? {
                         if receipt.package != dep.report.package
-                            || receipt.approval != dep.report.approval
                             || receipt.provenance != dep.report.provenance
                             || matches!(receipt.desired, Desired::Removed { .. })
                         {
@@ -1516,11 +1510,10 @@ impl Host {
                             )
                             .into());
                         }
-                        self.approved(&receipt)?;
+                        self.loaded(&receipt)?;
                     }
                     if let Some(existing) = required.iter().find(|r| r.id == dep.report.id) {
                         if existing.package != dep.report.package
-                            || existing.approval != dep.report.approval
                             || existing.provenance != dep.report.provenance
                         {
                             return Err(format!(
@@ -1535,10 +1528,7 @@ impl Host {
                 }
             }
             if let Some(existing) = required.iter().find(|r| r.id == report.id) {
-                if existing.package != report.package
-                    || existing.approval != report.approval
-                    || existing.provenance != report.provenance
-                {
+                if existing.package != report.package || existing.provenance != report.provenance {
                     return Err(format!(
                         "conflicting exact selection for required plugin {}",
                         report.id
@@ -1557,13 +1547,13 @@ impl Host {
                     return Err(format!("plugin {} removal is unfinished", report.id).into());
                 }
                 Some(receipt) => {
-                    self.approved(&receipt)?;
+                    self.loaded(&receipt)?;
                 }
                 None => additions.push(report.id.clone()),
             }
         }
 
-        // Pin every approved addition before the first receipt changes. This
+        // Pin every addition before the first receipt changes. This
         // uses the existing per-selection pending roots, not a release manifest
         // or second transaction format.
         for report in &required {
@@ -1588,7 +1578,6 @@ impl Host {
                 id: report.id.clone(),
                 package: report.package.clone(),
                 provenance: report.provenance.clone(),
-                approval: report.approval.clone(),
                 desired: Desired::Disabled,
                 previous: None,
             };
@@ -1653,42 +1642,30 @@ impl Host {
         }
     }
 
-    /// Install a reviewed selection from the admin socket. For an installed
-    /// plugin, accept a new review of the exact installed package and
-    /// provenance, for example after the host policy changed its approval,
-    /// and a signed sideload archive over an installed signed sideload. Both
-    /// are the existing update intent and keep the desired state. Any other
-    /// selection for an installed plugin needs `repository update` (the
-    /// socket's `Update`) or `repository switch`, which it does not offer.
-    pub fn install_reviewed(&self, report: Report, approval: &str) -> Result<(), Refusal> {
+    /// Install a selection from the admin socket. For an installed plugin,
+    /// accept the exact installed package and provenance again, and a signed
+    /// sideload archive over an installed signed sideload. Both are the
+    /// existing update intent and keep the desired state. Any other selection
+    /// for an installed plugin needs `repository update` (the socket's
+    /// `Update`) or `repository switch`, which it does not offer.
+    pub fn install_or_reinstall(&self, report: Report) -> Result<(), Refusal> {
         self.graph_update_pending()?;
         validate_id(&report.id)?;
         let id = report.id.clone();
         match self.receipt(&id)? {
-            None => self.install(report, approval, SelectionIntent::Install),
+            None => self.install(report, SelectionIntent::Install),
             Some(old) if same_selection(&old, &report) || signed_sideload_update(&old, &report) => {
-                self.install(report, approval, SelectionIntent::Update { id: &id })
+                self.install(report, SelectionIntent::Update { id: &id })
             }
             Some(_) => Err("plugin is installed; use update or explicit source switch".into()),
         }
     }
 
-    pub fn install(
-        &self,
-        report: Report,
-        approval: &str,
-        intent: SelectionIntent<'_>,
-    ) -> Result<(), Refusal> {
+    pub fn install(&self, report: Report, intent: SelectionIntent<'_>) -> Result<(), Refusal> {
         self.graph_update_pending()?;
-        if self.review_approval(&report)? != approval {
-            return Err(
-                "approval does not match this package and its execution policy; inspect it first"
-                    .into(),
-            );
-        }
         let checked = self.load(&report.package, report.provenance.clone())?;
-        if self.review_approval(&checked)? != approval || checked.id != report.id {
-            return Err("package dependency closure no longer matches its approval".into());
+        if !same_graph(&checked, &report) {
+            return Err("package dependency closure changed since it was read".into());
         }
         for r in checked
             .brings
@@ -1708,15 +1685,14 @@ impl Host {
         )?;
         self.check_required_by(&report.id, false)?;
         let enabled_graph_transition = match old.as_ref() {
-            // A new review of the same package has the same requirements,
-            // and its old approval may be the stale one being replaced.
+            // The same package again has the same requirements.
             Some(old)
                 if matches!(old.desired, Desired::Enabled) && same_selection(old, &checked) =>
             {
                 !checked.requires.is_empty()
             }
             Some(old) if matches!(old.desired, Desired::Enabled) => {
-                !checked.requires.is_empty() || !self.approved(old)?.requires.is_empty()
+                !checked.requires.is_empty() || !self.loaded(old)?.requires.is_empty()
             }
             _ => false,
         };
@@ -1729,7 +1705,6 @@ impl Host {
                 Some(receipt) => {
                     if receipt.package != dep.package
                         || receipt.provenance != dep.provenance
-                        || receipt.approval != dep.approval
                         || matches!(receipt.desired, Desired::Removed { .. })
                     {
                         if !matches!(intent, SelectionIntent::Update { .. })
@@ -1743,12 +1718,12 @@ impl Host {
                         replacements
                             .insert(dep.id.clone(), matches!(receipt.desired, Desired::Enabled));
                     }
-                    self.approved(&receipt)?;
+                    self.loaded(&receipt)?;
                 }
                 None => additions.push(dep.id.clone()),
             }
         }
-        // Only this reviewed root and the nodes it replaces may release their
+        // Only this root and the nodes it replaces may release their
         // old exact requirements. Every other installed dependent still vetoes.
         let updating: BTreeSet<_> = replacements
             .keys()
@@ -1777,7 +1752,7 @@ impl Host {
             }
         }
         if !replacements.is_empty() {
-            let committed = self.approved(old.as_ref().ok_or("plugin is not installed")?)?;
+            let committed = self.loaded(old.as_ref().ok_or("plugin is not installed")?)?;
             for dep in &checked.brings {
                 let target = &dep.report;
                 if !replacements.contains_key(&target.id) {
@@ -1794,14 +1769,12 @@ impl Host {
                 let current = self
                     .receipt(&target.id)?
                     .ok_or("required plugin is not installed")?;
-                let current_matches =
-                    same_selection(&current, required) && current.approval == required.approval;
-                let restores_required = target.package == required.package
-                    && target.provenance == required.provenance
-                    && target.approval == required.approval;
+                let current_matches = same_selection(&current, required);
+                let restores_required =
+                    target.package == required.package && target.provenance == required.provenance;
                 // A failed graph update can leave the committed root's exact
                 // dependency only in previous. A third build would overwrite
-                // its provenance before that root can be approved for cleanup.
+                // its provenance before that root can be loaded for cleanup.
                 if !current_matches && !restores_required {
                     return Err(format!(
                         "cannot replace required plugin {} again; restore the committed root's exact dependency graph for {} first",
@@ -1823,11 +1796,7 @@ impl Host {
         let result = (|| {
             for dep in &checked.brings {
                 if additions.contains(&dep.report.id) {
-                    self.install_one(
-                        dep.report.clone(),
-                        &dep.report.approval,
-                        SelectionIntent::Install,
-                    )?;
+                    self.install_one(dep.report.clone(), SelectionIntent::Install)?;
                 }
             }
             if enabled_graph_transition {
@@ -1835,10 +1804,10 @@ impl Host {
                 // the committed pack disabled on failure, never half-active.
                 self.deactivate(&report.id, Desired::Disabled)?;
                 self.activate_dependencies(&checked)?;
-                self.install_one(checked.clone(), &checked.approval, intent)?;
+                self.install_one(checked.clone(), intent)?;
                 self.set_enabled(&report.id, true)
             } else {
-                self.install_one(checked.clone(), &checked.approval, intent)
+                self.install_one(checked.clone(), intent)
             }
         })();
         if let Err(error) = result {
@@ -1913,26 +1882,7 @@ impl Host {
         ))
     }
 
-    pub fn review_approval(&self, report: &Report) -> Result<String, Refusal> {
-        #[cfg(test)]
-        if self.test_runtime.as_ref().is_some_and(|r| !r.real_packages) {
-            return Ok(report.approval.clone());
-        }
-        package::review_approval(report).map_err(Refusal::from)
-    }
-
-    fn install_one(
-        &self,
-        report: Report,
-        approval: &str,
-        intent: SelectionIntent<'_>,
-    ) -> Result<(), Refusal> {
-        if report.approval != approval {
-            return Err(
-                "approval does not match this package and its execution policy; inspect it first"
-                    .into(),
-            );
-        }
+    fn install_one(&self, report: Report, intent: SelectionIntent<'_>) -> Result<(), Refusal> {
         report.provenance.validate(&report.id)?;
         match intent {
             SelectionIntent::Update { id } | SelectionIntent::SwitchSource { id }
@@ -1958,33 +1908,22 @@ impl Host {
         )?;
         let candidate = match old {
             Some(old) if same_selection(&old, &report) => {
-                // A new review of the exact installed selection replaces only
-                // its approval, which install() has just re-derived from the
-                // verified package. The old approval may be stale, so it is
-                // not kept as a previous selection to roll back to.
+                // The exact installed selection again: the receipt stays.
                 if matches!(old.desired, Desired::Removed { .. }) {
                     return Err("plugin removal is unfinished".into());
                 }
-                Receipt {
-                    approval: report.approval.clone(),
-                    ..old
-                }
+                old
             }
             Some(old) => {
-                // Retaining a prior approval does not require its publisher
-                // to remain authorized, but it must still match exact bytes.
-                self.approved(&old)?;
-                old.select(
-                    report.package.clone(),
-                    report.provenance.clone(),
-                    report.approval.clone(),
-                )?
+                // Keeping a prior selection does not require its publisher to
+                // remain authorized, but it must still load from exact bytes.
+                self.loaded(&old)?;
+                old.select(report.package.clone(), report.provenance.clone())?
             }
             None => Receipt {
                 id: report.id.clone(),
                 package: report.package.clone(),
                 provenance: report.provenance.clone(),
-                approval: report.approval.clone(),
                 desired: Desired::Disabled,
                 previous: None,
             },
@@ -1994,7 +1933,7 @@ impl Host {
         self.apply(candidate)
     }
 
-    /// Swap the two exact approved selections. No inspection, repository
+    /// Swap the two exact selections. No inspection, repository
     /// lookup, import, or dependency substitution is part of rollback.
     pub fn rollback(&self, id: &str) -> Result<(), Refusal> {
         self.graph_update_pending()?;
@@ -2003,9 +1942,9 @@ impl Host {
         // Validate before recovery can start anything. A refused swap must
         // not disturb the installed graph or discard an interrupted operation.
         let current = self.receipt(id)?.ok_or("plugin is not installed")?;
-        let current_report = self.approved(&current)?;
+        let current_report = self.loaded(&current)?;
         let candidate = current.rollback()?;
-        let report = self.approved(&candidate)?;
+        let report = self.loaded(&candidate)?;
         self.check_required_by(id, false)?;
         self.check_dependencies(&report, false, None)?;
         self.verify_report(&report, None, package::StoreContents::Rehash)?;
@@ -2031,7 +1970,7 @@ impl Host {
             return Err("plugin removal is unfinished".into());
         }
         let preflight = (|| {
-            let report = self.approved(&receipt)?;
+            let report = self.loaded(&receipt)?;
             self.verify_report(&report, None, package::StoreContents::Rehash)?;
             self.check_dependencies(&report, false, None)?;
             Ok::<_, Refusal>(report)
@@ -2058,7 +1997,7 @@ impl Host {
     }
 
     fn activate_dependencies(&self, report: &Report) -> Result<(), Refusal> {
-        // brings is a checked dependency-first flat closure. All approvals and
+        // brings is a checked dependency-first flat closure. All reports and
         // exact selections are checked before the first activation.
         self.check_dependencies(report, false, None)?;
         self.verify_report(report, None, package::StoreContents::Rehash)?;
@@ -2115,17 +2054,14 @@ impl Host {
                 )
             })?;
             if receipt.package != dep.package
-                || receipt.approval != dep.approval
                 || receipt.provenance != dep.provenance
                 || matches!(receipt.desired, Desired::Removed { .. })
             {
-                return Err(format!(
-                    "required plugin {} has a stale or unapproved exact selection",
-                    dep.id
-                )
-                .into());
+                return Err(
+                    format!("required plugin {} has a different exact selection", dep.id).into(),
+                );
             }
-            self.approved_in(&receipt, checks)?;
+            self.loaded_in(&receipt, checks)?;
             if enabled {
                 if !matches!(receipt.desired, Desired::Enabled) {
                     return Err(format!("{} requires enabled plugin {}", report.id, dep.id).into());
@@ -2354,8 +2290,8 @@ impl Host {
             return self.publish_registry();
         }
         // Do not restore a pending enabled selection before stopping it. The
-        // immutable approval still authorizes cleanup, not a new daemon start.
-        let report = self.approved(&receipt)?;
+        // immutable selection still authorizes cleanup, not a new daemon start.
+        let report = self.loaded(&receipt)?;
         // Persist both disable and removal before cleanup: failure or a crash
         // must never roll back this intent into a (possibly revoked) start.
         receipt.desired = desired;
@@ -2397,7 +2333,7 @@ impl Host {
         // list. Loading each enabled graph separately costs several Nix calls
         // and a declaration evaluation per plugin, so a batch of N changes did
         // O(N^2) work. Read store metadata once and load the graphs together,
-        // exactly as boot restore does. The same approval, dependency and
+        // exactly as boot restore does. The same identity, dependency and
         // signature checks still run on every report; a cached report is used
         // only for the exact package its receipt selects.
         let checks = self.boot_checks();
@@ -2407,7 +2343,7 @@ impl Host {
                 continue;
             }
             self.settled(&receipt)?;
-            let report = self.approved_in(&receipt, checks.as_ref())?;
+            let report = self.loaded_in(&receipt, checks.as_ref())?;
             self.check_dependencies(&report, true, checks.as_ref())?;
             self.verify_report(
                 &report,
@@ -2525,7 +2461,7 @@ impl Host {
             let report = if released.contains(&receipt.package) {
                 None
             } else {
-                Some(self.approved_in(receipt, checks.as_ref()))
+                Some(self.loaded_in(receipt, checks.as_ref()))
             };
             let authorized = if matches!(receipt.desired, Desired::Enabled) {
                 self.verify_publisher_in(
@@ -2737,7 +2673,7 @@ impl Host {
         // one plugin service losing a boot-time race (Sunshine on the RG353M,
         // 2026-10-01) left every plugin unavailable.
         //
-        // Restore already checked each enabled plugin's approval, declaration
+        // Restore already checked each enabled plugin's identity, declaration
         // and publisher signature. Publish those reports; checking them again
         // would repeat the slowest part of boot. Single-plugin operations
         // publish through enabled_packages(), and a test holds the two lists
@@ -2886,12 +2822,13 @@ impl Host {
         let report = match plan
             .report
             .as_ref()
-            .ok_or("enabled selection has no approval assessment")?
+            .ok_or("enabled selection has no report")?
             .clone()
         {
             Ok(report) => report,
             Err(error) => {
-                // Corrupt approval is never a reason to leave old units running.
+                // A report that does not load is never a reason to leave old
+                // units running.
                 self.deny_start_in(&receipt, quiesced)?;
                 return Err(error);
             }
@@ -2924,7 +2861,7 @@ impl Host {
         let mut blocked = receipt.clone();
         blocked.desired = Desired::Disabled;
         storage::write_json(&self.receipt_path(&receipt.id), &blocked)?;
-        // Approval failure cannot authorize root repair. Keep all existing
+        // A refused start cannot authorize root repair. Keep all existing
         // selection roots, including a pending candidate, until checked cleanup.
         if quiesced.contains(&receipt.package) {
             Ok(())
@@ -2948,11 +2885,9 @@ impl Host {
 
     fn apply(&self, candidate: Receipt) -> Result<(), Refusal> {
         let id = &candidate.id;
-        let report = self.approved(&candidate)?;
+        let report = self.loaded(&candidate)?;
         let changes_selection = self.receipt(id)?.is_some_and(|old| {
-            old.package != candidate.package
-                || old.provenance != candidate.provenance
-                || old.approval != candidate.approval
+            old.package != candidate.package || old.provenance != candidate.provenance
         });
         self.check_required_by(id, !changes_selection)?;
         self.check_dependencies(&report, matches!(candidate.desired, Desired::Enabled), None)?;
@@ -3055,15 +2990,13 @@ impl Host {
             .map_err(Refusal::from)
     }
 
-    fn approved(&self, receipt: &Receipt) -> Result<Report, Refusal> {
-        self.approved_in(receipt, None)
+    /// The report of the package a receipt selects, re-derived from its
+    /// exact bytes.
+    fn loaded(&self, receipt: &Receipt) -> Result<Report, Refusal> {
+        self.loaded_in(receipt, None)
     }
 
-    fn approved_in(
-        &self,
-        receipt: &Receipt,
-        checks: Option<&BootChecks>,
-    ) -> Result<Report, Refusal> {
+    fn loaded_in(&self, receipt: &Receipt, checks: Option<&BootChecks>) -> Result<Report, Refusal> {
         validate_id(&receipt.id)?;
         let load = || {
             if let Some((_, report)) = checks
@@ -3096,8 +3029,12 @@ impl Host {
         };
         #[cfg(not(test))]
         let report = load()?;
-        if report.id != receipt.id || report.approval != receipt.approval {
-            return Err(Refusal::new(Category::NeedsReview, APPROVAL_STALE));
+        if report.id != receipt.id {
+            return Err(format!(
+                "installed package is plugin {}, not {}",
+                report.id, receipt.id
+            )
+            .into());
         }
         Ok(report)
     }
@@ -3134,7 +3071,7 @@ impl Host {
                     if !selection.software_released()? {
                         let report = match plan.and_then(|plan| plan.report.as_ref()) {
                             Some(report) => report.clone()?,
-                            None => self.approved(&receipt)?,
+                            None => self.loaded(&receipt)?,
                         };
                         let was_owned = match plan {
                             Some(plan) => plan.owned,
@@ -3159,7 +3096,7 @@ impl Host {
                 } else {
                     let report = match plan.and_then(|plan| plan.report.as_ref()) {
                         Some(report) => report.clone()?,
-                        None => self.approved(&receipt)?,
+                        None => self.loaded(&receipt)?,
                     };
                     if !quiesced.contains(&receipt.package) {
                         self.units_stop(id, false)?;
@@ -3268,7 +3205,6 @@ mod tests {
             id: id.into(),
             package,
             provenance,
-            approval: format!("{suffix}-approval"),
             policy: BASE_POLICY,
             warning: String::new(),
             unit: None,
@@ -3321,9 +3257,7 @@ mod tests {
     }
 
     pub(super) fn install(host: &Host, report: Report) {
-        let approval = report.approval.clone();
-        host.install(report, &approval, SelectionIntent::Install)
-            .unwrap();
+        host.install(report, SelectionIntent::Install).unwrap();
     }
 
     #[test]
@@ -3371,12 +3305,8 @@ mod tests {
         let runtime = runtime(&[first.clone(), second.clone()]);
         let host = Host::for_test(root.path(), nix, permitted_policy(), runtime).unwrap();
         install(&host, first.clone());
-        host.install(
-            second.clone(),
-            &second.approval,
-            SelectionIntent::Update { id: &second.id },
-        )
-        .unwrap();
+        host.install(second.clone(), SelectionIntent::Update { id: &second.id })
+            .unwrap();
         let selected = host.status(&second.id).unwrap().unwrap();
         assert_eq!(selected.package, second.package);
         assert_eq!(selected.previous.unwrap().package, first.package);
@@ -3454,7 +3384,7 @@ mod tests {
     }
 
     #[test]
-    fn release_update_reviews_every_required_report_and_is_atomic_at_the_host_boundary() {
+    fn release_update_installs_every_required_report_and_is_atomic_at_the_host_boundary() {
         let root = tempfile::tempdir().unwrap();
         let nix = cleanup_program(root.path(), "exit 0");
         let required_a = report("@test:required-a", "required-a");
@@ -3480,13 +3410,14 @@ mod tests {
         let selected = Arc::new(AtomicBool::new(false));
         let selected_for_call = selected.clone();
         let refusal = host
-            .apply_release_update(review, &BTreeMap::new(), move || {
+            .apply_release_update(review, move || {
                 selected_for_call.store(true, Ordering::SeqCst);
-                Ok(())
+                Err("selection refused".into())
             })
             .unwrap_err();
-        assert!(refusal.contains("was not approved"), "{refusal}");
-        assert!(!selected.load(Ordering::SeqCst));
+        assert!(refusal.contains("release selection failed"), "{refusal}");
+        assert!(selected.load(Ordering::SeqCst));
+        selected.store(false, Ordering::SeqCst);
         assert!(host.status(&required_a.id).unwrap().is_none());
         assert!(host.status(&required_b.id).unwrap().is_none());
         assert!(host.status(&optional.id).unwrap().is_none());
@@ -3498,13 +3429,7 @@ mod tests {
                 vec![optional.clone()],
             )
             .unwrap();
-        let approvals = BTreeMap::from([
-            (required_a.id.clone(), required_a.approval.clone()),
-            (required_b.id.clone(), required_b.approval.clone()),
-        ]);
-        let failure = host
-            .apply_release_update(review, &approvals, || Ok(()))
-            .unwrap_err();
+        let failure = host.apply_release_update(review, || Ok(())).unwrap_err();
         assert!(failure.contains("installation failed"), "{failure}");
         assert!(host.status(&required_a.id).unwrap().is_none());
         assert!(host.status(&required_b.id).unwrap().is_none());
@@ -3517,7 +3442,7 @@ mod tests {
                 vec![optional.clone()],
             )
             .unwrap();
-        host.apply_release_update(review, &approvals, || {
+        host.apply_release_update(review, || {
             selected.store(true, Ordering::SeqCst);
             Ok(())
         })
@@ -3545,16 +3470,14 @@ mod tests {
         let review = host
             .review_release_update(Vec::new(), vec![optional.clone()])
             .unwrap();
-        host.apply_release_update(review, &BTreeMap::new(), || Ok(()))
-            .unwrap();
+        host.apply_release_update(review, || Ok(())).unwrap();
         assert_eq!(host.status(&optional.id).unwrap(), disabled);
 
         host.remove(&optional.id, false).unwrap();
         let review = host
             .review_release_update(Vec::new(), vec![optional.clone()])
             .unwrap();
-        host.apply_release_update(review, &BTreeMap::new(), || Ok(()))
-            .unwrap();
+        host.apply_release_update(review, || Ok(())).unwrap();
         assert!(host.status(&optional.id).unwrap().is_none());
     }
 
@@ -3712,14 +3635,14 @@ mod tests {
             flat.brings.clear();
             pack.brings.push(package::DependencyReport {
                 report: flat,
-                already_approved: false,
+                already_installed: false,
             });
         }
         pack
     }
 
     #[test]
-    fn approved_pack_installs_independent_dependencies_disabled_then_enables_in_order() {
+    fn a_pack_installs_independent_dependencies_disabled_then_enables_in_order() {
         let root = tempfile::tempdir().unwrap();
         let nix = cleanup_program(root.path(), "exit 0");
         let mut fake08 = report("@runtime:fake08", "fake08");
@@ -3733,15 +3656,11 @@ mod tests {
         );
         let runtime = runtime(&[fake08.clone(), pack.clone()]);
         let host = Host::for_test(root.path(), nix, permitted_policy(), runtime.clone()).unwrap();
-        assert!(host
-            .install(pack.clone(), "not-approved", SelectionIntent::Install)
-            .is_err());
         assert!(host.status(&fake08.id).unwrap().is_none());
         install(&host, pack.clone());
         for selected in [&fake08, &pack] {
             let receipt = host.status(&selected.id).unwrap().unwrap();
             assert_eq!(receipt.provenance, selected.provenance);
-            assert_eq!(receipt.approval, selected.approval);
             assert_eq!(receipt.desired, Desired::Disabled);
             assert_eq!(
                 fs::read_link(host.root(&selected.id, "active")).unwrap(),
@@ -3825,7 +3744,7 @@ mod tests {
         let host = Host::for_test(root.path(), nix, permitted_policy(), runtime).unwrap();
         install(&host, first.clone());
         assert!(host
-            .install(pack.clone(), &pack.approval, SelectionIntent::Install)
+            .install(pack.clone(), SelectionIntent::Install)
             .unwrap_err()
             .contains("conflicting exact"));
         assert_eq!(
@@ -3896,7 +3815,7 @@ mod tests {
     }
 
     #[test]
-    fn corrupt_dependency_approval_is_never_reused_for_enable_or_boot_restore() {
+    fn a_dependency_receipt_for_another_package_is_never_reused_for_enable_or_boot_restore() {
         let root = tempfile::tempdir().unwrap();
         let nix = cleanup_program(root.path(), "exit 0");
         let fake08 = report("@runtime:fake08", "corrupt-fake08");
@@ -3905,16 +3824,19 @@ mod tests {
             "corrupt-pack",
             std::slice::from_ref(&fake08),
         );
-        let runtime = runtime(&[fake08.clone(), pack.clone()]);
+        // Another build of the dependency: readable, but not what the pack needs.
+        let other = report("@runtime:fake08", "other-fake08");
+        let runtime = runtime(&[fake08.clone(), other.clone(), pack.clone()]);
         let host = Host::for_test(root.path(), nix, permitted_policy(), runtime.clone()).unwrap();
         install(&host, pack.clone());
         host.set_enabled(&pack.id, true).unwrap();
         let mut corrupt = host.status(&fake08.id).unwrap().unwrap();
-        corrupt.approval = "not-the-approved-bytes".into();
+        corrupt.package = other.package.clone();
         storage::write_json(&host.receipt_path(&fake08.id), &corrupt).unwrap();
         assert!(host.enabled_packages().is_err());
         assert!(host.restore_all().is_err());
-        assert_eq!(published(&host).1, Vec::<String>::new());
+        // The other build runs on its own; the pack that needs fake08 does not.
+        assert_eq!(published(&host).1, ["@runtime:fake08"]);
         assert_eq!(
             host.status(&pack.id).unwrap().unwrap().desired,
             Desired::Disabled
@@ -3937,11 +3859,7 @@ mod tests {
             .fail_start_package
             .replace(Some(second.package.clone()));
         let error = host
-            .install(
-                second.clone(),
-                &second.approval,
-                SelectionIntent::Update { id: &first.id },
-            )
+            .install(second.clone(), SelectionIntent::Update { id: &first.id })
             .unwrap_err();
         assert!(error.contains("committed selection restored"), "{error}");
         let selected = host.status(&first.id).unwrap().unwrap();
@@ -3971,11 +3889,7 @@ mod tests {
             .unwrap_err()
             .contains("required by installed"));
         assert!(host
-            .install(
-                second.clone(),
-                &second.approval,
-                SelectionIntent::Update { id: &first.id }
-            )
+            .install(second.clone(), SelectionIntent::Update { id: &first.id })
             .unwrap_err()
             .contains("required by installed"));
         assert_eq!(
@@ -3983,12 +3897,8 @@ mod tests {
             first.package
         );
         host.remove(&pack.id, false).unwrap();
-        host.install(
-            second.clone(),
-            &second.approval,
-            SelectionIntent::Update { id: &first.id },
-        )
-        .unwrap();
+        host.install(second.clone(), SelectionIntent::Update { id: &first.id })
+            .unwrap();
         assert_eq!(
             host.status(&first.id).unwrap().unwrap().package,
             second.package
@@ -3996,7 +3906,7 @@ mod tests {
     }
 
     #[test]
-    fn enabled_pack_update_and_rollback_activate_only_the_exact_approved_graph() {
+    fn enabled_pack_update_and_rollback_activate_only_the_exact_selected_graph() {
         let root = tempfile::tempdir().unwrap();
         let nix = cleanup_program(root.path(), "exit 0");
         let a = report("@runtime:a", "update-a");
@@ -4015,12 +3925,8 @@ mod tests {
         let host = Host::for_test(root.path(), nix, permitted_policy(), runtime).unwrap();
         install(&host, first.clone());
         host.set_enabled(&first.id, true).unwrap();
-        host.install(
-            second.clone(),
-            &second.approval,
-            SelectionIntent::Update { id: &first.id },
-        )
-        .unwrap();
+        host.install(second.clone(), SelectionIntent::Update { id: &first.id })
+            .unwrap();
         let selected = host.status(&first.id).unwrap().unwrap();
         assert_eq!(selected.package, second.package);
         assert_eq!(selected.previous.unwrap().package, first.package);
@@ -4092,7 +3998,6 @@ mod tests {
                     let error = host
                         .install(
                             new_pack.clone(),
-                            &new_pack.approval,
                             SelectionIntent::Update { id: &old_pack.id },
                         )
                         .unwrap_err();
@@ -4194,11 +4099,7 @@ mod tests {
             let before = host.receipts().unwrap();
             runtime.interrupt_graph_at.set(Some(initial));
             assert!(host
-                .install(
-                    next.clone(),
-                    &next.approval,
-                    SelectionIntent::Update { id: &first.id }
-                )
+                .install(next.clone(), SelectionIntent::Update { id: &first.id })
                 .unwrap_err()
                 .contains("injected graph interruption"));
             runtime.graph_checkpoints.set(0);
@@ -4290,11 +4191,7 @@ mod tests {
             host.set_enabled(&first.id, true).unwrap();
             runtime.interrupt_graph_at.set(Some(interruption));
             let error = host
-                .install(
-                    second.clone(),
-                    &second.approval,
-                    SelectionIntent::Update { id: &first.id },
-                )
+                .install(second.clone(), SelectionIntent::Update { id: &first.id })
                 .unwrap_err();
             assert!(error.contains("injected graph interruption"), "{error}");
             if interruption == 7 {
@@ -4302,11 +4199,7 @@ mod tests {
                 // Simulate loss of power between the receipt rename and settle.
                 let before = host.receipt(&old.id).unwrap().unwrap();
                 let after = before
-                    .select(
-                        new.package.clone(),
-                        new.provenance.clone(),
-                        new.approval.clone(),
-                    )
+                    .select(new.package.clone(), new.provenance.clone())
                     .unwrap();
                 storage::write_json(&host.receipt_path(&old.id), &after).unwrap();
                 assert_eq!(
@@ -4384,11 +4277,7 @@ mod tests {
         let before = host.receipts().unwrap();
         runtime.events.borrow_mut().clear();
         let error = host
-            .install(
-                second.clone(),
-                &second.approval,
-                SelectionIntent::Update { id: &first.id },
-            )
+            .install(second.clone(), SelectionIntent::Update { id: &first.id })
             .unwrap_err();
         assert!(error.contains("unrecorded pending selection"), "{error}");
         assert_eq!(host.receipts().unwrap(), before);
@@ -4419,11 +4308,7 @@ mod tests {
         host.set_enabled(&first.id, true).unwrap();
         runtime.interrupt_graph_at.set(Some(6));
         assert!(host
-            .install(
-                second.clone(),
-                &second.approval,
-                SelectionIntent::Update { id: &first.id }
-            )
+            .install(second.clone(), SelectionIntent::Update { id: &first.id })
             .is_err());
         runtime.interrupt_graph_at.set(None);
         cold_boot(&runtime);
@@ -4478,16 +4363,12 @@ mod tests {
             }
             let untouched = host.status(&unrelated.id).unwrap();
             runtime.events.borrow_mut().clear();
-            host.install(
-                second.clone(),
-                &second.approval,
-                SelectionIntent::Update { id: &first.id },
-            )
-            .unwrap();
+            host.install(second.clone(), SelectionIntent::Update { id: &first.id })
+                .unwrap();
             for (old, new) in [(&first, &second), (&a, &next_a), (&b, &next_b)] {
                 let selected = host.status(&new.id).unwrap().unwrap();
                 assert_eq!(selected.package, new.package);
-                assert_eq!(selected.approval, new.approval);
+                assert_eq!(selected.package, new.package);
                 assert_eq!(
                     selected.desired,
                     if enabled {
@@ -4498,7 +4379,7 @@ mod tests {
                 );
                 let previous = selected.previous.unwrap();
                 assert_eq!(previous.package, old.package);
-                assert_eq!(previous.approval, old.approval);
+                assert_eq!(previous.package, old.package);
                 assert_eq!(previous.provenance, old.provenance);
                 assert_eq!(
                     fs::read_link(host.root(&new.id, "previous")).unwrap(),
@@ -4560,11 +4441,7 @@ mod tests {
                 next_b.package.clone()
             }));
             let error = host
-                .install(
-                    second.clone(),
-                    &second.approval,
-                    SelectionIntent::Update { id: &first.id },
-                )
+                .install(second.clone(), SelectionIntent::Update { id: &first.id })
                 .unwrap_err();
             assert!(error.contains("start failure"), "{error}");
             assert!(
@@ -4598,12 +4475,8 @@ mod tests {
             );
             assert!(!runtime.running.borrow().contains(&first.id));
             // No automatic graph rollback: explicitly review/reselect the old graph.
-            host.install(
-                first.clone(),
-                &first.approval,
-                SelectionIntent::Update { id: &first.id },
-            )
-            .unwrap();
+            host.install(first.clone(), SelectionIntent::Update { id: &first.id })
+                .unwrap();
             host.set_enabled(&first.id, true).unwrap();
             for old in [&first, &a, &b] {
                 let receipt = host.status(&old.id).unwrap().unwrap();
@@ -4656,26 +4529,18 @@ mod tests {
             let before = host.receipts().unwrap();
             runtime.events.borrow_mut().clear();
             let error = host
-                .install(
-                    second.clone(),
-                    &second.approval,
-                    SelectionIntent::Update { id: &first.id },
-                )
+                .install(second.clone(), SelectionIntent::Update { id: &first.id })
                 .unwrap_err();
             assert!(
                 error.contains("required by") && error.contains(&other.id),
                 "{error}"
             );
             assert!(host
-                .install(
-                    next_a.clone(),
-                    &next_a.approval,
-                    SelectionIntent::Update { id: &a.id }
-                )
+                .install(next_a.clone(), SelectionIntent::Update { id: &a.id })
                 .unwrap_err()
                 .contains("required by"));
             assert!(host
-                .install(fresh.clone(), &fresh.approval, SelectionIntent::Install)
+                .install(fresh.clone(), SelectionIntent::Install)
                 .unwrap_err()
                 .contains("conflicting exact selection"));
             assert_eq!(host.receipts().unwrap(), before);
@@ -4726,11 +4591,7 @@ mod tests {
                 runtime.fail_stop.replace(Some(b.id.clone()));
             }
             runtime.events.borrow_mut().clear();
-            let result = host.install(
-                second.clone(),
-                &second.approval,
-                SelectionIntent::Update { id: &first.id },
-            );
+            let result = host.install(second.clone(), SelectionIntent::Update { id: &first.id });
             if fail_cleanup {
                 let error = result.unwrap_err();
                 assert!(error.contains("stop failure"), "{error}");
@@ -4743,12 +4604,8 @@ mod tests {
                 assert!(!stops(&runtime).iter().any(|e| e.contains(&a.id)));
                 runtime.fail_stop.replace(None);
                 host.restore_all().unwrap();
-                host.install(
-                    second.clone(),
-                    &second.approval,
-                    SelectionIntent::Update { id: &first.id },
-                )
-                .unwrap();
+                host.install(second.clone(), SelectionIntent::Update { id: &first.id })
+                    .unwrap();
                 host.set_enabled(&second.id, true).unwrap();
             } else {
                 result.unwrap();
@@ -4788,12 +4645,8 @@ mod tests {
         host.set_enabled(&a.id, true).unwrap();
         host.set_enabled(&b.id, true).unwrap();
         let unchanged = host.status(&b.id).unwrap();
-        host.install(
-            second.clone(),
-            &second.approval,
-            SelectionIntent::Update { id: &first.id },
-        )
-        .unwrap();
+        host.install(second.clone(), SelectionIntent::Update { id: &first.id })
+            .unwrap();
         assert_eq!(
             host.status(&second.id).unwrap().unwrap().desired,
             Desired::Disabled
@@ -4866,11 +4719,7 @@ mod tests {
             .fail_start_package
             .replace(Some(dependency1.package.clone()));
         let error = host
-            .install(
-                root1.clone(),
-                &root1.approval,
-                SelectionIntent::Update { id: &root0.id },
-            )
+            .install(root1.clone(), SelectionIntent::Update { id: &root0.id })
             .unwrap_err();
         assert!(error.contains("injected start failure"), "{error}");
         assert_eq!(
@@ -4884,7 +4733,7 @@ mod tests {
         let committed = host.status(&root0.id).unwrap().unwrap();
         assert_eq!(committed.package, root0.package);
         assert_eq!(committed.desired, Desired::Disabled);
-        assert_eq!(host.approved(&committed).unwrap().approval, root0.approval);
+        assert_eq!(host.loaded(&committed).unwrap().package, root0.package);
         let selected = host.status(&dependency0.id).unwrap().unwrap();
         assert_eq!(selected.package, dependency1.package);
         let previous = selected.previous.unwrap();
@@ -4905,11 +4754,7 @@ mod tests {
             .collect();
         runtime.events.borrow_mut().clear();
         let error = host
-            .install(
-                root2.clone(),
-                &root2.approval,
-                SelectionIntent::Update { id: &root0.id },
-            )
+            .install(root2.clone(), SelectionIntent::Update { id: &root0.id })
             .unwrap_err();
         assert!(
             error.contains("restore the committed root's exact dependency graph"),
@@ -4927,28 +4772,20 @@ mod tests {
             .borrow()
             .iter()
             .any(|event| event.starts_with("start:")));
-        assert_eq!(host.approved(&committed).unwrap().approval, root0.approval);
+        assert_eq!(host.loaded(&committed).unwrap().package, root0.package);
         host.restore_all().unwrap();
         assert_eq!(host.receipts().unwrap(), before);
 
         // An explicitly reviewed restoration must remain possible. Once the
         // committed graph is exact again, another new build may replace it.
         let restored = host.load(&root0.package, root_origin.clone()).unwrap();
-        assert_eq!(restored.approval, root0.approval);
-        host.install(
-            restored.clone(),
-            &restored.approval,
-            SelectionIntent::Update { id: &root0.id },
-        )
-        .unwrap();
+        assert_eq!(restored.package, root0.package);
+        host.install(restored.clone(), SelectionIntent::Update { id: &root0.id })
+            .unwrap();
         host.set_enabled(&root0.id, true).unwrap();
         let next = host.load(&root2.package, root_origin).unwrap();
-        host.install(
-            next.clone(),
-            &next.approval,
-            SelectionIntent::Update { id: &root0.id },
-        )
-        .unwrap();
+        host.install(next.clone(), SelectionIntent::Update { id: &root0.id })
+            .unwrap();
         let selected = host.status(&dependency0.id).unwrap().unwrap();
         assert_eq!(selected.package, next.brings[0].report.package);
         assert_eq!(selected.previous.unwrap().provenance, dependency_origin);
@@ -4972,11 +4809,10 @@ mod tests {
             id: old.id.clone(),
             package: old.package.clone(),
             provenance: old.provenance.clone(),
-            approval: old.approval,
             desired: Desired::Disabled,
             previous: None,
         }
-        .select(new.package.clone(), new.provenance.clone(), new.approval)
+        .select(new.package.clone(), new.provenance.clone())
         .unwrap();
         let receipts = [receipt];
         assert_eq!(
@@ -4990,7 +4826,7 @@ mod tests {
     }
 
     #[test]
-    fn release_approval_covers_new_independent_dependencies_without_a_second_schema() {
+    fn a_release_root_brings_new_independent_dependencies_without_a_second_schema() {
         let root = tempfile::tempdir().unwrap();
         let nix = cleanup_program(root.path(), "exit 0");
         let fake08 = report("@runtime:fake08", "release-fake08");
@@ -5001,20 +4837,18 @@ mod tests {
         );
         let runtime = runtime(&[fake08.clone(), pack.clone()]);
         let host = Host::for_test(root.path(), nix, permitted_policy(), runtime).unwrap();
-        let approvals = BTreeMap::from([(pack.id.clone(), pack.approval.clone())]);
         let review = host
             .review_release_update(vec![pack.clone()], Vec::new())
             .unwrap();
         assert!(host
-            .apply_release_update(review, &approvals, || Err("selection refused".into()))
+            .apply_release_update(review, || Err("selection refused".into()))
             .is_err());
         assert!(host.status(&pack.id).unwrap().is_none());
         assert!(host.status(&fake08.id).unwrap().is_none());
         let review = host
             .review_release_update(vec![pack.clone()], Vec::new())
             .unwrap();
-        host.apply_release_update(review, &approvals, || Ok(()))
-            .unwrap();
+        host.apply_release_update(review, || Ok(())).unwrap();
         assert_eq!(
             host.status(&pack.id).unwrap().unwrap().desired,
             Desired::Disabled
@@ -5039,7 +4873,7 @@ mod tests {
         runtime.fail_stop.replace(Some(pack.id.clone()));
         let host = Host::for_test(root.path(), nix, permitted_policy(), runtime.clone()).unwrap();
         let error = host
-            .install(pack.clone(), &pack.approval, SelectionIntent::Install)
+            .install(pack.clone(), SelectionIntent::Install)
             .unwrap_err();
         assert!(error.contains("dependency cleanup failed"), "{error}");
         let retained = host.status(&fake08.id).unwrap().unwrap();
@@ -5065,7 +4899,6 @@ mod tests {
                 "root-omitted",
                 "root-anchor-omitted",
                 "root-swapped",
-                "root-approval-corrupted",
                 "dependency-omitted",
                 "unrelated-injected",
                 "addition-injected",
@@ -5115,11 +4948,7 @@ mod tests {
                 let next = host.load(&fixture("secondPack"), origin("@games")).unwrap();
                 runtime.interrupt_graph_at.set(Some(checkpoint));
                 let error = host
-                    .install(
-                        next.clone(),
-                        &next.approval,
-                        SelectionIntent::Update { id: &first.id },
-                    )
+                    .install(next.clone(), SelectionIntent::Update { id: &first.id })
                     .unwrap_err();
                 assert!(error.contains("injected graph interruption"), "{error}");
                 runtime.interrupt_graph_at.set(None);
@@ -5133,29 +4962,19 @@ mod tests {
                     }
                     "root-anchor-omitted" => "root",
                     "root-swapped" => "closure",
-                    "root-approval-corrupted" => {
-                        let entry = selections
-                            .iter_mut()
-                            .find(|entry| entry["after"]["id"] == first.id)
-                            .unwrap();
-                        entry["after"]["approval"] = serde_json::json!("corrupted approval");
-                        super::APPROVAL_STALE
-                    }
                     "dependency-omitted" => {
                         selections.retain(|entry| entry["after"]["id"] == first.id);
                         // Membership is checked before native effects. The
                         // checks below still require identical journal bytes,
                         // receipts, roots and live ownership on this refusal.
-                        "pending graph update selections differ from the approved root closure"
+                        "pending graph update selections differ from the root closure"
                     }
                     "unrelated-injected" => {
                         let target = host
                             .load(&fixture("nextUnrelated"), origin("@runtime"))
                             .unwrap();
                         let before = host.receipt(&unrelated.id).unwrap().unwrap();
-                        let after = before
-                            .select(target.package, target.provenance, target.approval)
-                            .unwrap();
+                        let after = before.select(target.package, target.provenance).unwrap();
                         selections.push(serde_json::json!({"before": before, "after": after}));
                         "closure"
                     }
@@ -5165,7 +4984,6 @@ mod tests {
                             id: target.id,
                             package: target.package,
                             provenance: target.provenance,
-                            approval: target.approval,
                             desired: Desired::Enabled,
                             previous: None,
                         };
@@ -5179,9 +4997,7 @@ mod tests {
                             .load(&fixture("thirdRunner"), origin("@runtime"))
                             .unwrap();
                         let before = host.receipt(&target.id).unwrap().unwrap();
-                        let after = before
-                            .select(target.package, target.provenance, target.approval)
-                            .unwrap();
+                        let after = before.select(target.package, target.provenance).unwrap();
                         let entry = selections
                             .iter_mut()
                             .find(|entry| entry["after"]["id"] == after.id)
@@ -5204,7 +5020,6 @@ mod tests {
                             id: target.id,
                             package: target.package,
                             provenance: target.provenance,
-                            approval: target.approval,
                             desired: Desired::Disabled,
                             previous: None,
                         };
@@ -5225,7 +5040,6 @@ mod tests {
                             id: other.id,
                             package: other.package,
                             provenance: other.provenance,
-                            approval: other.approval,
                             desired: Desired::Disabled,
                             previous: None,
                         };
@@ -5235,9 +5049,7 @@ mod tests {
                             .load(&fixture("nextUnrelated"), origin("@runtime"))
                             .unwrap();
                         let before = host.receipt(&unrelated.id).unwrap().unwrap();
-                        let after = before
-                            .select(target.package, target.provenance, target.approval)
-                            .unwrap();
+                        let after = before.select(target.package, target.provenance).unwrap();
                         host.selection(&after.id).commit(&after).unwrap();
                         "incomplete root update"
                     }
@@ -5308,9 +5120,9 @@ mod tests {
     fn real_store_graph_retired_rg35xxpro_sources_fail_closed_without_effects_or_state_loss() {
         // Observed old graph and then-pinned targets from the RG35XX Pro
         // inventory. ADR 0045 deliberately retires their authored contribution
-        // IDs. The real-store one-root-approval update proof moves to the image
-        // cut-over stage, against republished signed outputs. Do not rewrite
-        // these bytes, change pins, or treat their saved approvals as admission.
+        // IDs. The real-store one-root update proof moves to the image cut-over
+        // stage, against republished signed outputs. Do not rewrite these
+        // bytes, change pins, or treat their saved receipts as admission.
         let old = [
             "/nix/store/c0j4s87fx0j81n7s1szhszpimjlp9f48-korri-plugin",
             "/nix/store/66c4hds7g34kra7jkl53wmrm42p60v2w-korri-plugin",
@@ -5326,22 +5138,10 @@ mod tests {
         ]
         .map(PathBuf::from);
         let selections = [
-            (
-                "@korri:starter-pack",
-                "1217c3d5c7fcea11da169f96e33a14df331eda4da11f465146b8bc7ddb7fd7b8",
-            ),
-            (
-                "@korri:fake08",
-                "8097740bbe89b89b257a4228eecaa0c825cbee5f2199ce2e93c0246440037e99",
-            ),
-            (
-                "@korri:solarus",
-                "b955d4d6cb1ee9de8cc5a344e58fa88679001750c3c29dee379b15e0026a6e57",
-            ),
-            (
-                "@korri:zquest-classic",
-                "76b2475368d63e273499eb307606fb4298af8dbd13c0f3ca49b6b60e043645f5",
-            ),
+            "@korri:starter-pack",
+            "@korri:fake08",
+            "@korri:solarus",
+            "@korri:zquest-classic",
         ];
         let nix = PathBuf::from(
             std::env::var_os("KORRI_PUBLISH_NIX").expect("immutable build-machine Nix"),
@@ -5367,21 +5167,19 @@ mod tests {
         let origin = Provenance::RawCache {
             cache_url: cache.into(),
         };
-        for (index, (id, approval)) in selections.iter().enumerate() {
+        for (index, id) in selections.iter().enumerate() {
             host.prepare(id).unwrap();
             host.selection(id)
                 .commit(&Receipt {
                     id: (*id).into(),
                     package: old[index].clone(),
                     provenance: origin.clone(),
-                    approval: (*approval).into(),
                     desired: Desired::Enabled,
-                    // A stored approval cannot stand in for re-admission, even
+                    // A stored receipt cannot stand in for re-admission, even
                     // when the requested previous selection is also a retired build.
                     previous: Some(crate::selection::Previous {
                         package: target[index].clone(),
                         provenance: origin.clone(),
-                        approval: "unusable-retired-target-approval".into(),
                     }),
                 })
                 .unwrap();
@@ -5412,17 +5210,13 @@ mod tests {
                 path.display()
             );
         }
-        for (index, (id, _)) in selections.iter().enumerate() {
+        for (index, id) in selections.iter().enumerate() {
             // A caller-supplied report/digest must never bypass re-admission.
             let mut requested = report(id, "caller-supplied-review");
             requested.package = target[index].clone();
             requested.provenance = origin.clone();
             let error = host
-                .install(
-                    requested.clone(),
-                    &requested.approval,
-                    SelectionIntent::Update { id },
-                )
+                .install(requested.clone(), SelectionIntent::Update { id })
                 .unwrap_err();
             assert!(error.contains("id is derived; remove it"), "{id}: {error}");
             let error = host.rollback(id).unwrap_err();
@@ -5548,18 +5342,17 @@ mod tests {
                 id: report.id,
                 package: report.package,
                 provenance: report.provenance,
-                approval: report.approval,
                 desired: Desired::Enabled,
                 previous: None,
             };
             assert!(
                 host.verify_report(
-                    &host.approved(&receipt).unwrap(),
+                    &host.loaded(&receipt).unwrap(),
                     None,
                     package::StoreContents::Rehash,
                 )
                 .is_err(),
-                "a seeded approval cannot bypass the dependency's full bound key"
+                "a seeded receipt cannot bypass the dependency's full bound key"
             );
         }
         run(&[
@@ -5596,11 +5389,11 @@ mod tests {
         install(&host, inspected.clone());
         let installed = host.status(&dependency.id).unwrap().unwrap();
         assert_eq!(installed.provenance, dependency.provenance);
-        assert_eq!(installed.approval, dependency.approval);
+        assert_eq!(installed.package, dependency.package);
         assert_eq!(installed.desired, Desired::Disabled);
-        let reviewed_again = host.load(&pack, origin).unwrap();
-        assert!(reviewed_again.brings[0].already_approved);
-        assert_eq!(reviewed_again.approval, inspected.approval);
+        let loaded_again = host.load(&pack, origin).unwrap();
+        assert!(loaded_again.brings[0].already_installed);
+        assert_eq!(loaded_again.package, inspected.package);
         host.set_enabled(&inspected.id, true).unwrap();
         assert_eq!(
             published(&host).1,
@@ -5611,7 +5404,7 @@ mod tests {
         let mut separate = Vec::new();
         for receipt in host.receipts().unwrap() {
             if matches!(receipt.desired, Desired::Enabled) {
-                let report = host.approved(&receipt).unwrap();
+                let report = host.loaded(&receipt).unwrap();
                 host.verify_report(&report, None, package::StoreContents::TrustRegistered)
                     .unwrap();
                 separate.push(report);
@@ -5647,7 +5440,7 @@ mod tests {
             .load(&collection, inspected.provenance.clone())
             .unwrap();
         assert_eq!(collection.brings.len(), 2);
-        assert_eq!(collection.brings[1].report.approval, inspected.approval);
+        assert_eq!(collection.brings[1].report.package, inspected.package);
         install(&host, collection.clone());
         host.set_enabled(&collection.id, true).unwrap();
         assert!(host.set_enabled(&inspected.id, false).is_err());
@@ -5661,7 +5454,7 @@ mod tests {
             ]
         );
         // Replace selections with the image producer's existing receipts and
-        // roots. Boot must re-derive the same approvals through the real store,
+        // roots. Boot must re-derive the same reports through the real store,
         // publisher checks and closure checks, not activate on seed authority.
         let seeded = package::load_graph_for_seed(
             &[collection.package.clone(), pack.clone(), runner.clone()],
@@ -5674,7 +5467,6 @@ mod tests {
                 id: report.id,
                 package: report.package,
                 provenance: report.provenance,
-                approval: report.approval,
                 desired: Desired::Enabled,
                 previous: None,
             };
@@ -5682,13 +5474,10 @@ mod tests {
             assert_eq!(receipt, installed);
             host.selection(&receipt.id).commit(&receipt).unwrap();
             let mut changed = receipt.clone();
-            changed.approval = "0".repeat(64);
-            assert!(host.approved(&changed).is_err());
-            changed = receipt.clone();
             changed.provenance = Provenance::RawCache {
                 cache_url: "file:///unbound-cache".into(),
             };
-            assert!(host.approved(&changed).is_err());
+            assert!(host.loaded(&changed).is_err());
             seed_receipts.push(receipt);
         }
         host.restore_all().unwrap();
@@ -5701,7 +5490,9 @@ mod tests {
             ]
         );
         let mut corrupt = seed_receipts[0].clone();
-        corrupt.approval = "0".repeat(64);
+        corrupt.provenance = Provenance::RawCache {
+            cache_url: "file:///unbound-cache".into(),
+        };
         host.selection(&corrupt.id).commit(&corrupt).unwrap();
         assert!(host.restore_all().is_err());
         assert!(published(&host).1.is_empty());
@@ -5961,7 +5752,7 @@ mod tests {
         install(&host, old.clone());
         install(&host, new_dependency.clone());
         host.set_enabled(&new_dependency.id, true).unwrap();
-        // Crash after an approved candidate's start, before receipt commit.
+        // Crash after a selected candidate's start, before receipt commit.
         host.selection(&old.id).stage(&candidate.package).unwrap();
         host.units_start(&candidate).unwrap();
         runtime.fail_stop.replace(Some(old.id.clone()));
@@ -6003,12 +5794,8 @@ mod tests {
             let host =
                 Host::for_test(root.path(), nix, permitted_policy(), runtime.clone()).unwrap();
             install(&host, first.clone());
-            host.install(
-                second.clone(),
-                &second.approval,
-                SelectionIntent::Update { id: &first.id },
-            )
-            .unwrap();
+            host.install(second.clone(), SelectionIntent::Update { id: &first.id })
+                .unwrap();
             install(&host, parent.clone());
             if after_rename {
                 runtime.fail_registry_after_rename.set(true);
@@ -6044,7 +5831,7 @@ mod tests {
     }
 
     #[test]
-    fn live_restore_preserves_twenty_one_healthy_leaf_receipts_approvals_and_owned_effects() {
+    fn live_restore_preserves_twenty_one_healthy_leaf_receipts_and_owned_effects() {
         let root = tempfile::tempdir().unwrap();
         let nix = cleanup_program(root.path(), "exit 0");
         let reports: Vec<_> = (0..21)
@@ -6229,7 +6016,7 @@ mod tests {
 
     /// Launched explicitly by korrid's two-process remote administration test.
     /// Artifacts and native effects use Host's configured test runtime; the
-    /// socket credentials, admin handler, approvals and receipts are real.
+    /// socket credentials, admin handler and receipts are real.
     #[test]
     #[ignore = "subprocess helper for korrid remote administration proof"]
     fn remote_admin_process() {
@@ -6257,9 +6044,6 @@ mod tests {
                     .open(root.join("requests.jsonl"))
                     .unwrap();
                 writeln!(audit, "{}", serde_json::to_string(&request).unwrap()).unwrap();
-                if root.join("stale-policy").exists() {
-                    change_policy(&runtime, &selected, "changed-policy-approval");
-                }
                 handle(&host, &config, request)
             })
             .unwrap();
@@ -6339,7 +6123,7 @@ mod tests {
     }
 
     #[test]
-    fn install_refuses_a_missing_or_stale_digest_and_starts_disabled() {
+    fn install_starts_disabled() {
         let root = tempfile::tempdir().unwrap();
         let selected = report("@test:clock", "clock-v1");
         let host = Host::for_test(
@@ -6349,17 +6133,10 @@ mod tests {
             runtime(std::slice::from_ref(&selected)),
         )
         .unwrap();
-        for approval in ["", "clock-v0-approval"] {
-            let error = host
-                .install(selected.clone(), approval, SelectionIntent::Install)
-                .unwrap_err();
-            assert!(error.contains("approval does not match"), "{error}");
-            assert!(host.status(&selected.id).unwrap().is_none());
-        }
         install(&host, selected.clone());
         let receipt = host.status(&selected.id).unwrap().unwrap();
         assert_eq!(receipt.desired, Desired::Disabled);
-        assert_eq!(receipt.approval, selected.approval);
+        assert_eq!(receipt.package, selected.package);
         assert!(!host
             .test_runtime
             .as_ref()
@@ -6371,7 +6148,7 @@ mod tests {
     }
 
     #[test]
-    fn admin_enable_reports_a_stale_stored_approval_as_needing_review() {
+    fn admin_enable_turns_a_plugin_on_and_off_and_lists_it() {
         use crate::admin::*;
         let root = tempfile::tempdir().unwrap();
         let mut selected = report("@test:clock", "clock-v1");
@@ -6442,16 +6219,6 @@ mod tests {
             set_enabled(false),
             PluginAdminResponse::Applied(PluginChangeApplied {})
         );
-        // The host policy changes, so the stored digest no longer matches.
-        runtime
-            .reports
-            .borrow_mut()
-            .get_mut(&selected.package)
-            .unwrap()
-            .approval = "clock-v1-new-policy-approval".into();
-        let (code, message) = admin_failure(set_enabled(true));
-        assert_eq!(code, CODE_NEEDS_REVIEW);
-        assert_eq!(message, APPROVAL_STALE);
         assert_eq!(
             host.status(&selected.id).unwrap().unwrap().desired,
             Desired::Disabled
@@ -6478,7 +6245,7 @@ mod tests {
     }
 
     /// A signed sideload has no repository, so a newer signed archive of the
-    /// same plugin replaces it under its own exact approval and keeps its
+    /// same plugin replaces it and keeps its
     /// on/off state. Unsigned sideloads and other sources stay refused.
     #[test]
     fn a_signed_sideload_replaces_an_installed_signed_sideload_and_keeps_its_state() {
@@ -6510,30 +6277,19 @@ mod tests {
             runtime.clone(),
         )
         .unwrap();
-        host.install_reviewed(installed.clone(), &installed.approval)
-            .unwrap();
+        host.install_or_reinstall(installed.clone()).unwrap();
         host.set_enabled(&installed.id, true).unwrap();
         for candidate in [unsigned, repository] {
-            let approval = candidate.approval.clone();
             assert_eq!(
-                host.install_reviewed(candidate, &approval).unwrap_err(),
+                host.install_or_reinstall(candidate).unwrap_err(),
                 "plugin is installed; use update or explicit source switch"
             );
         }
-        // The installed build's digest does not approve the new archive.
-        assert!(host
-            .install_reviewed(next.clone(), &installed.approval)
-            .unwrap_err()
-            .contains("approval does not match"));
-        assert_eq!(
-            host.status(&installed.id).unwrap().unwrap().package,
-            installed.package
-        );
-        host.install_reviewed(next.clone(), &next.approval).unwrap();
+        host.install_or_reinstall(next.clone()).unwrap();
         let receipt = host.status(&installed.id).unwrap().unwrap();
         assert_eq!(receipt.package, next.package);
         assert_eq!(receipt.provenance, next.provenance);
-        assert_eq!(receipt.approval, next.approval);
+        assert_eq!(receipt.package, next.package);
         assert_eq!(receipt.desired, Desired::Enabled);
         assert_eq!(receipt.previous.unwrap().package, installed.package);
         assert!(runtime.running.borrow().contains(&installed.id));
@@ -6544,7 +6300,7 @@ mod tests {
     }
 
     /// An installed unsigned sideload is never replaced this way, not even by
-    /// a signed build of the same plugin under that build's exact approval.
+    /// a signed build of the same plugin.
     #[test]
     fn a_signed_sideload_does_not_replace_an_installed_unsigned_sideload() {
         let root = tempfile::tempdir().unwrap();
@@ -6562,11 +6318,9 @@ mod tests {
             runtime(&[installed.clone(), next.clone()]),
         )
         .unwrap();
-        host.install_reviewed(installed.clone(), &installed.approval)
-            .unwrap();
+        host.install_or_reinstall(installed.clone()).unwrap();
         assert_eq!(
-            host.install_reviewed(next.clone(), &next.approval)
-                .unwrap_err(),
+            host.install_or_reinstall(next.clone()).unwrap_err(),
             "plugin is installed; use update or explicit source switch"
         );
         let receipt = host.status(&installed.id).unwrap().unwrap();
@@ -6587,18 +6341,7 @@ mod tests {
         selected
     }
 
-    /// The host policy changes, so the plugin's stored approval is stale.
-    fn change_policy(runtime: &TestRuntime, selected: &Report, approval: &str) -> Report {
-        let mut reviewed = selected.clone();
-        reviewed.approval = approval.into();
-        runtime
-            .reports
-            .borrow_mut()
-            .insert(reviewed.package.clone(), reviewed.clone());
-        reviewed
-    }
-
-    fn reviewed_host(root: &Path, selected: &Report) -> (Host, TestRuntime) {
+    fn installed_host(root: &Path, selected: &Report) -> (Host, TestRuntime) {
         let runtime = runtime(std::slice::from_ref(selected));
         let host = Host::for_test(
             root,
@@ -6607,94 +6350,28 @@ mod tests {
             runtime.clone(),
         )
         .unwrap();
-        host.install_reviewed(selected.clone(), &selected.approval)
-            .unwrap();
+        host.install_or_reinstall(selected.clone()).unwrap();
         (host, runtime)
     }
 
     #[test]
-    fn a_new_review_of_the_installed_selection_replaces_a_stale_approval_and_keeps_its_state() {
+    fn installing_the_installed_selection_again_keeps_its_receipt_and_state() {
         let root = tempfile::tempdir().unwrap();
         let source = "https://plugins.example/catalog.json";
         let selected = repository_report("@test:clock", "clock-v1", source, "v1");
-        let (host, runtime) = reviewed_host(root.path(), &selected);
-        // An installed, disabled plugin: enabling it finds the stale approval.
-        let reviewed = change_policy(&runtime, &selected, "clock-v1-new-policy-approval");
-        assert_eq!(
-            host.set_enabled(&selected.id, true).unwrap_err(),
-            APPROVAL_STALE
-        );
-        assert!(!fs::symlink_metadata(host.root(&selected.id, "pending")).is_ok());
-        // Only the freshly derived digest is accepted.
-        assert!(host
-            .install_reviewed(reviewed.clone(), &selected.approval)
-            .unwrap_err()
-            .contains("approval does not match"));
-        host.install_reviewed(reviewed.clone(), &reviewed.approval)
-            .unwrap();
+        let (host, runtime) = installed_host(root.path(), &selected);
+        host.install_or_reinstall(selected.clone()).unwrap();
         let receipt = host.status(&selected.id).unwrap().unwrap();
-        assert_eq!(receipt.approval, reviewed.approval);
         assert_eq!(receipt.package, selected.package);
         assert_eq!(receipt.provenance, selected.provenance);
         assert_eq!(receipt.desired, Desired::Disabled);
         assert_eq!(receipt.previous, None);
         host.set_enabled(&selected.id, true).unwrap();
-        assert!(runtime.running.borrow().contains(&selected.id));
-
-        // A review of an enabled plugin keeps it on and running.
-        let again = change_policy(&runtime, &selected, "clock-v1-third-policy-approval");
-        host.install_reviewed(again.clone(), &again.approval)
-            .unwrap();
+        host.install_or_reinstall(selected.clone()).unwrap();
         let receipt = host.status(&selected.id).unwrap().unwrap();
-        assert_eq!(receipt.approval, again.approval);
         assert_eq!(receipt.desired, Desired::Enabled);
+        assert_eq!(receipt.previous, None);
         assert!(runtime.running.borrow().contains(&selected.id));
-    }
-
-    /// A pending root left by unfinished cleanup is never adopted by a review:
-    /// on disk, a failed native cleanup and a refused start look the same.
-    #[test]
-    fn a_review_never_adopts_a_pending_cleanup_journal() {
-        let source = "https://plugins.example/catalog.json";
-        let selected = repository_report("@test:clock", "clock-v1", source, "v1");
-
-        // A failed native cleanup: disable cannot stop the unit.
-        let root = tempfile::tempdir().unwrap();
-        let (host, runtime) = reviewed_host(root.path(), &selected);
-        host.set_enabled(&selected.id, true).unwrap();
-        runtime.fail_stop.replace(Some(selected.id.clone()));
-        assert!(host.set_enabled(&selected.id, false).is_err());
-        runtime.fail_stop.replace(None);
-        assert!(fs::symlink_metadata(host.root(&selected.id, "pending")).is_ok());
-        let reviewed = change_policy(&runtime, &selected, "clock-v1-new-policy-approval");
-        assert_eq!(
-            host.install_reviewed(reviewed.clone(), &reviewed.approval)
-                .unwrap_err(),
-            APPROVAL_STALE
-        );
-        let receipt = host.status(&selected.id).unwrap().unwrap();
-        assert_eq!(receipt.approval, selected.approval);
-        assert!(fs::symlink_metadata(host.root(&selected.id, "pending")).is_ok());
-
-        // A start refused for a stale approval leaves the same journal.
-        let root = tempfile::tempdir().unwrap();
-        let (host, runtime) = reviewed_host(root.path(), &selected);
-        host.set_enabled(&selected.id, true).unwrap();
-        let reviewed = change_policy(&runtime, &selected, "clock-v1-new-policy-approval");
-        assert_eq!(
-            host.set_enabled(&selected.id, true).unwrap_err(),
-            APPROVAL_STALE
-        );
-        assert!(fs::symlink_metadata(host.root(&selected.id, "pending")).is_ok());
-        assert_eq!(
-            host.install_reviewed(reviewed.clone(), &reviewed.approval)
-                .unwrap_err(),
-            APPROVAL_STALE
-        );
-        assert_eq!(
-            host.status(&selected.id).unwrap().unwrap().approval,
-            selected.approval
-        );
     }
 
     #[test]
@@ -6718,23 +6395,21 @@ mod tests {
             runtime(&[selected.clone(), other_package.clone()]),
         )
         .unwrap();
-        host.install_reviewed(selected.clone(), &selected.approval)
-            .unwrap();
+        host.install_or_reinstall(selected.clone()).unwrap();
         for candidate in [other_release, other_source, other_package, raw_cache] {
-            let approval = candidate.approval.clone();
             assert_eq!(
-                host.install_reviewed(candidate, &approval).unwrap_err(),
+                host.install_or_reinstall(candidate).unwrap_err(),
                 "plugin is installed; use update or explicit source switch"
             );
         }
         assert_eq!(
-            host.status(&selected.id).unwrap().unwrap().approval,
-            selected.approval
+            host.status(&selected.id).unwrap().unwrap().package,
+            selected.package
         );
     }
 
     /// The admin socket's Update is `repository update`: the receipt's source,
-    /// the exact reviewed digest, and the plugin keeps its on/off state.
+    /// and the plugin keeps its on/off state.
     #[test]
     fn admin_update_moves_an_installed_plugin_to_a_new_release_from_its_own_source() {
         use crate::admin::*;
@@ -6757,38 +6432,34 @@ mod tests {
             runtime.clone(),
         )
         .unwrap();
-        host.install_reviewed(selected.clone(), &selected.approval)
-            .unwrap();
+        host.install_or_reinstall(selected.clone()).unwrap();
         host.set_enabled(&selected.id, true).unwrap();
         let config = admin_configuration(None);
-        let update = |release: &str, approval: &str| {
+        let update = |release: &str| {
             handle(
                 &host,
                 &config,
                 PluginAdminRequest::Update(PluginUpdateRequest {
                     plugin_id: selected.id.clone(),
                     release_version: release.into(),
-                    approval: approval.into(),
                 }),
             )
         };
-        // Another release's digest does not approve this one.
-        let (code, _) = admin_failure(update("v2", &selected.approval));
-        assert_eq!(code, CODE_REFUSED);
-        let (code, _) = admin_failure(update("v3", &elsewhere.approval));
+        // A release only another source offers is never chosen.
+        let (code, _) = admin_failure(update("v3"));
         assert_eq!(code, CODE_REFUSED);
         assert_eq!(
             host.status(&selected.id).unwrap().unwrap().package,
             selected.package
         );
         assert_eq!(
-            update("v2", &next.approval),
+            update("v2"),
             PluginAdminResponse::Applied(PluginChangeApplied {})
         );
         let receipt = host.status(&selected.id).unwrap().unwrap();
         assert_eq!(receipt.package, next.package);
         assert_eq!(receipt.provenance, next.provenance);
-        assert_eq!(receipt.approval, next.approval);
+        assert_eq!(receipt.package, next.package);
         assert_eq!(receipt.desired, Desired::Enabled);
         // A plugin that is not installed has no source to update from.
         let (code, message) = admin_failure(handle(
@@ -6797,7 +6468,6 @@ mod tests {
             PluginAdminRequest::Update(PluginUpdateRequest {
                 plugin_id: "@test:missing".into(),
                 release_version: "v1".into(),
-                approval: "x".into(),
             }),
         ));
         assert_eq!(code, CODE_REFUSED);
@@ -6955,7 +6625,7 @@ mod tests {
             PluginPublisherState::New
         );
         assert!(host
-            .install_reviewed(new.clone(), &host.review_approval(&new).unwrap())
+            .install_or_reinstall(new.clone())
             .unwrap_err()
             .contains("not trusted"));
         host.trust_publisher("@pack", &public).unwrap();
@@ -6974,7 +6644,6 @@ mod tests {
             "{conflict_error}"
         );
         let first = inspect(&host, "@pack:pack");
-        let first_digest = host.review_approval(&first).unwrap();
         let candidate_roots: Vec<_> = host
             .candidate_roots
             .borrow()
@@ -6982,14 +6651,10 @@ mod tests {
             .map(|dir| dir.path().to_path_buf())
             .collect();
         let dependency = &first.brings[0].report;
-        host.install_one(
-            dependency.clone(),
-            &dependency.approval,
-            SelectionIntent::Install,
-        )
-        .unwrap();
+        host.install_one(dependency.clone(), SelectionIntent::Install)
+            .unwrap();
         assert!(candidate_roots.iter().all(|path| path.exists()), "committing a dependency must not release the root or remaining candidate acquisition roots");
-        host.install_reviewed(first.clone(), &first_digest).unwrap();
+        host.install_or_reinstall(first.clone()).unwrap();
         assert_eq!(
             host.receipt("@dep:runner").unwrap().unwrap().package,
             PathBuf::from(&dep1.ca_store_path)
@@ -7004,24 +6669,15 @@ mod tests {
             PathBuf::from(&dep1.ca_store_path)
         );
         let blocker = inspect(&host, "@pack:other");
-        host.install_reviewed(blocker.clone(), &host.review_approval(&blocker).unwrap())
-            .unwrap();
+        host.install_or_reinstall(blocker.clone()).unwrap();
         let next = inspect(&host, "@pack:pack");
-        assert_ne!(host.review_approval(&next).unwrap(), first_digest);
-        assert_eq!(
-            next.approval, first.approval,
-            "receipt approval is root authority, review approval binds the graph"
-        );
+        assert_eq!(next.package, first.package);
         assert_eq!(
             next.brings[0].report.package,
             PathBuf::from(&dep2.ca_store_path)
         );
         let error = host
-            .install(
-                next.clone(),
-                &host.review_approval(&next).unwrap(),
-                SelectionIntent::Update { id: "@pack:pack" },
-            )
+            .install(next.clone(), SelectionIntent::Update { id: "@pack:pack" })
             .unwrap_err();
         assert!(
             error
@@ -7031,12 +6687,8 @@ mod tests {
         // The disabled no-service blocker has no native effects. Remove only
         // this test's receipt/roots, not a real Nix store GC.
         host.selection("@pack:other").remove().unwrap();
-        host.install(
-            next.clone(),
-            &host.review_approval(&next).unwrap(),
-            SelectionIntent::Update { id: "@pack:pack" },
-        )
-        .unwrap();
+        host.install(next.clone(), SelectionIntent::Update { id: "@pack:pack" })
+            .unwrap();
         assert_eq!(
             host.receipt("@dep:runner").unwrap().unwrap().package,
             PathBuf::from(&dep2.ca_store_path)
@@ -7062,7 +6714,7 @@ mod tests {
             PluginPublisherState::KeyChanged
         );
         assert!(host
-            .install_reviewed(changed.clone(), &host.review_approval(&changed).unwrap())
+            .install_or_reinstall(changed.clone())
             .unwrap_err()
             .contains("key changed: was"));
         host.revoke_publisher("@pack").unwrap();
@@ -7153,7 +6805,7 @@ mod tests {
             Provenance::Sideload { signed: false, .. }
         ));
         unsigned_host
-            .install_reviewed(unsigned.clone(), &unsigned.approval)
+            .install_or_reinstall(unsigned.clone())
             .unwrap();
         unsigned_host.set_enabled("@dep:runner", true).unwrap();
         assert!(unsigned_host
@@ -7286,8 +6938,7 @@ mod tests {
             report.publisher.as_ref().unwrap().disclosure.as_deref(),
             Some(crate::trust::DISCLOSURE)
         );
-        host.install_reviewed(report.clone(), &report.approval)
-            .unwrap();
+        host.install_or_reinstall(report.clone()).unwrap();
         assert!(matches!(
             host.status("@runtime:native").unwrap().unwrap().desired,
             Desired::Disabled
@@ -7446,7 +7097,7 @@ mod tests {
             );
             if lane == "new" {
                 assert!(host
-                    .install_reviewed(inspected.clone(), &inspected.approval)
+                    .install_or_reinstall(inspected.clone())
                     .unwrap_err()
                     .contains("publisher @runtime is not trusted"));
             } else {
@@ -7456,8 +7107,7 @@ mod tests {
                         Some(crate::trust::DISCLOSURE)
                     );
                 }
-                host.install_reviewed(inspected.clone(), &inspected.approval)
-                    .unwrap();
+                host.install_or_reinstall(inspected.clone()).unwrap();
                 assert_eq!(
                     host.status("@runtime:fake08").unwrap().unwrap().provenance,
                     dep.provenance

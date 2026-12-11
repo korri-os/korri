@@ -644,7 +644,6 @@ fn release_evidence_selects_only_a_unique_bound_signed_package_with_real_nix() {
     .unwrap();
     assert_eq!(report.package, first);
     assert_eq!(report.id, "@example:game");
-    assert!(!report.approval.is_empty());
     // A valid signature over metadata must not admit damaged payload bytes.
     let hash = &first.file_name().unwrap().to_str().unwrap()[..32];
     let narinfo = fs::read_to_string(root.join(format!("cache/{hash}.narinfo"))).unwrap();

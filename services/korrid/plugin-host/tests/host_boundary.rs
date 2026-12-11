@@ -32,7 +32,7 @@ fn packaged_native_units_are_confined_to_the_requesting_plugin_declaration() {
 fn old_source_less_receipts_fail_without_mutation() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("selection.json");
-    let old = serde_json::json!({"id":"@test:plugin", "package":"/nix/store/00000000000000000000000000000000-package", "approval":"a".repeat(64), "desired":{"state":"Disabled"}});
+    let old = serde_json::json!({"id":"@test:plugin", "package":"/nix/store/00000000000000000000000000000000-package", "desired":{"state":"Disabled"}});
     storage::write_json(&path, &old).unwrap();
     let before = fs::read(&path).unwrap();
     assert!(

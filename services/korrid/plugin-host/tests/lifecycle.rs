@@ -14,7 +14,6 @@ fn updated(old: &Receipt) -> Receipt {
     old.select(
         PathBuf::from("/nix/store/00000000000000000000000000000000-updated"),
         old.provenance.clone(),
-        "updated-approval".into(),
     )
     .unwrap()
 }
@@ -78,7 +77,6 @@ fn declining_an_update_keeps_the_current_and_previous_selections() {
         .select(
             PathBuf::from("/nix/store/00000000000000000000000000000000-declined"),
             current.provenance.clone(),
-            "declined-approval".into(),
         )
         .unwrap();
 

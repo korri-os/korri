@@ -1587,84 +1587,55 @@ fn target_responses() -> Vec<RpcResponse> {
 }
 
 #[test]
-fn play_library_remote_plugin_install_requires_selected_device_review_not_yes() {
+fn play_library_remote_plugin_install_inspects_then_installs_on_the_selected_device() {
     use korrid::plugin_admin::*;
-    for (approval, installed) in [
-        (None, false),
-        (Some("stale"), false),
-        (Some("reviewed"), true),
-    ] {
-        let mut responses = target_responses()
-            .into_iter()
-            .map(|response| serde_json::to_value(response).unwrap())
-            .collect::<Vec<_>>();
-        if approval.is_some() {
-            responses.push(serde_json::to_value(RpcResponse::PluginInspect(PluginInspectOutcome::Ok(
-                PluginInspection {
-                    id: "@test:clock".into(),
-                    title: None,
-                    approval: "reviewed".into(),
-                    warning: "native authority".into(),
-                    ports: PluginPorts {
-                        allowed_tcp_ports: vec![],
-                        allowed_udp_ports: vec![],
-                    },
-                    native_units: vec![],
-                    brings: vec![],
-                    publisher: serde_json::from_value(serde_json::json!({"namespace":"@test","state":"Bound","fingerprint":"test AbCd EfGh IjKl MnOp"})).unwrap(),
-                },
-            ))).unwrap());
-        }
-        if installed {
-            responses.push(
-                serde_json::to_value(RpcResponse::PluginInstall(PluginChangeOutcome::Ok(
-                    PluginChangeApplied {},
-                )))
-                .unwrap(),
-            );
-        }
-        let server = Server::start_wire(tempfile::tempdir().unwrap(), responses);
-        let mut args = vec![
-            "--device",
-            "There",
-            "plugins",
-            "install",
-            "https://catalog.example/",
-            "@test:clock",
-            "v1",
-            "--yes",
-            "--json",
-        ];
-        if let Some(approval) = approval {
-            args.extend(["--approval", approval]);
-        }
-        let output = server.run(&args);
-        assert_eq!(
-            output.status.code(),
-            Some(if installed {
-                0
-            } else if approval.is_none() {
-                2
-            } else {
-                1
-            }),
-            "{output:?}"
-        );
-        let calls = server.calls.lock().unwrap();
-        assert_eq!(
-            calls.len(),
-            3 + usize::from(approval.is_some()) + usize::from(installed)
-        );
-        if installed {
-            assert!(
-                matches!(calls.last().unwrap(), korrid::RpcRequest::PluginInstall(request) if request.approval == "reviewed")
-            );
-        } else {
-            assert!(!calls
-                .iter()
-                .any(|request| matches!(request, korrid::RpcRequest::PluginInstall(_))));
-        }
-    }
+    let mut responses = target_responses()
+        .into_iter()
+        .map(|response| serde_json::to_value(response).unwrap())
+        .collect::<Vec<_>>();
+    responses.push(serde_json::to_value(RpcResponse::PluginInspect(PluginInspectOutcome::Ok(
+        PluginInspection {
+            id: "@test:clock".into(),
+            title: None,
+            warning: "native authority".into(),
+            ports: PluginPorts {
+                allowed_tcp_ports: vec![],
+                allowed_udp_ports: vec![],
+            },
+            native_units: vec![],
+            brings: vec![],
+            publisher: serde_json::from_value(serde_json::json!({"namespace":"@test","state":"Bound","fingerprint":"test AbCd EfGh IjKl MnOp"})).unwrap(),
+        },
+    ))).unwrap());
+    responses.push(
+        serde_json::to_value(RpcResponse::PluginInstall(PluginChangeOutcome::Ok(
+            PluginChangeApplied {},
+        )))
+        .unwrap(),
+    );
+    let server = Server::start_wire(tempfile::tempdir().unwrap(), responses);
+    let output = server.run(&[
+        "--device",
+        "There",
+        "plugins",
+        "install",
+        "https://catalog.example/",
+        "@test:clock",
+        "v1",
+        "--yes",
+        "--json",
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let calls = server.calls.lock().unwrap();
+    assert_eq!(calls.len(), 5);
+    assert!(matches!(
+        &calls[3],
+        korrid::RpcRequest::PluginInspect(request) if request.plugin_id == "@test:clock"
+    ));
+    assert!(matches!(
+        calls.last().unwrap(),
+        korrid::RpcRequest::PluginInstall(request) if request.plugin_id == "@test:clock"
+    ));
 }
 
 #[test]

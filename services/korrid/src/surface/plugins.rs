@@ -1,7 +1,8 @@
 //! Ports of `clients/portal/src/surface/plugin-repositories.ts` (pure: the
 //! rows and their words) and `plugin-repositories-controller.ts` (the
 //! effects): plugin repositories, what each offers, what is installed from
-//! it, the trusted publishers, and the two-step approval a first "on" needs.
+//! it, the trusted publishers, and the publisher check a first "on" needs.
+//! No plugin is reviewed or approved (ADR 0117).
 
 use std::{
     collections::BTreeMap,
@@ -28,13 +29,6 @@ use crate::{
 };
 
 pub const UNSIGNED_DISCLOSURE: &str = "This plugin is not signed. Korri cannot confirm who made it, or that updates come from the same person. Install it only if you trust the address you got it from.";
-/// The host refuses an "on" whose stored approval no longer matches.
-pub const NEEDS_REVIEW_CODE: &str = "PluginNeedsReview";
-
-fn warning_text(warning: &str) -> Option<String> {
-    let text = warning.trim();
-    (!text.is_empty()).then(|| text.to_owned())
-}
 
 // ---------------------------------------------------------------- state
 
@@ -71,11 +65,9 @@ pub struct PluginFacts {
     pub repositories: Read<PluginRepositories>,
     /// By repository URL.
     pub catalogs: BTreeMap<String, CatalogView>,
-    /// Inspection reports waiting for the person's yes, by release key.
+    /// Inspection reports, by release key, kept until the release is
+    /// installed: they name the publishers to trust first.
     pub reviews: BTreeMap<String, PluginReview>,
-    /// Installed plugins whose stored approval the host called stale, with
-    /// the state the person asked for when it refused.
-    pub needs_review: BTreeMap<String, bool>,
     pub publishers: Read<PluginPublishers>,
 }
 
@@ -85,7 +77,6 @@ impl Default for PluginFacts {
             repositories: Read::Loading,
             catalogs: BTreeMap::new(),
             reviews: BTreeMap::new(),
-            needs_review: BTreeMap::new(),
             publishers: Read::Loading,
         }
     }
@@ -130,7 +121,7 @@ const REPOSITORY_ROW: &str = "plugin-repository:";
 const REMOVE_ACTION: &str = "plugin-repository-remove:";
 const RELEASE_ROW: &str = "plugin-release:";
 const INSPECT_ACTION: &str = "plugin-inspect:";
-const REVIEW_ACTION: &str = "plugin-review:";
+const INSTALL_ACTION: &str = "plugin-install:";
 const TOGGLE_SETTING: &str = "plugin-toggle:";
 const TRUST_ACTION: &str = "plugin-trust:";
 const REVIEW_PUBLISHER_ROW: &str = "plugin-review-publisher:";
@@ -179,8 +170,8 @@ pub fn release_row_id(target: &ReleaseTarget) -> String {
 pub fn inspect_action_id(target: &ReleaseTarget) -> String {
     format!("{INSPECT_ACTION}{}", release_key(target))
 }
-pub fn review_action_id(target: &ReleaseTarget) -> String {
-    format!("{REVIEW_ACTION}{}", release_key(target))
+pub fn install_action_id(target: &ReleaseTarget) -> String {
+    format!("{INSTALL_ACTION}{}", release_key(target))
 }
 pub fn toggle_setting_id(plugin_id: &str) -> String {
     format!("{TOGGLE_SETTING}{}", enc(plugin_id))
@@ -206,7 +197,7 @@ pub fn revoke_action_id(namespace: &str) -> String {
 pub enum PluginAction {
     Remove(String),
     Inspect(ReleaseTarget),
-    Review(ReleaseTarget),
+    Install(ReleaseTarget),
     Trust(ReleaseTarget, String),
     Revoke(String),
 }
@@ -231,8 +222,8 @@ pub fn plugin_action_from(action_id: &str) -> Option<PluginAction> {
     if let Some(key) = action_id.strip_prefix(INSPECT_ACTION) {
         return target_of(key).map(PluginAction::Inspect);
     }
-    if let Some(key) = action_id.strip_prefix(REVIEW_ACTION) {
-        return target_of(key).map(PluginAction::Review);
+    if let Some(key) = action_id.strip_prefix(INSTALL_ACTION) {
+        return target_of(key).map(PluginAction::Install);
     }
     None
 }
@@ -380,21 +371,6 @@ pub fn without_report(mut facts: PluginFacts, target: &ReleaseTarget) -> PluginF
     facts
 }
 
-pub fn without_review(mut facts: PluginFacts, target: &ReleaseTarget) -> PluginFacts {
-    facts.reviews.remove(&release_key(target));
-    facts.needs_review.remove(&target.plugin_id);
-    facts
-}
-
-pub fn with_needs_review(mut facts: PluginFacts, plugin_id: &str, wanted: bool) -> PluginFacts {
-    facts.needs_review.insert(plugin_id.into(), wanted);
-    facts
-}
-
-pub fn wanted_after_review(facts: &PluginFacts, plugin_id: &str) -> bool {
-    facts.needs_review.get(plugin_id).copied().unwrap_or(true)
-}
-
 pub fn install_of<'a>(
     facts: &'a PluginFacts,
     plugin_id: &str,
@@ -468,24 +444,6 @@ pub fn publisher_state_label(state: PluginPublisherState) -> &'static str {
     }
 }
 
-fn state_in_a_line(state: PluginPublisherState) -> &'static str {
-    match state {
-        PluginPublisherState::Bound => "configured",
-        PluginPublisherState::Trusted => "trusted",
-        PluginPublisherState::New => "not trusted yet",
-        PluginPublisherState::KeyChanged => "key changed",
-        PluginPublisherState::Unsigned => "not signed",
-    }
-}
-
-fn key_part(publisher: &PluginPublisher) -> String {
-    publisher
-        .fingerprint
-        .as_ref()
-        .filter(|key| !key.is_empty())
-        .map_or(String::new(), |key| format!(" Key {key}."))
-}
-
 /// Every publisher an inspected install brings, the plugin's own first, once
 /// each. When one namespace comes with two states, the one that asks wins.
 pub fn publishers_of(report: &PluginInspection) -> Vec<PluginPublisher> {
@@ -513,12 +471,6 @@ pub fn publishers_to_trust(report: &PluginInspection) -> Vec<PluginPublisher> {
         .into_iter()
         .filter(awaits_trust)
         .collect()
-}
-
-fn brings_unsigned(report: &PluginInspection) -> bool {
-    std::iter::once(&report.publisher)
-        .chain(report.brings.iter().map(|bring| &bring.publisher))
-        .any(|publisher| publisher.state == PluginPublisherState::Unsigned)
 }
 
 pub fn key_change_lines(publisher: &PluginPublisher) -> Vec<String> {
@@ -549,97 +501,6 @@ fn disclosure_of(publisher: &PluginPublisher) -> String {
         .filter(|text| !text.is_empty())
         .unwrap_or(UNSIGNED_DISCLOSURE)
         .to_owned()
-}
-
-fn publisher_line(publisher: &PluginPublisher) -> String {
-    let name = &publisher.namespace;
-    match publisher.state {
-        PluginPublisherState::Bound => format!(
-            "Publisher {name}, trusted by this device's configuration.{}",
-            key_part(publisher)
-        ),
-        PluginPublisherState::Trusted => format!(
-            "Publisher {name}, trusted on this device.{}",
-            key_part(publisher)
-        ),
-        PluginPublisherState::New => {
-            format!("Publisher {name}, not trusted yet.{}", key_part(publisher))
-        }
-        PluginPublisherState::KeyChanged => format!(
-            "Publisher {name}: key changed. Before {}. Now {}.",
-            publisher
-                .previous_fingerprint
-                .as_deref()
-                .unwrap_or("unknown"),
-            publisher.fingerprint.as_deref().unwrap_or("unknown")
-        ),
-        PluginPublisherState::Unsigned => format!("Publisher {name}, not signed."),
-    }
-}
-
-/// The approval report as plain lines, one fact per line.
-pub fn review_message(report: &PluginInspection) -> String {
-    let mut lines = Vec::new();
-    if report.publisher.state == PluginPublisherState::Unsigned {
-        lines.push(disclosure_of(&report.publisher));
-    }
-    for bring in &report.brings {
-        if bring.publisher.state == PluginPublisherState::Unsigned {
-            lines.push(format!(
-                "{}: {}",
-                bring.title.as_deref().unwrap_or(&bring.id),
-                disclosure_of(&bring.publisher)
-            ));
-        }
-    }
-    lines.push(publisher_line(&report.publisher));
-    let mut asks = Vec::new();
-    if let Some(warning) = warning_text(&report.warning) {
-        asks.push(format!("Warning: {warning}"));
-    }
-    let list = |ports: &[u16]| {
-        ports
-            .iter()
-            .map(u16::to_string)
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    let mut ports = Vec::new();
-    if !report.ports.allowed_tcp_ports.is_empty() {
-        ports.push(format!("TCP {}", list(&report.ports.allowed_tcp_ports)));
-    }
-    if !report.ports.allowed_udp_ports.is_empty() {
-        ports.push(format!("UDP {}", list(&report.ports.allowed_udp_ports)));
-    }
-    if !ports.is_empty() {
-        asks.push(format!("Opens network ports: {}.", ports.join("; ")));
-    }
-    if !report.native_units.is_empty() {
-        asks.push(format!(
-            "Runs in the background: {}.",
-            report.native_units.join(", ")
-        ));
-    }
-    for bring in &report.brings {
-        let name = bring.title.as_deref().unwrap_or(&bring.id);
-        let from = format!(
-            "from {} ({})",
-            bring.publisher.namespace,
-            state_in_a_line(bring.publisher.state)
-        );
-        if bring.already_approved {
-            asks.push(format!("Also uses {name} {from}. You approved it before."));
-        } else {
-            let warning = warning_text(&bring.warning)
-                .map_or(String::new(), |warning| format!(" Warning: {warning}"));
-            asks.push(format!("Also installs {name} {from}.{warning}"));
-        }
-    }
-    if asks.is_empty() {
-        asks.push("It asks for no network ports and runs nothing in the background.".into());
-    }
-    lines.extend(asks);
-    lines.join("\n")
 }
 
 fn publisher_description(publisher: &PluginPublisher) -> String {
@@ -808,35 +669,14 @@ fn review_rows(
     label: &str,
     review: &PluginReview,
     description: Option<String>,
-    wanted: bool,
 ) -> Vec<SurfaceSettingItem> {
     let waiting = publishers_to_trust(&review.report);
-    let verb = if wanted { "Turn on" } else { "Turn off" };
     let step = match waiting.first() {
         Some(next) => trust_row(id, label, review, next, &waiting),
         None => SurfaceSettingItem {
-            value: Some(
-                if wanted {
-                    "Review and turn on"
-                } else {
-                    "Review and turn off"
-                }
-                .into(),
-            ),
+            value: Some("Turn on".into()),
             description,
-            interaction: Some(action(
-                review_action_id(&review.target),
-                // An unsigned plugin is the owner's own risk: the question warns.
-                brings_unsigned(&review.report).then_some(true),
-                Some((
-                    format!(
-                        "{verb} {}?",
-                        review.report.title.as_deref().unwrap_or(label)
-                    ),
-                    review_message(&review.report),
-                    verb.into(),
-                )),
-            )),
+            interaction: Some(action(install_action_id(&review.target), None, None)),
             ..item(id, label)
         },
     };
@@ -873,37 +713,8 @@ fn toggle_rows(
     plugin_id: &str,
     label: &str,
     enabled: bool,
-    facts: &PluginFacts,
     description: Option<String>,
 ) -> Vec<SurfaceSettingItem> {
-    if let (Some(wanted), Some(install)) = (
-        facts.needs_review.get(plugin_id),
-        install_of(facts, plugin_id),
-    ) {
-        let target = ReleaseTarget {
-            source_url: install.source_url.clone(),
-            plugin_id: plugin_id.into(),
-            release_version: install.release_version.clone(),
-        };
-        if let Some(review) = review_for(facts, &target) {
-            return review_rows(
-                toggle_setting_id(plugin_id),
-                label,
-                review,
-                description,
-                *wanted,
-            );
-        }
-        return vec![SurfaceSettingItem {
-            value: Some("Needs review".into()),
-            description: Some(format!(
-                "It changed since you approved it. Check it again to turn it {}.",
-                if *wanted { "on" } else { "off" }
-            )),
-            interaction: Some(action(inspect_action_id(&target), None, None)),
-            ..item(toggle_setting_id(plugin_id), label)
-        }];
-    }
     vec![SurfaceSettingItem {
         value: Some(if enabled { "On" } else { "Off" }.into()),
         description,
@@ -945,7 +756,6 @@ fn release_rows(
             label,
             review,
             several.then(|| format!("Version {}", target.release_version)),
-            true,
         );
     }
     vec![SurfaceSettingItem {
@@ -976,13 +786,7 @@ fn catalog_rows(
         from_here
             .iter()
             .flat_map(|install| {
-                toggle_rows(
-                    &install.id,
-                    &title_of(&install.id),
-                    install.enabled,
-                    facts,
-                    None,
-                )
+                toggle_rows(&install.id, &title_of(&install.id), install.enabled, None)
             })
             .collect()
     };
@@ -1037,7 +841,6 @@ fn catalog_rows(
                 plugin_id,
                 &label,
                 enabled,
-                facts,
                 first.description.clone(),
             ));
             continue;
@@ -1082,7 +885,6 @@ fn catalog_rows(
                 &install.id,
                 &title_of(&install.id),
                 install.enabled,
-                facts,
                 None,
             ));
         }
@@ -1367,7 +1169,6 @@ fn plugin_groups(
                             .cloned()
                             .unwrap_or_else(|| install.id.clone()),
                         install.enabled,
-                        facts,
                         Some(format!("From {}", repository_name(&install.source_url))),
                     )
                 })
@@ -1385,7 +1186,6 @@ fn plugin_groups(
                         &plugin.id,
                         plugin.title.as_deref().unwrap_or(&plugin.id),
                         plugin.enabled,
-                        facts,
                         None,
                     )
                 })
@@ -1693,15 +1493,13 @@ impl PluginsController {
         );
     }
 
-    /// Install exactly the reviewed release, then set the state the person
-    /// asked for.
-    fn approve(self: &Arc<Self>, target: ReleaseTarget) {
+    /// Install the inspected release, then turn it on.
+    fn install(self: &Arc<Self>, target: ReleaseTarget) {
         let facts = (self.host.facts)();
-        // Nothing was inspected for this release, so nothing was shown.
+        // Nothing was inspected for this release: its publishers are unknown.
         let Some(review) = review_for(&facts, &target).cloned() else {
             return;
         };
-        let wanted = wanted_after_review(&facts, &review.target.plugin_id);
         let installed = Arc::new(Mutex::new(false));
         let flag = Arc::clone(&installed);
         let korrid = self.korrid.clone();
@@ -1718,7 +1516,6 @@ impl PluginsController {
                         url: review.target.source_url.clone(),
                         plugin_id: review.target.plugin_id.clone(),
                         release_version: review.target.release_version.clone(),
-                        approval: review.report.approval.clone(),
                     },
                     PluginChangeOutcome
                 ) {
@@ -1726,8 +1523,8 @@ impl PluginsController {
                     PluginChangeOutcome::Ok(_) => {}
                 }
                 *flag.lock().expect("flag poisoned") = true;
-                this.update(|facts| without_review(facts, &target));
-                Self::set_enabled(&korrid, review.target.plugin_id.clone(), wanted).await
+                this.update(|facts| without_report(facts, &target));
+                Self::set_enabled(&korrid, review.target.plugin_id.clone(), true).await
             }),
             Box::new(|this, ()| {
                 Box::pin(async move {
@@ -1836,27 +1633,16 @@ impl PluginsController {
 
     fn toggle(self: &Arc<Self>, plugin_id: String, enabled: bool) {
         let korrid = self.korrid.clone();
-        let id = plugin_id.clone();
         self.locked(
             toggle_setting_id(&plugin_id),
-            Box::pin(async move { Self::set_enabled(&korrid, id, enabled).await }),
+            Box::pin(async move { Self::set_enabled(&korrid, plugin_id, enabled).await }),
             Box::new(|this, ()| {
                 Box::pin(async move {
                     this.idle();
                     (this.host.changed)();
                 })
             }),
-            Some(Box::new(move |this, failure| {
-                if failure.code != NEEDS_REVIEW_CODE
-                    || install_of(&(this.host.facts)(), &plugin_id).is_none()
-                {
-                    return false;
-                }
-                // The row turns into Needs review; its next press inspects again.
-                this.update(|facts| with_needs_review(facts, &plugin_id, enabled));
-                this.idle();
-                true
-            })),
+            None,
         );
     }
 
@@ -1868,7 +1654,7 @@ impl PluginsController {
                 match action {
                     PluginAction::Remove(url) => self.remove_repository(url),
                     PluginAction::Inspect(target) => self.inspect(target),
-                    PluginAction::Review(target) => self.approve(target),
+                    PluginAction::Install(target) => self.install(target),
                     PluginAction::Trust(target, namespace) => self.trust(target, namespace),
                     PluginAction::Revoke(namespace) => self.revoke(namespace),
                 }

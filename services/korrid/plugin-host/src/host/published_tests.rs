@@ -57,13 +57,8 @@ fn published_catalog_install_and_same_release_update() {
         let review = host
             .inspect_repository(&config, &source, id, &record.release_version)
             .unwrap();
-        let approval = host.review_approval(&review).unwrap();
-        assert!(host
-            .install(review.clone(), &"0".repeat(64), SelectionIntent::Install)
-            .is_err());
         assert!(host.receipt(id).unwrap().is_none());
-        host.install(review, &approval, SelectionIntent::Install)
-            .unwrap();
+        host.install(review, SelectionIntent::Install).unwrap();
         let installed = host.receipt(id).unwrap().unwrap();
         assert_eq!(installed.package, Path::new(&record.store_path));
         assert!(matches!(installed.desired, Desired::Disabled));
@@ -74,8 +69,7 @@ fn published_catalog_install_and_same_release_update() {
         let update = host
             .inspect_repository(&config, &source, id, &record.release_version)
             .unwrap();
-        let approval = host.review_approval(&update).unwrap();
-        host.install(update, &approval, SelectionIntent::Update { id })
+        host.install(update, SelectionIntent::Update { id })
             .unwrap();
         assert_eq!(host.receipt(id).unwrap().unwrap(), installed);
         host.release_download().unwrap();

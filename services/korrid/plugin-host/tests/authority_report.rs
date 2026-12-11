@@ -2,7 +2,7 @@ use korri_plugin_host::{native_unit::NativeUnit, package};
 use std::collections::BTreeMap;
 
 #[test]
-fn approval_report_names_each_units_widened_authority_before_approval() {
+fn authority_report_names_each_units_widened_authority() {
     let units = BTreeMap::from([
         (
             "streaming".into(),
@@ -33,7 +33,7 @@ fn approval_report_names_each_units_widened_authority_before_approval() {
 }
 
 #[test]
-fn approval_report_exposes_root_cleanup_helper() {
+fn authority_report_exposes_root_cleanup_helper() {
     let units = BTreeMap::from([(
         "seat".into(),
         NativeUnit::parse("[Service]\nType=simple\nUser=root\nExecStart=/nix/store/00000000000000000000000000000000-seat/bin/run\nExecStopPost=+/nix/store/00000000000000000000000000000000-seat/bin/cleanup\n").unwrap(),
@@ -44,7 +44,7 @@ fn approval_report_exposes_root_cleanup_helper() {
 }
 
 #[test]
-fn approval_report_preserves_explicit_closed_device_policy() {
+fn authority_report_preserves_explicit_closed_device_policy() {
     let units = BTreeMap::from([(
         "closed".into(),
         NativeUnit::parse("[Service]\nType=exec\nExecStart=/nix/store/00000000000000000000000000000000-closed/bin/run\nDevicePolicy=closed\nPrivateDevices=false\n").unwrap(),
@@ -58,7 +58,7 @@ fn approval_report_preserves_explicit_closed_device_policy() {
 }
 
 #[test]
-fn approval_report_does_not_copy_authority_to_another_plugins_units() {
+fn authority_report_does_not_copy_authority_to_another_plugins_units() {
     let privileged = BTreeMap::from([(
         "streaming".into(),
         NativeUnit::parse("[Service]\nType=exec\nExecStart=/nix/store/00000000000000000000000000000000-streaming/bin/run\nCapabilityBoundingSet=CAP_SYS_ADMIN\nDeviceAllow=/dev/dri/card0 rw\n").unwrap(),

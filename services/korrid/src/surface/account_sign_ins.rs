@@ -444,20 +444,19 @@ impl PluginAccounts {
                             entry.enabled = true;
                         }
                     }
-                    // The same request and approval checks as the Settings
-                    // switch (`plugins.rs` toggle): the plugin host enables
-                    // only an approved receipt whose package still matches.
+                    // The same request as the Settings switch (`plugins.rs`
+                    // toggle).
                     PluginChangeOutcome::Err(failure) => {
                         eprintln!(
                             "korrid account sign-in: {plugin}: not turned on: {}",
                             failure.message
                         );
-                        let problem = if failure.code == super::plugins::NEEDS_REVIEW_CODE {
-                            Problem::NeedsReview
-                        } else {
-                            Problem::NotEnabled
-                        };
-                        this.set(&plugin, Account::Problem { problem });
+                        this.set(
+                            &plugin,
+                            Account::Problem {
+                                problem: Problem::NotEnabled,
+                            },
+                        );
                         return;
                     }
                 }
@@ -689,8 +688,8 @@ mod tests {
                         if no.load(Ordering::SeqCst) {
                             RpcResponse::PluginSetEnabled(PluginChangeOutcome::Err(
                                 RpcFailure::new(
-                                    super::super::plugins::NEEDS_REVIEW_CODE,
-                                    "changed since approval",
+                                    "PluginHostRefused",
+                                    "plugin removal is unfinished",
                                 ),
                             ))
                         } else {
@@ -881,7 +880,7 @@ done"#;
         Arc::clone(&fake.accounts).refresh().await;
         fake.accounts.act(&state::action_id(state::SIGN_IN, ID));
         until(&fake.accounts, |s| {
-            matches!(s, SurfaceAccountState::Problem { kicker, .. } if kicker == "Tailscale needs your review")
+            matches!(s, SurfaceAccountState::Problem { kicker, .. } if kicker == "Tailscale could not be turned on")
         })
         .await;
         fake.refuse.store(false, Ordering::SeqCst);

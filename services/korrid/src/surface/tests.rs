@@ -4923,7 +4923,7 @@ mod plugin_repositories {
     fn inspection(publisher_state: &str, brings: Value) -> crate::plugin_admin::PluginInspection {
         from(
             json!({ "publisher": publisher("@ada", publisher_state), "id": "@ada:chiptune", "title": "Chiptune",
-            "approval": "sha256:digest", "warning": "Plays loud.", "ports": { "allowedTCPPorts": [55435], "allowedUDPPorts": [] },
+            "warning": "Plays loud.", "ports": { "allowedTCPPorts": [55435], "allowedUDPPorts": [] },
             "nativeUnits": ["chiptune.service"], "brings": brings }),
         )
     }
@@ -4989,33 +4989,25 @@ mod plugin_repositories {
     }
 
     #[test]
-    fn an_inspected_release_becomes_review_and_turn_on_whose_question_is_the_report() {
+    fn an_inspected_release_becomes_turn_on_without_a_question() {
         let report = inspection("Trusted", json!([]));
-        let facts = with_review(retro_facts(), &chiptune(), report.clone());
+        let facts = with_review(retro_facts(), &chiptune(), report);
         let groups = plugin_setting_groups(&facts, Some(&[]));
         let row = group(&groups, "retro.example/plugins")
             .items
             .iter()
             .find(|item| item.id == release_row_id(&chiptune()))
             .unwrap();
-        assert_eq!(row.value.as_deref(), Some("Review and turn on"));
+        assert_eq!(row.value.as_deref(), Some("Turn on"));
         let Some(SurfaceSettingInteraction::Action {
             action_id,
-            confirmation: Some(confirmation),
-            destructive,
-            ..
+            confirmation: None,
+            destructive: None,
         }) = &row.interaction
         else {
             panic!()
         };
-        assert_eq!(*action_id, review_action_id(&chiptune()));
-        assert_eq!(*destructive, None);
-        assert_eq!(confirmation.title, "Turn on Chiptune?");
-        assert_eq!(confirmation.message, review_message(&report));
-        assert_eq!(
-            review_message(&report),
-            "Publisher @ada, trusted on this device. Key @ada-fp.\nWarning: Plays loud.\nOpens network ports: TCP 55435.\nRuns in the background: chiptune.service."
-        );
+        assert_eq!(*action_id, install_action_id(&chiptune()));
     }
 
     #[test]
@@ -5045,18 +5037,6 @@ mod plugin_repositories {
     }
 
     #[test]
-    fn a_stale_approval_shows_needs_review() {
-        let facts = with_needs_review(retro_facts(), "@ada:netplay", false);
-        let groups = plugin_setting_groups(&facts, Some(&[]));
-        let row = &group(&groups, "retro.example/plugins").items[0];
-        assert_eq!(row.value.as_deref(), Some("Needs review"));
-        assert_eq!(
-            row.description.as_deref(),
-            Some("It changed since you approved it. Check it again to turn it off.")
-        );
-    }
-
-    #[test]
     fn the_publishers_list_offers_revoke_only_for_owner_trusted_ones() {
         let mut facts = repositories(vec![], json!([]));
         facts.publishers = Read::Ready(from(json!({ "entries": [
@@ -5082,8 +5062,8 @@ mod plugin_repositories {
             Some(PluginAction::Inspect(target.clone()))
         );
         assert_eq!(
-            plugin_action_from(&review_action_id(&target)),
-            Some(PluginAction::Review(target.clone()))
+            plugin_action_from(&install_action_id(&target)),
+            Some(PluginAction::Install(target.clone()))
         );
         assert_eq!(
             plugin_action_from(&trust_action_id(&target, "@a:b/c")),
@@ -5163,11 +5143,11 @@ mod plugin_repositories {
     }
 
     #[tokio::test]
-    async fn install_needs_an_inspection_and_passes_exactly_its_digest_then_turns_on() {
+    async fn install_needs_an_inspection_then_turns_on() {
         let (korrid, script) = scripted();
         let (controller, host) = controller(korrid, retro_facts());
         // No kept report: nothing installs.
-        assert!(controller.run(&review_action_id(&chiptune())));
+        assert!(controller.run(&install_action_id(&chiptune())));
         settle().await;
         assert!(script.lock().unwrap().calls.is_empty());
         push(
@@ -5188,7 +5168,7 @@ mod plugin_repositories {
             "system.plugins.setEnabled",
             json!({ "_tag": "Ok", "payload": {} }),
         );
-        controller.run(&review_action_id(&chiptune()));
+        controller.run(&install_action_id(&chiptune()));
         settle().await;
         let calls = script.lock().unwrap().calls.clone();
         let install = calls
@@ -5197,7 +5177,7 @@ mod plugin_repositories {
             .unwrap();
         assert_eq!(
             install.1,
-            json!({ "url": RETRO, "pluginId": "@ada:chiptune", "releaseVersion": "1.0.0", "approval": "sha256:digest" })
+            json!({ "url": RETRO, "pluginId": "@ada:chiptune", "releaseVersion": "1.0.0" })
         );
         let enable = calls
             .iter()
@@ -5213,20 +5193,9 @@ mod plugin_repositories {
     }
 
     #[tokio::test]
-    async fn a_stale_approval_marks_needs_review_and_an_invalid_address_asks_nothing() {
+    async fn an_invalid_address_asks_nothing() {
         let (korrid, script) = scripted();
         let (controller, host) = controller(korrid, retro_facts());
-        push(
-            &script,
-            "system.plugins.setEnabled",
-            json!({ "_tag": "Err", "payload": { "code": NEEDS_REVIEW_CODE, "message": "changed" } }),
-        );
-        assert!(controller.change(&toggle_setting_id("@ada:netplay"), "false"));
-        settle().await;
-        assert_eq!(
-            host.facts.lock().unwrap().needs_review.get("@ada:netplay"),
-            Some(&false)
-        );
         assert!(controller.change(ADD_REPOSITORY_SETTING, "http://nope"));
         assert_eq!(
             host.status.lock().unwrap().last(),
@@ -5235,7 +5204,7 @@ mod plugin_repositories {
                 message: INVALID_ADDRESS.into()
             })
         );
-        assert_eq!(script.lock().unwrap().calls.len(), 1);
+        assert!(script.lock().unwrap().calls.is_empty());
     }
 
     #[test]

@@ -1861,7 +1861,7 @@ mod tests {
             ),
             (
                 "system.plugins.archive.install",
-                serde_json::json!({"uploadId":"id", "approval":"digest"}),
+                serde_json::json!({"uploadId":"id"}),
             ),
             (
                 "system.plugins.repository.add",
@@ -1881,11 +1881,11 @@ mod tests {
             ),
             (
                 "system.plugins.install",
-                serde_json::json!({"url":"https://example.com", "pluginId":"@test:a", "releaseVersion":"1", "approval":"digest"}),
+                serde_json::json!({"url":"https://example.com", "pluginId":"@test:a", "releaseVersion":"1"}),
             ),
             (
                 "system.plugins.update",
-                serde_json::json!({"pluginId":"@test:a", "releaseVersion":"2", "approval":"digest"}),
+                serde_json::json!({"pluginId":"@test:a", "releaseVersion":"2"}),
             ),
             (
                 "system.plugins.setEnabled",

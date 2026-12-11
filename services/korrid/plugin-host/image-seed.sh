@@ -12,7 +12,7 @@ host=$2
 shift 2
 
 # Validate the whole exact selection before writing any receipt. The plugin
-# host owns dependency ordering, approvals, receipts and unit-name policy.
+# host owns dependency ordering, receipts and unit-name policy.
 disabled=()
 while [[ ${1:-} == --disabled ]]; do
   disabled+=("$1" "$2")

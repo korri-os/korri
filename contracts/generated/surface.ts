@@ -124,9 +124,8 @@ export type SurfaceInstallBlock = "noRunner" | "notEnoughSpace" | "noSource" | "
  * (`FocusGame`) and again on `InstallGame`, which also asks the devices
  * that hold it for its size, checks the free space, and installs.
  * - `NeedsPlugin`: no runner here, but the plugin `pluginTitle` offers
- * one. `InstallGame` first asks to install that plugin, with its
- * permission review (a `Confirm` status, as for netplay), then goes on
- * as for `Offered`.
+ * one. `InstallGame` first installs that plugin, with no question
+ * (ADR 0117), then goes on as for `Offered`.
  * - `Checking`: Korri is asking the devices that hold it for its size.
  * - `Installing`: the install is in the line: `installs` holds the entry
  * whose id is `installId`.
