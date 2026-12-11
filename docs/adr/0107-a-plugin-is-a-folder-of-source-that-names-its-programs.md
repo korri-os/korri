@@ -147,6 +147,41 @@ install command stops when a program has no kind for the device).
 `services`, `ports`, `account` and credentials are ADR 0117; `hosts`,
 `credentialHost` and `credentialTokenUrl` are removed by it.
 
+## Amendment: plugin sources (owner, 2026-12-11)
+
+**Owner decisions, 2026-12-11.** Every shared plugin becomes a folder, and a
+GitHub catalog no longer delivers plugins. A plugin source is a URL that
+serves static files only, so anyone with a web site, a USB stick or a peer
+device publishes with the same pattern. The owner chose these spellings
+from a draft grounded in the existing catalog, the plugin folder and the
+commands (AGENTS.md, schema rule).
+
+| What | Spelling | Grounding |
+|---|---|---|
+| Index | `catalog.json` at the source's root. A source URL is the URL of that file. URLs inside it are relative to it | `catalog.json`, `officialCatalogUrl` |
+| Index shape | `{cache_url, publicKey, records}`. `records` holds one record per plugin, its latest; there is no `latest` map and no older record | catalog `records`, `publicKey`; PUBLICATION.md `CACHE_URL` |
+| Record | `plugin_id`, `title`, `description`, `release_version`, `archive_url`, `archive_sha256`, `programs`. The archive is the tar of the plugin folder's source. `programs` is `{<program>: {<system>: {"nix": {"store_path"}} or {"appimage": {"url", "sha256"}}}}` | `CatalogRecord`; `programs` and `paths` above; `programs.json` |
+| Programs | a static Nix binary cache at `cache_url` (`nix copy --to file://…`), its narinfos signed by `publicKey`, or AppImage files; every download is checked by hash | ADR 0107 point 6 |
+| Signature | none. The security pass adds signing | — |
+| Device source list | unchanged: `services.korri.pluginHost.officialCatalogUrl` and the user-added list of `korri-plugin repository add\|remove\|list` | `source_store.rs` |
+| Installed folder | `/var/lib/korri-plugins/<name>/` as before, plus `source.json` (`{source_url, release_version}`) and `plugin.previous/`, the source the last update replaced | `dev_plugins.rs`; `Provenance::Repository` |
+| Namespaces | a namespace binds to the first source that installs a plugin of it; a record of that namespace from another source is refused | ADR 0044's binding |
+| Publish | `korri-publish repository OUTPUT_DIR FOLDER…` writes the whole source: `catalog.json`, the archives and the cache | `korri-publish repository` |
+| Device | `korri-plugin repository install SOURCE ID`, `repository update ID`, `repository switch ID SOURCE`, `restore ID` | the existing commands |
+
+**libretro (option B2).** Each of the 94 cores in
+korri-os/plugins `plugins/libretro/cores.nix` becomes its own plugin folder
+with its id unchanged (`@korri:snes9x`), so library entries, device
+settings and save records keep their ids. The folder's `plugin.ts` is not
+committed: the publish step and the image build generate it from
+`cores.nix`, as the catalog build did, so the netplay facts read from the
+built core stay true. A device holds only the cores it uses; korrid loads at
+most 128 plugin folders.
+
+**Host-agnostic.** Publishing names no host. A check publishes to a local
+folder and installs from it over `file://` and over a plain HTTP server,
+with no GitHub involved.
+
 ## Considered options
 
 - **Keep Nix packaging and speed it up with a script** (sign only new paths,

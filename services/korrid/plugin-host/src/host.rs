@@ -6,6 +6,7 @@ mod graph_update;
 mod left_out;
 #[cfg(test)]
 mod published_tests;
+pub mod sources;
 
 use crate::{
     archive,

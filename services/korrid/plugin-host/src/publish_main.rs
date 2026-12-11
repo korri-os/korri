@@ -70,6 +70,30 @@ fn run(args: Vec<String>) -> Result<(), String> {
             println!("{output}");
             Ok(())
         }
+        // ADR 0107, plugin sources: the whole static source for FOLDER....
+        ["repository", rest @ ..] if !rest.contains(&"--base-url") => {
+            let options = source_arguments(rest).map_err(|error| {
+                format!("{error}\nusage: korri-publish repository [--secret-key FILE] --namespace @NS --release LABEL [--system SYSTEM]... [--upstream-cache URL]... [--override-input NAME FLAKE]... OUTPUT_DIR FOLDER...")
+            })?;
+            let nix = env::var("KORRI_PUBLISH_NIX").map_err(|_| "package must supply KORRI_PUBLISH_NIX")?;
+            let declaration = env::var_os("KORRI_PUBLISH_DECLARATION").map(PathBuf::from);
+            let index = korri_plugin_host::source_publish::publish(&korri_plugin_host::source_publish::PublishArgs {
+                nix: Path::new(&nix),
+                declaration: declaration.as_deref(),
+                secret_key: key.as_deref(),
+                namespace: &options.namespace,
+                release: &options.release,
+                systems: &options.systems,
+                upstream: &options.upstream,
+                overrides: &options.overrides,
+                output: Path::new(&options.output),
+                folders: &options.folders,
+            })?;
+            for record in &index.records {
+                println!("{} {}", record.plugin_id, record.release_version);
+            }
+            Ok(())
+        }
         ["dev-programs", source_root, sources @ ..] => {
             // Plugin folders (korrid dev_plugins, `nix run .#korri-plugin-dev`): the
             // raw `name` and `programs` exports (ADR 0107), which installed
@@ -101,13 +125,84 @@ fn run(args: Vec<String>) -> Result<(), String> {
             Ok(())
         }
         _ => Err(concat!(
-            "usage: korri-publish repository [--secret-key FILE] --release LABEL --base-url URL [--platform SYSTEM] [--self-contained] OUTPUT_DIR STORE_PATH...\n",
+            "usage: korri-publish repository [--secret-key FILE] --namespace @NS --release LABEL [--system SYSTEM]... [--upstream-cache URL]... [--override-input NAME FLAKE]... OUTPUT_DIR FOLDER...\n",
+            "       korri-publish repository [--secret-key FILE] --release LABEL --base-url URL [--platform SYSTEM] [--self-contained] OUTPUT_DIR STORE_PATH...\n",
             "       korri-publish archive [--secret-key FILE] [--platform SYSTEM] [--self-contained] OUTPUT_DIR STORE_PATH\n",
             "       korri-publish declaration NAMESPACE SOURCE_ROOT SOURCE...\n",
             "       korri-publish dev-programs SOURCE_ROOT SOURCE..."
         )
         .into()),
     }
+}
+
+struct SourceArguments {
+    namespace: String,
+    release: String,
+    systems: Vec<String>,
+    upstream: Vec<String>,
+    overrides: Vec<(String, String)>,
+    output: String,
+    folders: Vec<PathBuf>,
+}
+
+/// `--namespace @NS --release LABEL [--system SYSTEM]... OUTPUT_DIR FOLDER...`;
+/// without `--system`, both of Korri's systems.
+fn source_arguments(args: &[&str]) -> Result<SourceArguments, String> {
+    let mut args = args.iter();
+    let (mut namespace, mut release, mut systems, mut upstream, mut positional) =
+        (None, None, Vec::new(), Vec::new(), Vec::new());
+    let mut overrides = Vec::new();
+    while let Some(argument) = args.next() {
+        match *argument {
+            "--namespace" => {
+                namespace = Some(
+                    args.next()
+                        .ok_or("--namespace needs a namespace")?
+                        .to_string(),
+                )
+            }
+            "--release" => {
+                release = Some(args.next().ok_or("--release needs a label")?.to_string())
+            }
+            "--system" => {
+                let system = args.next().ok_or("--system needs a Nix system")?;
+                korri_plugin_host::catalog::validate_platform(system)?;
+                systems.push(system.to_string());
+            }
+            "--upstream-cache" => upstream.push(
+                args.next()
+                    .ok_or("--upstream-cache needs a URL")?
+                    .to_string(),
+            ),
+            "--override-input" => {
+                let name = args.next().ok_or("--override-input needs an input name")?;
+                let reference = args
+                    .next()
+                    .ok_or("--override-input needs a flake reference")?;
+                overrides.push((name.to_string(), reference.to_string()));
+            }
+            other if other.starts_with("--") => return Err(format!("unknown option {other}")),
+            other => positional.push(other.to_string()),
+        }
+    }
+    if systems.is_empty() {
+        systems = vec!["x86_64-linux".into(), "aarch64-linux".into()];
+    }
+    let mut positional = positional.into_iter();
+    let output = positional.next().ok_or("repository needs OUTPUT_DIR")?;
+    let folders: Vec<PathBuf> = positional.map(|folder| folder_path(&folder)).collect();
+    if folders.is_empty() {
+        return Err("repository needs at least one FOLDER".into());
+    }
+    Ok(SourceArguments {
+        namespace: namespace.ok_or("repository needs --namespace @NS")?,
+        release: release.ok_or("repository needs --release LABEL")?,
+        systems,
+        upstream,
+        overrides,
+        output,
+        folders,
+    })
 }
 
 /// A folder path as a person types it: a trailing `/` names the same folder.

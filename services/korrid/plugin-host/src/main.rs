@@ -1,6 +1,7 @@
 use korri_plugin_host::plugin_admin::PluginRefusal as Refusal;
 use korri_plugin_host::{
     admin,
+    host::sources::SourceIntent,
     host::Host,
     lifecycle::LifecyclePolicy,
     package,
@@ -405,6 +406,9 @@ fn run(args: Vec<String>) -> Result<(), Refusal> {
         }
         ["folder", "start", name] => host.folder_start(name),
         ["folder", "stop", name] => host.folder_stop(name),
+        // A folder from a plugin source (ADR 0107) restores its previous
+        // source and builds; a package rolls back its receipt.
+        ["restore", id] if host.source_installed(id) => host.source_restore(id),
         ["restore", id] => host.rollback(id),
         ["enabled-packages"] => print_json(&host.enabled_packages()?).map_err(Refusal::from),
         ["unit", id] => {
@@ -457,12 +461,16 @@ fn repository_command(host: &Host, config: &Configuration, args: &[&str]) -> Res
             print_report(&report)?;
             host.install(report, SelectionIntent::Update { id })
         }
+        // Plugin folders from a plugin source (ADR 0107): the latest record.
+        ["install", source, id] => host.source_install(&config.curl, Some(source), id, SourceIntent::Install),
+        ["update", id] => host.source_install(&config.curl, None, id, SourceIntent::Update),
+        ["switch", id, source] => host.source_install(&config.curl, Some(source), id, SourceIntent::Switch),
         ["switch", id, source, release] => {
             let report = host.inspect_repository(config, &SourceUrl::parse(source)?, id, release)?;
             print_report(&report)?;
             host.install(report, SelectionIntent::SwitchSource { id })
         }
-        _ => Err("usage: korri-plugin repository add URL | remove URL | list | catalog URL | inspect URL ID RELEASE | install URL ID RELEASE | update ID RELEASE | switch ID URL RELEASE".into()),
+        _ => Err("usage: korri-plugin repository add URL | remove URL | list | catalog URL | install SOURCE ID | update ID | switch ID SOURCE | inspect URL ID RELEASE | install URL ID RELEASE | update ID RELEASE | switch ID URL RELEASE".into()),
     }
 }
 

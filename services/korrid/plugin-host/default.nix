@@ -62,6 +62,11 @@ in
     korri-streaming-plugin-lifecycle = import ./streaming-lifecycle-vm-test.nix {
       inherit pkgs hostModule hostPackage;
     };
+    # ADR 0107, plugin sources: publish to a folder, install over file://
+    # and plain HTTP, update, restore and the namespace rule.
+    korri-plugin-sources = import ./sources-vm-test.nix {
+      inherit pkgs hostModule hostPackage;
+    };
     korri-runtime-plugin-host = import ./vm-test.nix {
       inherit
         pkgs
@@ -79,11 +84,20 @@ in
       type = "app";
       program = "${hostPackage}/bin/korri-plugin";
     };
-    # Build-side publisher: signed native archives use shared upstream paths;
-    # source-only and explicitly self-contained archives use CA closures.
+    # Build-side publisher. `repository OUTPUT_DIR FOLDER...` (ADR 0107,
+    # plugin sources) also admits each folder with korrid's own evaluator,
+    # which the device-side package does not carry.
     korri-publish = {
       type = "app";
-      program = "${hostPackage}/bin/korri-publish";
+      program = "${
+        pkgs.writeShellApplication {
+          name = "korri-publish";
+          text = ''
+            export KORRI_PUBLISH_DECLARATION=${korridPackage.devDeclaration}/bin/korrid-dev-declaration
+            exec ${hostPackage}/bin/korri-publish "$@"
+          '';
+        }
+      }/bin/korri-publish";
     };
     # CA conversion writes the builder's Nix store. Keep it outside a pure
     # derivation, while ordinary Rust and HTTPS tests stay in hostPackage.
