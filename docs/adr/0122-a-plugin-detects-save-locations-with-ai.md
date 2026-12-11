@@ -137,3 +137,10 @@ The "no saves" mark moves from korrid's device state (`save-detection.json`)
 into the game's library entry, beside its `paths`, so it reaches other
 devices once library sync exists. Its field name is shown to the owner
 before it lands (AGENTS.md, schema guard).
+
+## Owner decision, 2026-12-10: a rejected location is recorded in the entry
+
+A location the person rejects is recorded in the game's library entry,
+beside its `paths` and the "no saves" mark, and detection never proposes it
+again for that game. There is no separate store. The field name is shown to
+the owner before it lands (AGENTS.md, schema guard).
