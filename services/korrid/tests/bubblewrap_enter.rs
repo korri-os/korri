@@ -126,6 +126,20 @@ fn a_stop_during_startup_is_never_lost() {
     eprintln!("stop outcomes: {outcomes:?}");
 }
 
+/// This test process's descriptors above stderr that a child inherits.
+fn inherited_descriptors() -> Vec<i32> {
+    fs::read_dir("/proc/self/fd")
+        .unwrap()
+        .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse::<i32>().ok())
+        .filter(|fd| {
+            *fd > 2 && {
+                let flags = unsafe { libc::fcntl(*fd, libc::F_GETFD) };
+                flags >= 0 && flags & libc::FD_CLOEXEC == 0
+            }
+        })
+        .collect()
+}
+
 /// The game sees the signals and file descriptors of an unwrapped program,
 /// and nothing of korrid's channel.
 #[test]
@@ -150,10 +164,14 @@ fn the_game_starts_with_default_signals_and_no_korrid_channel() {
     let ignored =
         u64::from_str_radix(lines.next().unwrap().trim_start_matches("SigIgn:\t"), 16).unwrap();
     assert_eq!(ignored & (1 << (libc::SIGTERM - 1)), 0, "{report}");
-    // stdin, stdout, stderr, and the folder ls reads.
+    // stdin, stdout, stderr, and the folder ls reads. A descriptor the test
+    // itself inherited without close-on-exec (a CI runner leaves some open)
+    // reaches any child it starts, so it is not korrid's.
+    let inherited = inherited_descriptors();
     let fds: Vec<&str> = lines
         .by_ref()
         .take_while(|line| line.parse::<u32>().is_ok())
+        .filter(|fd| !inherited.contains(&fd.parse::<i32>().unwrap()))
         .collect();
     assert!(fds.len() <= 4, "{report}");
     assert!(!report.contains("KORRI_BUBBLEWRAP_"), "{report}");
