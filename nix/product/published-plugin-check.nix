@@ -18,11 +18,9 @@ let
     }
     .${system};
   catalog = import ./catalog-plugins.nix { inherit pkgs system; };
-  # ADR 0117: the pinned @korri:pico8 release carries `hosts`, which the host
-  # now refuses; pico8 ships as a plugin folder (image-folders.nix).
-  folders = [ "korri-plugin-pico8" ];
-  published = removeAttrs catalog.plugins folders;
-  records = removeAttrs catalog.records folders;
+  # The pin's refused releases (published-plugins.nix, ADR 0117).
+  published = removeAttrs catalog.plugins catalog.refused;
+  records = removeAttrs catalog.records catalog.refused;
   publishers = {
     "@korri" = { inherit publicKey cacheUrl; };
   };

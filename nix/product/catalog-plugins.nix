@@ -55,5 +55,5 @@ assert builtins.length matching == builtins.length (builtins.attrNames records);
     plugins
     archives
     ;
-  inherit (pin) catalogUrl;
+  inherit (pin) catalogUrl refused;
 }

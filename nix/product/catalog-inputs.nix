@@ -13,7 +13,7 @@ let
   selection = import ./plugin-selection.nix { plugins = catalog.records; };
   selected =
     if device == "--all" then
-      builtins.attrValues catalog.records
+      builtins.attrValues (removeAttrs catalog.records catalog.refused)
     else if device == "--inputd" then
       [ catalog.records.korri-plugin-sunshine ]
     else
