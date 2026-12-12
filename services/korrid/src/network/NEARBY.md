@@ -1,6 +1,7 @@
 # Nearby link
 
-The owner approved the nearby link contract on 2026-10-23. ADR 0026 defines
+The owner approved the nearby link contract on 2026-10-23, and changed when
+it searches on 2026-12-12 ("Search needs no network"). ADR 0026 defines
 its purpose. The `spike/reach-nearby` probe at `90ab09ea8` supplies the native
 NetworkManager settings. It also supplies the addresses, `10.77.77.1/24` and
 `10.77.77.2/24`. This code adds no persisted Korri schema.
@@ -34,26 +35,29 @@ The network-owned task reads the existing federation snapshot. It considers
 only authorized members in `Failed`. If several are eligible, it tries the
 lowest public key first. Backoff lets it consider the others.
 
-The task scans for a member's hidden network even when a default route
-exists. Each attempt requests one directed scan for the derived SSID. The
-task waits for `LastScan` to advance before it reads the access points. If
-the task finds that network, korrid connects to it regardless of default
-routes. The derived SSID identifies the nearby peer's network.
+The task searches only while this device has no network. NetworkManager
+must report no IPv4 or IPv6 default route. NetworkManager must also have
+finished its startup connection attempts and must not be connecting: at
+boot, and after a short Wi-Fi drop, a missing route only means home Wi-Fi
+is not up yet. A failed read counts as a network. A device that has a
+network makes no scan, joins no nearby network and starts no AP. Its
+backoff does not advance, so the search starts on the first poll after the
+network goes away.
 
-If the scan finds no network, only the device with the lower public key can
-start an AP. Starting also requires both NetworkManager and the existing
-Linux route reader to report no IPv4 or IPv6 default route. NetworkManager
-must also have finished its startup connection attempts and must not be
-connecting: at boot, a missing route only means home Wi-Fi is not up yet.
-A failed route
-read blocks AP creation. It does not block scanning or connecting. Devices
-cannot read each other's power state. Power does not select the starter.
+Each attempt requests one directed scan for the derived SSID. The task
+waits for `LastScan` to advance before it reads the access points. If the
+task finds that network, korrid connects to it. The derived SSID identifies
+the nearby peer's network.
+
+If the scan finds no network, only the device with the lower public key
+starts an AP. Devices cannot read each other's power state. Power does not
+select the starter.
 
 The task makes at most one scan per attempt. Each scan has a 25 s limit.
 The task waits 30 to 300 s after an attempt before it retries that peer.
-Backoff applies even when the scan finds no network. This limit prevents
-constant scans at home. The device with the higher key also uses this
-backoff while it waits for the other device's network.
+Backoff applies even when the scan finds no network. The device with the
+higher key also uses this backoff while it waits for the other device's
+network.
 
 The AP uses the probe's 5 GHz channel 36. Both ends use `wpa-psk`, static
 addresses, no gateway, no DNS and no IPv6. `AddAndActivateConnection2` uses
@@ -103,12 +107,40 @@ into federation. iroh discovers the peer on the new interface through its own
 local-network address lookup and carries peer RPC and streams on its connection.
 This code adds no Bluetooth path. The stream uses Wi-Fi.
 
-## Known limit
+## Search needs no network
 
-Two devices on the same captive or isolated network may both have a default
-route. Neither device will start a nearby link in that case. Each device
-still scans with backoff. It can connect if it finds the peer's nearby
-network.
+Owner decision, 2026-12-12. Before it, the task scanned even when a default
+route existed, so that a device at home could join the network of a device
+that had none.
+
+The Thor showed the cost on 2026-12-12, on home Wi-Fi at -25 dBm. Its
+directory held 12 members in `Failed`, and the task scanned for each. One
+directed scan swept about 100 channels on 2.4, 5 and 6 GHz and took 15.6 s.
+A new scan started about 21 s after the last, so the radio was off the home
+channel about 73% of the time. During scans, 17 to 26 of about 50 pings a
+second from the Thor to aka took over 20 ms. Between scans, none did. A
+stream from aka stuttered in the same cycle. A scan also added about
+180 mW (3,264 to 3,445 mW).
+
+A device with internet access reaches its peers through iroh (ADR 0095).
+On such a device a `Failed` member is nearly always off or gone, not
+nearby. So the search runs only where the nearby link is the one way left:
+on a device with no network.
+
+## Known limits
+
+A device that has a network never finds a nearby network. When one device
+has no network and the other has one, such as a handheld in a car and a
+phone on cellular data, the two do not meet. The owner accepted this on
+2026-12-12.
+
+Two devices on the same captive or isolated network both have a default
+route. Neither device searches or starts a nearby link in that case. When
+that network has internet access, iroh reaches the peer.
+
+korrid reads the default route from NetworkManager only, once per poll and
+once before an attempt. A route that NetworkManager does not manage does
+not count as a network.
 
 ## Remaining hardware checks
 
