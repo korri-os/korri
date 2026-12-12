@@ -224,6 +224,7 @@ The Thor's SM8550 modules came from the retired Odin 2 Portal on 2026-12-06
 | Kernel 7.3.5 + ROCKNIX SM8550 queue + `.config` | `./sm8550/kernel` (cross-built) | `../odin2portal/kernel` | plus ROCKNIX's fixed DPU resource-cleanup series (`./kernel/kernel.nix`) |
 | DTB | `./kernel`, built from `./sm8550/kernel`'s `src`, `patches` and `configfile` | unchanged | Thor DTS only |
 | Firmware | `./sm8550/firmware` | `../odin2portal/firmware` with `variant = "thor"` | Thor blobs only |
+| Mesa | `./sm8550/mesa` | new on 2026-12-12 | see "Mesa" |
 | ROCKNIX SM8550 userspace (hwdb, PipeWire quantum) | `./sm8550/rocknix` | `../odin2portal/rocknix` | none |
 | SD image, ESP layout, GPT conversion, initrd | `./sm8550/sd-image.nix` | `../odin2portal/sd-image.nix` | labels, DTB, host name in `./sd-image.nix`; no specialisation |
 | Platform policy (command line, governors, fan, audio, sleep) | `./sm8550/platform-policy.nix` | `../odin2portal/platform-policy.nix` | none |
@@ -275,6 +276,45 @@ game makes dma-bufs over a memfd and imports them with
 `VK_EXT_external_memory_dma_buf` (Longshot PR #2692, under test on
 2026-12-12). The runtime account gets an ACL on `/dev/udmabuf` from a udev
 rule in `./hardware.nix`. `checks.thor` asserts the option and the rule.
+
+## Mesa
+
+The Thor's Mesa follows the newest nixos-unstable, not the image's nixpkgs
+lock (owner decision, 2026-12-12). The `mesa-nixpkgs` flake input names
+that nixpkgs. To take the newest Mesa and move nothing else:
+
+```sh
+nix flake update mesa-nixpkgs
+nix run .#thor-dev-switch
+```
+
+The dev switch builds the new Mesa with the rest of the system, in the
+builder's store. A plain `nix flake update` moves the input too.
+`.#packages.aarch64-linux.thor-mesa` is the package alone.
+
+`./sm8550/mesa` takes Mesa's recipe from that input and builds it with the
+image's package set. It does not use the input's built Mesa. Every process
+that draws loads the driver beside the image's libc and libstdc++, and a
+driver linked against a newer pair can fail to load. On 2026-12-12 the input
+had glibc 2.44 and GCC 16.2; the image had 2.42 and 15.3.
+
+It builds four drivers: freedreno (OpenGL) and turnip (Vulkan) for the
+Adreno 740, and llvmpipe and lavapipe as the software fallback. It leaves
+out the other vendors' drivers that nixpkgs builds, and Mesa's VA-API,
+which works only with some of those drivers.
+
+Limits:
+
+- Korri builds this Mesa. cache.nixos.org does not have it. The first build
+  of 26.3.2 took 9 min 34 s on fuji (four cores), with the download of its
+  build dependencies.
+- A newer Mesa can need a newer build dependency than the image's nixpkgs
+  has. Then the build fails, and the Thor stays on the Mesa it has. Move
+  `nixpkgs` forward, or build that one dependency from the input's recipe,
+  as `./sm8550/mesa` does for a package the image's nixpkgs lacks.
+- `nix run .#thor-dev-switch` puts the new Mesa in `/run/opengl-driver`. A
+  process that already runs keeps the Mesa it loaded until it restarts.
+- The Tab S6 keeps the image's Mesa.
 
 ## Hardware facts and where they come from
 
