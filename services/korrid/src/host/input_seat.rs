@@ -98,8 +98,10 @@ pub struct UnixInputSeatManager {
     path: PathBuf,
     coordinator: Result<std::sync::Arc<super::input_coordination::SeatCoordinator>, String>,
     initialized: std::sync::atomic::AtomicBool,
-    // A healthy receiver lost this journal's reservations. Keep its transport
-    // alive so exact unit completion can end the session and reconcile count.
+    // The pool is held for this journaled launch: korrid could not resolve
+    // its session, or a restarted receiver refused its seats again. Keep the
+    // transport alive so exact unit completion can end the session and
+    // reconcile count.
     reservation_recovery: std::sync::Mutex<Option<(String, u8)>>,
     route: std::sync::Mutex<Option<Option<String>>>,
 }
@@ -119,6 +121,35 @@ impl UnixInputSeatManager {
     fn coordinator(&self) -> Result<&super::input_coordination::SeatCoordinator, String> {
         self.coordinator.as_deref().map_err(Clone::clone)
     }
+    /// korri#723: the receiver restarted under a live launch. It holds no
+    /// session, and its seats and their devices are new; the old ones went
+    /// with the old receiver. Reserve the journaled launch's seats again as
+    /// a launch does: the stored count, then the session. Controllers claim
+    /// their seats again by pressing.
+    ///
+    /// A receiver that refuses and stays connected leaves the pool held for
+    /// that launch, so `korri end` can still resolve it. A mismatched
+    /// acknowledgement has fenced the transport already; nothing can be held
+    /// through it, and the next korrid start tries again.
+    fn reserve_again(&self, launch_id: &str, count: u8) -> Result<(), String> {
+        let reserved = self.apply_count(count).and_then(|()| {
+            self.begin_session(launch_id, korri_input_contract::SeatOrder::FirstPress)
+        });
+        let Err(error) = reserved else {
+            eprintln!("korrid: the input receiver restarted under launch {launch_id}; its seats are reserved again, and controllers claim them by pressing");
+            self.initialized
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+            return Ok(());
+        };
+        if self.coordinator()?.is_fenced() {
+            return Err(format!("receiver restarted under the live session, and its seats could not be reserved again: {error}"));
+        }
+        *self
+            .reservation_recovery
+            .lock()
+            .map_err(|_| "input recovery poisoned")? = Some((launch_id.into(), count));
+        Err(format!("receiver lost live session reservations and refused them again ({error}); run korri end after the exact unit has ended"))
+    }
 }
 impl InputSeatManager for UnixInputSeatManager {
     fn initialize(&self, count: u8, session: Option<&str>) -> Result<(), String> {
@@ -126,13 +157,7 @@ impl InputSeatManager for UnixInputSeatManager {
         let coordinator = self.coordinator()?;
         let observed = coordinator.snapshot()?;
         match (session, observed.session.as_deref()) {
-            (Some(active), None) => {
-                *self
-                    .reservation_recovery
-                    .lock()
-                    .map_err(|_| "input recovery poisoned")? = Some((active.into(), count));
-                return Err("receiver lost live session reservations; run korri end after the exact unit has ended".into());
-            }
+            (Some(active), None) => return self.reserve_again(active, count),
             (None, Some(retained)) => {
                 coordinator.request(SeatRequest::EndSession {
                     launch_id: retained.into(),

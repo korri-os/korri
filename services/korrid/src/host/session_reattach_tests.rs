@@ -1,9 +1,33 @@
 // korri#670: restart reattach, orphaned units and the local end.
+// korri#723: reattach after the input receiver restarted.
 use super::*;
 
+/// A restarted receiver that takes the count, then refuses every session and
+/// stays connected. The real receiver answers so while its feedback has
+/// failed.
+fn session_refusing_receiver(
+) -> impl FnMut(korri_input_contract::SeatRequest) -> korri_input_contract::SeatReply + Send + 'static
+{
+    use korri_input_contract::{SeatFailure, SeatRequest};
+    let mut reply = super::super::super::input_coordination::test_support::reply();
+    reply.recovery_required = true;
+    move |request| {
+        reply.failure = None;
+        match request {
+            SeatRequest::ApplyCount { count } => {
+                reply.count = count;
+                reply.recovery_required = false;
+            }
+            SeatRequest::BeginSession { .. } => reply.failure = Some(SeatFailure::NotReady),
+            _ => {}
+        }
+        reply.clone()
+    }
+}
+
 /// korri#670: a journaled game korrid could not reattach to (here, the
-/// input receiver lost its reservations) is ended by `korri end`
-/// without an id. It never stays running without an owner.
+/// restarted input receiver refused the launch's seats again) is ended by
+/// `korri end` without an id. It never stays running without an owner.
 #[test]
 fn local_end_stops_a_blocked_live_session_by_its_journal() {
     use super::super::super::{input_coordination::test_support, input_seat::UnixInputSeatManager};
@@ -12,16 +36,7 @@ fn local_end_stops_a_blocked_live_session_by_its_journal() {
     persist_test_record(root.path(), id);
     let backend = Arc::new(DeterministicBackend::default());
     backend.insert(id, LaunchUnitState::Running);
-    let lost = Arc::new(AtomicBool::new(true));
-    let receiver_lost = lost.clone();
-    let (coordinator, receiver) = test_support::coordinator(move |request| {
-        let mut reply = test_support::reply();
-        reply.recovery_required = receiver_lost.load(Ordering::SeqCst);
-        if let korri_input_contract::SeatRequest::ApplyCount { count } = request {
-            reply.count = count;
-        }
-        reply
-    });
+    let (coordinator, receiver) = test_support::coordinator(session_refusing_receiver());
     let manager = Arc::new(UnixInputSeatManager::new(
         "must-not-open".into(),
         Ok(coordinator.clone()),
@@ -30,7 +45,6 @@ fn local_end_stops_a_blocked_live_session_by_its_journal() {
         HostSessionControl::with_input_seats(root.path(), backend.clone(), manager.clone());
     assert!(control.initialize_input(6).is_err());
     assert_eq!(control.status(), HostSessionStatus::RecoveryBlocked);
-    lost.store(false, Ordering::SeqCst);
     let ended = control.end_local_session().unwrap();
     assert!(
         matches!(&ended, HostSessionStop::Completed { launch_id } if launch_id == id),
@@ -38,6 +52,213 @@ fn local_end_stops_a_blocked_live_session_by_its_journal() {
     );
     assert_eq!(backend.state(id).unwrap(), LaunchUnitState::Completed);
     assert_eq!(control.status(), HostSessionStatus::NoActive);
+    drop(control);
+    drop(manager);
+    drop(coordinator);
+    receiver.join().unwrap();
+}
+
+/// The restarted receiver refused the launch's seats again, so the pool is
+/// held for that launch. When its unit ends, the journal completes and the
+/// hold lifts without a korrid restart.
+#[test]
+fn completed_journal_recovers_after_receiver_lost_reservations_without_restart() {
+    use super::super::super::{input_coordination::test_support, input_seat::UnixInputSeatManager};
+    let root = tempfile::tempdir().unwrap();
+    let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    persist_test_record(root.path(), id);
+    let backend = Arc::new(DeterministicBackend::default());
+    backend.insert(id, LaunchUnitState::Frozen);
+    let (coordinator, receiver) = test_support::coordinator(session_refusing_receiver());
+    let manager = Arc::new(UnixInputSeatManager::new(
+        "unused".into(),
+        Ok(coordinator.clone()),
+    ));
+    let control =
+        HostSessionControl::with_input_seats(root.path(), backend.clone(), manager.clone());
+    assert!(control.initialize_input(6).is_err());
+    control.fence_input(); // Production startup's reconciliation error path.
+    assert!(manager.is_fenced());
+    assert!(manager
+        .end_session("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+        .is_err());
+    assert!(
+        manager.is_fenced(),
+        "another session cannot clear the exact recovery fence"
+    );
+    assert_eq!(control.status(), HostSessionStatus::RecoveryBlocked);
+    backend.insert(id, LaunchUnitState::Completed);
+    for _ in 0..3 {
+        control.status();
+    }
+    assert_eq!(control.status(), HostSessionStatus::NoActive);
+    assert!(read_active(&root.path().join("host-session"))
+        .unwrap()
+        .is_none());
+    assert_eq!(stats(&control, "recovered").play_count, 1);
+    assert!(!manager.is_fenced());
+    assert!(manager.ready().is_ok());
+    assert_eq!(coordinator.snapshot().unwrap().count, 6);
+    drop(control);
+    drop(manager);
+    drop(coordinator);
+    receiver.join().unwrap();
+}
+
+/// korri#723: aka, 2026-12-12. A deploy restarted the input receiver under
+/// a running game. The receiver came back with no session, korrid refused
+/// to reattach its input, and the game ran on with no way back to it. Now
+/// korrid reserves the journaled launch's seats again and reattaches.
+#[test]
+fn receiver_restart_under_a_live_game_reserves_its_seats_again() {
+    use super::super::super::{input_coordination::test_support, input_seat::UnixInputSeatManager};
+    use korri_input_contract::{SeatOrder, SeatRequest};
+    for unit in [LaunchUnitState::Running, LaunchUnitState::Frozen] {
+        let root = tempfile::tempdir().unwrap();
+        let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        persist_test_record(root.path(), id);
+        let backend = Arc::new(DeterministicBackend::default());
+        backend.insert(id, unit);
+        let commands = Arc::new(Mutex::new(Vec::new()));
+        let (coordinator, receiver) =
+            test_support::coordinator(test_support::restarted_receiver(commands.clone()));
+        let manager = Arc::new(UnixInputSeatManager::new(
+            "must-not-open".into(),
+            Ok(coordinator.clone()),
+        ));
+        let control =
+            HostSessionControl::with_input_seats(root.path(), backend.clone(), manager.clone());
+
+        control.initialize_input(6).unwrap();
+
+        assert!(manager.ready().is_ok());
+        assert!(!manager.is_fenced());
+        assert_eq!(
+            *commands.lock().unwrap(),
+            [
+                SeatRequest::ApplyCount { count: 6 },
+                SeatRequest::BeginSession {
+                    launch_id: id.into(),
+                    seat_order: SeatOrder::FirstPress,
+                },
+            ]
+        );
+        // korrid tracks the launch again; recovery is not blocked.
+        assert!(
+            matches!(
+                control.status(),
+                HostSessionStatus::Running { ref launch_id, .. }
+                    | HostSessionStatus::Frozen { ref launch_id, .. }
+                    | HostSessionStatus::FocusFailed { ref launch_id, .. }
+                    if launch_id == id
+            ),
+            "{unit:?}"
+        );
+        // The game itself was not stopped, frozen or thawed.
+        assert_eq!(backend.state(id).unwrap(), unit);
+        assert!(backend.state.lock().unwrap().stopped.is_empty());
+        assert!(backend.state.lock().unwrap().thawed.is_empty());
+        drop(control);
+        drop(manager);
+        drop(coordinator);
+        receiver.join().unwrap();
+    }
+}
+
+/// A receiver that holds a different launch's session must not be changed:
+/// its seats belong to that launch. korrid refuses, sends that receiver
+/// nothing, and does not resume the journaled game or start another.
+#[test]
+fn receiver_that_holds_a_different_session_still_blocks_the_journaled_launch() {
+    use super::super::super::{input_coordination::test_support, input_seat::UnixInputSeatManager};
+    use korri_input_contract::SeatRequest;
+    let root = tempfile::tempdir().unwrap();
+    let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let other = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    persist_test_record(root.path(), id);
+    let backend = Arc::new(DeterministicBackend::default());
+    backend.insert(id, LaunchUnitState::Frozen);
+    let commands = Arc::new(Mutex::new(Vec::new()));
+    let seen = commands.clone();
+    let (coordinator, receiver) = test_support::coordinator(move |request| {
+        if !matches!(request, SeatRequest::Hello | SeatRequest::Poll) {
+            seen.lock().unwrap().push(request);
+        }
+        let mut reply = test_support::reply();
+        reply.count = 6;
+        reply.session = Some(other.into());
+        reply.recovery_required = true;
+        reply
+    });
+    let manager = Arc::new(UnixInputSeatManager::new(
+        "must-not-open".into(),
+        Ok(coordinator.clone()),
+    ));
+    let control =
+        HostSessionControl::with_input_seats(root.path(), backend.clone(), manager.clone());
+
+    assert_eq!(
+        control.initialize_input(6).unwrap_err(),
+        "receiver session differs from authoritative host session"
+    );
+    control.fence_input(); // Production startup's reconciliation error path.
+
+    assert!(manager.is_fenced());
+    assert!(manager.ready().is_err());
+    assert!(
+        commands.lock().unwrap().is_empty(),
+        "the other launch's session is untouched"
+    );
+    assert!(!matches!(
+        control.thaw(id),
+        HostSessionFreezeChange::Changed { .. } | HostSessionFreezeChange::Unchanged { .. }
+    ));
+    assert_eq!(backend.state(id).unwrap(), LaunchUnitState::Frozen);
+    assert!(backend.state.lock().unwrap().thawed.is_empty());
+    assert!(control
+        .prepare("new", None, Ok(&["game".into()]), &BTreeMap::new())
+        .is_err());
+    assert!(commands.lock().unwrap().is_empty());
+    drop(control);
+    drop(manager);
+    drop(coordinator);
+    receiver.join().unwrap();
+}
+
+/// A game that ended while the receiver was restarted is not reserved
+/// again: the journal completes, and the idle pool takes the stored count.
+#[test]
+fn an_ended_game_is_not_reserved_again_on_a_restarted_receiver() {
+    use super::super::super::{input_coordination::test_support, input_seat::UnixInputSeatManager};
+    use korri_input_contract::SeatRequest;
+    let root = tempfile::tempdir().unwrap();
+    let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    persist_test_record(root.path(), id);
+    let backend = Arc::new(DeterministicBackend::default());
+    backend.insert(id, LaunchUnitState::Completed);
+    let commands = Arc::new(Mutex::new(Vec::new()));
+    let (coordinator, receiver) =
+        test_support::coordinator(test_support::restarted_receiver(commands.clone()));
+    let manager = Arc::new(UnixInputSeatManager::new(
+        "unused".into(),
+        Ok(coordinator.clone()),
+    ));
+    let control = HostSessionControl::with_input_seats(root.path(), backend, manager.clone());
+
+    control.initialize_input(6).unwrap();
+
+    // Startup alone; a later status also routes input to the shell.
+    assert_eq!(
+        *commands.lock().unwrap(),
+        [SeatRequest::ApplyCount { count: 6 }]
+    );
+    assert!(manager.ready().is_ok());
+    assert_eq!(control.status(), HostSessionStatus::NoActive);
+    assert!(!commands
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|request| matches!(request, SeatRequest::BeginSession { .. })));
     drop(control);
     drop(manager);
     drop(coordinator);

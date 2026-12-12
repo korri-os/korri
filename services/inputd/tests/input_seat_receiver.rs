@@ -536,17 +536,38 @@ fn process_restart_reports_unreconciled_pool_and_requires_current_authority() {
         .failure,
         Some(SeatFailure::NotReady)
     );
-    // The host must resolve the old game before reconciling a new pool; the
-    // receiver cannot reconstruct reservations destroyed by process death.
+    // The receiver cannot reconstruct reservations that died with its
+    // process. The host reserves the same live launch again (korri#723):
+    // the count, then the session, as for a new launch.
     success(&coordinator, SeatRequest::ApplyCount { count: 6 });
-    success(
+    let reply = success(
         &coordinator,
         SeatRequest::BeginSession {
-            launch_id: OTHER.into(),
-            seat_order: SeatOrder::Attached,
+            launch_id: LAUNCH.into(),
+            seat_order: SeatOrder::FirstPress,
         },
     );
-    assert_eq!(physical(&coordinator, "physical").slot, Some(1));
+    assert_eq!(reply.session.as_deref(), Some(LAUNCH));
+    assert!(!reply.recovery_required);
+    // That launch's mirror lease binds again, and its controller takes P1
+    // by pressing once the game has input.
+    let (_lease, _) = start_mirror(&receiver);
+    assert_eq!(physical(&coordinator, "physical").slot, None);
+    success(
+        &coordinator,
+        SeatRequest::Route {
+            launch_id: Some(LAUNCH.into()),
+        },
+    );
+    let state = |buttons| SeatRequest::PhysicalState {
+        device_id: "physical".into(),
+        state: GamepadState {
+            buttons,
+            ..GamepadState::neutral()
+        },
+    };
+    assert_eq!(success(&coordinator, state(0)).slot, None);
+    assert_eq!(success(&coordinator, state(0x1000)).slot, Some(1));
 }
 #[test]
 fn malformed_and_oversized_coordinator_frames_revoke_mirror_and_require_recovery() {

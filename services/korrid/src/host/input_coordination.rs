@@ -441,6 +441,37 @@ pub(super) mod test_support {
             rumble: vec![],
         }
     }
+    /// A receiver that has just started: the default count, no session,
+    /// recovery required. It answers the commands of a reattach as the real
+    /// receiver does (`apply` in services/inputd/src/input_seat.rs): a count
+    /// clears recovery, and a session is refused until then. Every command
+    /// it receives is recorded in order.
+    pub(crate) fn restarted_receiver(
+        commands: Arc<Mutex<Vec<SeatRequest>>>,
+    ) -> impl FnMut(SeatRequest) -> SeatReply + Send + 'static {
+        use korri_input_contract::SeatFailure;
+        let mut current = reply();
+        current.recovery_required = true;
+        move |request| {
+            current.failure = None;
+            match &request {
+                SeatRequest::Hello | SeatRequest::Poll => return current.clone(),
+                SeatRequest::ApplyCount { count } => {
+                    current.count = *count;
+                    current.recovery_required = false;
+                }
+                SeatRequest::BeginSession { .. } if current.recovery_required => {
+                    current.failure = Some(SeatFailure::NotReady);
+                }
+                SeatRequest::BeginSession { launch_id, .. } => {
+                    current.session = Some(launch_id.clone());
+                }
+                _ => {}
+            }
+            commands.lock().unwrap().push(request);
+            current.clone()
+        }
+    }
     /// Uses the actual seqpacket client and typed wire. Only root credential
     /// verification is bypassed so these tests run as an ordinary build user.
     pub(crate) fn coordinator(

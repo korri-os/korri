@@ -4607,57 +4607,6 @@ mod tests {
     }
 
     #[test]
-    fn completed_journal_recovers_after_receiver_lost_reservations_without_restart() {
-        use super::super::{input_coordination::test_support, input_seat::UnixInputSeatManager};
-        use korri_input_contract::SeatRequest;
-        let root = tempfile::tempdir().unwrap();
-        let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-        persist_test_record(root.path(), id);
-        let backend = Arc::new(DeterministicBackend::default());
-        backend.insert(id, LaunchUnitState::Frozen);
-        let mut reply = test_support::reply();
-        let (coordinator, receiver) = test_support::coordinator(move |request| {
-            if let SeatRequest::ApplyCount { count } = request {
-                reply.count = count;
-            }
-            reply.clone()
-        });
-        let manager = Arc::new(UnixInputSeatManager::new(
-            "unused".into(),
-            Ok(coordinator.clone()),
-        ));
-        let control =
-            HostSessionControl::with_input_seats(root.path(), backend.clone(), manager.clone());
-        assert!(control.initialize_input(6).is_err());
-        control.fence_input(); // Production startup's reconciliation error path.
-        assert!(manager.is_fenced());
-        assert!(manager
-            .end_session("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
-            .is_err());
-        assert!(
-            manager.is_fenced(),
-            "another session cannot clear the exact recovery fence"
-        );
-        assert_eq!(control.status(), HostSessionStatus::RecoveryBlocked);
-        backend.insert(id, LaunchUnitState::Completed);
-        for _ in 0..3 {
-            control.status();
-        }
-        assert_eq!(control.status(), HostSessionStatus::NoActive);
-        assert!(read_active(&root.path().join("host-session"))
-            .unwrap()
-            .is_none());
-        assert_eq!(stats(&control, "recovered").play_count, 1);
-        assert!(!manager.is_fenced());
-        assert!(manager.ready().is_ok());
-        assert_eq!(coordinator.snapshot().unwrap().count, 6);
-        drop(control);
-        drop(manager);
-        drop(coordinator);
-        receiver.join().unwrap();
-    }
-
-    #[test]
     fn exact_end_of_blocked_record_completes_only_after_absence_is_proven() {
         use super::super::input_seat::RecordingInputPool;
         let root = tempfile::tempdir().unwrap();
@@ -8684,73 +8633,6 @@ printf '[{{"success":true}}]'
             recovered.status();
             assert_eq!(shell.frozen(), frozen, "focused node {focused}");
         }
-    }
-
-    #[test]
-    fn lost_receiver_reservations_block_frozen_resume_and_new_launch_without_recreation() {
-        use super::super::{input_coordination::test_support, input_seat::UnixInputSeatManager};
-        let root = tempfile::tempdir().unwrap();
-        let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-        persist_test_record(root.path(), id);
-        let backend = Arc::new(DeterministicBackend::default());
-        backend.insert(id, LaunchUnitState::Frozen);
-        let requests = Arc::new(Mutex::new(Vec::new()));
-        let seen = requests.clone();
-        let (coordinator, receiver) = test_support::coordinator(move |request| {
-            seen.lock().unwrap().push(request);
-            let mut reply = test_support::reply();
-            reply.recovery_required = true;
-            reply
-        });
-        let manager = Arc::new(UnixInputSeatManager::new(
-            "must-not-open".into(),
-            Ok(coordinator.clone()),
-        ));
-        let control =
-            HostSessionControl::with_input_seats(root.path(), backend.clone(), manager.clone());
-        assert!(control
-            .initialize_input(6)
-            .unwrap_err()
-            .contains("lost live session reservations"));
-        assert!(manager.ready().is_err());
-        assert!(matches!(
-            control.thaw(id),
-            HostSessionFreezeChange::RecoveryBlocked
-        ));
-        assert_eq!(backend.state(id).unwrap(), LaunchUnitState::Frozen);
-        assert!(backend.state.lock().unwrap().thawed.is_empty());
-        assert!(control
-            .prepare("new", None, Ok(&["game".into()]), &BTreeMap::new())
-            .is_err());
-        assert!(requests.lock().unwrap().iter().all(|request| matches!(
-            request,
-            korri_input_contract::SeatRequest::Hello | korri_input_contract::SeatRequest::Poll
-        )));
-        drop(control);
-        drop(manager);
-        drop(coordinator);
-        receiver.join().unwrap();
-        // Resolution needs actual game completion, not a replacement input
-        // session. A subsequent idle startup can apply the configured count.
-        backend.insert(id, LaunchUnitState::Completed);
-        let (coordinator, receiver) = test_support::coordinator(|request| {
-            let mut reply = test_support::reply();
-            if let korri_input_contract::SeatRequest::ApplyCount { count } = request {
-                reply.count = count;
-            }
-            reply
-        });
-        let manager = Arc::new(UnixInputSeatManager::new(
-            "unused".into(),
-            Ok(coordinator.clone()),
-        ));
-        let recovered = HostSessionControl::with_input_seats(root.path(), backend, manager.clone());
-        recovered.initialize_input(6).unwrap();
-        assert!(manager.ready().is_ok());
-        drop(recovered);
-        drop(manager);
-        drop(coordinator);
-        receiver.join().unwrap();
     }
 
     #[tokio::test]

@@ -121,6 +121,148 @@ fn recovered_live_session_keeps_reservations_instead_of_resizing() {
     receiver.join().unwrap();
 }
 
+/// korri#723: a receiver that restarted under a live launch holds no
+/// session. The manager reserves the journaled launch's seats again: the
+/// stored count first, which the receiver demands, then the session.
+#[test]
+fn restarted_receiver_gets_the_journaled_launch_reserved_again() {
+    use super::super::input_coordination::test_support;
+    use korri_input_contract::{SeatOrder, SeatRequest};
+    use std::sync::{Arc, Mutex};
+    let commands = Arc::new(Mutex::new(Vec::new()));
+    let (coordinator, receiver) =
+        test_support::coordinator(test_support::restarted_receiver(commands.clone()));
+    let manager = UnixInputSeatManager::new("unused-lease-path".into(), Ok(coordinator.clone()));
+
+    manager.initialize(6, Some(LAUNCH_ID)).unwrap();
+
+    assert!(manager.ready().is_ok());
+    assert!(!manager.is_fenced());
+    assert_eq!(
+        *commands.lock().unwrap(),
+        [
+            SeatRequest::ApplyCount { count: 6 },
+            SeatRequest::BeginSession {
+                launch_id: LAUNCH_ID.into(),
+                seat_order: SeatOrder::FirstPress,
+            },
+        ]
+    );
+    let held = coordinator.snapshot().unwrap();
+    assert_eq!((held.count, held.session.as_deref()), (6, Some(LAUNCH_ID)));
+    drop(manager);
+    drop(coordinator);
+    receiver.join().unwrap();
+}
+
+/// A receiver that holds another launch's session did not restart: its
+/// seats belong to that launch. The manager refuses and sends it nothing.
+#[test]
+fn receiver_that_holds_a_different_session_is_refused_and_left_untouched() {
+    use super::super::input_coordination::test_support;
+    use korri_input_contract::SeatRequest;
+    use std::sync::{Arc, Mutex};
+    const OTHER: &str = "fedcba9876543210fedcba9876543210";
+    let commands = Arc::new(Mutex::new(Vec::new()));
+    let seen = commands.clone();
+    let mut current = test_support::reply();
+    current.count = 6;
+    current.session = Some(OTHER.into());
+    current.recovery_required = true;
+    let (coordinator, receiver) = test_support::coordinator(move |request| {
+        if !matches!(request, SeatRequest::Hello | SeatRequest::Poll) {
+            seen.lock().unwrap().push(request);
+        }
+        current.clone()
+    });
+    let manager = UnixInputSeatManager::new("unused-lease-path".into(), Ok(coordinator.clone()));
+
+    assert_eq!(
+        manager.initialize(6, Some(LAUNCH_ID)).unwrap_err(),
+        "receiver session differs from authoritative host session"
+    );
+
+    assert!(manager.ready().is_err());
+    assert!(commands.lock().unwrap().is_empty());
+    assert_eq!(
+        coordinator.snapshot().unwrap().session.as_deref(),
+        Some(OTHER)
+    );
+    drop(manager);
+    drop(coordinator);
+    receiver.join().unwrap();
+}
+
+/// A restarted receiver that refuses the session and stays connected leaves
+/// the pool held for the journaled launch. Only that launch's end lifts the
+/// hold, and it applies the count then.
+#[test]
+fn restarted_receiver_that_refuses_holds_the_pool_until_the_exact_launch_ends() {
+    use super::super::input_coordination::test_support;
+    use korri_input_contract::{SeatFailure, SeatRequest};
+    let mut current = test_support::reply();
+    current.recovery_required = true;
+    let (coordinator, receiver) = test_support::coordinator(move |request| {
+        current.failure = None;
+        match request {
+            SeatRequest::ApplyCount { count } => {
+                current.count = count;
+                current.recovery_required = false;
+            }
+            // The real receiver answers this while its feedback has failed.
+            SeatRequest::BeginSession { .. } => current.failure = Some(SeatFailure::NotReady),
+            _ => {}
+        }
+        current.clone()
+    });
+    let manager = UnixInputSeatManager::new("unused-lease-path".into(), Ok(coordinator.clone()));
+
+    let error = manager.initialize(6, Some(LAUNCH_ID)).unwrap_err();
+
+    assert!(error.contains("lost live session reservations"), "{error}");
+    assert!(manager.is_fenced());
+    assert!(manager.ready().is_err());
+    assert!(
+        coordinator.ready().is_ok(),
+        "the transport stays for the exact launch's end"
+    );
+    assert!(manager
+        .end_session("fedcba9876543210fedcba9876543210")
+        .is_err());
+    assert!(manager.is_fenced());
+    manager.end_session(LAUNCH_ID).unwrap();
+    assert!(manager.ready().is_ok());
+    assert!(!manager.is_fenced());
+    assert_eq!(coordinator.snapshot().unwrap().count, 6);
+    drop(manager);
+    drop(coordinator);
+    receiver.join().unwrap();
+}
+
+/// A restarted receiver whose count acknowledgement does not match fences
+/// the transport. Nothing can be held or ended through it, so the error
+/// does not point at `korri end`; the next korrid start tries again.
+#[test]
+fn restarted_receiver_with_a_mismatched_acknowledgement_fences_the_transport() {
+    use super::super::input_coordination::test_support;
+    let mut current = test_support::reply();
+    current.recovery_required = true;
+    // It keeps its own count of 4 whatever korrid applies.
+    let (coordinator, receiver) = test_support::coordinator(move |_| current.clone());
+    let manager = UnixInputSeatManager::new("unused-lease-path".into(), Ok(coordinator.clone()));
+
+    let error = manager.initialize(6, Some(LAUNCH_ID)).unwrap_err();
+
+    assert!(!error.contains("korri end"), "{error}");
+    assert!(coordinator.ready().is_err());
+    assert!(manager.is_fenced());
+    assert!(manager.ready().is_err());
+    assert!(manager.end_session(LAUNCH_ID).is_err());
+    drop(manager);
+    drop(coordinator);
+    receiver.join().unwrap();
+}
+
 #[test]
 fn reset_uses_the_version_one_exact_launch_request_on_the_live_lease_socket() {
     let (client, server) = socket_pair();
