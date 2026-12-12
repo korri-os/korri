@@ -69,6 +69,12 @@ in
         "korrid.service"
       ];
       environment.KORRI_BUNDLE_INITIAL_PACKAGE = toString cfg.initialPackage;
+      # `initialize` never replaces an existing selector, so a new initial
+      # bundle gives this unit nothing to do. Every generation changes the
+      # line above; a restart for it would carry through Requires= to each
+      # bundle unit. That restarted the seat receiver under a running game
+      # and locked its session (korri#723).
+      restartIfChanged = false;
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;

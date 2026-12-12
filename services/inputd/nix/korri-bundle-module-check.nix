@@ -108,6 +108,10 @@ assert pkgs.lib.hasInfix
   evaluated.config.systemd.units."korri-bundle-selector.service".text;
 assert pkgs.lib.hasInfix "initialize \${KORRI_BUNDLE_INITIAL_PACKAGE}"
   evaluated.config.systemd.units."korri-bundle-selector.service".text;
+# korri#723: a switch to a generation with a new initial bundle must not
+# restart the selector, or Requires= restarts the seat receiver with it.
+assert pkgs.lib.hasInfix "X-RestartIfChanged=false"
+  evaluated.config.systemd.units."korri-bundle-selector.service".text;
 pkgs.runCommand "korri-bundle-module-check" { } ''
   touch "$out"
 ''
