@@ -208,3 +208,13 @@ A location the person rejects is recorded in the game's library entry,
 beside its `paths` and the "no saves" mark, and detection never proposes it
 again for that game. There is no separate store. The field name is shown to
 the owner before it lands (AGENTS.md, schema guard).
+
+## Known limit, accepted by the owner, 2026-12-11: hand edits of `paths`
+
+Only accepting a proposal copies the current save into a location's new
+key. When a person edits a native release's `paths` by hand from one path to
+a list, the location's key changes, and the next launch restores an empty
+folder there. The files stay in Korri's save history, and changing the edit
+back restores them. Owner: "we can't refuse an edit." Korri does not refuse
+the edit and does not repair it. The case is rare: only native games have
+`paths`, and a game such as a Steam game chooses its own save folder.
