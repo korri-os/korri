@@ -82,6 +82,14 @@ in
 
   services.korriProduct.battery.verified = [ "percent" ];
 
+  # Wi-Fi power save off. With it on (the ath12k default), the radio slept
+  # between beacons and the AP held packets for it: on 2026-12-12, pings
+  # from aka to the Thor (-25 dBm, 1.2 Gbit/s) took 0-100 ms, spread evenly,
+  # with only 41% under 10 ms, and the stream stuttered. With
+  # `iw dev wlp1s0 set power_save off`, 83% came in under 10 ms. The cost is
+  # battery while the radio is idle.
+  networking.networkmanager.wifi.powersave = false;
+
   services.korriProduct.usbGadget = {
     name = "thor";
     product = "Thor NixOS";
