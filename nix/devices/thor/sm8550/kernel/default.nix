@@ -45,7 +45,9 @@
 #
 # The config differs from ROCKNIX in the ACM gadget function (added
 # 2026-09-30 for the product USB console), uclamp (CONFIG_UCLAMP_TASK and
-# its group), the nftables and xtables modules the firewall uses, and two
+# its group), the nftables and xtables modules the firewall uses,
+# CONFIG_UDMABUF (added 2026-12-12, so a game can hand its memory to the GPU
+# as dma-bufs; ../../README.md, "Kernel"), and two
 # placeholders: CONFIG_DEFAULT_HOSTNAME (was @DEVICENAME@) and
 # CONFIG_INITRAMFS_SOURCE (was @INITRAMFS_SOURCE@). ROCKNIX puts its
 # initramfs in the kernel. The systemd-boot entry supplies the NixOS initrd.

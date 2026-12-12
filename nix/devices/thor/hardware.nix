@@ -3,6 +3,7 @@
 # is left dark and its touch controller is ignored. README.md lists which
 # fact comes from where and which still need the device.
 {
+  config,
   lib,
   pkgs,
   thorInputplumberData,
@@ -100,11 +101,28 @@ in
   # (1 - y, x) undoes that turn. It is the matrix ROCKNIX's Thor quirk sets on
   # both controllers (packages/hardware/quirks/devices/AYN Thor/touchcontrol,
   # from ROCKNIX PR #2754) and legacy validated live on 2026-05-11.
-  services.udev.extraRules = lib.concatMapStringsSep "\n" (controller: ''
-    SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TOUCHSCREEN}=="1", DEVPATH=="*/${controller}.i2c/i2c-*/*-0038/input/input*/event*", ENV{LIBINPUT_CALIBRATION_MATRIX}="${touchCalibration}"
-  '') [
-    "a90000"
-    "98c000"
+  services.udev.extraRules = lib.mkMerge [
+    (lib.concatMapStringsSep "\n" (controller: ''
+      SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TOUCHSCREEN}=="1", DEVPATH=="*/${controller}.i2c/i2c-*/*-0038/input/input*/event*", ENV{LIBINPUT_CALIBRATION_MATRIX}="${touchCalibration}"
+    '') [
+      "a90000"
+      "98c000"
+    ])
+    # /dev/udmabuf for games. Turnip has no VK_EXT_external_memory_host,
+    # because the msm driver has no userptr. A game can instead hand its
+    # memory to the GPU as dma-bufs that /dev/udmabuf makes over a memfd
+    # (CONFIG_UDMABUF in ./sm8550/kernel/config; README.md, "Kernel").
+    # systemd gives the node to root:kvm 0660 (50-udev-default.rules) and
+    # tags it uaccess, which reaches seat sessions only; a game unit runs as
+    # the runtime account and has none. The kvm group would also open
+    # /dev/kvm, so this one account gets an ACL on this one node. udev
+    # resets the node's permissions on each event and then runs RUN, so the
+    # ACL returns after every add and every re-trigger. Game units set no
+    # device policy (services/korrid/src/host/systemd_unit.rs), so the ACL
+    # is all a game needs. aka has the same rule in its host configuration.
+    ''
+      ACTION!="remove", SUBSYSTEM=="misc", KERNEL=="udmabuf", RUN+="${lib.getBin pkgs.acl}/bin/setfacl -m u:${config.services.korriLinuxHost.runtimeUser}:rw /dev/%k"
+    ''
   ];
 
   services.korriLinuxHost = {

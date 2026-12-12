@@ -24,6 +24,18 @@ assert
 assert lib.any (
   p: baseNameOf p == "0000-version-0010-msm-resource-cleanup.patch"
 ) c.boot.kernelPackages.kernel.patches;
+# A game hands its memory to the GPU as dma-bufs from /dev/udmabuf (turnip
+# has no VK_EXT_external_memory_host). The kernel builds the driver, and the
+# runtime account, which game units run as, has an ACL on the node.
+assert c.boot.kernelPackages.kernel.config.isYes "UDMABUF";
+assert
+  let
+    rules = lib.filter (lib.hasInfix "udmabuf") (lib.splitString "\n" c.services.udev.extraRules);
+    rule = builtins.head rules;
+  in
+  builtins.length rules == 1
+  && lib.hasPrefix ''ACTION!="remove", SUBSYSTEM=="misc", KERNEL=="udmabuf", RUN+="/nix/store/'' rule
+  && lib.hasSuffix ''/bin/setfacl -m u:korri:rw /dev/%k"'' rule;
 assert c.hardware.deviceTree.enable;
 assert c.hardware.deviceTree.name == "qcom/qcs8550-ayn-thor.dtb";
 assert lib.hasInfix "thor-dtb" (toString c.hardware.deviceTree.package);

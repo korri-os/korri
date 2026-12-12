@@ -267,6 +267,15 @@ Since 7.3.5 the ICNA35XX driver maps the brightness scale through a
 luminance curve (patch 0480 and 0057), so the same sysfs value can look
 different from 7.2.
 
+`CONFIG_UDMABUF=y` (2026-12-12) is Korri's addition to ROCKNIX's config.
+Turnip has no `VK_EXT_external_memory_host`, because the msm driver has no
+userptr, so a Vulkan renderer that gives the GPU memory the game already
+holds cannot start (Wondershot, a Switch recompilation). With udmabuf the
+game makes dma-bufs over a memfd and imports them with
+`VK_EXT_external_memory_dma_buf` (Longshot PR #2692, under test on
+2026-12-12). The runtime account gets an ACL on `/dev/udmabuf` from a udev
+rule in `./hardware.nix`. `checks.thor` asserts the option and the rule.
+
 ## Hardware facts and where they come from
 
 | Fact | Value | Source |
