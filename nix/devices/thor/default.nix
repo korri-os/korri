@@ -12,6 +12,8 @@
 #     ~30 GB a kernel compile needs, plus one DPU patch series
 #     (./kernel/kernel.nix);
 #   - the firmware package (./sm8550/firmware);
+#   - Mesa at the newest nixos-unstable recipe, built with this image's
+#     package set (./sm8550/mesa);
 #   - the ROCKNIX SM8550 userspace harvest (./sm8550/rocknix);
 #   - the SD image and platform policy (./sm8550/sd-image.nix and
 #     ./sm8550/platform-policy.nix), with the Thor's labels, DTB and host
@@ -20,6 +22,7 @@
 # the UCM profile (./audio) and the display/input/USB facts (./hardware.nix).
 {
   nixpkgs,
+  mesaNixpkgs,
   korri,
 }:
 
@@ -44,6 +47,7 @@ let
   dtbCross = crossPkgs.callPackage ./kernel { sm8550Kernel = sm8550KernelCross; };
   firmware = pkgs.callPackage ./sm8550/firmware { };
   firmwareCross = crossPkgs.callPackage ./sm8550/firmware { };
+  mesa = pkgs.callPackage ./sm8550/mesa { inherit mesaNixpkgs; };
   inputplumberData =
     pkgs: inputplumber: pkgs.callPackage ./inputplumber { inherit inputplumber; };
 
@@ -54,6 +58,7 @@ let
       # ./sm8550/sd-image.nix and ./sm8550/platform-policy.nix take these.
       thorKernel = kernelCross;
       thorFirmware = firmwareCross;
+      thorMesa = mesa;
       thorRocknix = rocknix;
       thorDtb = dtbCross;
       thorInputplumberData = inputplumberData pkgs korri.packages.aarch64-linux.inputplumber-korri;
@@ -77,6 +82,7 @@ in
     dtbCross
     firmware
     firmwareCross
+    mesa
     configuration
     inputplumberData
     ;

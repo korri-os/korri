@@ -12,6 +12,7 @@ let
   boardFirmware = builtins.head configuration.options.hardware.firmware.definitions;
   firmwarePaths = lib.concatMap (p: p.passthru.firmwarePaths or [ ]) boardFirmware;
   sway = compositor.environment.KORRI_SWAY_CONFIG.text;
+  mesa = c.hardware.graphics.package;
 in
 # Boot: the SM8550 kernel, the Thor DTB, the SM8550 systemd-boot ESP.
 assert c.nixpkgs.hostPlatform.system == "aarch64-linux";
@@ -96,6 +97,16 @@ assert builtins.elem "qcom/sm8550/ayn/thor/adsp.mbn" firmwarePaths;
 assert builtins.elem "qcom/sm8550/ayn/thor/aw883xx_acf.bin" firmwarePaths;
 assert !lib.any (lib.hasInfix "odin2portal") firmwarePaths;
 assert builtins.elem "qcom/sm8550/AYN-Thor-tplg.bin" firmwarePaths;
+
+# Mesa (./sm8550/mesa): the newest nixos-unstable recipe, never older than
+# the image's nixpkgs has, linked against the image's libc, with the Adreno
+# drivers.
+assert c.hardware.graphics.enable;
+assert mesa.pname == "mesa";
+assert lib.versionAtLeast mesa.version configuration.pkgs.mesa.version;
+assert mesa.stdenv.cc.libc == configuration.pkgs.stdenv.cc.libc;
+assert builtins.elem "freedreno" mesa.galliumDrivers;
+assert builtins.elem "freedreno" mesa.vulkanDrivers;
 
 # Audio: the Thor's own UCM profile, not the Portal's.
 assert lib.hasInfix "ayn-thor-ucm" c.systemd.user.services.wireplumber.environment.ALSA_CONFIG_UCM2;

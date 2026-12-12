@@ -31,6 +31,7 @@
   pkgs,
   thorKernel,
   thorFirmware,
+  thorMesa,
   ...
 }:
 
@@ -145,8 +146,12 @@
 
     # Adreno 740 userspace. Mesa's freedreno (GL) and turnip (Vulkan) drive
     # the msm kernel driver; without this there is a /dev/dri/renderD128 and
-    # nothing that can open it.
-    graphics.enable = true;
+    # nothing that can open it. The package follows the newest nixos-unstable
+    # Mesa, not this image's nixpkgs (./mesa).
+    graphics = {
+      enable = true;
+      package = thorMesa;
+    };
   };
 
   environment.systemPackages = with pkgs; [

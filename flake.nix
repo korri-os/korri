@@ -7,6 +7,11 @@
     # The Galaxy Tab S6 kernel: Linux 7.3.4 and the cross toolchain it was
     # proven with on the tablet (nix/devices/tabs6/kernel/README.md).
     tabs6-nixpkgs.url = "github:NixOS/nixpkgs/d5cc6833999746cffdfe0598f7bc801a57b887a9";
+    # The Thor's Mesa follows the newest nixos-unstable, not the image's
+    # nixpkgs (owner, 2026-12-12). `nix flake update mesa-nixpkgs` takes the
+    # newest Mesa and moves nothing else. nix/devices/thor/sm8550/mesa is its
+    # one reader.
+    mesa-nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-utils.url = "github:numtide/flake-utils";
     rust-overlay = {
       url = "github:oxalica/rust-overlay";
@@ -32,6 +37,7 @@
       nixpkgs,
       inputplumber-nixpkgs,
       tabs6-nixpkgs,
+      mesa-nixpkgs,
       flake-utils,
       rust-overlay,
       crane,
@@ -42,6 +48,7 @@
     let
       thor = import ./nix/devices/thor {
         inherit nixpkgs;
+        mesaNixpkgs = mesa-nixpkgs;
         korri = self;
       };
       tabs6 = import ./nix/devices/tabs6 {
@@ -211,6 +218,7 @@
           thor-kernel = thor.kernel;
           thor-dtb = thor.dtb;
           thor-firmware = thor.firmware;
+          thor-mesa = thor.mesa;
           thor-sd-image = thor.sdImage;
         }
         // pkgs.lib.optionalAttrs (system == "x86_64-linux") {
