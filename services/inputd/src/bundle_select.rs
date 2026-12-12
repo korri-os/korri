@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use korri_inputd::bundle::{is_inside_store_item, resolve_bundle};
+use korri_inputd::bundle::{is_inside_store_item, resolve_bundle, resolve_component, Component};
 use tokio::{process::Command, time::Instant};
 
 #[path = "bundle_select/offline.rs"]
@@ -15,6 +15,7 @@ mod offline;
 
 const STATE_ROOT: &str = "/nix/var/nix/gcroots/korri-bundle";
 const STORE_ROOT: &str = "/nix/store";
+const PROC_ROOT: &str = "/proc";
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(5);
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(30);
 const HEALTH_POLL: Duration = Duration::from_millis(250);
@@ -30,6 +31,54 @@ const UNITS: [(&str, bool); 5] = [
     (OPTIONAL_INPUT_SEAT_UNIT, true),
 ];
 const OPTIONAL_INPUT_SEAT_UNIT: &str = "korri-input-seat-receiver.service";
+
+/// What a move to another bundle does to the seat receiver (korri#723).
+/// The receiver owns the virtual gamepads a running game holds and that
+/// game's seat reservations; a restart replaces the first and loses the
+/// second. korrid alone restarts under a running game and reattaches to it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SeatReceiver {
+    /// The running receiver already is the bundle's program: it keeps running.
+    Kept,
+    /// Another program runs, or none: it restarts with the other units.
+    Replaced,
+}
+
+impl SeatReceiver {
+    /// Reads the program of the running receiver process, not the bundle
+    /// that was selected before: an interrupted switch leaves those apart.
+    async fn toward(
+        bundle: &Path,
+        systemctl: &Path,
+        store_root: &Path,
+        proc_root: &Path,
+    ) -> Result<Self, String> {
+        let wanted = resolve_component(bundle, Component::InputSeatReceiver, store_root)?;
+        let main_pid = run_systemctl_output(
+            systemctl,
+            [
+                "show",
+                "--property=MainPID",
+                "--value",
+                OPTIONAL_INPUT_SEAT_UNIT,
+            ],
+        )
+        .await?;
+        // A unit with no main process reports 0; a device without the unit
+        // reports nothing.
+        let running = String::from_utf8_lossy(&main_pid.stdout)
+            .trim()
+            .parse::<u32>()
+            .ok()
+            .filter(|pid| *pid != 0)
+            .and_then(|pid| fs::read_link(proc_root.join(pid.to_string()).join("exe")).ok());
+        Ok(if running == Some(wanted) {
+            Self::Kept
+        } else {
+            Self::Replaced
+        })
+    }
+}
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -84,7 +133,8 @@ async fn run(arguments: Vec<OsString>) -> Result<String, String> {
             let bundle = path_argument(&arguments, 2)?;
             let systemctl = path_argument(&arguments, 3)?;
             verify_systemctl(&systemctl, store_root)?;
-            switch_bundle(state_root, &bundle, &systemctl, store_root).await?;
+            let proc_root = Path::new(PROC_ROOT);
+            switch_bundle(state_root, &bundle, &systemctl, store_root, proc_root, true).await?;
             Ok(format!(
                 "active={}",
                 canonical_text(&state_root.join("active"))?
@@ -96,7 +146,8 @@ async fn run(arguments: Vec<OsString>) -> Result<String, String> {
             }
             let systemctl = path_argument(&arguments, 2)?;
             verify_systemctl(&systemctl, store_root)?;
-            rollback_bundle(state_root, &systemctl, store_root).await?;
+            let proc_root = Path::new(PROC_ROOT);
+            rollback_bundle(state_root, &systemctl, store_root, proc_root, true).await?;
             Ok(format!(
                 "active={}",
                 canonical_text(&state_root.join("active"))?
@@ -191,21 +242,28 @@ async fn switch_bundle(
     requested: &Path,
     systemctl: &Path,
     store_root: &Path,
+    proc_root: &Path,
+    require_root_owner: bool,
 ) -> Result<(), String> {
     resolve_bundle(requested, store_root)?;
     let active = state_root.join("active");
     let previous = state_root.join("previous");
-    let current = validate_owned_selector(&active, store_root, true)?;
+    let current = validate_owned_selector(&active, store_root, require_root_owner)?;
     let requested = fs::canonicalize(requested)
         .map_err(|error| format!("requested bundle is unavailable: {error}"))?;
     if current == requested {
         return Ok(());
     }
+    let receiver = SeatReceiver::toward(&requested, systemctl, store_root, proc_root).await?;
     set_selector(&previous, &current, store_root)?;
     set_selector(&active, &requested, store_root)?;
-    if let Err(error) = restart_and_wait(systemctl).await {
+    if let Err(error) = restart_and_wait(systemctl, receiver).await {
         set_selector(&active, &current, store_root)?;
-        let rollback = restart_and_wait(systemctl).await;
+        // The failed attempt may have replaced the receiver: read it again.
+        let receiver = SeatReceiver::toward(&current, systemctl, store_root, proc_root)
+            .await
+            .unwrap_or(SeatReceiver::Replaced);
+        let rollback = restart_and_wait(systemctl, receiver).await;
         return match rollback {
             Ok(()) => Err(format!("candidate services failed; prior bundle restored: {error}")),
             Err(rollback_error) => Err(format!(
@@ -220,15 +278,21 @@ async fn rollback_bundle(
     state_root: &Path,
     systemctl: &Path,
     store_root: &Path,
+    proc_root: &Path,
+    require_root_owner: bool,
 ) -> Result<(), String> {
     let active = state_root.join("active");
     let previous = state_root.join("previous");
-    let current = validate_owned_selector(&active, store_root, true)?;
-    let prior = validate_owned_selector(&previous, store_root, true)?;
+    let current = validate_owned_selector(&active, store_root, require_root_owner)?;
+    let prior = validate_owned_selector(&previous, store_root, require_root_owner)?;
+    let receiver = SeatReceiver::toward(&prior, systemctl, store_root, proc_root).await?;
     set_selector(&active, &prior, store_root)?;
-    if let Err(error) = restart_and_wait(systemctl).await {
+    if let Err(error) = restart_and_wait(systemctl, receiver).await {
         set_selector(&active, &current, store_root)?;
-        let restored = restart_and_wait(systemctl).await;
+        let receiver = SeatReceiver::toward(&current, systemctl, store_root, proc_root)
+            .await
+            .unwrap_or(SeatReceiver::Replaced);
+        let restored = restart_and_wait(systemctl, receiver).await;
         return match restored {
             Ok(()) => Err(format!("rollback services failed; current bundle restored: {error}")),
             Err(restore_error) => Err(format!(
@@ -254,12 +318,13 @@ fn verify_systemctl(systemctl: &Path, store_root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-async fn restart_and_wait(systemctl: &Path) -> Result<(), String> {
-    restart_and_wait_with(systemctl, HEALTH_TIMEOUT, HEALTH_POLL).await
+async fn restart_and_wait(systemctl: &Path, receiver: SeatReceiver) -> Result<(), String> {
+    restart_and_wait_with(systemctl, receiver, HEALTH_TIMEOUT, HEALTH_POLL).await
 }
 
 async fn restart_and_wait_with(
     systemctl: &Path,
+    receiver: SeatReceiver,
     health_timeout: Duration,
     health_poll: Duration,
 ) -> Result<(), String> {
@@ -272,11 +337,15 @@ async fn restart_and_wait_with(
     // inputd reports Ready only once it holds a controller. Wait for that
     // only where inputd runs.
     let inputd = units.contains(&INPUTD_UNIT);
+    // A kept receiver is not restarted, but its health still gates the
+    // switch. korrid Requires= it, so a stopped one starts with korrid.
+    let restarted = units
+        .iter()
+        .copied()
+        .filter(|unit| receiver == SeatReceiver::Replaced || *unit != OPTIONAL_INPUT_SEAT_UNIT);
     run_systemctl(
         systemctl,
-        ["--no-block", "restart"]
-            .into_iter()
-            .chain(units.iter().copied()),
+        ["--no-block", "restart"].into_iter().chain(restarted),
     )
     .await
     .and_then(|success| {
