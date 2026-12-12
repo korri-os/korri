@@ -77,22 +77,10 @@ struct NearbyLink {
 }
 impl NearbyLink {
     async fn start(&mut self, peer: &str) -> Result<(), NetworkFailure> {
-        self.activate_nearby(peer, false).await
-    }
-
-    async fn connect_nearby(&mut self, peer: &str) -> Result<(), NetworkFailure> {
-        self.activate_nearby(peer, true).await
-    }
-
-    async fn activate_nearby(
-        &mut self,
-        peer: &str,
-        client_only: bool,
-    ) -> Result<(), NetworkFailure> {
         if self.link.is_some() {
             return Err(NetworkFailure::unavailable());
         }
-        let result = tokio::time::timeout(ATTEMPT_TIMEOUT, self.attempt(peer, client_only))
+        let result = tokio::time::timeout(ATTEMPT_TIMEOUT, self.attempt(peer))
             .await
             .unwrap_or_else(|_| Err(NetworkFailure::timeout()));
         if result.is_err() {
@@ -101,7 +89,7 @@ impl NearbyLink {
         result
     }
 
-    async fn attempt(&mut self, peer: &str, client_only: bool) -> Result<(), NetworkFailure> {
+    async fn attempt(&mut self, peer: &str) -> Result<(), NetworkFailure> {
         let radio = radio_operation()
             .try_lock_owned()
             .map_err(|_| NetworkFailure::unavailable())?;
@@ -122,7 +110,7 @@ impl NearbyLink {
             .map_err(|_| NetworkFailure::unavailable())?;
         let credentials = Credentials::derive(&identity, peer)?;
         let point = self.scan(&credentials.ssid).await?;
-        let starter = point.is_none() && credentials.starter && !client_only;
+        let starter = point.is_none() && credentials.starter;
         if point.is_none() && !starter {
             // The trigger applies backoff before it requests another scan.
             return Ok(());
@@ -183,6 +171,22 @@ impl NearbyLink {
         Ok(())
     }
 
+    /// Whether this device has no network: NetworkManager reports no default
+    /// route and is not still bringing a connection up. A failed read counts
+    /// as a network. A VPN can install a route outside NM. At boot, and after
+    /// a short Wi-Fi drop, a missing route only means home Wi-Fi is not up yet.
+    async fn has_no_network(&self, kernel_has_default_route: bool) -> bool {
+        !kernel_has_default_route
+            && matches!(
+                tokio::time::timeout(CALL_TIMEOUT, nm::still_settling(&self.bus)).await,
+                Ok(Ok(false))
+            )
+            && matches!(
+                tokio::time::timeout(CALL_TIMEOUT, nm::has_default_route(&self.bus)).await,
+                Ok(Ok(false))
+            )
+    }
+
     async fn tick(
         &mut self,
         backoff: &mut Backoff,
@@ -231,29 +235,16 @@ impl NearbyLink {
             return Ok(());
         }
         if let Some(peer) = backoff.peer(&peers, Instant::now()) {
-            let local = self
-                .resources
-                .credentials
-                .public_key()
-                .map_err(|_| NetworkFailure::unavailable())?;
-            // A default route blocks AP creation, not scans or connections.
-            // A VPN can install a route outside NM. At boot, NM can still be
-            // bringing up home Wi-Fi; an AP then would take the radio from it.
-            let can_start = local.as_str() < peer
-                && !kernel_has_default_route
-                && matches!(
-                    tokio::time::timeout(CALL_TIMEOUT, nm::still_settling(&self.bus)).await,
-                    Ok(Ok(false))
-                )
-                && matches!(
-                    tokio::time::timeout(CALL_TIMEOUT, nm::has_default_route(&self.bus)).await,
-                    Ok(Ok(false))
-                );
-            let result = if can_start {
-                self.start(peer).await
-            } else {
-                self.connect_nearby(peer).await
-            };
+            // Owner decision, 2026-12-12: a device with a network does not
+            // search. A directed scan sweeps every channel for about 15 s and
+            // takes the radio off the home channel; on the Thor that held
+            // stream packets for up to 100 ms (NEARBY.md, "Search needs no
+            // network"). A skipped search uses no backoff, so the search
+            // starts on the first poll after the network goes away.
+            if !self.has_no_network(kernel_has_default_route).await {
+                return Ok(());
+            }
+            let result = self.start(peer).await;
             backoff.attempted(peer, Instant::now());
             result?;
             *refresh_at = Instant::now() + REFRESH_INTERVAL;

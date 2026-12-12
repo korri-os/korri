@@ -228,16 +228,16 @@ async fn nearby_trigger_starts_lower_key_without_default_route() {
             },
         )
         .unwrap();
-    // At boot NM is still bringing up home Wi-Fi: no AP may take the radio.
+    // At boot NM is still bringing up home Wi-Fi: no scan and no AP may take
+    // the radio, and the wait uses no backoff.
     state.starting.store(true, Ordering::SeqCst);
     link.tick(&mut backoff, &mut refresh_at, false)
         .await
         .unwrap();
-    assert!(!state.calls.lock().unwrap().contains(&"NearbyAP"));
+    assert!(state.calls.lock().unwrap().is_empty());
+    assert_eq!(state.scan_requests.load(Ordering::SeqCst), 0);
     assert!(link.link.is_none());
     state.starting.store(false, Ordering::SeqCst);
-    backoff = Backoff::default();
-    state.scan_requests.store(0, Ordering::SeqCst);
     link.tick(&mut backoff, &mut refresh_at, false)
         .await
         .unwrap();
@@ -369,10 +369,21 @@ async fn nearby_refuses_a_device_outside_the_member_snapshot() {
 }
 
 #[tokio::test]
-async fn nearby_trigger_connects_to_visible_network_despite_either_default_route() {
+async fn nearby_trigger_does_not_search_while_the_device_has_a_network() {
+    // The Thor, 2026-12-12: at home, directed scans for 12 unreachable members
+    // held the radio off the home channel about 73% of the time, and a stream
+    // from aka stuttered. The nearby network is visible here, and a device with
+    // a network must still not look for it.
     let _radio = RADIO_TEST.lock().await;
     for lower in [true, false] {
-        for (kernel_route, nm_route) in [(true, false), (false, true), (true, true)] {
+        // The route the poll saw, the route read before the attempt, and
+        // whether NM is still bringing up its boot connections.
+        for (kernel_route, nm_route, starting) in [
+            (true, false, false),
+            (false, true, false),
+            (true, true, false),
+            (false, false, true),
+        ] {
             let (_roots, resources, peer) = owned_resources(lower);
             let derived =
                 Credentials::derive(&resources.credentials.identity_snapshot().unwrap(), &peer)
@@ -390,6 +401,7 @@ async fn nearby_trigger_connects_to_visible_network_despite_either_default_route
             let (_server, bus, state) = dbus::dbus_tests::bus().await;
             *state.nearby_ssid.lock().unwrap() = Some(derived.ssid);
             state.default_route.store(nm_route, Ordering::SeqCst);
+            state.starting.store(starting, Ordering::SeqCst);
             let mut link = NearbyLink {
                 bus,
                 resources,
@@ -400,9 +412,21 @@ async fn nearby_trigger_connects_to_visible_network_despite_either_default_route
             link.tick(&mut backoff, &mut refresh_at, kernel_route)
                 .await
                 .unwrap();
+            assert_eq!(state.scan_requests.load(Ordering::SeqCst), 0);
+            assert!(state.calls.lock().unwrap().is_empty());
+            assert!(link.link.is_none());
+            assert!(state.home.load(Ordering::SeqCst));
+            assert!(!active_peer_is(&peer));
+            // The network goes away. A skipped search used no backoff, so the
+            // next poll searches at once and joins the visible network.
+            state.default_route.store(false, Ordering::SeqCst);
+            state.starting.store(false, Ordering::SeqCst);
+            link.tick(&mut backoff, &mut refresh_at, false)
+                .await
+                .unwrap();
+            assert_eq!(state.scan_requests.load(Ordering::SeqCst), 1);
             assert!(state.calls.lock().unwrap().contains(&"NearbyClient"));
             assert!(!state.calls.lock().unwrap().contains(&"NearbyAP"));
-            assert_eq!(state.scan_requests.load(Ordering::SeqCst), 1);
             assert!(active_peer_is(&peer));
             link.stop().await.unwrap();
             assert!(state.home.load(Ordering::SeqCst));
@@ -411,51 +435,47 @@ async fn nearby_trigger_connects_to_visible_network_despite_either_default_route
 }
 
 #[tokio::test]
-async fn nearby_trigger_scans_once_with_either_default_route_and_no_visible_network() {
+async fn nearby_trigger_without_a_network_higher_key_scans_once_and_never_starts() {
     let _radio = RADIO_TEST.lock().await;
-    for (kernel_route, nm_route) in [(true, false), (false, true), (true, true)] {
-        let (_roots, resources, peer) = owned_resources(true);
-        let derived =
-            Credentials::derive(&resources.credentials.identity_snapshot().unwrap(), &peer)
-                .unwrap();
-        resources
-            .directory
-            .set_peer_state(
-                &resources.directory.begin_peer_work(&peer).unwrap(),
-                &peer,
-                PeerState::Failed {
-                    error: "unreachable".into(),
-                },
-            )
-            .unwrap();
-        let (_server, bus, state) = dbus::dbus_tests::bus().await;
-        *state.nearby_ssid.lock().unwrap() = Some(derived.ssid);
-        state.nearby_visible.store(false, Ordering::SeqCst);
-        state.default_route.store(nm_route, Ordering::SeqCst);
-        let mut link = NearbyLink {
-            bus,
-            resources,
-            link: None,
-        };
-        let mut backoff = Backoff::default();
-        let mut refresh_at = Instant::now();
-        link.tick(&mut backoff, &mut refresh_at, kernel_route)
-            .await
-            .unwrap();
-        assert_eq!(state.scan_requests.load(Ordering::SeqCst), 1);
-        assert!(state.calls.lock().unwrap().is_empty());
-        assert!(link.link.is_none());
-        assert!(state.home.load(Ordering::SeqCst));
-        assert!(!active_peer_is(&peer));
-        link.tick(&mut backoff, &mut refresh_at, kernel_route)
-            .await
-            .unwrap();
-        assert_eq!(
-            state.scan_requests.load(Ordering::SeqCst),
-            1,
-            "backoff blocks another scan"
-        );
-    }
+    let (_roots, resources, peer) = owned_resources(false);
+    let derived =
+        Credentials::derive(&resources.credentials.identity_snapshot().unwrap(), &peer).unwrap();
+    resources
+        .directory
+        .set_peer_state(
+            &resources.directory.begin_peer_work(&peer).unwrap(),
+            &peer,
+            PeerState::Failed {
+                error: "unreachable".into(),
+            },
+        )
+        .unwrap();
+    let (_server, bus, state) = dbus::dbus_tests::bus().await;
+    *state.nearby_ssid.lock().unwrap() = Some(derived.ssid);
+    state.nearby_visible.store(false, Ordering::SeqCst);
+    let mut link = NearbyLink {
+        bus,
+        resources,
+        link: None,
+    };
+    let mut backoff = Backoff::default();
+    let mut refresh_at = Instant::now();
+    link.tick(&mut backoff, &mut refresh_at, false)
+        .await
+        .unwrap();
+    assert_eq!(state.scan_requests.load(Ordering::SeqCst), 1);
+    assert!(state.calls.lock().unwrap().is_empty());
+    assert!(link.link.is_none());
+    assert!(state.home.load(Ordering::SeqCst));
+    assert!(!active_peer_is(&peer));
+    link.tick(&mut backoff, &mut refresh_at, false)
+        .await
+        .unwrap();
+    assert_eq!(
+        state.scan_requests.load(Ordering::SeqCst),
+        1,
+        "backoff blocks another scan"
+    );
 }
 
 #[test]
