@@ -198,14 +198,12 @@ fn now() -> String {
         .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
-/// The route inputs, and the display a launch reads, that save reads resolve
-/// games against (a release program may name the display size, ADR 0100).
-/// The registry evaluates every installed plugin: build this once per read.
+/// The route inputs that save reads resolve games against. The registry
+/// evaluates every installed plugin: build this once per read.
 pub(super) struct SaveRoutes<'a> {
     pub(super) root: &'a Path,
     pub(super) registry: crate::plugin::PluginRegistry,
     pub(super) snapshot: crate::config::ConfigSnapshot,
-    pub(super) display: Option<crate::launcher::plugin_launch::PluginDisplay>,
 }
 
 impl HostRuntime {
@@ -218,7 +216,6 @@ impl HostRuntime {
             root,
             registry,
             snapshot,
-            display: super::compositor_focus::launch_display(),
         })
     }
     fn save_store(&self) -> NativeSaveStore {
@@ -262,14 +259,11 @@ impl HostRuntime {
         let route =
             crate::config::resolver::resolve_linux_route(root, snapshot, registry, game, runner)
                 .map_err(|error| crate::route_diagnostic_failure(&error))?;
-        let launch = crate::launcher::linux_plugin::launch_route(
+        let launch = crate::launcher::linux_plugin::read_route(
             root,
             snapshot,
             registry,
             &route,
-            None,
-            routes.display.clone(),
-            None,
             &self.launch_person()?,
         )
         .map_err(crate::game_routes::launch_failure)?;

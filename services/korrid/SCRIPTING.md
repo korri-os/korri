@@ -378,7 +378,10 @@ into the runner's plan: the six base tokens and `{content}` (the game's
 file) name a path, and `{display-width}`/`{display-height}` are the
 `display` size plugins get. A path token starts the value or follows its
 first `=` (`--save={saves}/save`), and only `/` and a path without `..` may
-follow it (nothing after `{content}`). Display tokens may stand anywhere. A
+follow it (nothing after `{content}`). Display tokens may stand anywhere.
+A launch without a display fact refuses a value that names them; the route
+preflight and a save read start nothing, so their display tokens stay as
+written and need no display (issue #718). A
 `{name}` that is not a token is refused; other braces stay text. korrid
 checks the release's own values at load and every value at launch, where a
 path under the account's saves must be inside this game's save folder,

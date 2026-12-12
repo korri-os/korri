@@ -29,6 +29,15 @@ enum RouteInspection {
     Owned(LinuxLaunchSpec),
 }
 
+/// Whether an inspection prepares a launch or only reads the route's plan.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Purpose {
+    Launch,
+    /// Nothing starts, so a release program's display tokens stay as written
+    /// and need no display fact (issue #718).
+    Read,
+}
+
 /// Read owner-independent route facts without inventing an account or save root.
 /// When an owner exists, also ask the runner about its person-specific runtime.
 pub fn preflight_route(
@@ -39,10 +48,46 @@ pub fn preflight_route(
     person: Option<&str>,
 ) -> Result<Vec<super::typed_settings::LaunchWarning>, LaunchError> {
     match inspect_route(
-        root, snapshot, registry, route, None, None, None, person, None,
+        root,
+        snapshot,
+        registry,
+        route,
+        None,
+        None,
+        None,
+        person,
+        None,
+        Purpose::Read,
     )? {
         RouteInspection::Unowned(warnings) => Ok(warnings),
         RouteInspection::Owned(launch) => Ok(launch.warnings),
+    }
+}
+
+/// The plan a launch of `route` would prepare for `person`, for a read that
+/// starts nothing (the save declaration). It needs no display: a release
+/// program's display tokens stay as written.
+pub fn read_route(
+    root: &Path,
+    snapshot: &ConfigSnapshot,
+    registry: &PluginRegistry,
+    route: &ResolvedRoute,
+    person: &str,
+) -> Result<LinuxLaunchSpec, LaunchError> {
+    match inspect_route(
+        root,
+        snapshot,
+        registry,
+        route,
+        None,
+        None,
+        None,
+        Some(person),
+        None,
+        Purpose::Read,
+    )? {
+        RouteInspection::Owned(launch) => Ok(launch),
+        RouteInspection::Unowned(_) => unreachable!("read_route supplied an owner"),
     }
 }
 
@@ -94,6 +139,7 @@ pub(crate) fn launch_route_on(
         viewer_display,
         Some(person),
         displays,
+        Purpose::Launch,
     )? {
         RouteInspection::Owned(launch) => Ok(launch),
         RouteInspection::Unowned(_) => unreachable!("launch_route supplied an owner"),
@@ -111,6 +157,7 @@ fn inspect_route(
     viewer_display: Option<PluginDisplay>,
     person: Option<&str>,
     displays: Option<Vec<crate::host::display_placement::Display>>,
+    purpose: Purpose,
 ) -> Result<RouteInspection, LaunchError> {
     use crate::FailureCause::{
         LaunchOptionNeedsSetup, LaunchSettingsInvalid, RunnerNotInstalled, RunnerRefused,
@@ -428,9 +475,15 @@ fn inspect_route(
         )));
     }
     if release.is_some() {
+        use crate::config::release_paths::DisplayFact;
         let facts = crate::config::release_paths::Facts {
             layout: &layout,
-            display: composition.display.as_ref().map(|d| (d.width, d.height)),
+            display: match purpose {
+                Purpose::Launch => {
+                    DisplayFact::Launch(composition.display.as_ref().map(|d| (d.width, d.height)))
+                }
+                Purpose::Read => DisplayFact::Read,
+            },
         };
         expand_place_values(&mut composition, &facts).map_err(error)?;
     }

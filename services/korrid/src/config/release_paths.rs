@@ -562,8 +562,20 @@ fn value_token(name: &str) -> Option<Token> {
 pub struct Facts<'a> {
     /// The folders and the game's file.
     pub layout: &'a Layout,
-    /// The display width and height that plugins get as `display`.
-    pub display: Option<(u32, u32)>,
+    /// What `{display-width}` and `{display-height}` become.
+    pub display: DisplayFact,
+}
+
+/// What a place value's display tokens become (issue #718).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DisplayFact {
+    /// A launch: the display width and height that plugins get as
+    /// `display`, or `None` when korrid does not know them, which refuses a
+    /// value that names them.
+    Launch(Option<(u32, u32)>),
+    /// A read that starts nothing (the route preflight, a save read): the
+    /// tokens stay as written.
+    Read,
 }
 
 /// One checked place value: its display tokens, and at most one path token
@@ -689,11 +701,17 @@ pub fn expand_value(label: &str, value: &str, facts: &Facts) -> Result<String, S
         at = end;
         match token {
             Token::DisplayWidth | Token::DisplayHeight => {
-                let Some((width, height)) = facts.display else {
-                    return missing(
-                        "names the display size, which korrid does not know for this launch",
-                    );
-                };
+                let (width, height) =
+                    match facts.display {
+                        DisplayFact::Launch(Some(size)) => size,
+                        DisplayFact::Launch(None) => return missing(
+                            "names the display size, which korrid does not know for this launch",
+                        ),
+                        DisplayFact::Read => {
+                            out.push_str(&read.text[start..end]);
+                            continue;
+                        }
+                    };
                 let number = if token == Token::DisplayWidth {
                     width
                 } else {
@@ -891,7 +909,7 @@ mod tests {
     fn facts(layout: &Layout) -> Facts<'_> {
         Facts {
             layout,
-            display: Some((1920, 1080)),
+            display: DisplayFact::Launch(Some((1920, 1080))),
         }
     }
 
@@ -960,10 +978,24 @@ mod tests {
         };
         let no_facts = Facts {
             layout: &layout,
-            display: None,
+            display: DisplayFact::Launch(None),
         };
         let refused = |value| expand_value("args.append[0]", value, &no_facts).unwrap_err();
         assert!(refused("{display-width}").contains("display size"));
+        // Issue #718: a read starts nothing, so its display tokens stay as
+        // written and its paths still expand.
+        let read = Facts {
+            layout: &layout,
+            display: DisplayFact::Read,
+        };
+        assert_eq!(
+            expand_value("env.SIZE", "-w {display-width} -h {display-height}", &read).unwrap(),
+            "-w {display-width} -h {display-height}"
+        );
+        assert_eq!(
+            expand_value("env.SAVE", "{saves}/save", &read).unwrap(),
+            "/a/saves/g/save"
+        );
         assert!(refused("{content}").contains("no game file"));
         assert_eq!(
             refused("{content-dir}/Data"),

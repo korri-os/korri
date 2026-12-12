@@ -1,9 +1,8 @@
-//! A save read prepares a release program's launch with the display that a
-//! launch reads (ADR 0100: a place value may name `{display-width}` and
-//! `{display-height}`). Without it, `korri play`'s save check and the save
-//! baseline refused every such game on aka.
+//! A save read starts nothing, so it needs no display fact (issue #718).
+//! ADR 0100 lets a release program's place value name `{display-width}` and
+//! `{display-height}`; `korri play`'s save check and the save baseline
+//! refused every such game on aka until a read stopped requiring them.
 use super::*;
-use crate::launcher::plugin_launch::PluginDisplay;
 use crate::plugin_installation::EnabledPackage;
 use std::{collections::BTreeMap, fs, os::unix::fs::PermissionsExt};
 
@@ -80,27 +79,19 @@ fn host(root: &Path) -> HostRuntime {
 }
 
 #[test]
-fn a_save_read_gives_a_release_program_the_display_a_launch_reads() {
+fn a_save_read_of_a_release_program_needs_no_display_fact() {
     let root = tempfile::tempdir().unwrap();
     let host = host(root.path());
-    let mut routes = host.save_routes();
-    let display = PluginDisplay {
-        width: 1280,
-        height: 720,
-    };
-    routes.as_mut().unwrap().display = Some(display.clone());
+    let routes = host.save_routes();
     let (input, prepared) = host
         .save_declaration_in(&routes, "wario-land-4", None)
         .unwrap_or_else(|error| panic!("declaration refused: {error:?}"))
         .expect("a plugin launch");
-    assert_eq!(input.display, Some(display));
+    assert_eq!(input.display, None);
+    let saves = std::path::PathBuf::from(&input.save_root);
     assert_eq!(prepared.plan.save_locations.len(), 1);
-
-    // A device with no display fact still refuses the game, with the reason.
-    routes.as_mut().unwrap().display = None;
-    let refused = match host.save_declaration_in(&routes, "wario-land-4", None) {
-        Err(error) => error.reason,
-        Ok(_) => panic!("a display-size value prepared without a display"),
-    };
-    assert!(refused.contains("display size"), "{refused}");
+    assert_eq!(
+        std::path::PathBuf::from(&prepared.plan.save_locations[0].path),
+        saves.join("save")
+    );
 }

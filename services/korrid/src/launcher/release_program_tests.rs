@@ -640,6 +640,51 @@ fn bad_tokens_in_args_and_env_are_refused() {
     );
 }
 
+/// Issue #718: the route preflight (`GameRoutes`) and a save read start
+/// nothing, so they need no display fact. A display token stays as written
+/// there; only a launch refuses a value it has no display for.
+#[test]
+fn a_route_preflight_and_a_read_need_no_display_fact() {
+    let fixture = with_paths("          save: '{saves}/app/memcard'\n");
+    let library = fixture.root.path().join("catalog/library.yaml");
+    let text = fs::read_to_string(&library).unwrap();
+    let env = "        env: {BB_MONITOR_SIZE: '{display-width}x{display-height}'}\n";
+    fs::write(&library, format!("{text}{env}")).unwrap();
+    let (root, snapshot, route) = (fixture.root.path(), fixture.snapshot(), fixture.route());
+    preflight_route(root, &snapshot, &fixture.registry, &route, Some(PERSON))
+        .unwrap_or_else(|error| panic!("preflight refused: {error}"));
+
+    let spec = read_route(root, &snapshot, &fixture.registry, &route, PERSON)
+        .unwrap_or_else(|error| panic!("read refused: {error}"));
+    let input: PluginLaunchInput = serde_json::from_str(&spec.command[3]).unwrap();
+    let composition: LaunchComposition = serde_json::from_str(&spec.command[4]).unwrap();
+    assert_eq!(input.display, None);
+    assert_eq!(
+        composition
+            .env
+            .get("BB_MONITOR_SIZE")
+            .cloned()
+            .flatten()
+            .as_deref(),
+        Some("{display-width}x{display-height}")
+    );
+    let saves = PathBuf::from(&input.save_root);
+    assert_eq!(
+        locations(&input),
+        [("save".into(), SaveKind::Save, saves.join("app/memcard"))]
+    );
+
+    match fixture.plan(None) {
+        Err(LaunchError::RouteUnavailable(message, _)) => {
+            assert!(message.contains("display size"), "{message}")
+        }
+        other => panic!(
+            "a launch with no display started: {:?}",
+            other.map(|(_, p)| p.env)
+        ),
+    }
+}
+
 /// A plugin runner's place values stay word for word: tokens are an entry's,
 /// and a plugin already gets every fact from its input.
 #[test]
