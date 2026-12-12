@@ -6,6 +6,7 @@ mod history;
 pub mod layer;
 pub mod peer;
 pub mod record;
+pub mod runtime_access;
 pub mod store;
 pub mod types;
 

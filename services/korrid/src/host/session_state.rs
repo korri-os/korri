@@ -1962,6 +1962,17 @@ impl HostSessionControl {
                             .device_public_key()
                             .ok_or("device identity missing")?
                             .to_owned();
+                        // Issue #719: a game can make a folder private in its
+                        // save location. Its runtime user opens them to korrid
+                        // first; if that fails, the capture still says why.
+                        let paths: Vec<PathBuf> =
+                            locations.iter().map(|l| PathBuf::from(&l.path)).collect();
+                        if let Err(error) = self.backend.open_saves(&launch_id, &paths) {
+                            eprintln!(
+                                "korrid: save folders were not opened before capture: {}",
+                                error.message
+                            );
+                        }
                         Some(
                             store
                                 .capture(
@@ -6545,6 +6556,10 @@ printf '[{{"success":true}}]'
         runners: BTreeMap<String, String>,
         return_events: Option<Arc<Mutex<Vec<&'static str>>>>,
         sway_events_file: Option<PathBuf>,
+        /// Issue #719: each `open_saves` call. A folder this test made
+        /// unreadable (mode 0) stands for one the game made private; the
+        /// runtime user's access opens it again.
+        opened_saves: Vec<(String, Vec<PathBuf>)>,
     }
 
     #[derive(Default)]
@@ -6574,6 +6589,29 @@ printf '[{{"success":true}}]'
     }
 
     impl LaunchUnitBackend for DeterministicBackend {
+        fn open_saves(&self, launch_id: &str, paths: &[PathBuf]) -> Result<(), LaunchUnitError> {
+            use std::os::unix::fs::PermissionsExt;
+            fn open(path: &Path) {
+                let Ok(metadata) = fs::symlink_metadata(path) else {
+                    return;
+                };
+                if metadata.is_dir() {
+                    if metadata.permissions().mode() & 0o777 == 0 {
+                        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+                    }
+                    for entry in fs::read_dir(path).unwrap() {
+                        open(&entry.unwrap().path());
+                    }
+                }
+            }
+            paths.iter().for_each(|path| open(path));
+            self.state
+                .lock()
+                .unwrap()
+                .opened_saves
+                .push((launch_id.into(), paths.to_vec()));
+            Ok(())
+        }
         fn release_audio(&self, launch_id: &str) -> Result<(), LaunchUnitError> {
             let mut state = self.state.lock().unwrap();
             if state.audio_release_fails {
@@ -10687,6 +10725,56 @@ printf '[{{"success":true}}]'
         assert_eq!(records.len(), 1);
         assert!(!records[0].interrupted);
         assert_eq!(records[0].duration_seconds, 30);
+    }
+
+    /// Issue #719: DKC Returns HD and Tropical Freeze make
+    /// `profile/savestates` private in every session. The runtime user opens
+    /// the save folders before the capture, so the session completes and its
+    /// snapshot keeps the folder's files.
+    #[test]
+    fn a_folder_the_game_made_private_is_opened_before_capture_and_kept() {
+        use crate::saves::{store::NativeSaveStore, SaveRepository};
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let save_root = root.path().join("game");
+        let folder = save_root.join("country-box");
+        fs::create_dir_all(&folder).unwrap();
+        let input = serde_json::json!({"runnerId":"@korri:native/program","program":"game","accountRoot":root.path().join("users").join(PERSON),"saveRoot":save_root,"cacheRoot":root.path(),"files":{},"artifacts":{}});
+        let handoff = serde_json::json!({"plan":{"command":"game","args":[],"saveLocations":[{"key":"save","kind":"save","path":folder}]},"runnerArgv":["game"],"bubblewrap":false,"releaseId":"dkc-release"});
+        let command = vec![
+            "korrid".into(),
+            "plugin-launch".into(),
+            "unused-source".into(),
+            input.to_string(),
+            "{\"modifiers\":[]}".into(),
+            handoff.to_string(),
+        ];
+        let backend = Arc::new(DeterministicBackend::default());
+        let clock = TestClock::at(1_700_000_000);
+        let control = control_with_clock(root.path(), backend.clone(), clock.clone());
+        let started = control
+            .prepare("dkc", Some(PERSON), Ok(&command), &BTreeMap::new())
+            .unwrap();
+        let states = folder.join("profile/savestates");
+        fs::create_dir_all(&states).unwrap();
+        fs::write(states.join("slot0"), b"state").unwrap();
+        fs::write(folder.join("profile/save.dat"), b"progress").unwrap();
+        fs::set_permissions(&states, fs::Permissions::from_mode(0)).unwrap();
+        clock.advance(30);
+        backend.insert(&started.launch_id, LaunchUnitState::Completed);
+        control.status();
+        let opened = backend.state.lock().unwrap().opened_saves.clone();
+        assert_eq!(opened, [(started.launch_id.clone(), vec![folder.clone()])]);
+        let records = NativeSaveStore::new(root.path())
+            .records(PERSON, "dkc")
+            .unwrap();
+        assert_eq!(records.len(), 1, "the session did not complete");
+        let files: Vec<_> = records[0].locations[0]
+            .files
+            .iter()
+            .map(|file| file.path.as_str())
+            .collect();
+        assert_eq!(files, ["profile/save.dat", "profile/savestates/slot0"]);
     }
 
     #[test]

@@ -175,6 +175,15 @@ snapshots, so no entry has to name where a game writes:
   content, and a snapshot never names it (issue #698, a game's companion
   socket beside its program). Any other location still refuses a special
   file.
+- **Private folders.** A game can make a folder with mode 0700 (or a file
+  with mode 0600) in any save location, the layer too; its mode hides it from
+  korrid's ACL entry. Before each capture korrid runs `korrid save-access` on
+  the session's save locations as the runtime user, in the bounded unit
+  `korri-save-access-<launch>.service`, which gives the group bits back to
+  what that user owns. The capture then keeps the folder in the snapshot. If
+  the unit fails, the capture still runs and reports what it cannot read
+  (issue #719: DKC Returns HD and Tropical Freeze `profile/savestates`,
+  Bayonetta 3).
 - **Big files are stored once.** Capture does not write an object again when
   the store already holds it, verified by its hash.
 

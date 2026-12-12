@@ -800,6 +800,18 @@ in
           return polkit.Result.YES;
         }
       });
+      // Issue #719: before a capture, the runtime user opens the save
+      // folders a game made private (`korrid save-access`). No freezer
+      // authority.
+      polkit.addRule(function(action, subject) {
+        var unit = action.lookup("unit");
+        if (action.id == "org.freedesktop.systemd1.manage-units" &&
+            subject.user == "korrid" &&
+            action.lookup("polkit.message") != "${freezerMessage}" &&
+            typeof unit == "string" && /^korri-save-access-[0-9a-f]{32}\.service$/.test(unit)) {
+          return polkit.Result.YES;
+        }
+      });
       // First-frame audio uses only an exact launch's unprivileged sink unit.
       polkit.addRule(function(action, subject) {
         var unit = action.lookup("unit");

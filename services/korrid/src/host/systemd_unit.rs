@@ -255,6 +255,12 @@ pub trait LaunchUnitBackend: Send + Sync {
             "live hook execution unavailable",
         ))
     }
+    /// Issue #719: before a capture, run `korrid save-access` as the runtime
+    /// user on the launch's save folders and wait for it, so the capture can
+    /// read a folder the game made private.
+    fn open_saves(&self, _launch_id: &str, _paths: &[PathBuf]) -> Result<(), LaunchUnitError> {
+        Ok(())
+    }
     /// Release the exact launch's already-muted playback path.
     fn release_audio(&self, _launch_id: &str) -> Result<(), LaunchUnitError> {
         Ok(())
@@ -2066,6 +2072,51 @@ impl SystemdLaunchUnitBackend {
         Ok(arguments)
     }
 
+    /// Issue #719: the unit that runs `korrid save-access` as the runtime user
+    /// on `paths`. It can do only what the runtime user can, with no network
+    /// and no capabilities; `ProtectSystem=full` keeps `/var` writable.
+    pub(super) fn save_access_arguments(
+        &self,
+        launch_id: &str,
+        program: &Path,
+        paths: &[PathBuf],
+    ) -> Result<Vec<String>, LaunchUnitError> {
+        self.validate()?;
+        validate_launch_id(launch_id)?;
+        let mut arguments = vec![
+            "--system".into(),
+            "--no-ask-password".into(),
+            "--quiet".into(),
+            "--wait".into(),
+            "--collect".into(),
+            "--service-type=exec".into(),
+            "--slice=korri-games.slice".into(),
+            format!("--unit={}", save_access_unit(launch_id)),
+            format!("--uid={}", self.runtime_uid),
+            format!("--gid={}", self.runtime_gid),
+            format!(
+                "--property=RuntimeMaxSec={}us",
+                SAVE_ACCESS_TIMEOUT.as_micros()
+            ),
+            "--property=TimeoutStopSec=5s".into(),
+            "--property=NoNewPrivileges=yes".into(),
+            "--property=CapabilityBoundingSet=".into(),
+            "--property=AmbientCapabilities=".into(),
+            "--property=PrivateNetwork=yes".into(),
+            "--property=PrivateTmp=yes".into(),
+            "--property=ProtectSystem=full".into(),
+            format!(
+                "--property=InaccessiblePaths={}",
+                self.private_state_root.display()
+            ),
+            "--".into(),
+            program.display().to_string(),
+            crate::saves::runtime_access::STEP.into(),
+        ];
+        arguments.extend(paths.iter().map(|path| path.display().to_string()));
+        Ok(arguments)
+    }
+
     /// A live hook acts on the running game, so it must see the game's
     /// processes. `PrivatePIDs=yes` on a new unit makes a fresh PID namespace,
     /// not the game's: the hook then finds no game process and every reshape
@@ -2746,6 +2797,30 @@ impl LaunchUnitBackend for SystemdLaunchUnitBackend {
         result
     }
 
+    fn open_saves(&self, launch_id: &str, paths: &[PathBuf]) -> Result<(), LaunchUnitError> {
+        let program = std::env::current_exe().map_err(|error| {
+            LaunchUnitError::new(LaunchUnitErrorKind::Failed, error.to_string())
+        })?;
+        let arguments = self.save_access_arguments(launch_id, &program, paths)?;
+        // The client must outlive RuntimeMaxSec and systemd's bounded stop job.
+        let mut helper = self.clone();
+        helper.helper_timeout = SAVE_ACCESS_TIMEOUT.saturating_add(Duration::from_secs(15));
+        let output = helper.run(&self.systemd_run, &arguments)?;
+        if output.status.success() {
+            return Ok(());
+        }
+        // --collect removes the failed unit; a lost client leaves it to
+        // RuntimeMaxSec, and the next attempt's start fails until then.
+        Err(LaunchUnitError::new(
+            LaunchUnitErrorKind::Failed,
+            format!(
+                "save access {}: {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            ),
+        ))
+    }
+
     fn run_hook(
         &self,
         launch_id: &str,
@@ -3268,6 +3343,14 @@ fn valid_protected_path(path: &Path) -> bool {
             .all(|component| !matches!(component, Component::CurDir | Component::ParentDir))
 }
 
+/// Issue #719: the unit that opens a launch's save folders to korrid.
+pub(super) fn save_access_unit(launch_id: &str) -> String {
+    format!("korri-save-access-{launch_id}.service")
+}
+
+/// The bound on one `korrid save-access` run.
+const SAVE_ACCESS_TIMEOUT: Duration = Duration::from_secs(60);
+
 pub(super) fn validate_launch_id(value: &str) -> Result<(), LaunchUnitError> {
     if value.len() == 32
         && value
@@ -3329,6 +3412,47 @@ mod tests {
         let backend = SystemdLaunchUnitBackend::new(helper.clone(), helper, 1000, 2002).unwrap();
         let shell = SystemdShellUnit::new(backend, "korri-shell.service", false).unwrap();
         assert!(shell.window_pids().unwrap().is_empty());
+    }
+
+    /// Issue #719: the save folders open to korrid through a bounded unit of
+    /// the runtime user, with no network and no capabilities, that runs
+    /// korrid's own `save-access` step on exactly the launch's folders.
+    #[test]
+    fn save_access_runs_as_the_runtime_user_on_the_save_folders() {
+        let backend = backend(1000);
+        let paths = [
+            PathBuf::from("/var/lib/korri/users/a/saves/g/country-box"),
+            PathBuf::from("/var/lib/korri/users/a/saves/g/with space"),
+        ];
+        let arguments = backend
+            .save_access_arguments(LAUNCH_ID, Path::new("/nix/store/k/bin/korrid"), &paths)
+            .unwrap();
+        for expected in [
+            format!("--unit=korri-save-access-{LAUNCH_ID}.service"),
+            "--uid=1000".into(),
+            "--gid=2002".into(),
+            "--wait".into(),
+            "--collect".into(),
+            "--property=RuntimeMaxSec=60000000us".into(),
+            "--property=NoNewPrivileges=yes".into(),
+            "--property=CapabilityBoundingSet=".into(),
+            "--property=PrivateNetwork=yes".into(),
+        ] {
+            assert!(arguments.contains(&expected), "{expected}: {arguments:?}");
+        }
+        let tail = arguments.iter().position(|a| a == "--").unwrap();
+        assert_eq!(
+            arguments[tail + 1..],
+            [
+                "/nix/store/k/bin/korrid",
+                "save-access",
+                "/var/lib/korri/users/a/saves/g/country-box",
+                "/var/lib/korri/users/a/saves/g/with space",
+            ]
+        );
+        assert!(backend
+            .save_access_arguments("not-a-launch", Path::new("/k"), &paths)
+            .is_err());
     }
 
     #[test]

@@ -567,6 +567,12 @@ fn main() {
             std::process::exit(korrid::launcher::bubblewrap::exec(&arguments[1..]))
         }
         Some(step) if step == "plugin-launch" => plugin_launch(&arguments, inherited.ok()),
+        Some(step) if step == korrid::saves::runtime_access::STEP => {
+            if let Ok(inherited) = &inherited {
+                let _ = korrid::launcher::bubblewrap::restore_mask(inherited);
+            }
+            save_access(&arguments[1..])
+        }
         _ => {
             if let Ok(inherited) = inherited {
                 if let Err(error) = korrid::launcher::bubblewrap::restore_mask(&inherited) {
@@ -608,6 +614,24 @@ fn plugin_launch(arguments: &[OsString], launch_mask: Option<libc::sigset_t>) ->
         std::process::exit(1);
     }
     std::process::exit(0)
+}
+
+/// `korrid save-access PATH...`: run as the runtime user before a capture,
+/// it opens the game's private save folders to korrid (issue #719).
+fn save_access(paths: &[OsString]) -> ! {
+    let paths: Vec<&std::path::Path> = paths.iter().map(std::path::Path::new).collect();
+    match korrid::saves::runtime_access::open_to_daemon(&paths) {
+        Ok(changed) => {
+            if changed > 0 {
+                eprintln!("korrid save-access: opened {changed} entries");
+            }
+            std::process::exit(0)
+        }
+        Err(error) => {
+            eprintln!("korrid save-access: {error}");
+            std::process::exit(1)
+        }
+    }
 }
 
 #[tokio::main]
