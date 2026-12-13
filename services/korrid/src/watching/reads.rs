@@ -158,6 +158,22 @@ impl Actor {
         });
     }
 
+    /// Retry (Velvet's Try again): the shelves are read again, and so are an
+    /// opened movie or show and the search that ended in a problem.
+    pub(super) fn retry(&mut self) {
+        self.start_crawl();
+        if let Some(Open::Problem(movie_id, _)) = self.open_movie.clone() {
+            // The crawl answers it, as for a movie korrid did not have.
+            self.open_movie = Some(Open::Loading(movie_id));
+        }
+        if let Some(Open::Problem(show_id, _)) = self.open_show.clone() {
+            self.open_show(show_id);
+        }
+        if let Some(Open::Problem(text, _)) = self.search.clone() {
+            self.search(text);
+        }
+    }
+
     pub(super) fn read_resume(&self, source_id: String) {
         let (source, send) = (self.deps.source.clone(), self.answer_to());
         tokio::spawn(async move {

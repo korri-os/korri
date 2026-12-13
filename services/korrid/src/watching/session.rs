@@ -113,7 +113,8 @@ impl Session {
         let _ = self.tx.send(Msg::Tick);
     }
 
-    /// Retry and Reload: read the sources again.
+    /// Retry and Reload: read the sources again, and every read a person
+    /// asked for that ended in a problem.
     pub fn refresh(&self) {
         let _ = self.tx.send(Msg::Refresh);
     }
@@ -264,7 +265,8 @@ impl Actor {
         match message {
             Msg::Request(request) => self.request(request).await,
             Msg::Tick => self.tick(),
-            Msg::Refresh | Msg::RegistryChanged => self.start_crawl(),
+            Msg::Refresh => self.retry(),
+            Msg::RegistryChanged => self.start_crawl(),
             Msg::Level(value) => self.set_level(value),
             Msg::Leave(done) => {
                 let _ = done.send(self.leave().await);
