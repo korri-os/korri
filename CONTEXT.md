@@ -290,23 +290,27 @@ One thing in the library that a person plays, watches or listens to, with every 
 _Avoid_: content, media, title, entry
 
 **Item kind**:
-What sort of library item something is: game, film, episode, track or audiobook. Korri defines the item kinds itself; plugins provide items of those kinds and cannot add a kind.
+What sort of library item something is: game, movie, episode, track or audiobook. Korri defines the item kinds itself; plugins provide items of those kinds and cannot add a kind.
 _Avoid_: media type, content type, category
 
-**Film**:
-A library item that is one feature-length video, not part of a series.
-_Avoid_: movie, video
+**Movie**:
+A library item that is one feature-length video, not part of a show (owner, 2026-12-12).
+_Avoid_: film, video
 
-**Series**:
-A named set of episodes of video, such as a TV show.
-_Avoid_: show, TV show
+**Show**:
+A named set of episodes of video, in seasons. A person sees shows as "TV shows" (owner, 2026-12-12).
+_Avoid_: series
+
+**Season**:
+A numbered set of one show's episodes.
+_Avoid_: series (for one season), volume
 
 **Podcast**:
 A named set of episodes that one feed publishes.
 _Avoid_: feed, channel, show
 
 **Episode**:
-A library item that is one installment of a series or of a podcast.
+A library item that is one installment of a show or of a podcast.
 _Avoid_: podcast (for one episode), show
 
 **Track**:
@@ -329,12 +333,16 @@ _Avoid_: book (alone), narration
 The one session per device that plays tracks, episodes and audiobooks: what plays, what comes next, and where it is in the item. korrid holds it; surfaces and the gameplay overlay show it and send requests to it; plugins only provide the items. A person sees it as "Music" where they browse it, and its volume as the media level.
 _Avoid_: music channel, channel, now playing (for the session), player
 
+**Watching**:
+The one session per device that plays movies and episodes of shows on the device's main display: what plays and where it is in the item. korrid holds it; surfaces show it and send requests to it; plugins only provide the items. Starting it pauses listening. A game and watching never hold the screen together (ADR 0123).
+_Avoid_: viewing, video channel, now playing (for the session), player
+
 **Player**:
-A program, declared by a plugin, that plays the releases of tracks and episodes that listening hands it: the one that plays and the one after it. korrid starts it, drives it through one protocol and sets its volume. It is not a runner: it has no launch settings, profiles or saves.
+A program, declared by a plugin, that plays the releases that listening or watching hands it: for listening, the one that plays and the one after it. A player says whether it draws video. korrid starts it, drives it through one protocol and sets its volume. It is not a runner: it has no launch settings, profiles or saves.
 _Avoid_: runner (for audio), audio backend, output
 
 **Media level** and **Game level**:
-The two volumes a person sets while a game runs: the listening's and the game's. Listening keeps playing at the media level when a game starts. "Media" covers everything listening plays: music, podcasts and later audiobooks (owner, 2026-12-09).
+The two volumes a person sets while a game runs: the listening's and the game's. Listening keeps playing at the media level when a game starts. "Media" covers everything listening plays: music, podcasts and later audiobooks (owner, 2026-12-09), and what watching plays (ADR 0123).
 _Avoid_: music level, channel volume, mix, ducking
 
 **System**:
