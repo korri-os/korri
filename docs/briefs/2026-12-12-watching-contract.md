@@ -5,8 +5,8 @@
 `movies.list`, `shows.list`, `Movie`, `Show`, `showId`, `showTitle`,
 `movies?`, `shows?`, `openMovie?`, `openShow?`, `OpenMovie`, `OpenShow`,
 `PlayShow`, resume `kind: "movie"`. Section 7 is the user token route, with
-the credential named `access-token`. Questions 2 and 8 (the address, and
-the names for marking watched and search) are still open.
+the credential named `access-token`. ADR 0123 also records the later
+answers: the address is a plugin setting, `SetPlayed` and search.
 
 Sources and short names:
 
