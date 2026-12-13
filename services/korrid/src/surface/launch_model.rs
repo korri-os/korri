@@ -12,6 +12,10 @@ use korri_surface_treaty::{
 };
 use serde_json::{json, Map, Value};
 
+#[path = "launch_model_scope.rs"]
+mod scope;
+use scope::{applies, not_in_force_scope, stream_line, stream_runner};
+
 /// Choice value for "no value on this place".
 pub const INHERIT: &str = "inherit";
 /// The pick's value for "No profile".
@@ -832,48 +836,6 @@ fn plugin_title(context: &Context, plugin_id: &str, prefer: Option<&str>) -> Str
         .or(preferred)
         .or_else(|| titled.iter().find(|(id, _)| of_package(id)))
         .map_or(plugin_id.to_owned(), |(_, title)| title.clone())
-}
-
-fn stream_runner(context: &Context, scope: &Value) -> bool {
-    tag(scope) == "Runner"
-        && array(context.snapshot, "runners").iter().any(|runner| {
-            str_of(runner, "id") == str_of(scope, "id")
-                && field(runner, "choosable") != &json!(true)
-        })
-}
-
-fn stream_line(context: &Context) -> &'static str {
-    if context.device_page {
-        "Applies when this device streams a game"
-    } else {
-        "Applies when this device streams the game"
-    }
-}
-
-fn applies(context: &Context, scope: &Value) -> bool {
-    match tag(scope) {
-        "Any" => true,
-        "Family" => {
-            context.selected.and_then(|runner| str_of(runner, "family")) == str_of(scope, "id")
-        }
-        _ => context.selected_id() == str_of(scope, "id"),
-    }
-}
-
-fn not_in_force_scope(context: &Context, scope: &Value) -> Option<String> {
-    if stream_runner(context, scope) {
-        return Some(stream_line(context).into());
-    }
-    if applies(context, scope) {
-        return None;
-    }
-    Some(match context.selected {
-        None => "Applies once a runner is chosen".into(),
-        Some(runner) => format!(
-            "Not in force: {} runs this game",
-            context.runner_title(runner)
-        ),
-    })
 }
 
 /// Where the value in force comes from, said from one place's row.
