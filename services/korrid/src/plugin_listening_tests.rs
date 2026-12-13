@@ -193,8 +193,16 @@ fn listening_takes_the_first_audio_player_and_watching_the_first_video_player() 
     assert_eq!(registry.listening_player().unwrap().id, "@dev:ossicle/b");
     let video = registry.watching_player().unwrap();
     assert_eq!((video.id.as_str(), video.video), ("@dev:ossicle/a", true));
-    let audio_only = load("@dev", "export const players = {b: {program: 'audio/run'}};").unwrap();
+    let audio_only = load(
+        "@dev",
+        "export const players = {b: {program: 'audio/run'}};",
+    )
+    .unwrap();
     let registry = PluginRegistry::new(vec![audio_only], ["@dev:ossicle".into()]).unwrap();
     assert!(registry.watching_player().is_none());
-    assert!(load("@dev", "export const players = {a: {program: 'v/run', video: 'yes'}};").is_err());
+    assert!(load(
+        "@dev",
+        "export const players = {a: {program: 'v/run', video: 'yes'}};"
+    )
+    .is_err());
 }

@@ -21,13 +21,13 @@ use tokio::{
 };
 
 use super::*;
-use crate::media::{mixer::RecordingMixer, player::PairedPlayer};
 use crate::listening::{
     music::{Album, Albums, HistoryRow, Track, TrackEvent},
     report::ManualClock,
     source::{Podcast, Stream},
     state::{Kept, Levels},
 };
+use crate::media::{mixer::RecordingMixer, player::PairedPlayer};
 
 const SOURCE: &str = "@dev:ossicle";
 

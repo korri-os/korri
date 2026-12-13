@@ -9,12 +9,12 @@ use korri_surface_treaty::{
 use tokio::sync::watch;
 
 use super::*;
-use crate::media::problem::Problem;
 use crate::listening::{
     session::{Level, Request},
     snapshot::{Item, Now, OpenPodcast, PodcastFacts, Snapshot},
     state::Levels,
 };
+use crate::media::problem::Problem;
 
 /// A session stand-in with a settable snapshot that records requests.
 struct RecordingAccess {
