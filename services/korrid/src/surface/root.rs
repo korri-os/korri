@@ -1218,6 +1218,7 @@ impl Root {
             installs: self.installs.list(&state),
             button_labels: None,
             listening: self.listening.model(),
+            watching: None,
         };
         Facts { base, games, state }
     }
@@ -2049,6 +2050,16 @@ impl Root {
             | SurfaceRequest::ShuffleAlbum { .. }
             | SurfaceRequest::PlayArtist { .. }
             | SurfaceRequest::ShuffleArtist { .. } => {}
+            // Watching (ADR 0123): the hub sends these to `watching` itself.
+            SurfaceRequest::OpenMovie { .. }
+            | SurfaceRequest::OpenShow { .. }
+            | SurfaceRequest::PlayWatching { .. }
+            | SurfaceRequest::PlayShow { .. }
+            | SurfaceRequest::PauseWatching
+            | SurfaceRequest::ResumeWatching
+            | SurfaceRequest::SeekWatching { .. }
+            | SurfaceRequest::StopWatching
+            | SurfaceRequest::NextWatching => {}
         }
     }
 }

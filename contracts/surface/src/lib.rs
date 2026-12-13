@@ -1150,6 +1150,8 @@ mod gameplay_overlay;
 pub use gameplay_overlay::*;
 mod listening;
 pub use listening::*;
+mod watching;
+pub use watching::*;
 
 // ---------------------------------------------------------------------------
 // Runner choice
@@ -1624,6 +1626,9 @@ pub struct SurfaceModel {
     /// podcasts, so the overlay always has its levels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub listening: Option<SurfaceListening>,
+    /// This device's watching (ADR 0123). Absent only in hosts without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watching: Option<SurfaceWatching>,
 }
 
 // ---------------------------------------------------------------------------
@@ -1851,6 +1856,23 @@ pub enum SurfaceRequest {
     /// Read one podcast's episodes. They arrive in `listening.openPodcast`.
     OpenPodcast { podcast_id: String },
     SetLevel { level: SurfaceLevel, value: f64 },
+    /// Read one movie. It arrives in `watching.openMovie` (ADR 0123).
+    OpenMovie { movie_id: String },
+    /// Read one show. It arrives in `watching.openShow`.
+    OpenShow { show_id: String },
+    /// Play this movie or episode from its position.
+    PlayWatching { item_id: String },
+    /// Play the show: its started episode, else the first unplayed one after
+    /// the last played, else its first.
+    PlayShow { show_id: String },
+    PauseWatching,
+    ResumeWatching,
+    /// An absolute position in `watching.now`, in seconds.
+    SeekWatching { seconds: f64 },
+    /// End watching, report the position and give the screen back.
+    StopWatching,
+    /// The next episode of the show that plays.
+    NextWatching,
 }
 
 impl SurfaceRequest {
@@ -1901,6 +1923,15 @@ impl SurfaceRequest {
             Self::RemoveFromUpNext { .. } => "RemoveFromUpNext",
             Self::OpenPodcast { .. } => "OpenPodcast",
             Self::SetLevel { .. } => "SetLevel",
+            Self::OpenMovie { .. } => "OpenMovie",
+            Self::OpenShow { .. } => "OpenShow",
+            Self::PlayWatching { .. } => "PlayWatching",
+            Self::PlayShow { .. } => "PlayShow",
+            Self::PauseWatching => "PauseWatching",
+            Self::ResumeWatching => "ResumeWatching",
+            Self::SeekWatching { .. } => "SeekWatching",
+            Self::StopWatching => "StopWatching",
+            Self::NextWatching => "NextWatching",
         }
     }
 }
