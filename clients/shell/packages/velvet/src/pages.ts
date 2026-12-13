@@ -17,16 +17,15 @@
  * of launch settings ends in ":cancel" (the treaty's SurfaceLaunchSettingsContent).
  */
 import type {
-  SurfaceAction,
   SurfaceModel as Model,
   SurfaceStoreGet,
 } from "../../../../../contracts/generated/surface"
 import { allDetailButtons, overflowsHere, pillsStack, stageCinema } from "./browse"
 import { gameById, sameQuery } from "./lists"
 import { onForget } from "./memo"
-import { actionRow, connectionLine, connectionWords, question, settingRows, wifiRows, WIFI_PASSWORD_MAX, WIFI_SSID_MAX, numberFits } from "./settings"
-import { NONE, send, seq, type Act, type ButtonSpec, type Entry, type PageRef, type PanelSpec, type RowSpec, type SheetKind, type State } from "./types"
-import { bytes, caps, duration, saved } from "./phrases"
+import { actionRow, connectionLine, connectionWords, settingRows, wifiRows } from "./settings"
+import { NONE, send, seq, type Act, type ButtonSpec, type PageRef, type PanelSpec, type RowSpec, type SheetKind, type State } from "./types"
+import { bytes, caps } from "./phrases"
 import { accountContent, drawable, entryById, offered, QUIET, stateLine, stateWord, waitingEntry, type AccountContent } from "./account"
 import { breakLines, capsWidth, DISPLAY_LINE, fitCaps, textWidth, type Fit } from "./fit"
 import { dockFits, overlayPanel } from "./overlay"
@@ -35,23 +34,8 @@ import { installSheet, installsLater, installsPage, laterRow, OPEN_INSTALLS } fr
 import { INSTALLS } from "./phrases"
 import { dockRow, dockRows, nowSheet, podcastPage, podcastsPage } from "./listening"
 import { albumPage, artistPage, libraryPage, trackKey, trackPanel, trackSheet } from "./music"
-
-const run = (actionId: string): Act => send({ _tag: "RunAction", actionId })
-const head = (id: string, label: string): RowSpec => ({ id, kind: "head", label })
-const note = (id: string, label: string): RowSpec => ({ id, kind: "note", label })
-const problem = (id: string, label: string): RowSpec => ({ id, kind: "problem", label })
-const CLOSE: Act = { t: "close" }
-
-const actionRows = (prefix: string, actions: readonly SurfaceAction[], after: Act = NONE): RowSpec[] =>
-  actions.map(action => actionRow(`${prefix}${action.id}`, action, after.t === "none" ? run(action.id) : seq(run(action.id), after)))
-
-const actionButtons = (prefix: string, actions: readonly SurfaceAction[]): ButtonSpec[] =>
-  actions.map(action => ({
-    id: `${prefix}${action.id}`, label: action.label, quiet: true,
-    ...(action.enabled ? {} : { dim: true }), ...(action.destructive === true ? { danger: true } : {}),
-    ...(action.description === undefined ? {} : { note: action.description }),
-    press: !action.enabled ? NONE : action.destructive === true ? { t: "ask", ask: question(action.label, action.description === undefined ? [] : [action.description], action.label, run(action.id)) } : run(action.id),
-  }))
+import { actionButtons, actionRows, CLOSE, head, note, problem } from "./panel-rows"
+import { launchPanel, runnerPanel, savesPanel } from "./korri-pages"
 
 // ---- Sheets ----
 
@@ -187,8 +171,6 @@ function storePage(model: Model): PanelSpec {
   const backRow: ButtonSpec[] = rows.some(row => row.press !== undefined) ? [] : [{ id: "b:back", label: "Back", press: CLOSE }]
   return { key: "page:store", title: "Find games", sub, rows, buttons: backRow, back: CLOSE }
 }
-
-export const STORE_QUERY_MAX = 40
 
 function providerPage(id: string, model: Model): PanelSpec {
   const store = model.store
@@ -520,106 +502,6 @@ function onboardingPanel(state: State, model: Model): PanelSpec {
   }
 }
 
-function runnerPanel(model: Model): PanelSpec {
-  const choice = model.runnerChoice
-  if (choice === undefined || choice._tag === "Closed") return { key: "korri:runner", title: "Runner", rows: [], buttons: [], back: NONE }
-  const rows: RowSpec[] = []
-  choice.warnings.forEach((warning, index) => rows.push(problem(`r:w:${index}`, warning)))
-  if (choice._tag === "Loading" || choice._tag === "Busy") rows.push(note("r:state", choice._tag === "Loading" ? "Reading what can run this game." : "Working."))
-  for (const saved of choice.saved.filter(saved => !choice.routes.some(route => route.runnerId === saved.runnerId))) {
-    rows.push({ id: `r:saved:${saved.label}`, kind: "row", label: saved.label, value: saved.runnerId, note: "This saved choice names a runner that is not offered now.", dim: true, rests: true })
-  }
-  for (const route of choice.routes) {
-    const saved = choice.saved.filter(item => item.runnerId === route.runnerId).map(item => item.label)
-    rows.push({ id: `r:${route.runnerId}`, kind: "row", label: route.runnerId, value: saved.join(", "), ...(saved.length > 0 ? { mark: "check" as const } : {}), note: `${route.program} ${route.runnerBuild}`, rests: true })
-    route.warnings.forEach((warning, index) => rows.push(problem(`r:${route.runnerId}:w:${index}`, warning)))
-    rows.push(...actionRows(`r:${route.runnerId}:`, route.actions))
-  }
-  if (choice.actions.length > 0) rows.push(head("r:all", "This game"), ...actionRows("r:a:", choice.actions))
-  // Back is Korri's here: it publishes its own way out as an action, and Velvet never guesses which one that is.
-  return { key: "korri:runner", title: choice.gameTitle, sub: choice.message, rows, buttons: [], back: NONE }
-}
-
-/**
- * Korri's launch settings (ADR 0066): one list. Each setting stands once,
- * under its section, with the value the next launch would use, the same for
- * a game this device runs and a game another device runs. A row Korri gives
- * no way to change rests and says why. A changed row says what it was, beside
- * its value. While
- * a row is changed, the last row is where the changes are kept (this launch,
- * this game, every game...). Profiles are rows of Korri's own Profile group.
- * The rows show while Korri is ready, and beside an error: the rows of this
- * device still work then.
- */
-function launchPanel(state: State, model: Model): PanelSpec {
-  const launch = model.launchSettings
-  if (launch === undefined || launch._tag === "Closed") return { key: "korri:launch", title: "Launch settings", rows: [], buttons: [], back: NONE }
-  const close = launch.actions.find(action => action.id.endsWith(":cancel"))
-  const rows: RowSpec[] = []
-  if (launch._tag === "Conflict" || launch._tag === "Error") rows.push(problem("l:message", launch.message))
-  if (launch._tag === "Loading") rows.push(note("l:wait", "Reading this game's launch settings."))
-  launch.notes.forEach((line, index) => rows.push(note(`l:note:${index}`, line)))
-  const listed = launch._tag === "Ready" || launch._tag === "Error"
-  const asks = launch._tag === "Conflict" || launch._tag === "Error"
-  const entry = launch.actions.find(action => action.enabled)
-  if (listed) {
-    const was = new Map(launch.changes.map(change => [change.id, change.was] as const))
-    launch.groups.filter(group => group.items.length > 0).forEach((group, index) => {
-      rows.push(head(`l:head:${index}`, group.title))
-      for (const item of group.items) {
-        const earlier = was.get(item.id)
-        for (const row of settingRows(item, model.settingsStatus, state, "l:")) {
-          // A row changed and not kept yet says what it was, beside its value: seen without the focus on it.
-          rows.push(earlier === undefined || row.id !== `l:${item.id}` ? row : { ...row, value: row.value === undefined || row.value === "" ? `Was ${earlier}` : `${row.value} (was ${earlier})` })
-        }
-      }
-    })
-    // Ready with no row is no fault: Korri has nothing to set for this game.
-    if (launch._tag === "Ready" && rows.length === launch.notes.length) rows.push(note("l:none", "No launch settings for this game."))
-    // Where the changes are kept: there only while a row is changed.
-    if (launch.keep !== undefined && was.size > 0) {
-      rows.push(head("l:head:keep", "Changes"))
-      rows.push(...settingRows(launch.keep, model.settingsStatus, state, "l:"))
-    }
-  }
-  return {
-    key: "korri:launch", title: "Launch settings",
-    sub: [launch.gameTitle, launch.runsOn].filter(part => part !== undefined && part !== "").join(" · "),
-    rows, buttons: actionButtons("l:a:", launch.actions),
-    // Korri's message asks for an action: a conflict or an error opens on the first one that can be pressed.
-    ...(asks && entry !== undefined ? { first: `l:a:${entry.id}` } : {}),
-    // The editor is Korri's to close: Back runs its close action.
-    back: close === undefined ? NONE : run(close.id),
-  }
-}
-
-function savesPanel(state: State, model: Model): PanelSpec {
-  const history = model.saveHistory
-  if (history === undefined) return { key: "korri:saves", title: "Saves", rows: [], buttons: [], back: NONE }
-  const game = gameById(state.lists, model, history.gameId) ?? (state.detail?.game.id === history.gameId ? state.detail.game : undefined)
-  const rows: RowSpec[] = []
-  if (history._tag === "Loading") rows.push(note("h:wait", "Reading this game's saves."))
-  else if (history._tag === "Error") rows.push(problem("h:error", history.message))
-  else if (history.entries.length === 0) rows.push(note("h:none", "No saves yet for this game."))
-  else {
-    for (const entry of history.entries) {
-      const facts = `${duration(entry.durationSeconds)} session${entry.interrupted ? ", cut short" : ""}.`
-      const base = { id: `h:${entry.snapshotId}`, kind: "row" as const, label: saved(entry.endedAt, model.publishedAt), value: entry.device }
-      if (entry.current || entry.restore === undefined) rows.push({ ...base, note: entry.current ? `${facts} This device continues from it.` : facts, ...(entry.current ? { mark: "check" as const } : {}), rests: true })
-      else {
-        const restore = entry.restore
-        rows.push({
-          ...base, note: `${facts} ${restore.description ?? restore.label}`, ...(restore.enabled ? {} : { dim: true }),
-          ...(restore.enabled
-            ? { press: { t: "ask", ask: question(restore.label, [`${saved(entry.endedAt, model.publishedAt)}, ${entry.device}.`, restore.description ?? "This device will continue from this save."], restore.label, run(restore.id)) } as Act }
-            : { rests: true }),
-        })
-      }
-    }
-  }
-  // Korri publishes its one way out as an action: with exactly one, Back takes it.
-  return { key: "korri:saves", title: "Saves", ...(game === undefined ? {} : { sub: game.title }), rows, buttons: actionButtons("h:a:", history.actions), back: history.actions.length === 1 && history.actions[0]!.enabled ? run(history.actions[0]!.id) : NONE }
-}
 
 // ---- Which panel holds the screen ----
 
@@ -686,75 +568,5 @@ export function screenPanel(state: State, model: Model): PanelSpec | undefined {
   return panel
 }
 
-// ---- The keyboard: what an entry is called, and what Done does with the draft ----
-
-export interface EntryHeading {
-  readonly title: string
-  /** A name Korri publishes (an SSID, a provider). */
-  readonly name?: string
-  readonly secret: boolean
-  readonly maxLength?: number
-  readonly clearLabel?: string
-  readonly placeholder?: string
-  readonly note?: string
-}
-
-export function entryHeading(entry: Entry): EntryHeading {
-  switch (entry.e) {
-    case "setting":
-      return {
-        title: entry.label, secret: entry.secret,
-        ...(entry.maxLength === undefined ? {} : { maxLength: entry.maxLength }),
-        ...(entry.clearLabel === undefined ? {} : { clearLabel: entry.clearLabel }),
-        ...(entry.placeholder === undefined ? {} : { placeholder: entry.placeholder }),
-        ...(entry.secret ? { note: "Korri keeps it and never shows it again." } : {}),
-      }
-    case "wifiPassword":
-      return { title: "Password", name: entry.ssid, secret: true, maxLength: WIFI_PASSWORD_MAX }
-    case "hiddenSsid":
-      return { title: "Network name", secret: false, maxLength: WIFI_SSID_MAX, note: "The name of a network that does not announce itself." }
-    case "hiddenPassword":
-      return { title: "Password", name: entry.ssid, secret: true, maxLength: WIFI_PASSWORD_MAX, note: "Leave it empty for an open network." }
-    case "storeSearch":
-      return { title: "Search", name: entry.provider, secret: false, maxLength: STORE_QUERY_MAX, placeholder: "A game's name" }
-    case "bunker":
-      return { title: "Bunker address", secret: false, maxLength: 512 }
-  }
-}
-
-/** Done: what the draft is for decides what follows. Undefined: the keyboard stays (nothing valid to send). */
-export function commitEntry(entry: Entry, draft: string): Act | undefined {
-  switch (entry.e) {
-    case "setting": {
-      // An empty secret says nothing: clearing one is its own key.
-      if (entry.secret && draft === "") return NONE
-      if (entry.numeric !== undefined) {
-        if (draft.trim() === "") return entry.numeric.clearable ? send({ _tag: "ChangeSetting", settingId: entry.settingId, value: "" }) : NONE
-        if (!numberFits(draft, entry.numeric)) return undefined
-      }
-      if (!entry.secret && entry.numeric === undefined && draft === "" && entry.allowEmpty !== true) return NONE
-      return send({ _tag: "ChangeSetting", settingId: entry.settingId, value: draft })
-    }
-    case "wifiPassword":
-      return draft === "" ? undefined : send({ _tag: "ConnectWifi", networkId: entry.networkId, password: draft })
-    case "hiddenSsid": {
-      const ssid = draft.trim()
-      return ssid === "" ? undefined : { t: "type", entry: { e: "hiddenPassword", ssid } }
-    }
-    case "hiddenPassword":
-      return send(draft === "" ? { _tag: "ConnectHiddenWifi", ssid: entry.ssid } : { _tag: "ConnectHiddenWifi", ssid: entry.ssid, password: draft })
-    case "storeSearch":
-      return send({ _tag: "SearchStore", providerId: entry.providerId, query: draft.trim() })
-    case "bunker": {
-      const uri = draft.trim()
-      return uri === "" || uri === "bunker://" ? undefined : { t: "identity", flow: { f: "disposition", source: { kind: "bunker", bunkerUri: uri } } }
-    }
-  }
-}
-
-/** The clear key: Korri's clearLabel on a secret or a number it lets clear. */
-export function clearEntry(entry: Entry): Act | undefined {
-  return entry.e === "setting" && entry.clearLabel !== undefined ? send({ _tag: "ChangeSetting", settingId: entry.settingId, value: "" }) : undefined
-}
-
 export { sameQuery }
+export { clearEntry, commitEntry, entryHeading, STORE_QUERY_MAX, type EntryHeading } from "./entries"
