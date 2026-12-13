@@ -78,9 +78,18 @@ struct Inner {
     tickets: AtomicU64,
 }
 
+/// The device's one mixer, shared by listening and watching: its helper
+/// unit has one name, so one mixer runs it. `identity` is the runtime
+/// user's `(uid, gid)`, read once by the first caller.
+pub fn device(identity: impl FnOnce() -> (u32, u32)) -> PipewireMixer {
+    static DEVICE: std::sync::OnceLock<PipewireMixer> = std::sync::OnceLock::new();
+    DEVICE
+        .get_or_init(|| PipewireMixer::for_current_process(identity()))
+        .clone()
+}
+
 impl PipewireMixer {
-    pub fn for_current_process() -> Self {
-        let (uid, gid) = crate::host::configured_runtime_identity();
+    pub fn for_current_process((uid, gid): (u32, u32)) -> Self {
         let path = |name: &str| {
             std::env::var_os(name)
                 .map(PathBuf::from)

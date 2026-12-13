@@ -1,11 +1,13 @@
-//! The production `PlayerHost` (ADR 0112, ADR 0113 build details): the
-//! first enabled `players` record's program, run by PID 1 as a transient
-//! unit of the runtime user, as korrid's game audio unit is. korrid binds
+//! The production `PlayerHost` (ADR 0112, ADR 0113 build details, ADR
+//! 0123): the session's declared player's program, run by PID 1 as a
+//! transient unit of the runtime user, as korrid's game audio unit is. korrid binds
 //! the socket in its own runtime directory and PID 1 binds it into the
 //! unit; the player connects to the path it gets as its first argument.
 //! PipeWire runs as the runtime user, so the player reaches it natively
 //! through `/run/user/<uid>`, with `state.restore-props=false` so
-//! WirePlumber does not restore a volume over the media level.
+//! WirePlumber does not restore a volume over the media level. Each
+//! session's `UnitKind` names its unit, its player and what else the unit
+//! reaches.
 
 use std::{
     os::unix::fs::PermissionsExt,
@@ -16,19 +18,31 @@ use std::{
 use futures::future::BoxFuture;
 use tokio::net::UnixListener;
 
-use crate::media::{
+use super::{
     helper::run,
     player::{PlayerFailure, PlayerHost, StartedPlayer},
     turns::Registry,
 };
+use crate::plugin::{PlayerRecord, PluginRegistry};
 
-pub const UNIT: &str = "korri-listening-player.service";
-/// The unit's own runtime directory, where its end of the socket appears.
-const RUNTIME: &str = "korri-listening-player";
 const SOCKET: &str = "player.sock";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// One session's player unit.
+#[derive(Clone, Copy)]
+pub struct UnitKind {
+    pub unit: &'static str,
+    /// The unit's own runtime directory, where its end of the socket appears.
+    pub runtime: &'static str,
+    /// The player the session plays through.
+    pub player: fn(&PluginRegistry) -> Option<&PlayerRecord>,
+    /// What the unit reaches beyond its socket and PipeWire, for the
+    /// runtime user's uid.
+    pub reach: fn(u32) -> Vec<String>,
+}
+
 pub struct SystemdPlayer {
+    kind: UnitKind,
     registry: Registry,
     systemd_run: PathBuf,
     systemctl: PathBuf,
@@ -39,14 +53,20 @@ pub struct SystemdPlayer {
 }
 
 impl SystemdPlayer {
-    pub fn for_current_process(registry: Registry, socket_dir: PathBuf) -> Self {
-        let (uid, gid) = crate::host::configured_runtime_identity();
+    /// `(uid, gid)` is the runtime user's identity.
+    pub fn for_current_process(
+        kind: UnitKind,
+        registry: Registry,
+        socket_dir: PathBuf,
+        (uid, gid): (u32, u32),
+    ) -> Self {
         let path = |name: &str| {
             std::env::var_os(name)
                 .map(PathBuf::from)
                 .unwrap_or_default()
         };
         Self {
+            kind,
             registry,
             systemd_run: path("KORRID_SYSTEMD_RUN"),
             systemctl: path("KORRID_SYSTEMCTL"),
@@ -60,8 +80,7 @@ impl SystemdPlayer {
     /// package's files.
     fn program(&self) -> Result<(PathBuf, bool), PlayerFailure> {
         let registry = (self.registry)().ok_or_else(|| PlayerFailure("no plugins".into()))?;
-        let player = registry
-            .listening_player()
+        let player = (self.kind.player)(&registry)
             .ok_or_else(|| PlayerFailure("no enabled plugin declares a player".into()))?;
         let program = registry
             .installed_file(&player.id, &player.program)
@@ -80,18 +99,19 @@ impl SystemdPlayer {
     }
 
     /// `systemd-run` arguments for the player unit.
-    pub(super) fn arguments(&self, program: &Path, socket: &Path) -> Vec<String> {
-        let inside = format!("/run/{RUNTIME}/{SOCKET}");
-        vec![
+    pub(crate) fn arguments(&self, program: &Path, socket: &Path) -> Vec<String> {
+        let (unit, runtime) = (self.kind.unit, self.kind.runtime);
+        let inside = format!("/run/{runtime}/{SOCKET}");
+        let mut arguments = vec![
             "--system".into(),
             "--no-ask-password".into(),
             "--quiet".into(),
             "--collect".into(),
             "--service-type=exec".into(),
-            format!("--unit={UNIT}"),
+            format!("--unit={unit}"),
             format!("--property=User={}", self.uid),
             format!("--property=Group={}", self.gid),
-            format!("--property=RuntimeDirectory={RUNTIME}"),
+            format!("--property=RuntimeDirectory={runtime}"),
             "--property=RuntimeDirectoryMode=0700".into(),
             format!("--property=BindReadOnlyPaths={}:{inside}", socket.display()),
             "--property=NoNewPrivileges=yes".into(),
@@ -102,7 +122,9 @@ impl SystemdPlayer {
             "--property=ProtectHome=tmpfs".into(),
             format!("--property=BindPaths=/run/user/{}/pipewire-0", self.uid),
             "--property=PrivateTmp=yes".into(),
-            "--property=PrivateDevices=yes".into(),
+        ];
+        arguments.extend((self.kind.reach)(self.uid));
+        arguments.extend([
             "--property=RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6".into(),
             "--property=TimeoutStopSec=5s".into(),
             format!("--setenv=XDG_RUNTIME_DIR=/run/user/{}", self.uid),
@@ -110,13 +132,14 @@ impl SystemdPlayer {
             "--".into(),
             program.display().to_string(),
             inside,
-        ]
+        ]);
+        arguments
     }
 
-    fn stop_unit(systemctl: &Path) {
+    fn stop_unit(systemctl: &Path, unit: &str) {
         let _ = run(
             systemctl,
-            &["--system", "--no-ask-password", "stop", UNIT].map(str::to_owned),
+            &["--system", "--no-ask-password", "stop", unit].map(str::to_owned),
         );
     }
 }
@@ -126,10 +149,11 @@ impl PlayerHost for SystemdPlayer {
         let program = self.program();
         let socket = self.socket_dir.join(SOCKET);
         let arguments = program.map(|(program, id)| (self.arguments(&program, &socket), id));
-        let (systemd_run, systemctl, dir) = (
+        let (systemd_run, systemctl, dir, unit) = (
             self.systemd_run.clone(),
             self.systemctl.clone(),
             self.socket_dir.clone(),
+            self.kind.unit,
         );
         Box::pin(async move {
             let (arguments, trusted) = arguments?;
@@ -142,7 +166,7 @@ impl PlayerHost for SystemdPlayer {
             std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o666))
                 .map_err(|e| PlayerFailure(e.to_string()))?;
             let started = tokio::task::spawn_blocking(move || {
-                SystemdPlayer::stop_unit(&systemctl);
+                SystemdPlayer::stop_unit(&systemctl, unit);
                 run(&systemd_run, &arguments)
             })
             .await
@@ -164,55 +188,35 @@ impl PlayerHost for SystemdPlayer {
     }
 
     fn stop(&self) -> BoxFuture<'static, ()> {
-        let systemctl = self.systemctl.clone();
+        let (systemctl, unit) = (self.systemctl.clone(), self.kind.unit);
         Box::pin(async move {
-            let _ = tokio::task::spawn_blocking(move || SystemdPlayer::stop_unit(&systemctl)).await;
+            let _ = tokio::task::spawn_blocking(move || SystemdPlayer::stop_unit(&systemctl, unit))
+                .await;
         })
     }
 
     fn unit(&self) -> String {
-        UNIT.into()
+        self.kind.unit.into()
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_player_unit_runs_as_the_runtime_user_with_its_socket_and_restore_off() {
-        let player = SystemdPlayer {
+impl SystemdPlayer {
+    /// A unit of `kind` for the runtime user 1000:100, its socket in
+    /// `/run/korrid/<session>` (tests).
+    pub(crate) fn for_test(kind: UnitKind, socket_dir: &str) -> Self {
+        Self {
+            kind,
             registry: std::sync::Arc::new(|| None),
             systemd_run: "/bin/systemd-run".into(),
             systemctl: "/bin/systemctl".into(),
             uid: 1000,
             gid: 100,
-            socket_dir: "/run/korrid/listening".into(),
-        };
-        let arguments = player.arguments(
-            Path::new("/nix/store/abc-player/bin/korri-player"),
-            Path::new("/run/korrid/listening/player.sock"),
-        );
-        for expected in [
-            "--system",
-            "--unit=korri-listening-player.service",
-            "--property=User=1000",
-            "--property=Group=100",
-            "--property=BindReadOnlyPaths=/run/korrid/listening/player.sock:/run/korri-listening-player/player.sock",
-            "--setenv=XDG_RUNTIME_DIR=/run/user/1000",
-            "--setenv=PIPEWIRE_PROPS={ state.restore-props = false }",
-            "--property=ProtectHome=tmpfs",
-            "--property=BindPaths=/run/user/1000/pipewire-0",
-        ] {
-            assert!(arguments.iter().any(|a| a == expected), "{expected}: {arguments:?}");
+            socket_dir: socket_dir.into(),
         }
-        assert_eq!(
-            &arguments[arguments.len() - 2..],
-            [
-                "/nix/store/abc-player/bin/korri-player",
-                "/run/korri-listening-player/player.sock"
-            ]
-        );
-        assert!(player.program().is_err(), "no registry, no player");
+    }
+
+    pub(crate) fn program_for_test(&self) -> Result<(PathBuf, bool), PlayerFailure> {
+        self.program()
     }
 }

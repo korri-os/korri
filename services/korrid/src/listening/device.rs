@@ -8,13 +8,24 @@ use std::{
     time::Duration,
 };
 
-use crate::media::pipewire::PipewireMixer;
+use crate::media::{
+    pipewire,
+    player_unit::{SystemdPlayer, UnitKind},
+    report::MonotonicClock,
+};
 
 use super::{
     plugin_source::{PluginSource, Registry},
-    report::MonotonicClock,
     session::{Deps, Session},
-    systemd_player::SystemdPlayer,
+};
+
+/// Listening's player unit (ADR 0112): the first audio player, with no
+/// display and no devices; it reaches only its socket and PipeWire.
+pub const UNIT: UnitKind = UnitKind {
+    unit: "korri-listening-player.service",
+    runtime: "korri-listening-player",
+    player: crate::plugin::PluginRegistry::listening_player,
+    reach: |_| vec!["--property=PrivateDevices=yes".into()],
 };
 
 /// Shared by the local CLI, LAN and surface routers for this device.
@@ -105,8 +116,13 @@ fn start(
             crate::plugin_secrets::AdminCredentials::from_env(),
             settings,
         )),
-        player: Arc::new(SystemdPlayer::for_current_process(registry, socket_dir)),
-        mixer: Arc::new(PipewireMixer::for_current_process()),
+        player: Arc::new(SystemdPlayer::for_current_process(
+            UNIT,
+            registry,
+            socket_dir,
+            crate::host::configured_runtime_identity(),
+        )),
+        mixer: Arc::new(pipewire::device(crate::host::configured_runtime_identity)),
         clock: Arc::new(MonotonicClock::default()),
         device_name,
         state_dir,
@@ -120,4 +136,41 @@ fn start(
         }
     });
     session
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn the_player_unit_runs_as_the_runtime_user_with_its_socket_and_restore_off() {
+        let player = SystemdPlayer::for_test(UNIT, "/run/korrid/listening");
+        let arguments = player.arguments(
+            Path::new("/nix/store/abc-player/bin/korri-player"),
+            Path::new("/run/korrid/listening/player.sock"),
+        );
+        for expected in [
+            "--system",
+            "--unit=korri-listening-player.service",
+            "--property=User=1000",
+            "--property=Group=100",
+            "--property=BindReadOnlyPaths=/run/korrid/listening/player.sock:/run/korri-listening-player/player.sock",
+            "--setenv=XDG_RUNTIME_DIR=/run/user/1000",
+            "--setenv=PIPEWIRE_PROPS={ state.restore-props = false }",
+            "--property=ProtectHome=tmpfs",
+            "--property=BindPaths=/run/user/1000/pipewire-0",
+            "--property=PrivateDevices=yes",
+        ] {
+            assert!(arguments.iter().any(|a| a == expected), "{expected}: {arguments:?}");
+        }
+        assert_eq!(
+            &arguments[arguments.len() - 2..],
+            [
+                "/nix/store/abc-player/bin/korri-player",
+                "/run/korri-listening-player/player.sock"
+            ]
+        );
+        assert!(player.program_for_test().is_err(), "no registry, no player");
+    }
 }

@@ -1,4 +1,4 @@
-//! When korrid reports playback to the source (ADR 0106): on pause, on
+//! When korrid reports playback to the source (ADR 0106, ADR 0123): on pause, on
 //! seek, at an item's end (played), and every 30 s while playing (the
 //! owner's recorded guess, 2026-12-08). Pure: the session asks, with the
 //! time its clock gives.
