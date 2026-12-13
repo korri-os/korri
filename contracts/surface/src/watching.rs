@@ -28,6 +28,9 @@ pub struct SurfaceWatching {
     /// The show an `OpenShow` asked for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_show: Option<SurfaceOpenShow>,
+    /// The results a `SearchWatching` asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search: Option<SurfaceWatchingSearch>,
 }
 
 #[typeshare]
@@ -170,6 +173,19 @@ pub enum SurfaceOpenShow {
     Problem { show_id: String, problem: SurfaceListeningProblem },
 }
 
+#[typeshare(serialized_as = "SurfaceWatchingSearchWire")]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum SurfaceWatchingSearch {
+    Loading { text: String },
+    Ready {
+        text: String,
+        movies: Vec<SurfaceWatchingMovie>,
+        shows: Vec<SurfaceWatchingShow>,
+    },
+    Problem { text: String, problem: SurfaceListeningProblem },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,5 +230,18 @@ mod tests {
             json!({"_tag":"StopWatching"})
         );
         assert_eq!(serde_json::to_value(SurfaceWatching::default()).unwrap(), json!({}));
+        assert_eq!(
+            serde_json::to_value(SurfaceWatchingSearch::Loading { text: "a".into() }).unwrap(),
+            json!({"state":"loading","text":"a"})
+        );
+        assert_eq!(
+            serde_json::to_value(SurfaceRequest::SetPlayed { item_id: "m".into(), played: true })
+                .unwrap(),
+            json!({"_tag":"SetPlayed","itemId":"m","played":true})
+        );
+        assert_eq!(
+            serde_json::to_value(SurfaceRequest::SearchWatching { text: "a".into() }).unwrap(),
+            json!({"_tag":"SearchWatching","text":"a"})
+        );
     }
 }

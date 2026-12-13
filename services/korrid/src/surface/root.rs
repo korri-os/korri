@@ -2059,7 +2059,9 @@ impl Root {
             | SurfaceRequest::ResumeWatching
             | SurfaceRequest::SeekWatching { .. }
             | SurfaceRequest::StopWatching
-            | SurfaceRequest::NextWatching => {}
+            | SurfaceRequest::NextWatching
+            | SurfaceRequest::SetPlayed { .. }
+            | SurfaceRequest::SearchWatching { .. } => {}
         }
     }
 }

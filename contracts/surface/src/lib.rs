@@ -1873,6 +1873,10 @@ pub enum SurfaceRequest {
     StopWatching,
     /// The next episode of the show that plays.
     NextWatching,
+    /// Mark this movie or episode watched or unwatched.
+    SetPlayed { item_id: String, played: bool },
+    /// Search movies and shows. Results arrive in `watching.search`.
+    SearchWatching { text: String },
 }
 
 impl SurfaceRequest {
@@ -1932,6 +1936,8 @@ impl SurfaceRequest {
             Self::SeekWatching { .. } => "SeekWatching",
             Self::StopWatching => "StopWatching",
             Self::NextWatching => "NextWatching",
+            Self::SetPlayed { .. } => "SetPlayed",
+            Self::SearchWatching { .. } => "SearchWatching",
         }
     }
 }
