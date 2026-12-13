@@ -334,6 +334,7 @@ impl Actor {
                 episode,
                 show_title: show.title,
             };
+            self.report_now(false);
             self.start(source, item, None).await;
         }
     }
