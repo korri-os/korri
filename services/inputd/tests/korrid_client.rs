@@ -935,6 +935,8 @@ async fn home_with_no_game_asks_korrid_to_leave_watching_once() {
                 "outcome": { "_tag": "Ok", "payload": { "active": null } }
             });
             reply(&mut stream, &none.to_string()).await;
+            // The client reads each answer to its end.
+            drop(stream);
             let (mut stream, _) = listener.accept().await.unwrap();
             assert_eq!(
                 request_body(&mut stream).await,
