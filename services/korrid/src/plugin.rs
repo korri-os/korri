@@ -1267,6 +1267,9 @@ struct PluginDeclaration {
     listening: BTreeMap<String, listening::ListeningContribution>,
     #[serde(default)]
     players: BTreeMap<String, listening::PlayerContribution>,
+    /// ADR 0123: watching sources, shaped as `listening`.
+    #[serde(default)]
+    watching: BTreeMap<String, listening::ListeningContribution>,
     /// ADR 0121, slice E: `export const usesAi = true`.
     #[serde(default, rename = "usesAi")]
     uses_ai: bool,
@@ -1898,7 +1901,7 @@ fn normalize_plugin(
     });
     let listening = listening::normalize(
         &id,
-        declaration.listening,
+        (declaration.listening, declaration.watching),
         owner_placed,
         declaration.players,
     )?;

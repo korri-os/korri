@@ -1,7 +1,8 @@
-//! Listening's plugin exports (ADR 0113, ADR 0112): `listening` (the
-//! sources, declared like `providers`), `players` (`{ <id>: { program } }`,
-//! `program` a `<program>/<path key>` reference resolved through the
-//! package's files as a runner's is) and `hosts` (the DNS names an owner-placed
+//! Listening's and watching's plugin exports (ADR 0113, ADR 0112, ADR 0123):
+//! `listening` and `watching` (the sources, declared like `providers`),
+//! `players` (`{ <id>: { program, video? } }`, `program` a `<program>/<path
+//! key>` reference resolved through the package's files as a runner's is;
+//! `video: true` for a player that draws video) and `hosts` (the DNS names an owner-placed
 //! plugin may reach, in `plugin.nix`'s shape; refused in every other
 //! package arriving through the plugin host until the security pass, ADR 0107 point 6).
 use std::collections::BTreeMap;
@@ -23,14 +24,16 @@ pub(super) struct ListeningContribution {
     title: Option<String>,
 }
 
-/// `players.<id>`: `{ program }`.
+/// `players.<id>`: `{ program, video? }` (ADR 0123: a video player says so).
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct PlayerContribution {
     program: String,
+    #[serde(default)]
+    video: bool,
 }
 
-/// One listening source: the id handlers receive as `sourceId`.
+/// One listening or watching source: the id handlers receive as `sourceId`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ListeningSourceRecord {
     pub id: String,
@@ -44,34 +47,36 @@ pub struct PlayerRecord {
     pub id: String,
     pub program: String,
     pub trusted: bool,
+    /// The player draws video: watching plays through it (ADR 0123).
+    pub video: bool,
 }
 
-/// What one plugin contributes to listening, in key order.
+/// What one plugin contributes to listening and watching, in key order.
 #[derive(Clone, Debug, Default)]
 pub(super) struct PluginListening {
     owner_placed: bool,
     sources: Vec<ListeningSourceRecord>,
+    watching: Vec<ListeningSourceRecord>,
     players: Vec<PlayerRecord>,
 }
 
-pub(super) fn normalize(
-    plugin_id: &str,
-    listening: BTreeMap<String, ListeningContribution>,
-    owner_placed: bool,
-    players: BTreeMap<String, PlayerContribution>,
-) -> Result<PluginListening, PluginError> {
+/// `listening` or `watching` sources, admitted alike.
+fn sources(
+    export: &'static str,
+    declared: BTreeMap<String, ListeningContribution>,
+) -> Result<Vec<ListeningSourceRecord>, PluginError> {
     let mut sources = Vec::new();
-    for (record_id, contribution) in listening {
+    for (record_id, contribution) in declared {
         if !is_provider_id(&record_id) {
             return Err(invalid_contribution(
-                "listening",
+                export,
                 &record_id,
                 "map key is not a source id",
             ));
         }
         if contribution.id.as_ref().is_some_and(|id| *id != record_id) {
             return Err(invalid_contribution(
-                "listening",
+                export,
                 &record_id,
                 "record id does not match its map key",
             ));
@@ -80,13 +85,27 @@ pub(super) fn normalize(
             .title
             .filter(|title| !title.trim().is_empty())
             .ok_or_else(|| {
-                invalid_contribution("listening", &record_id, "a source needs a non-empty title")
+                invalid_contribution(export, &record_id, "a source needs a non-empty title")
             })?;
         sources.push(ListeningSourceRecord {
             id: record_id,
             title,
         });
     }
+    Ok(sources)
+}
+
+pub(super) fn normalize(
+    plugin_id: &str,
+    (listening, watching): (
+        BTreeMap<String, ListeningContribution>,
+        BTreeMap<String, ListeningContribution>,
+    ),
+    owner_placed: bool,
+    players: BTreeMap<String, PlayerContribution>,
+) -> Result<PluginListening, PluginError> {
+    let sources_ = sources("listening", listening)?;
+    let watching = sources("watching", watching)?;
     let mut records = Vec::new();
     for (key, player) in players {
         if key.len() > 64 || !is_provider_segment(&key) {
@@ -103,11 +122,13 @@ pub(super) fn normalize(
             trusted: owner_placed || plugin_id.starts_with("@korri:"),
             id: plugin_record_id(plugin_id, &key),
             program: player.program,
+            video: player.video,
         });
     }
     Ok(PluginListening {
         owner_placed,
-        sources,
+        sources: sources_,
+        watching,
         players: records,
     })
 }
@@ -122,14 +143,38 @@ impl PluginRegistry {
     /// with its owning plugin id. A source id a second plugin repeats is
     /// left out: the first plugin keeps it.
     pub fn listening_sources(&self) -> Vec<(&ListeningSourceRecord, &str)> {
+        self.sources_of(|plugin| &plugin.listening.sources)
+    }
+
+    /// Every enabled plugin's watching sources, as `listening_sources`.
+    pub fn watching_sources(&self) -> Vec<(&ListeningSourceRecord, &str)> {
+        self.sources_of(|plugin| &plugin.listening.watching)
+    }
+
+    pub fn watching_source(&self, id: &str) -> Option<(&ListeningSourceRecord, &str)> {
+        self.watching_sources()
+            .into_iter()
+            .find(|(source, _)| source.id == id)
+    }
+
+    /// Whether an enabled plugin declares listening or watching sources.
+    pub fn declares_sources(&self, plugin_id: &str) -> bool {
+        self.enabled_plugin_ids.iter().any(|id| id == plugin_id)
+            && self.plugins.get(plugin_id).is_some_and(|plugin| {
+                !plugin.listening.sources.is_empty() || !plugin.listening.watching.is_empty()
+            })
+    }
+
+    fn sources_of<'a>(
+        &'a self,
+        declared: impl Fn(&'a super::Plugin) -> &'a Vec<ListeningSourceRecord>,
+    ) -> Vec<(&'a ListeningSourceRecord, &'a str)> {
         let mut seen = std::collections::BTreeSet::new();
         self.enabled_plugin_ids
             .iter()
             .filter_map(|id| self.plugins.get(id).map(|plugin| (id, plugin)))
             .flat_map(|(id, plugin)| {
-                plugin
-                    .listening
-                    .sources
+                declared(plugin)
                     .iter()
                     .map(move |source| (source, id.as_str()))
             })
@@ -144,12 +189,22 @@ impl PluginRegistry {
     }
 
     /// The player listening plays through: the first enabled plugin's first
-    /// player, in plugin id and key order (ADR 0112: the first that can).
+    /// audio player, in plugin id and key order (ADR 0112: the first that
+    /// can; ADR 0123: a player without `video` is an audio player).
     pub fn listening_player(&self) -> Option<&PlayerRecord> {
+        self.player(false)
+    }
+
+    /// The player watching plays through: the first video player.
+    pub fn watching_player(&self) -> Option<&PlayerRecord> {
+        self.player(true)
+    }
+
+    fn player(&self, video: bool) -> Option<&PlayerRecord> {
         self.enabled_plugin_ids
             .iter()
             .filter_map(|id| self.plugins.get(id))
-            .find_map(|plugin| plugin.listening.players.first())
+            .find_map(|plugin| plugin.listening.players.iter().find(|p| p.video == video))
     }
 }
 
