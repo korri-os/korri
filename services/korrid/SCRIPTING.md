@@ -191,9 +191,10 @@ JSON containing its data exports, not the JavaScript completion value.
 `systems`, `groups`, `games`, `families`, `runners`, `artifacts`, `transports`,
 `controls`, and the constrained `discovery` list described below; ADR 0113
 adds `listening` (listening sources, `{ <id>: { id?, title } }` like
-`providers`), `players` (`{ <key>: { program } }`, `program` a
+`providers`), `players` (`{ <key>: { program, video? } }`, `program` a
 `<program>/<path key>` file key), described under "Listening sources and
-players" below. Native
+players" below; ADR 0123 adds `watching` (watching sources, shaped as
+`listening`), described under "Watching sources" below. Native
 runner fields name package file keys as described below.
 `sessionControls` is an unknown export and fails admission. `services` names
 native units packaged by `plugin.nix`, or, in a plugin folder (ADR 0117),
@@ -1262,7 +1263,8 @@ includes temporary `@dev` and persistent `korri-plugin-dev --install
 NAMESPACE` folders. The route, not the publisher name, grants this
 permission. Listening source keys do not change with the install route.
 
-Every input carries `sourceId` and `responses`; each handler may answer with
+Every input carries `sourceId`, `settings` (the plugin's own; see "Source
+settings" below) and `responses`; each handler may answer with
 `{ _tag: "HttpRequests", requests }` and is called again with the responses.
 
 The listening wire types for both families are exported from `contracts/generated/korrid.ts`.
@@ -1340,6 +1342,80 @@ listening:
   172.16/12, 192.168/16, 100.64/10, fc00::/7), through DNS names; never
   loopback, link-local or an IP literal.
   Acquisition stays public-only.
+
+### Watching sources
+
+ADR 0123 records the decisions; the brief
+`docs/briefs/2026-12-12-watching-contract.md`, section 4, gives every field
+its producer. A watching source lists movies and shows, and says how to reach
+a release; korrid keeps the session, drives the video player and keeps
+nothing on disk (`services/korrid/src/watching/`).
+
+```ts
+export const watching = { "@dev:jellyfin": { title: "Jellyfin" } }
+export const players = { video: { program: "player/run", video: true } }
+```
+
+`watching` is admitted as `listening` is. A source offers the movie family
+(`movies.list`), the show family (`shows.list`, `seasons.list`,
+`episodes.list`), or both, and always `resume.list`, `release.resolve-stream`,
+`playback.report`, `played.set` and `search`. A player with `video: true`
+draws video: listening plays through the first player without it, watching
+through the first player with it, in plugin id and key order. korrid runs
+the video player as `korri-watching-player.service`, a transient unit of the
+runtime user with Xwayland's `X0` (`DISPLAY=:0`), the render node and the
+decoder devices (`char-drm`, `char-video4linux`, `char-dma_heap`), and the
+runtime user's PipeWire socket with `PIPEWIRE_PROPS` as listening's. korrid
+finds its window by the unit's PIDs and makes it full screen on the main
+display; the player opens its own window and the treaty carries no window
+message.
+
+Every input carries `sourceId`, `settings` and `responses`; each handler may
+answer with `{ _tag: "HttpRequests", requests }` and is called again with the
+responses. Results are strict, as listening's are.
+
+| Handler | Input beside `sourceId`, `settings`, `responses` | Result |
+|---|---|---|
+| `movies.list` | `cursor?` (unchanged from the previous page) | `{ movies: Movie[], cursor? }` |
+| `shows.list` | `cursor?` | `{ shows: Show[], cursor? }` |
+| `seasons.list` | `showId` | `[{ id, showId, title, seasonNumber? }]` |
+| `episodes.list` | `showId` | `Episode[]`, every season, in the source's order |
+| `resume.list` | none | `[{ kind: "movie", movie } \| { kind: "episode", episode, showTitle }]`, the latest first |
+| `release.resolve-stream` | `releaseId` | `{ url, contentType?, headers? }` |
+| `playback.report` | `movieId` or `episodeId`, `seconds`, `played`, `deviceName` | JSON `null` |
+| `played.set` | `itemId`, `played` | JSON `null` |
+| `search` | `text` | `{ movies: Movie[], shows: Show[] }` |
+
+- Movie: `{ id, title, year?, durationSeconds?, position?: { seconds, played }, description?, coverUrl?, releases }`.
+- Show: `{ id, title, year?, description?, coverUrl? }`.
+- Episode: `{ id, showId, seasonId, title, seasonNumber?, episodeNumber?, durationSeconds?, position?, description?, coverUrl?, releases }`.
+- A release is listening's, video only: `{ id, audio: false, format: "atFetch" | { known: "<MIME>" } }`. A release with `audio: true` is an invalid output.
+
+korrid reads every page of `movies.list` and `shows.list` (at most 200
+pages each). It reports on pause, on seek, every 30 s of play, at the end
+(`played: true`) and when watching stops. A thrown
+`new Error("credentialUnauthorized")` reads as a refused credential, as for
+a music source. Turns send `GET` and `POST` only: a plugin that unmarks an
+item uses a `POST` (Jellyfin: `POST /UserItems/{itemId}/UserData` with
+`Played: false`). korrid fetches each `coverUrl` itself, without
+credentials, over HTTP or HTTPS, and serves it from memory.
+
+### Source settings
+
+A plugin with listening or watching sources is configured like any game
+(ADR 0123): it may export `settings.describe` with the schema shape a
+modifier's has (`{ revision, schema }`, no `shared`). Its values are set at
+the device place only, as a runner's own setting with `x-korri-scope:
+device`: the editor korrid builds from the schema shows the plugin's group
+on the device page with the line "Applies to listening and watching on this
+device", and the existing settings write (`LaunchSettingsSet` with place
+`{ layer: Device, scope: Runner("<plugin id>/default") }` and path
+`Setting { key: "plugin.<key>" }`) stores them in `device.yaml` under
+`host.runners.<plugin id>.settings.plugin`. A source is stored in the runner
+bucket only because that is the existing device-place store; it is not a
+runner. A write at any other place is refused. korrid passes the authored
+values in every listening and watching handler input as `settings.plugin`
+(`{}` when there are none); the schema's `default` is for display only.
 
 ### AI providers
 
