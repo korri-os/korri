@@ -1,9 +1,7 @@
 //! Music metadata is read on demand. Queue and history contain source-local ids;
 //! only a unique membership can supply a missing album link.
-use super::{
-    music::{Album, HistoryRow, Track},
-    problem::{Problem, SourceError},
-};
+use super::music::{Album, HistoryRow, Track};
+use crate::media::problem::{Problem, SourceError};
 use korri_surface_treaty::{
     SurfaceAlbumShelf as Shelf, SurfaceListeningAlbum as AlbumRow, SurfaceListeningItem,
     SurfaceListeningTrack as TrackRow, SurfaceOpenAlbum, SurfaceOpenArtist,

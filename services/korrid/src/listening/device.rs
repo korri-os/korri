@@ -8,8 +8,9 @@ use std::{
     time::Duration,
 };
 
+use crate::media::pipewire::PipewireMixer;
+
 use super::{
-    pipewire::PipewireMixer,
     plugin_source::{PluginSource, Registry},
     report::MonotonicClock,
     session::{Deps, Session},

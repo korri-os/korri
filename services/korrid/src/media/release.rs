@@ -1,4 +1,6 @@
-//! Release schema and admission rules shared by tracks and episodes.
+//! Releases and streams (ADR 0106, ADR 0123): the schema and admission rules
+//! every source's items share, and the `release.resolve-stream` result. A
+//! session adds its own rules (listening plays audio releases only).
 use super::problem::SourceError;
 use serde::{Deserialize, Serialize};
 use typeshare::typeshare;
@@ -11,7 +13,7 @@ const MAX_TEXT_CHARS: usize = 2048;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Release {
     pub id: String,
-    /// ADR 0093: audio or video. Slice 1 plays audio only, so it is `true`.
+    /// ADR 0093: audio or video.
     #[typeshare(serialized_as = "ListeningAudioWire")]
     pub audio: bool,
     pub format: ReleaseFormat,
@@ -27,7 +29,7 @@ pub enum ReleaseFormat {
     AtFetch,
 }
 
-pub(super) fn text(value: &str, what: &str) -> Result<(), SourceError> {
+pub(crate) fn text(value: &str, what: &str) -> Result<(), SourceError> {
     let count = value.chars().count();
     if count == 0 || count > MAX_TEXT_CHARS || value.chars().any(char::is_control) {
         return Err(SourceError::Failed(format!(
@@ -37,7 +39,7 @@ pub(super) fn text(value: &str, what: &str) -> Result<(), SourceError> {
     Ok(())
 }
 
-pub(super) fn seconds(value: f64, what: &str) -> Result<(), SourceError> {
+pub(crate) fn seconds(value: f64, what: &str) -> Result<(), SourceError> {
     if !value.is_finite() || value < 0.0 {
         return Err(SourceError::Failed(format!(
             "{what} must be a non-negative number"
@@ -63,13 +65,10 @@ pub(crate) fn web_address(value: &str) -> Result<url::Url, SourceError> {
 }
 
 impl Release {
+    /// The id and the format. Whether the release is audio is the
+    /// session's rule.
     pub fn admit(&self) -> Result<(), SourceError> {
         text(&self.id, "release id")?;
-        if !self.audio {
-            return Err(SourceError::Failed(
-                "slice 1 takes audio releases only".into(),
-            ));
-        }
         if let ReleaseFormat::Known(mime) = &self.format {
             let valid = mime.split_once('/').is_some_and(|(kind, subtype)| {
                 !kind.is_empty() && !subtype.is_empty() && !mime.contains(char::is_whitespace)
@@ -79,6 +78,47 @@ impl Release {
                     "format.known must be a MIME type".into(),
                 ));
             }
+        }
+        Ok(())
+    }
+}
+
+/// `release.resolve-stream` result.
+#[typeshare]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Stream {
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_type: Option<String>,
+    /// Headers the player sends with its request for the stream; a value may
+    /// name the plugin's credentials as `{credential:<name>}` (ADR 0117).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[typeshare(serialized_as = "Option<HashMap<String, String>>")]
+    pub headers: Option<std::collections::BTreeMap<String, String>>,
+}
+
+/// Admitted stream and its headers with the owner's credentials in place.
+#[derive(Debug)]
+pub struct Resolved {
+    pub stream: Stream,
+    pub headers: Option<std::collections::BTreeMap<String, String>>,
+}
+
+impl Stream {
+    /// The player fetches the stream itself: a web address, and headers a
+    /// request can carry.
+    pub fn admit(&self) -> Result<(), SourceError> {
+        web_address(&self.url)?;
+        for (name, value) in self.headers.iter().flatten() {
+            if reqwest::header::HeaderName::from_bytes(name.as_bytes()).is_err()
+                || reqwest::header::HeaderValue::from_str(value).is_err()
+            {
+                return Err(SourceError::Failed("invalid stream header".into()));
+            }
+        }
+        if let Some(content_type) = &self.content_type {
+            text(content_type, "contentType")?;
         }
         Ok(())
     }

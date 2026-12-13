@@ -29,6 +29,7 @@ pub mod library_paths;
 pub mod library_program;
 pub mod listening;
 pub mod ludusavi;
+pub mod media;
 pub mod save_detection;
 
 use axum::{

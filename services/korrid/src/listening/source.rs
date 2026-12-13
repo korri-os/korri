@@ -3,9 +3,10 @@
 //! wire shapes are the four handlers' results; `Source` is the seam the
 //! session reads through, so tests answer without a plugin.
 
-use super::media::{seconds, text, web_address, Release, ReleaseFormat};
 use super::music::{Album, Albums, HistoryRow, Track, TrackEvent};
-use super::problem::SourceError;
+use crate::media::problem::SourceError;
+pub use crate::media::release::{Resolved, Stream};
+use crate::media::release::{seconds, text, web_address, Release, ReleaseFormat};
 use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use typeshare::typeshare;
@@ -58,21 +59,6 @@ pub struct Position {
     pub revision: u64,
 }
 
-/// `release.resolve-stream` result.
-#[typeshare]
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Stream {
-    pub url: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub content_type: Option<String>,
-    /// Headers the player sends with its request for the stream; a value may
-    /// name the plugin's credentials as `{credential:<name>}` (ADR 0117).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[typeshare(serialized_as = "Option<HashMap<String, String>>")]
-    pub headers: Option<std::collections::BTreeMap<String, String>>,
-}
-
 /// `playback.report` input fields beside `sourceId` and `responses`.
 #[typeshare]
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -123,13 +109,6 @@ pub trait Source: Send + Sync {
     ) -> BoxFuture<'static, Result<(), SourceError>>;
 }
 
-/// Admitted stream and its headers with the owner's credentials in place.
-#[derive(Debug)]
-pub struct Resolved {
-    pub stream: Stream,
-    pub headers: Option<std::collections::BTreeMap<String, String>>,
-}
-
 impl Podcast {
     pub fn admit(&self) -> Result<(), SourceError> {
         text(&self.id, "podcast id")?;
@@ -158,7 +137,7 @@ impl Episode {
         if let Some(position) = &self.position {
             seconds(position.seconds, "position.seconds")?;
         }
-        self.releases.iter().try_for_each(Release::admit)?;
+        self.releases.iter().try_for_each(audio_release)?;
         Ok(())
     }
 
@@ -204,23 +183,16 @@ fn published_millis(value: &str) -> Option<f64> {
         .map(|time| time.timestamp_millis() as f64)
 }
 
-impl Stream {
-    /// The player fetches the stream itself: a web address, and headers a
-    /// request can carry.
-    pub fn admit(&self) -> Result<(), SourceError> {
-        web_address(&self.url)?;
-        for (name, value) in self.headers.iter().flatten() {
-            if reqwest::header::HeaderName::from_bytes(name.as_bytes()).is_err()
-                || reqwest::header::HeaderValue::from_str(value).is_err()
-            {
-                return Err(SourceError::Failed("invalid stream header".into()));
-            }
-        }
-        if let Some(content_type) = &self.content_type {
-            text(content_type, "contentType")?;
-        }
-        Ok(())
+/// Listening plays audio only (ADR 0123, point 1): a release with
+/// `audio: false` is an invalid output.
+pub(super) fn audio_release(release: &Release) -> Result<(), SourceError> {
+    release.admit()?;
+    if !release.audio {
+        return Err(SourceError::Failed(
+            "slice 1 takes audio releases only".into(),
+        ));
     }
+    Ok(())
 }
 
 #[cfg(test)]
