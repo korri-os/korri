@@ -68,3 +68,23 @@ export component Album inherits VelvetPreview {
 export component Artist inherits VelvetPreview {
     VelvetTile { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: self.height * Tokens.tile-ratio; height: parent.height * 0.7; tile: { shown: true, kind: "listen", art-kind: "cover", field: 3351108, cap-lines: ["JUNIPER", "VALE"], cap-size: 12, label: "Juniper Vale", icon: "person", focus-id: "shelf:artists:0", focused: true, shelf: 8 }; }
 }
+
+export component Movie inherits VelvetPreview {
+    VelvetTile { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: self.height * Tokens.tile-ratio; height: parent.height * 0.7; tile: { shown: true, kind: "watch", art-kind: "poster", art: @image-url("../../preview/art/poster-ember.png"), field: 4597792, cap-lines: ["EMBER", "ROAD"], cap-size: 12, label: "Ember Road", icon: "screen", focus-id: "shelf:movies:1", focused: true, at: 1, shelf: 5 }; }
+}
+
+export component Started inherits VelvetPreview {
+    VelvetTile { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: self.height * Tokens.tile-ratio; height: parent.height * 0.7; tile: { shown: true, kind: "watch", art-kind: "poster", art: @image-url("../../preview/art/poster-tide.png"), field: 2309443, cap-lines: ["HARBOUR", "LIGHTS"], cap-size: 12, label: "Harbour Lights", share: 0.362, icon: "screen", focus-id: "shelf:continue-watching:0", focused: true, shelf: 4 }; }
+}
+
+export component Frame inherits VelvetPreview {
+    VelvetTile { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: self.height * Tokens.tile-ratio; height: parent.height * 0.7; tile: { shown: true, kind: "watch", art-kind: "frame", art: @image-url("../../preview/art/background-ember.png"), field: 4597792, cap-lines: ["HARBOUR", "LIGHTS"], cap-size: 12, label: "Harbour Lights", share: 0.362, icon: "screen", focus-id: "shelf:continue-watching:0", focused: true, shelf: 4 }; }
+}
+
+export component Search inherits VelvetPreview {
+    VelvetTile { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: self.height * Tokens.tile-ratio; height: parent.height * 0.7; tile: { shown: true, kind: "nav", icon: "search", label: "Search", word: "Search", focus-id: "shelf:movies:0", focused: true, shelf: 5 }; }
+}
+
+export component MovieNoPoster inherits VelvetPreview {
+    VelvetTile { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: self.height * Tokens.tile-ratio; height: parent.height * 0.7; tile: { shown: true, kind: "watch", art-kind: "frame", field: 2630212, cap-lines: ["THE LONG WINTER OF THE", "CLOCKMAKER'S APPRENTICE:", "AN EXTENDED DIRECTOR'S CUT", "WITH COMMENTARY FROM", "EVERYONE WHO WAS THERE"], cap-size: 4.566, label: "The Long Winter of the Clockmaker's Apprentice: An Extended Director's Cut with Commentary from Everyone Who Was There", icon: "screen", focus-id: "shelf:movies:4", focused: true, at: 4, shelf: 5 }; }
+}
