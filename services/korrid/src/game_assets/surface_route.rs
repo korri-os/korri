@@ -37,6 +37,17 @@ pub(super) async fn game_asset_object(
         )
             .into_response());
     }
+    // ADR 0123: a watching source's picture, kept in memory only.
+    if let Some((bytes, kind)) = crate::watching::pictures::store().object(&request.asset_id) {
+        return Ok((
+            [
+                (header::CONTENT_TYPE, kind),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            bytes.to_vec(),
+        )
+            .into_response());
+    }
     let repository = game_assets::GameAssetRepository::new(state.private_state_root());
     let asset_id = request.asset_id.clone();
     let local = tokio::task::spawn_blocking(move || repository.assigned_asset(&asset_id))

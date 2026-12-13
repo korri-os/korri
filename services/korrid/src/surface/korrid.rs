@@ -78,6 +78,8 @@ pub struct Korrid {
     pub(crate) installs: Option<Arc<dyn super::installs::InstallsAccess>>,
     /// ADR 0113: the device's listening session.
     pub(crate) listening: Option<Arc<dyn super::listening::ListeningAccess>>,
+    /// ADR 0123: the device's watching session.
+    pub(crate) watching: Option<Arc<dyn super::watching::WatchingAccess>>,
     /// ADR 0108: what this device's built-in pad prints on each button.
     pub(crate) button_labels: Option<korri_surface_treaty::SurfaceButtonLabels>,
 }
@@ -171,6 +173,7 @@ impl Korrid {
             plugin_accounts: None,
             installs: None,
             listening: None,
+            watching: None,
             button_labels: None,
         }
     }
@@ -196,6 +199,14 @@ impl Korrid {
         access: Arc<dyn super::listening::ListeningAccess>,
     ) -> Self {
         self.listening = Some(access);
+        self
+    }
+
+    pub(crate) fn with_watching(
+        mut self,
+        access: Arc<dyn super::watching::WatchingAccess>,
+    ) -> Self {
+        self.watching = Some(access);
         self
     }
 

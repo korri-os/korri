@@ -50,6 +50,7 @@ pub mod store;
 mod tests;
 pub(crate) mod viewer;
 pub mod watch;
+pub mod watching;
 
 use std::{
     collections::HashMap,
@@ -456,10 +457,13 @@ impl SurfaceHub {
             SurfaceRequest::RememberPreference { key, value } => {
                 self.preferences.remember(surface_id, &key, &value)?;
             }
-            // Listening answers also while the gameplay overlay is open.
+            // Listening answers also while the gameplay overlay is open;
+            // watching (ADR 0123) has its own hook beside it.
             other => {
                 if let Err(other) = self.root().listening.try_perform(other) {
-                    self.root().perform(other)
+                    if let Err(other) = self.root().watching.try_perform(other) {
+                        self.root().perform(other)
+                    }
                 }
             }
         }

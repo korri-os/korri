@@ -822,14 +822,14 @@ in
           return polkit.Result.YES;
         }
       });
-      // ADR 0112, ADR 0113: listening's player and its PipeWire helper,
-      // units of the runtime user. No freezer authority.
+      // ADR 0112, ADR 0113, ADR 0123: listening's and watching's players and
+      // the PipeWire helper, units of the runtime user. No freezer authority.
       polkit.addRule(function(action, subject) {
         var unit = action.lookup("unit");
         if (action.id == "org.freedesktop.systemd1.manage-units" &&
             subject.user == "korrid" &&
             action.lookup("polkit.message") != "${freezerMessage}" &&
-            typeof unit == "string" && /^korri-listening-(player|pipewire)\.service$/.test(unit)) {
+            typeof unit == "string" && /^korri-(listening-(player|pipewire)|watching-player)\.service$/.test(unit)) {
           return polkit.Result.YES;
         }
       });

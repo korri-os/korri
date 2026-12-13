@@ -2,6 +2,9 @@
 //! can start. Status reads cannot manufacture this signal from focus.
 use super::*;
 
+#[path = "watching_window.rs"]
+mod watching_window;
+
 const LIMIT: Duration = Duration::from_secs(30);
 const EXIT_CHECK: Duration = Duration::from_millis(50);
 
@@ -66,6 +69,10 @@ impl HostSessionControl {
     }
 
     pub(crate) fn observe_first_frame(&self, event: Option<&str>, now: Instant) {
+        // ADR 0123: the watching player's window is no game's.
+        if event.is_some_and(|event| self.watching_window(event)) {
+            return;
+        }
         let mut state = self.lock_state_named("first_frame");
         if let Some(event) = event {
             self.reclaim_after_window(&state, event);

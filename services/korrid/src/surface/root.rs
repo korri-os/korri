@@ -385,6 +385,8 @@ pub struct Root {
     pub installs: Arc<super::installs::Installs>,
     /// ADR 0113: the device's listening.
     pub listening: Arc<super::listening::Listening>,
+    /// ADR 0123: the device's watching.
+    pub watching: Arc<super::watching::Watching>,
     plugin_facts: Arc<std::sync::Mutex<PluginFacts>>,
     last_library: std::sync::Mutex<Option<String>>,
     last_live_ids: std::sync::Mutex<Option<Vec<String>>>,
@@ -710,6 +712,7 @@ impl Root {
             // then the editor.
             let launch = LaunchSettings::new(korrid.clone(), notify.clone());
             Self {
+                watching: super::watching::Watching::new(korrid.watching.clone(), notify.clone()),
                 listening: super::listening::Listening::new(
                     korrid.listening.clone(),
                     notify.clone(),
@@ -947,6 +950,7 @@ impl Root {
         self.shared.start();
         self.installs.start();
         self.listening.start(self.korrid.session_changes.clone());
+        self.watching.start();
         let launch = Arc::clone(&self.launch);
         tokio::spawn(async move { launch.refresh_device().await });
         // The overlay opens as soon as korrid's Home intent lands (the
@@ -1218,7 +1222,7 @@ impl Root {
             installs: self.installs.list(&state),
             button_labels: None,
             listening: self.listening.model(),
-            watching: None,
+            watching: self.watching.model(),
         };
         Facts { base, games, state }
     }
@@ -1742,6 +1746,7 @@ impl Root {
     /// catalog window, focus and preferences belong to the hub.
     pub fn perform(self: &Arc<Self>, request: SurfaceRequest) {
         self.listening.refresh_for(&request);
+        self.watching.refresh_for(&request);
         if let Some(controller) = self.overlay() {
             // The overlay host answered only its own requests.
             tokio::spawn(async move {
@@ -2050,8 +2055,8 @@ impl Root {
             | SurfaceRequest::ShuffleAlbum { .. }
             | SurfaceRequest::PlayArtist { .. }
             | SurfaceRequest::ShuffleArtist { .. } => {}
-            // Watching (ADR 0123): the hub sends these to `watching` itself.
-            SurfaceRequest::OpenMovie { .. }
+            // Watching (ADR 0123): the hub sends these to `watching` first.
+            request @ (SurfaceRequest::OpenMovie { .. }
             | SurfaceRequest::OpenShow { .. }
             | SurfaceRequest::PlayWatching { .. }
             | SurfaceRequest::PlayShow { .. }
@@ -2061,7 +2066,7 @@ impl Root {
             | SurfaceRequest::StopWatching
             | SurfaceRequest::NextWatching
             | SurfaceRequest::SetPlayed { .. }
-            | SurfaceRequest::SearchWatching { .. } => {}
+            | SurfaceRequest::SearchWatching { .. }) => drop(self.watching.try_perform(request)),
         }
     }
 }

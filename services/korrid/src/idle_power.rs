@@ -24,6 +24,8 @@ pub(crate) struct Signals {
     /// The device sleeps instead of powering off (ADR 0103). A game survives
     /// sleep, so only a device that powers off keeps awake for it.
     pub sleeps: bool,
+    /// A movie or episode plays (ADR 0123).
+    pub watching: bool,
 }
 impl Signals {
     fn eligible(self) -> bool {
@@ -33,7 +35,21 @@ impl Signals {
             && !self.stream
             && !self.install
             && !self.save_sync
+            && !self.watching
     }
+}
+
+/// While a movie or episode plays, the displays stay lit and the device
+/// stays awake (ADR 0123, point 7). The watching session sets it.
+static WATCHING: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn hold_for_watching(playing: bool) {
+    WATCHING.store(playing, Ordering::SeqCst);
+}
+
+/// Watching holds the displays and the device awake now.
+pub(crate) fn watching_holds() -> bool {
+    WATCHING.load(Ordering::SeqCst)
 }
 
 /// What the idle action does on this device, from Nix's declared sleep
@@ -353,6 +369,7 @@ async fn signals(state: &crate::AppState, effect: Effect) -> Signals {
             .is_some_and(|saves| saves.sync_work.busy())
             || crate::steam_engine::live_sessions().load(std::sync::atomic::Ordering::SeqCst) > 0,
         sleeps: effect.sleeps(),
+        watching: watching_holds(),
     }
 }
 

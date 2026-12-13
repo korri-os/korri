@@ -94,6 +94,10 @@ fn games_streams_installs_save_sync_unknown_signals_and_external_power_all_inhib
             save_sync: true,
             ..idle
         },
+        Signals {
+            watching: true,
+            ..idle
+        },
     ] {
         assert!(!busy.eligible(), "{busy:?}");
     }

@@ -566,6 +566,20 @@ impl DownloadEngine {
         if url.scheme() != "https" && self.addresses.requires_https() {
             return Err(Failure::UnsafeUrl);
         }
+        self.fetch_picture(url, max_bytes).await
+    }
+
+    /// A watching source's picture (ADR 0123, point 5): as `fetch_image`,
+    /// over HTTP too. Its route needs no credential, and a source on the
+    /// owner's network serves it there; the address policy still holds.
+    pub(crate) async fn fetch_picture(
+        &self,
+        url: &Url,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, Failure> {
+        if !matches!(url.scheme(), "http" | "https") {
+            return Err(Failure::UnsafeUrl);
+        }
         let work = async {
             let client = self.client(url).await?;
             let mut response = client
