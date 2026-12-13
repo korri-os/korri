@@ -236,6 +236,7 @@ fn model_for(launch_id: &str, title: Option<String>) -> SurfaceModel {
         installs: None,
         button_labels: None,
         listening: None,
+        watching: None,
     }
 }
 
