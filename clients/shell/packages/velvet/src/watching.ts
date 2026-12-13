@@ -284,7 +284,7 @@ export function watchSheet(state: State, model: Model): PanelSpec {
   const rows: RowSpec[] = nowTiny(p)
     ? [...names, ...[keys[1]!, keys[0]!, keys[2]!].map((key): RowSpec => ({ id: `w:key:${key.id}`, kind: "row", label: key.label, press: key.press }))]
     : [{ id: TRANSPORT, kind: "keys", label: itemTitle(now.item), keys, keyFirst: 1 }, ...names]
-  rows.push({ id: "w:stop", kind: "row", label: "Stop", icon: "stop", note: "Korri keeps your place.", press: send({ _tag: "StopWatching" }) })
+  rows.push({ id: "w:stop", kind: "row", label: "Stop", icon: "stop", press: send({ _tag: "StopWatching" }) })
   const levels = model.listening?.levels
   if (levels !== undefined) {
     rows.push({ id: "w:apart", kind: "space", label: "" })
