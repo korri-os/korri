@@ -1,7 +1,12 @@
 # Watching: contract proposals for films and series from Jellyfin
 
-**Status: PROPOSAL. Nothing here is chosen.** Written 2026-12-12 for the
-owner's choice. The ADR follows the answers.
+**Chosen by the owner, 2026-12-12; ADR 0123 records the answers.** Read every
+"film" here as "movie" and every "series" as "show" (the owner's words):
+`movies.list`, `shows.list`, `Movie`, `Show`, `showId`, `showTitle`,
+`movies?`, `shows?`, `openMovie?`, `openShow?`, `OpenMovie`, `OpenShow`,
+`PlayShow`, resume `kind: "movie"`. Section 7 is the user token route, with
+the credential named `access-token`. Questions 2 and 8 (the address, and
+the names for marking watched and search) are still open.
 
 Sources and short names:
 
