@@ -55,7 +55,7 @@ fn authored_paths(
     paths.into_iter().collect()
 }
 
-fn checked_settings(
+pub(super) fn checked_settings(
     registry: &PluginRegistry,
     id: &str,
     settings: &mut std::collections::HashMap<String, crate::config::cascade::LaunchSettingValue>,
@@ -154,7 +154,7 @@ pub(crate) fn runner_settings_context(
     route
 }
 
-fn runner_defaults(
+pub(super) fn runner_defaults(
     values: &mut LaunchResolvedSnapshot,
     description: &crate::launcher::typed_settings::SettingsDescription,
     plugin_id: &str,
@@ -514,6 +514,7 @@ pub fn snapshot_for_person(
                     .into(),
                 selected: selected.as_deref() == Some(&id),
                 choosable: choosable(declaration),
+                source: false,
                 schema,
                 revision,
                 prepare: match prepare {
@@ -521,6 +522,16 @@ pub fn snapshot_for_person(
                     Err(e) => LaunchRunnerFacts::Unavailable(e),
                 },
             });
+        }
+        if game_id.is_none() {
+            super::sources::append(
+                &config,
+                registry,
+                facts.as_ref(),
+                &mut runners,
+                &mut runner_resolved,
+                &mut notices,
+            )?;
         }
     }
     let mut places = Vec::new();

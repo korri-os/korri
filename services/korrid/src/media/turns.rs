@@ -25,6 +25,10 @@ pub type Registry = Arc<dyn Fn() -> Option<PluginRegistry> + Send + Sync>;
 /// declares it for this session.
 pub type Owner = fn(&PluginRegistry, &str) -> Option<String>;
 
+/// A plugin's own settings at the device place (ADR 0123): every handler
+/// input carries them as `settings.plugin`.
+pub type PluginSettings = Arc<dyn Fn(&str) -> serde_json::Value + Send + Sync>;
+
 /// Whether a handler's thrown `credentialUnauthorized` reads as a refused
 /// credential for this plugin (ADR 0114: the music family throws it).
 pub type ThrownUnauthorized = fn(&SourceSnapshot) -> bool;
@@ -35,6 +39,7 @@ pub struct Turns {
     engine: DownloadEngine,
     public: DownloadEngine,
     pub(crate) credentials: Credentials,
+    pub(crate) settings: PluginSettings,
     owner: Owner,
     /// The session's word, for the log: `listening` or `watching`.
     session: &'static str,
@@ -45,6 +50,7 @@ impl Turns {
     pub fn new(
         registry: Registry,
         credentials: Credentials,
+        settings: PluginSettings,
         session: &'static str,
         owner: Owner,
         thrown_unauthorized: ThrownUnauthorized,
@@ -52,6 +58,7 @@ impl Turns {
         Self {
             registry,
             credentials,
+            settings,
             // ADR 0113: these turns may post JSON; acquisition's may not.
             engine: media_turns(DownloadEngine::for_private_network()),
             public: media_turns(DownloadEngine::default()),
@@ -77,6 +84,7 @@ impl Turns {
             engine: engine.clone(),
             public: engine,
             credentials: Arc::new(crate::plugin_secrets::MemoryCredentials::default()),
+            settings: Arc::new(|_| serde_json::json!({})),
             owner,
             session,
             thrown_unauthorized,
@@ -137,7 +145,7 @@ impl Turns {
         T: serde::de::DeserializeOwned + Send + 'static,
         R: Send + 'static,
     {
-        let credentials = self.credentials.clone();
+        let (credentials, settings) = (self.credentials.clone(), self.settings.clone());
         let (registry, private, public) = (
             self.registry.clone(),
             self.engine.clone(),
@@ -146,8 +154,8 @@ impl Turns {
         let (owner, session, thrown) = (self.owner, self.session, self.thrown_unauthorized);
         let source_id = source_id.to_owned();
         Box::pin(async move {
-            let (context, engine) = tokio::task::spawn_blocking(move || {
-                context(
+            let (context, engine, settings) = tokio::task::spawn_blocking(move || {
+                let (context, engine) = context(
                     &registry,
                     &credentials,
                     owner,
@@ -155,10 +163,13 @@ impl Turns {
                     &source_id,
                     private,
                     public,
-                )
+                )?;
+                let plugin = settings(&context.plugin_id);
+                Ok::<_, SourceError>((context, engine, plugin))
             })
             .await
             .map_err(|_| SourceError::Unreachable)??;
+            let input = with_settings(input, settings);
             let result = turns::run(&engine, &context, operation, input, turns::decode_turn::<T>)
                 .await
                 .map_err(|error| match error {
@@ -234,6 +245,26 @@ pub fn input<F: Serialize + Clone + Send + Sync + 'static>(
             fields: &fields,
             responses,
         })
+    }
+}
+
+/// Every input also carries the plugin's own settings as `settings.plugin`.
+fn with_settings<I>(
+    input: I,
+    plugin: serde_json::Value,
+) -> impl Fn(Vec<PluginHttpResponse>) -> serde_json::Result<String> + Send + Sync + 'static
+where
+    I: Fn(Vec<PluginHttpResponse>) -> serde_json::Result<String> + Send + Sync + 'static,
+{
+    move |responses| {
+        let mut value: serde_json::Value = serde_json::from_str(&input(responses)?)?;
+        if let Some(object) = value.as_object_mut() {
+            object.insert(
+                "settings".into(),
+                serde_json::json!({ "plugin": plugin.clone() }),
+            );
+        }
+        serde_json::to_string(&value)
     }
 }
 

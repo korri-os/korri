@@ -6,6 +6,7 @@ pub mod config;
 pub mod helper;
 pub(crate) mod resolution;
 pub mod session;
+pub(crate) mod sources;
 pub(crate) mod store;
 pub mod wire;
 pub use wire::*;

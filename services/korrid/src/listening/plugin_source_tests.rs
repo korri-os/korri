@@ -329,3 +329,23 @@ async fn listening_admits_1500_episodes_but_keeps_a_result_node_limit() {
         "{result:?}"
     );
 }
+
+#[tokio::test]
+async fn every_handler_input_carries_the_plugins_device_settings() {
+    // ADR 0123: a plugin is configured like any game; its device values
+    // reach each handler as `settings.plugin`.
+    let handlers = "{'podcasts.list': (input) => [{id: input.settings.plugin.address, title: JSON.stringify(input.settings), episodeCount: 0}]}";
+    let (_dir, mut source) = source(handlers);
+    let none = source.podcasts("@dev:ossicle").await;
+    assert!(none.is_err(), "no address: the id is missing");
+    source.turns.settings = Arc::new(|plugin| {
+        assert_eq!(plugin, "@dev:ossicle");
+        serde_json::json!({"address": "http://jellyfin.lan:8096"})
+    });
+    let podcasts = source.podcasts("@dev:ossicle").await.unwrap();
+    assert_eq!(podcasts[0].id, "http://jellyfin.lan:8096");
+    assert_eq!(
+        podcasts[0].title,
+        r#"{"plugin":{"address":"http://jellyfin.lan:8096"}}"#
+    );
+}

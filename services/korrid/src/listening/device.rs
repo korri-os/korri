@@ -58,9 +58,26 @@ pub(crate) fn for_state(state: &crate::AppState) -> Session {
                     .ok()
                     .map(|(_, registry)| registry)
             }),
+            plugin_settings(state),
             Arc::new(move || {
                 crate::stream_play::registration::caller_label(&named).unwrap_or_default()
             }),
+        )
+    })
+}
+
+/// A plugin's device-place settings (ADR 0123), read from korrid's config
+/// root when a handler runs.
+pub(crate) fn plugin_settings(state: &crate::AppState) -> crate::media::turns::PluginSettings {
+    let state = state.clone();
+    Arc::new(move |plugin_id| {
+        let root = match &state.mode {
+            crate::ServerMode::Host(host) => host.route_root().ok(),
+            crate::ServerMode::Brain(brain) => Some(brain.local_storage_root.as_path()),
+        };
+        root.map_or_else(
+            || serde_json::json!({}),
+            |root| crate::launch_settings::sources::device_values(root, plugin_id),
         )
     })
 }
@@ -73,6 +90,7 @@ const TICK: Duration = Duration::from_secs(5);
 fn start(
     state_dir: PathBuf,
     registry: Registry,
+    settings: crate::media::turns::PluginSettings,
     device_name: Arc<dyn Fn() -> String + Send + Sync>,
 ) -> Session {
     // korrid's runtime directory (systemd's RuntimeDirectory), else
@@ -85,6 +103,7 @@ fn start(
         source: Arc::new(PluginSource::new(
             registry.clone(),
             crate::plugin_secrets::AdminCredentials::from_env(),
+            settings,
         )),
         player: Arc::new(SystemdPlayer::for_current_process(registry, socket_dir)),
         mixer: Arc::new(PipewireMixer::for_current_process()),

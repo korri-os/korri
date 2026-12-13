@@ -1042,6 +1042,11 @@ export interface LaunchRunnerSnapshot {
 	title: string;
 	selected: boolean;
 	choosable: boolean;
+	/**
+	 * The entry is a plugin's listening or watching sources, not a runner
+	 * (ADR 0123): its settings belong to the device place only.
+	 */
+	source?: boolean;
 	schema: LaunchJsonValue;
 	revision: string;
 	prepare: LaunchRunnerFacts;

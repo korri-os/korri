@@ -1884,7 +1884,7 @@ fn setting_source(
             Some(if cleared {
                 fallback()
             } else {
-                stream_line(context).into()
+                stream_line(context, scope).into()
             })
         });
     }
@@ -1956,7 +1956,7 @@ fn setting_rows(
         .or_else(|| leaf.is_none().then(|| owner.missing.clone()));
     let streams = (tag(&owner.path_of(path)) == "Setting"
         && stream_runner(context, field(&owner.place, "scope")))
-    .then(|| format!("{}.", stream_line(context)));
+    .then(|| format!("{}.", stream_line(context, field(&owner.place, "scope"))));
     let description = match (streams, said) {
         (None, said) => said,
         (Some(streams), None) => Some(streams),
