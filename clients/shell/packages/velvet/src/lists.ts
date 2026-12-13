@@ -56,10 +56,11 @@
 import type { CatalogQuery, SurfaceCatalog, SurfaceModel as Model } from "../../../../../contracts/generated/surface"
 import { onForget } from "./memo"
 import { ROW_SLOTS, SHELF_SLOTS } from "./plan"
-import type { Game, Lists, Request, SetState, Want } from "./types"
+import type { Game, Lists, Request, SetState, Want, WatchItem } from "./types"
 import { within } from "./phrases"
 import type { ListenItem } from "./listening"
 import { listenShelves } from "./music"
+import { watchShelves } from "./watching"
 
 /** Korri's captions for its own two sections (the treaty's SurfaceGame.section); any other section is another device. */
 export const SECTION_CONTINUE = "Continue"
@@ -581,6 +582,7 @@ export function homeOf(lists: Lists, publishedAt: number | undefined): HomeLists
 
 export type ShelfItem =
   | ListenItem
+  | WatchItem
   | { readonly kind: "game"; readonly game: Game }
   | { readonly kind: "more"; readonly label: string; readonly count?: number; readonly set: SetState }
   | { readonly kind: "system"; readonly systemId: string; readonly system: string; readonly count: number; readonly set: SetState }
@@ -604,19 +606,21 @@ export const systemSet = (systemId: string, system: string): SetState => ({ ...S
 // The shelves, kept with everything they are made of: the kept lists, the peers and their totals, the library's total, the systems.
 let lastShelves: { kept: Lists["kept"]; peers: Lists["peers"]; peerTotals: Lists["peerTotals"]; systems: Model["systems"]; total: number; slots: number; shelves: readonly ShelfSpec[] } | undefined
 
-// The game shelves and listening's after them, kept as one list while both are the same.
-let lastLobby: { games: readonly ShelfSpec[]; heard: readonly ShelfSpec[]; shelves: readonly ShelfSpec[] } | undefined
+// The game shelves, watching's and listening's after them, kept as one list while all are the same.
+let lastLobby: { games: readonly ShelfSpec[]; seen: readonly ShelfSpec[]; heard: readonly ShelfSpec[]; shelves: readonly ShelfSpec[] } | undefined
 
 /**
- * The lobby's shelves: Lately, Not started, one per other device, By system, then listening's
- * (src/listening.ts: Continue listening, Podcasts). A shelf with nothing on it is left out.
+ * The lobby's shelves: Lately, Not started, one per other device, By system, then watching's
+ * (src/watching.ts: Continue watching, Movies, TV shows), then listening's (src/music.ts). A
+ * shelf with nothing on it is left out.
  */
 export function shelvesOf(lists: Lists, model: Model, slots = SHELF_SLOTS): readonly ShelfSpec[] {
   const games = gameShelvesOf(lists, model, slots)
+  const seen = watchShelves(model)
   const heard = listenShelves(model)
-  if (heard.length === 0) return games
-  if (lastLobby?.games === games && lastLobby.heard === heard) return lastLobby.shelves
-  lastLobby = { games, heard, shelves: [...games, ...heard] }
+  if (heard.length === 0 && seen.length === 0) return games
+  if (lastLobby?.games === games && lastLobby.seen === seen && lastLobby.heard === heard) return lastLobby.shelves
+  lastLobby = { games, seen, heard, shelves: [...games, ...seen, ...heard] }
   return lastLobby.shelves
 }
 

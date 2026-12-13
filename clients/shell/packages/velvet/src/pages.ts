@@ -36,6 +36,8 @@ import { dockRow, dockRows, nowSheet, podcastPage, podcastsPage } from "./listen
 import { albumPage, artistPage, libraryPage, trackKey, trackPanel, trackSheet } from "./music"
 import { actionButtons, actionRows, CLOSE, head, note, problem } from "./panel-rows"
 import { launchPanel, runnerPanel, savesPanel } from "./korri-pages"
+import { openSearch, watchSheet } from "./watching"
+import { moviePage, searchPage, showPage } from "./watch-pages"
 
 // ---- Sheets ----
 
@@ -46,6 +48,8 @@ function menuSheet(model: Model): PanelSpec {
   if (invites.length > 0) rows.push({ id: "m:invites", kind: "row", label: "Invites", icon: "person", value: String(invites.length), mark: "more", press: seq(CLOSE, { t: "open", page: { p: "invites" } }) })
   // ADR 0092: the list of installs, wherever the host runs installs; its value is how many there are.
   if (model.installs !== undefined) rows.push({ id: "m:installs", kind: "row", label: INSTALLS, icon: "down", value: installsValue(model), mark: "more", press: seq(CLOSE, OPEN_INSTALLS) })
+  // Watching's search (ADR 0123), wherever the host has watching: one press from anywhere, as Find games is.
+  if (model.watching !== undefined) rows.push({ id: "m:search", kind: "row", label: "Search movies and TV shows", icon: "search", mark: "more", press: seq(CLOSE, openSearch(model)) })
   rows.push({ id: "m:settings", kind: "row", label: "Settings", icon: "gear", mark: "more", press: seq(CLOSE, { t: "open", page: { p: "settings" } }) })
   if (model.network !== undefined) rows.push({ id: "m:wifi", kind: "row", label: "Wi-Fi", icon: "wifi", value: connectionWords(model.network.connection), mark: "more", press: seq(CLOSE, { t: "open", page: { p: "wifi" } }) })
   if (model.identityManagement !== undefined) rows.push({ id: "m:identity", kind: "row", label: "Identity", icon: "key", mark: "more", press: seq(CLOSE, { t: "open", page: { p: "identity" } }) })
@@ -114,6 +118,7 @@ function actionsSheet(state: State, model: Model): PanelSpec {
 export function sheetPanel(kind: SheetKind, state: State, model: Model): PanelSpec {
   if (kind === "listening") return nowSheet(state, model)
   if (kind === "track") return trackSheet(state, model)
+  if (kind === "watching") return watchSheet(state, model)
   return kind === "menu" ? menuSheet(model) : kind === "sort" ? sortSheet(state, model) : kind === "install" ? installSheet(state.sheet?.installId, model) : actionsSheet(state, model)
 }
 
@@ -408,6 +413,12 @@ export function pagePanel(page: PageRef, state: State, model: Model): PanelSpec 
       return artistPage(page.name, model, state.listen.queued)
     case "track":
       return trackPanel(page.itemId, page.albumId, model, trackKey(page.itemId, page.albumId))
+    case "movie":
+      return moviePage(page.id, model)
+    case "show":
+      return showPage(page.id, state, model)
+    case "watchSearch":
+      return searchPage(model)
   }
 }
 

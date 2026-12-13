@@ -236,6 +236,22 @@ function music(problem: SurfaceListeningProblem): string {
   }
 }
 
+/**
+ * Why watching's sources, a movie, a show or a search did not come, or why a movie or an
+ * episode stopped (ADR 0123): what happened, then what to do. Jellyfin is the one source in
+ * this build, and its key is set per device.
+ */
+function watching(problem: SurfaceListeningProblem): string {
+  switch (problem) {
+    case "sourceUnreachable": return "Jellyfin can't be reached. Check the connection, then try again."
+    case "streamFailed": return "This can't play on this device."
+    case "playerFailed": return "The player stopped. Press play to start it again."
+    case "credentialMissing": return "Set the Jellyfin key on this device."
+    case "credentialUnauthorized": return "Jellyfin refused this device's key. Check the key, then try again."
+    default: return unreached(problem, UNEXPECTED)
+  }
+}
+
 export const en: Words = {
   attempt,
   failure,
@@ -250,4 +266,5 @@ export const en: Words = {
   music,
   musicMissing: "Music didn't load",
   historyMissing: "Recently played didn't load",
+  watching,
 }

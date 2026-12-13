@@ -238,9 +238,14 @@ export const NO_IMAGE: Image = { $image: "data:image/png;base64,iVBORw0KGgoAAAAN
  */
 export interface TileView {
   readonly shown: boolean
-  /** "listen": an episode or a podcast on a lobby shelf (src/listen-view.ts). "title": no game card, the session's title on a House plate (src/overlay.ts). */
-  readonly kind?: "game" | "nav" | "system" | "listen" | "title"
-  readonly artKind?: "none" | "poster" | "cover" | "logo"
+  /**
+   * "listen": an episode or a podcast on a lobby shelf (src/listen-view.ts). "watch": a movie, a
+   * show or a started item (src/watch-view.ts). "title": no game card, the session's title on a
+   * House plate (src/overlay.ts).
+   */
+  readonly kind?: "game" | "nav" | "system" | "listen" | "watch" | "title"
+  /** "frame" (watch only): a wide picture in a band at the tile's head, the title under it. */
+  readonly artKind?: "none" | "poster" | "cover" | "logo" | "frame"
   readonly art?: Image
   readonly field?: number
   readonly capLines?: readonly string[]

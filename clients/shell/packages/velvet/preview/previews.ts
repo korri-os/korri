@@ -72,7 +72,7 @@ const one = (component: string, props: string) => `${component} { ${props} }`
   ])
   add("atoms", "VelvetGhost", [{ name: "Place", body: one("VelvetGhost", centre("parent.height * 0.4", "parent.height * 0.6")) }])
   add("atoms", "VelvetHead", [{ name: "Library", body: one("VelvetHead", `x: Tokens.screen.pad-x * ${U}; y: Tokens.screen.pad-y * ${U}; height: Tokens.screen.head-h * ${U}; text: "LIBRARY";`) }])
-  add("atoms", "VelvetIcon", ["clock", "watch", "here", "peer", "play", "resume", "grid", "sliders", "check", "plus", "gear", "menu", "more", "back", "lock", "save", "down", "note", "key", "wifi", "person", "stop", "bolt", "wired", "slash", "pause", "next", "music", "sound", "pad", "shuffle"].map(name => ({
+  add("atoms", "VelvetIcon", ["clock", "watch", "here", "peer", "play", "resume", "grid", "sliders", "check", "plus", "gear", "menu", "more", "back", "lock", "save", "down", "note", "key", "wifi", "person", "stop", "bolt", "wired", "slash", "pause", "next", "music", "sound", "pad", "shuffle", "screen", "search"].map(name => ({
     name: name.charAt(0).toUpperCase() + name.slice(1), body: one("VelvetIcon", `${centre("self.size", "self.size")} name: "${name}"; ink: Tokens.house-light; size: Math.min(parent.width, parent.height) * 0.3;`),
   })))
   const key = (id: string) => keys.find(entry => entry.focusId === id)

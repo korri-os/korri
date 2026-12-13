@@ -58,7 +58,7 @@ export const TYPE_LEAST_PX = 8
  * words need (intrinsic-design rule 8), and the type stays.
  */
 export function sheetWidth(panel: PanelSpec, p: Plan): number {
-  if (panel.key === "sheet:listening") return nowSheetWidth(p)
+  if (panel.key === "sheet:listening" || panel.key === "sheet:watching") return nowSheetWidth(p)
   const pad = Math.max(TYPE_LEAST_PX, p.padX * 0.3)
   // An aside's cards keep a column for icons when one of them has one (ui/molecules/VelvetRow.slint).
   const icons = panel.rows.some(row => row.icon !== undefined) ? 1.7 : 0

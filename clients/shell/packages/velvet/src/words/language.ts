@@ -41,6 +41,8 @@ export interface Words {
   readonly musicMissing: string
   /** The heading where only the listening history did not come. */
   readonly historyMissing: string
+  /** Why watching's sources, a movie, a show or a search did not come, or why what plays stopped: one plain sentence, two at most. */
+  readonly watching: (problem: SurfaceListeningProblem) => string
 }
 
 export const LANGUAGES = { en } as const satisfies Readonly<Record<string, Words>>

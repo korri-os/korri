@@ -86,7 +86,7 @@ export struct Poster {
 // A 2:3 tile: a game, a way further in ("All games", "See all", "A to Z"), or a system.
 export struct Tile {
     shown: bool,
-    // "game", "nav" or "system".
+    // "game", "nav", "system", "listen", "watch" (a movie, a show, a started item) or "title".
     kind: string,
     focus-id: string,
     focused: bool,
@@ -96,7 +96,7 @@ export struct Tile {
     marked: bool,
     // "": the no-art card alone. "poster": the picture fills the tile.
     // "cover": a square cover over a field, the title under it. "logo": the
-    // logo on a field.
+    // logo on a field. "frame" (watch): a wide picture in a band at the head, the title under it.
     art-kind: string,
     art: image,
     art-w: float,
@@ -121,7 +121,7 @@ export struct Tile {
     shelf: int,
     // On a row that is not the focused one.
     rests: bool,
-    // "listen" only: how far through its episode is, 0 to 1 (its bar at the foot).
+    // "listen" and "watch": how far through its episode or movie is, 0 to 1 (its bar at the foot).
     share: float,
     // "listen": the mark on its field where it has no cover ("music"; "person": an artist).
     // "nav": its mark ("grid"; "again": Try again; "blank": none, a place Korri still reads).
@@ -478,6 +478,8 @@ export struct Now {
     cover: image,
     tint: int,
     cover-side: float,
+    // The cover's drawn width (a movie's poster is narrower than its side); 0: its side.
+    cover-w: float,
     title-w: float,
     lines: int,
     line1: string,
@@ -501,6 +503,8 @@ export struct Heard {
     shown: bool,
     narrow: bool,
     side: float,
+    // The cover's drawn width (a movie's poster is narrower than its side); 0: its side.
+    cover-w: float,
     words-w: float,
     cover-shown: bool,
     cover: image,
