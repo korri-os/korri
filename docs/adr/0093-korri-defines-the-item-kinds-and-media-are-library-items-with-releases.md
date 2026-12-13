@@ -4,6 +4,10 @@ status: accepted
 
 # Korri defines the item kinds, and media are library items with releases
 
+**Amended 2026-12-12 (owner, ADR 0123):** the item kind `film` is named
+`movie`, and the grouping `series` is named `show`. Nothing else here
+changes.
+
 **Owner decisions, 2026-11-20 (issue #563, map #559).**
 
 ## What exists today
