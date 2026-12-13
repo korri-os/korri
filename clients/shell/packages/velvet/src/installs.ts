@@ -28,7 +28,7 @@
  */
 import type { SurfaceInstall, SurfaceInstallState, SurfaceModel as Model } from "../../../../../contracts/generated/surface"
 import type { CurtainSpec } from "./curtain"
-import { whereOf } from "./art"
+import { whereOf } from "./marquee"
 import { gameById } from "./lists"
 import { NONE, send, seq, type Act, type Game, type PanelSpec, type RowSpec, type State } from "./types"
 import { blocked, bytes, CHECKING, INSTALL_AND_PLAY, INSTALL_FOR_LATER, installed, INSTALLS, inLine, takes, yielded } from "./phrases"

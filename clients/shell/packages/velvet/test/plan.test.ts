@@ -21,7 +21,8 @@
  *    beside from 1.25.
  */
 import { describe, expect, test } from "bun:test"
-import { decodedBytes, logoBox, LOGO_USUAL } from "../src/art"
+import { decodedBytes } from "../src/art"
+import { logoBox, LOGO_USUAL } from "../src/marquee"
 import { cinemaOf, FOCUS_SCALE, KEY_COLUMNS, KEY_EDGE, KEY_ROWS, NARROW_RATIO, PANEL_BESIDE_RATIO, plan, SET_FIT_GROW, SET_LEAST, TILE_RATIO, TYPE_FLOOR } from "../src/plan"
 import { SIZES } from "./korri"
 

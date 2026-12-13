@@ -15,7 +15,8 @@
  * under it is drawn inert (no target, no tap).
  */
 import type { SurfaceModel as Model } from "../../../../../contracts/generated/surface"
-import { NO_MARQUEE, NO_TILE, pictures, stageOf, type StageView } from "./art"
+import { NO_TILE, pictures, stageOf, type StageView } from "./art"
+import { NO_MARQUEE } from "./marquee"
 import { detailGame, focusedGame, homeExits, homeStage, homeView, litGame, lobbyListen, NO_PILL, pill, setExits, setView, stageCinema } from "./browse"
 import { chipView, cornerFit, dockView, exploredItem, heardStage, heardView, keyPills, NO_CHIP, NO_DOCK, NO_HEARD, NO_NOW, nowHead, pageHeard, podcastBox, type Heard } from "./listen-view"
 import { DOCK, onChip, TRANSPORT } from "./listening"

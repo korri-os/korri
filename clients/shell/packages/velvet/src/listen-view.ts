@@ -10,7 +10,8 @@
  * the item's own field colour (the title's gel when the cover has no colour).
  */
 import type { SurfaceListeningAlbum, SurfaceListeningItem, SurfaceListeningPodcast, SurfaceMedia, SurfaceModel as Model } from "../../../../../contracts/generated/surface"
-import { factLines, fieldOf, imageSize, NO_FACTS, NO_IMAGE, take, type FactView, type FactsView, type Image, type MarqueeView, type Pictures, type StageView, type TileView } from "./art"
+import { fieldOf, imageSize, NO_IMAGE, take, type Image, type Pictures, type StageView, type TileView } from "./art"
+import { factLines, NO_FACTS, type FactView, type FactsView, type MarqueeView } from "./marquee"
 import { stageLight } from "./colour"
 import { capsWidth, fitCaps, fitCapsOnce, textWidth } from "./fit"
 import { episodesWords, keyAt, leftOf, lengthOf, nowOf, nowShort, onChip, podcastBeside, problemWords, shareOf, clock, type ListenItem } from "./listening"

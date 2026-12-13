@@ -3,7 +3,8 @@
  * and Velvet's questions (the curtain), and an invite's notice.
  */
 import type { SurfaceModel as Model } from "../../../../../contracts/generated/surface"
-import { marqueeOf, NO_IMAGE, type Pictures } from "./art"
+import { NO_IMAGE, type Pictures } from "./art"
+import { marqueeOf } from "./marquee"
 import { pill, type PillView } from "./browse"
 import { curtainLayout, curtainOf, FULL_LAUNCH, headingLines, launchFit, launchLogoBox, launchTitleRoom } from "./curtain"
 import { fitCaps, textWidth } from "./fit"
