@@ -1,8 +1,9 @@
 //! What listening publishes after each change: the facts a surface model
 //! is made from (`surface/listening.rs` words them in the treaty).
 
+use crate::media::problem::Problem;
+
 use super::{
-    problem::Problem,
     session::{Actor, Open},
     source::Episode,
     state::Levels,

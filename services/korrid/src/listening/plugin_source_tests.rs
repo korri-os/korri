@@ -2,7 +2,11 @@
 use std::{net::IpAddr, sync::Arc, time::Duration};
 
 use super::*;
-use crate::acquisition::http_fixture::{HttpFixture, Route};
+use crate::acquisition::{
+    http_fixture::{HttpFixture, Route},
+    turns::{self, ProviderError},
+    DownloadEngine,
+};
 
 const HOST: &str = "ossicle.test";
 
@@ -184,14 +188,10 @@ async fn a_listening_turn_takes_a_feed_over_512_kib_and_an_acquisition_turn_stil
         600
     );
     // The same handler on acquisition's engine keeps its 512 KiB cap.
-    let (context, plain) = PluginSource::context(
-        &registry,
-        &listening.credentials,
-        "@dev:ossicle",
-        engine(),
-        engine(),
-    )
-    .unwrap();
+    let (context, plain) = listening
+        .turns
+        .context("@dev:ossicle", engine(), engine())
+        .unwrap();
     let refused = turns::run(
         &plain,
         &context,
@@ -231,7 +231,7 @@ async fn protected_turns_need_the_owners_credential_and_distinguish_refusal_from
         Err(SourceError::CredentialMissing)
     ));
     assert!(server.received().is_empty());
-    source.credentials =
+    source.turns.credentials =
         crate::plugin_secrets::MemoryCredentials::with(&[(owner, "token", "sample-owner-value")]);
     assert!(matches!(
         source.albums(owner, None).await,
@@ -307,14 +307,10 @@ async fn listening_admits_1500_episodes_but_keeps_a_result_node_limit() {
         "{rejected:?}"
     );
     // Even with the same operation name, only the listening caller gets this budget.
-    let (context, plain) = PluginSource::context(
-        &registry,
-        &listening.credentials,
-        "@dev:ossicle",
-        engine(),
-        engine(),
-    )
-    .unwrap();
+    let (context, plain) = listening
+        .turns
+        .context("@dev:ossicle", engine(), engine())
+        .unwrap();
     let result = turns::run(
         &plain,
         &context,

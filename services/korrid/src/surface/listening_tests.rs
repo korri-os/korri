@@ -9,8 +9,8 @@ use korri_surface_treaty::{
 use tokio::sync::watch;
 
 use super::*;
+use crate::media::problem::Problem;
 use crate::listening::{
-    problem::Problem,
     session::{Level, Request},
     snapshot::{Item, Now, OpenPodcast, PodcastFacts, Snapshot},
     state::Levels,

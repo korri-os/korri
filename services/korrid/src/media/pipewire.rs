@@ -41,7 +41,7 @@ pub struct ProcessRunner;
 
 impl Runner for ProcessRunner {
     fn run(&self, program: &Path, arguments: &[String]) -> Result<Vec<u8>, String> {
-        super::systemd_player::run(program, arguments)
+        super::helper::run(program, arguments)
     }
 }
 

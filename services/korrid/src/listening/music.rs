@@ -1,7 +1,8 @@
 //! Strict results of the music handler family (ADR 0114).
-use super::{
-    media::{seconds, text, web_address, Release},
+use super::source::audio_release;
+use crate::media::{
     problem::SourceError,
+    release::{seconds, text, web_address, Release},
 };
 use serde::{Deserialize, Serialize};
 use typeshare::typeshare;
@@ -96,6 +97,6 @@ impl Track {
                 "a library track offers only its own stream".into(),
             ));
         }
-        self.releases.iter().try_for_each(Release::admit)
+        self.releases.iter().try_for_each(audio_release)
     }
 }
