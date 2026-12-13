@@ -56,3 +56,11 @@ export component TrackCredit inherits VelvetPreview {
 export component TrackTouch inherits VelvetPreview {
     VelvetRow { x: Tokens.screen.pad-x * Tokens.unit; y: parent.height / 2 - self.height / 2; width: Math.min(parent.width - 2 * self.x, Tokens.screen.page-w * Tokens.unit); it: { kind: "row", label: "Lanterns On", value: "2:13", mark: "none", number: "1", numbered: true, more: "More", focus-id: "t:0:pyxis:night-market:1" }; touch: true; }
 }
+
+export component WatchEpisode inherits VelvetPreview {
+    VelvetRow { x: Tokens.screen.pad-x * Tokens.unit; y: parent.height / 2 - self.height / 2; width: Math.min(parent.width - 2 * self.x, Tokens.screen.page-w * Tokens.unit); it: { kind: "row", label: "The Wedding", value: "30 min left", note: "Options marks it watched.", mark: "none", share: 0.362, number: "5", numbered: true, more: "Mark watched", focus-id: "w:e:h-2-e5", focused: true }; }
+}
+
+export component WatchSeason inherits VelvetPreview {
+    VelvetRow { x: Tokens.screen.pad-x * Tokens.unit; y: parent.height / 2 - self.height / 2; width: Math.min(parent.width - 2 * self.x, Tokens.screen.page-w * Tokens.unit); it: { kind: "row", label: "Season", value: "Season 2", note: "4 seasons. Left and right choose one.", mark: "step", focus-id: "w:season" }; }
+}
