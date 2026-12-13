@@ -415,6 +415,43 @@ const one = (component: string, props: string) => `${component} { ${props} }`
   ])
 }
 
+// ---- Watching (src/watching.ts, src/watch-view.ts, src/watch-pages.ts) ----
+{
+  const paned = (name: string, window: 0 | 1): any => {
+    const scene = scenario(name)
+    const run = new Play({ ...scene.models[0], windows: [{ panes: ["stage"] }, { panes: ["floor"] }] }, 1920, 1080)
+    run.deliver({ _tag: "Resized", width: 1078, height: 939, window: 1 })
+    for (const step of scene.steps) run.step(step, scene.models)
+    return globalThis.surface.view(run.state, run.model, window)
+  }
+  const m = lit("molecules"), o = lit("organisms"), p = lit("pages")
+  // A movie's poster, a started episode with its show's poster, an episode's own wide picture, Search.
+  const focusedTile = (scene: string) => (view(scene).shelfTiles as any[]).find(entry => entry.focused === true)
+  const tile = (name: string, value: any) => ({ name, body: one("VelvetTile", `${centre("self.height * Tokens.tile-ratio", "parent.height * 0.7")} tile: ${m(value)};`) })
+  files.find(file => file.component === "VelvetTile")!.states.push(
+    tile("Movie", focusedTile("watch-lobby-movies")), tile("Started", focusedTile("watch-lobby")), tile("Frame", focusedTile("watch-lobby-frame")), tile("Search", focusedTile("watch-lobby-search")),
+    tile("MovieNoPoster", focusedTile("watch-lobby-movies-long")),
+  )
+  // The item whole on the Stage, its poster at its own shape.
+  const heard = (name: string, value: any) => ({ name, body: one("VelvetListen", `x: Tokens.screen.pad-x * ${U}; y: Tokens.screen.pad-y * ${U}; width: parent.width - 2 * self.x; heard: ${o(value)}; centred: true;`) })
+  files.find(file => file.component === "VelvetListen")!.states.push(heard("Movie", paned("watch-lobby-movies", 0).heard), heard("Watching", paned("watch-now", 0).heard))
+  // Now playing's head and sheet for watching.
+  const now = view("watch-now"), problem = view("watch-now-problem")
+  const head = (name: string, value: any, keys: any) => ({ name, body: one("VelvetNowHead", `x: Tokens.screen.pad-x * ${U}; y: Tokens.screen.pad-y * ${U}; width: Math.min(parent.width - 2 * self.x, ${now.sheet.width} * ${U}); now: ${o(value)}; keys: ${o(keys)}; room: parent.height; rows-least: 0px;`) })
+  files.find(file => file.component === "VelvetNowHead")!.states.push(head("Movie", now.listen, now.listenKeys), head("EpisodeProblem", problem.listen, problem.listenKeys))
+  const made = hintsOf(now.hints)
+  files.find(file => file.component === "VelvetSheet")!.states.push({ name: "Watching", body: one("VelvetSheet", `${FILL} sheet: ${o(now.sheet)}; rows: ${o(now.sheetRows)}; now: ${o(now.listen)}; keys: ${o(now.listenKeys)}; foot: parent.height - Tokens.screen.height * ${U}; hints-shown: true; hints: ${o(made.hints)}; hints-least-w: ${o(made.leastW)};`) })
+  // A movie's and a show's pages: the album's page with a poster.
+  const page = (name: string, value: any) => ({ name, body: one("VelvetPodcast", `${FILL} page: ${p(value.list)};${value.heard.shown ? ` heard: ${p(value.heard)};` : ""} cluster: ${p(value.cluster)}; rows: ${p(value.listRows)}; buttons: ${p(value.listButtons)};`) })
+  files.find(file => file.component === "VelvetPodcast")!.states.push(
+    page("Movie", view("watch-movie")), page("MovieLoading", view("watch-movie-loading")), page("MovieProblem", view("watch-movie-problem")),
+    page("Show", view("watch-show")), page("ShowEpisodes", view("watch-show-episodes")), page("ShowFloor", paned("watch-show", 1)),
+  )
+  const rowState = (name: string, row: any) => ({ name, body: one("VelvetRow", `x: Tokens.screen.pad-x * ${U}; y: parent.height / 2 - self.height / 2; width: Math.min(parent.width - 2 * self.x, Tokens.screen.page-w * ${U}); it: ${m(row)};`) })
+  const episodes = view("watch-show-episodes").listRows as any[]
+  files.find(file => file.component === "VelvetRow")!.states.push(rowState("WatchEpisode", episodes.find(row => row.focused === true)), rowState("WatchSeason", episodes.find(row => row.focusId === "w:season")))
+}
+
 // Old previews go first, so a component that left takes its preview with it.
 for (const dir of ["ui/atoms", "ui/molecules", "ui/organisms", "pages"]) {
   for (const name of readdirSync(join(PACKAGE, dir))) if (name.endsWith(".preview.slint")) rmSync(join(PACKAGE, dir, name))

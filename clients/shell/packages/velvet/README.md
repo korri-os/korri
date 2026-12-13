@@ -50,14 +50,15 @@ the tests, and the freshness of `logic.js`, the scenarios and the previews.
 | `logic.ts` → `logic.js` | `init`, `update`, `view`, `overlay`. `bun run velvet:build` in `clients/shell`; `velvet-check` rebuilds it and fails on any difference. |
 | `src/plan.ts` | The plan: layout as a pure function of (width, height), and whether the window is the Floor's own (ADR 0086). |
 | `src/update.ts` | Every message. A row, a button and a key carry an `Act` (data); `perform` is the one place an act is done. |
-| `src/view.ts` | The view, from the state and the model. |
-| `src/browse.ts`, `src/detail-view.ts`, `src/set-window.ts`, `src/lists.ts` | Home, the row, the lobby, a set; the detail; a set's window over its query; the lists home keeps over the one catalog window. |
+| `src/view.ts`, `src/panel-view.ts`, `src/layers-view.ts`, `src/empty-view.ts` | The view, from the state and the model; a panel's rows and a list page; the keyboard, the curtain and the notice; the empty library. |
+| `src/browse.ts`, `src/set-view.ts`, `src/detail-view.ts`, `src/set-window.ts`, `src/lists.ts` | Home, the row, the lobby; a set; the detail; a set's window over its query; the lists home keeps over the one catalog window. |
 | `src/listening.ts`, `src/listen-view.ts` | Listening (ADR 0106, ADR 0113): what each part does (home's chip and corner, Now playing, the podcasts and a podcast's pages, the overlay's Sound group and dock), and their views. |
 | `src/music.ts` | Library music (ADR 0114) and the lobby's listening shelves: Recently played, Albums, Artists; an album's and an artist's pages, track rows, a track's More, the overlay's Music page. |
+| `src/watching.ts`, `src/watch-pages.ts`, `src/watch-view.ts` | Watching (ADR 0123): the lobby's Continue watching, Movies and TV shows, Now playing and what it stands for; a movie's, a show's and search's pages; their tiles, the item whole and Now playing's head. |
 | `src/empty-home.ts` | The library with no game (empty, being read, unread): its buttons, and listening's shelves and the chip with it, with no game pick invented. |
-| `src/pages.ts`, `src/overlay.ts`, `src/settings.ts`, `src/curtain.ts`, `src/keys.ts` | Every other screen Korri publishes, as one list page (the gameplay overlay's in `src/overlay.ts`); status and questions as the curtain; the keyboard. |
+| `src/pages.ts`, `src/korri-pages.ts`, `src/panel-rows.ts`, `src/overlay.ts`, `src/settings.ts`, `src/curtain.ts`, `src/keys.ts`, `src/entries.ts` | Every other screen Korri publishes, as one list page (Korri's runner, launch settings and saves in `src/korri-pages.ts`, the gameplay overlay's in `src/overlay.ts`); the rows they share; status and questions as the curtain; the keyboard and what each entry does with its draft. |
 | `src/account.ts`, `docs/account-code.md` | Korri's account sign-ins (ADR 0089): one card for any entry, its words and buttons by state, and the QR code's ink in the "Pleats" style; the QR brief it follows. |
-| `src/art.ts`, `src/poster.ts`, `src/colour.ts` | Which picture a tile shows, the pixel budget, which no-art card a game gets, the stage light. |
+| `src/art.ts`, `src/marquee.ts`, `src/poster.ts`, `src/colour.ts` | Which picture a tile shows, the pixel budget, a game's mark and facts, which no-art card a game gets, the stage light. |
 | `drawings/` | The no-art cards, drawn at build time. `draw.ts` is the geometry (a shape names a palette place, never a colour), `palettes.ts` the colours, `plates.ts` each card's stage plate (a few soft ellipses), `build.ts` writes the two files below. Every card has one anatomy (owner, 2026-11-13, #423): the field (the top 58 of 90 units) holds the machine's art, the plate and its rule hold the title, always at its foot. An unknown system repeats the generic machine's parts. `bun packages/velvet/drawings/build.ts` in `clients/shell`; `velvet-check` runs it and fails on any difference. |
 | `src/plate.ts` | A no-art game's stage plate: its card's soft shapes in its colours, as an SVG with a Gaussian blur and a fine dither, set at half the window's size. The shell renders it once, on its image thread. |
 | `ui/drawings.slint`, `src/drawings.ts` | Generated. The view's side: `global Drawings`, every card's layers and every palette. The logic's side: each drawing's number, its title box and its ink rule. |
@@ -67,7 +68,7 @@ the tests, and the freshness of `logic.js`, the scenarios and the previews.
 | `src/words/` | Velvet's words for what Korri reports by code: a heading for every attempt, a sentence for every failure, session end and save warning (`en.ts`), keyed by language in `language.ts`. |
 | `fonts/` | Big Shoulders ExtraBold (display, caps) at opsz 72, and at opsz 28 as Big Shoulders Text for display type under 48 px (looser spacing; the fit measures with it); Archivo semi-condensed 400 and 700; their OFL texts; `fonts/source/` the scripts that cut them. |
 | `test/` | The gates and tests (`bun test packages/velvet/test` in `clients/shell`). |
-| `preview/` | `scenarios.ts` and `music.ts` (library music's) → `scenarios/*.json` (265 scenarios: models with the presses to each screen), `fixtures/korri.json` (Korri's slices), `art/` (self-drawn test pictures and `build.py`), `previews.ts`, `shots.sh` (the real shell under Xvfb), `probe.sh` (the shell's probe over every scenario), `dev.sh` and `screen.ts` (the fast loop, above). |
+| `preview/` | `scenarios.ts`, `music.ts` (library music's) and `watching.ts` (watching's) → `scenarios/*.json` (324 scenarios: models with the presses to each screen), `fixtures/korri.json` (Korri's slices), `art/` (self-drawn test pictures and `build.py`), `previews.ts`, `shots.sh` (the real shell under Xvfb), `probe.sh` (the shell's probe over every scenario), `dev.sh` and `screen.ts` (the fast loop, above). |
 
 ## The plan
 
@@ -148,6 +149,9 @@ shell, `VELVET_FRAMES` (below) through the test harness.
 | Library music (ADR 0114): the lobby's Recently played, Albums and Artists shelves; loading, empty, a failed library (no token, refused, unreachable) and a failed history | `music-lobby-recent`, `music-lobby-albums`, `music-lobby-albums-long`, `music-lobby-artists`, `music-lobby-loading`, `music-lobby-empty`, `music-lobby-token`, `music-lobby-refused`, `music-lobby-unreachable`, `music-lobby-history` | `VelvetTile` (`.Episode`, `.Podcast`), `VelvetListen` |
 | Library music: an album's page (tracks, an unplayable one, thirty, none with a cover, one track, a compilation's credits, nothing playable, loading, a problem, the track that plays) and a track's More (refused while Up next holds podcasts) | `music-album`, `music-album-tracks`, `music-album-unplayable`, `music-album-long`, `music-album-no-cover`, `music-album-one`, `music-album-compilation`, `music-album-silent`, `music-album-loading`, `music-album-problem`, `music-album-sounding`, `music-track-more`, `music-track-more-refused` | `pages/VelvetPodcast`, `VelvetRow`, `VelvetSheet` |
 | Library music: an artist's page, a track in the chip, Now playing (Go to album, a refused token) and the overlay (the dock, Music, an album there) | `music-artist`, `music-artist-tracks`, `music-artist-long`, `music-artist-silent`, `music-artist-loading`, `music-artist-problem`, `music-chip`, `music-sheet`, `music-sheet-album`, `music-sheet-problem`, `music-overlay-dock`, `music-overlay-filled-dock`, `music-overlay-music`, `music-overlay-filled-music`, `music-overlay-album`, `music-overlay-filled-album` | `pages/VelvetPodcast`, `VelvetDock`, `VelvetSheet.NowPlaying` |
+| Watching (ADR 0123): the lobby's Continue watching, Movies (Search first) and TV shows; an episode's own picture; loading, a missing key, one read failed, every read empty; with no game | `watch-lobby`, `watch-lobby-movie`, `watch-lobby-search`, `watch-lobby-movies`, `watch-lobby-movies-long`, `watch-lobby-shows`, `watch-lobby-frame`, `watch-lobby-loading`, `watch-lobby-key`, `watch-lobby-partial`, `watch-lobby-none`, `watch-empty` | `VelvetTile` (`.Movie`, `.Started`, `.Frame`, `.Search`, `.MovieNoPoster`), `VelvetListen.Movie` |
+| Watching: a movie's page (started, fresh, watched, the longest title, one long word, loading, a problem) and a show's (Play, its episodes, another season, Specials, loading, a problem, no episodes) | `watch-movie`, `watch-movie-fresh`, `watch-movie-watched`, `watch-movie-long`, `watch-movie-word`, `watch-movie-loading`, `watch-movie-problem`, `watch-show`, `watch-show-episodes`, `watch-show-season`, `watch-show-specials`, `watch-show-loading`, `watch-show-problem`, `watch-show-empty` | `pages/VelvetPodcast` (`.Movie`, `.MovieLoading`, `.MovieProblem`, `.Show`, `.ShowEpisodes`, `.ShowFloor`), `VelvetRow` (`.WatchEpisode`, `.WatchSeason`) |
+| Watching: search (the keyboard, results, searching, nothing found, a problem, the house menu's row) and Now playing (a movie, a paused episode, a problem, Stop, the Media level) | `watch-search`, `watch-search-results`, `watch-search-loading`, `watch-search-none`, `watch-search-problem`, `watch-menu`, `watch-now`, `watch-now-episode`, `watch-now-problem`, `watch-now-stop`, `watch-now-media` | `VelvetSheet.Watching`, `VelvetNowHead` (`.Movie`, `.EpisodeProblem`), `VelvetListen.Watching` |
 | The cluster: clock, network, battery (ADR 0094) | `status-bars-0` to `status-bars-4`, `status-wifi-unmeasured`, `status-wired`, `status-offline`, `status-no-network`, `status-low`, `status-charging`, `status-bolt`, `status-no-battery`, `status-unverified`, `status-nothing`, `status-row`, `status-lobby`, `status-low-pause` | `VelvetCluster` (`.NoPercent`, `.GlyphsOnly`: a short room), `VelvetBattery`, `VelvetSignal`, `VelvetIcon` (`.Bolt`, `.Wired`, `.Slash`) |
 | Button hints: each shows the label the pad prints at that button's position (`SurfaceModel.buttonLabels`, ADR 0108; "B Play", "A Back", "Y More" on the Thor), else the button's role glyph (● confirm, ← back, ⋯ options, ☰ menu). The actions are a PLACEHOLDER: fixed Play, Back, More, Menu (`src/hints.ts`). One row in a strip at the foot of the window that holds the focus; the pages are planned above it, and a detail's facts share its line and give way first. While a sheet holds the focus, the sheet draws the row at its own foot, inside its width, as Choose and Close, and its rows end above it | every scenario (the bar is in `main.slint`); `set-sort`, `menu`, `detail-actions`, `installs-sheet` for a sheet's | `VelvetHints` (`.Thor`, `.Xbox`, `.Glyphs`, `.PlayStation`, `.TwoActions`, `.Longest`, `.ShortRoom`, `.TinyRoom`), `VelvetHint`, `VelvetButtonCap`, `VelvetSheet` (`.SortThor`, `.Asking`) |
 
@@ -436,6 +440,38 @@ shell, `VELVET_FRAMES` (below) through the test harness.
   the Floor is dark, but Now playing and the house menu opened over it stand on the Floor. In
   the gameplay overlay, which has no sheets, a track's More is a page one level deeper. Not yet: every album and artist of a
   large library is a row of Music and a tile place on its shelf.
+- Watching (ADR 0123; `src/watching.ts`, `src/watch-pages.ts`, `src/watch-view.ts`;
+  contract `docs/briefs/2026-12-12-watching-contract.md`, sections 2 and 5). Korri holds the
+  one session; Velvet reads `model.watching` and sends only its requests, and `SetLevel` for
+  the media level, which stays listening's (`listening.levels.media`). The lobby holds
+  Continue watching, Movies and TV shows after the game shelves and before listening's (the
+  owner's order). A shelf is hidden when its read came back empty; while Korri reads it its
+  head stays over a quiet empty place and says what it finds; a read that failed is Try again
+  (`Retry`) with Velvet's words on the head, and where every read failed one shelf, "Movies and
+  TV shows", says so ("Set the Jellyfin key on this device." for a missing key). A movie or a
+  show is a poster that fills its tile, as a game's does, over its field and its title; a
+  started item has its progress at its foot; an episode shows its show's poster where Korri
+  published the show, else its own wide picture in a band over the title. Search is the first
+  place of Movies (of TV shows where there are none), a way in as See all is, and a row of the
+  house menu. A movie's and a show's pages are the album's page with the poster at its own
+  shape: a movie has Play, or "Resume from 42:10" then Start over (`PlayWatching`, then
+  `SeekWatching { seconds: 0 }`), and Mark watched or Mark unwatched (`SetPlayed`), quiet,
+  beside them as Shuffle is; its description under them. A show has Play naming the episode
+  it starts ("Play S2 E5": the started one, else the first unplayed after the last played, else
+  the first, korrid's `PlayShow` rule), its season as a row Left and Right change, and that
+  season's episodes: number, title, length or what is left with its progress, played ones dim
+  with a tick; Confirm plays one (`PlayWatching`), Options marks it watched or unwatched. While
+  Korri reads a page its head stays and the page says so; a problem says so with Try again.
+  Search types on Velvet's keyboard (`SearchWatching`); its page lists the movies and the shows
+  found, each opening its page. Now playing (a sheet, `sheet:watching`) stands while
+  `watching.now` is there: on the Floor with a window each (the movie fills the Stage's
+  display, so the Floor names what plays itself; the Stage shows it whole under the movie),
+  beside home on one window, where it is what Velvet shows when the movie pauses. It opens for
+  a new item and when what plays pauses; Back does not close it and its hints say Choose and
+  Menu; the house menu and the pages opened from it stand over it, and it comes back when they
+  close. It holds the poster, the name and its line ("S2 E5: The Wedding"), the progress, back
+  15 s, play or pause, on 30 s (absolute `SeekWatching`), Stop (`StopWatching`) and the Media
+  level. Velvet never knows how many displays there are. `test/watching.test.ts`.
 - Failures (workflow surface-error-catalogs): Korri sends what was tried
   (`Problem.attempt`) and why (`failure`, `Ended.end`, `SaveCheck.warnings`,
   `Busy.failure`) as codes with display-safe values, and Velvet writes every

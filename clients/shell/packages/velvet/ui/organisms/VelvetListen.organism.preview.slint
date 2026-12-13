@@ -28,3 +28,11 @@ export component Artist inherits VelvetPreview {
 export component Problem inherits VelvetPreview {
     VelvetListen { x: Tokens.screen.pad-x * Tokens.unit; y: Tokens.screen.pad-y * Tokens.unit; width: parent.width - 2 * self.x; heard: { shown: true, side: 482, cover-w: 482, words-w: 1169, tint: 2243396, lines: 1, line1: "MUSIC DIDN'T LOAD", size: 64, by: "Set the pyxis token on this device.", icon: "note" }; centred: true; }
 }
+
+export component Movie inherits VelvetPreview {
+    VelvetListen { x: Tokens.screen.pad-x * Tokens.unit; y: Tokens.screen.pad-y * Tokens.unit; width: parent.width - 2 * self.x; heard: { shown: true, side: 482, cover-w: 321, words-w: 1330, cover-shown: true, cover: @image-url("../../preview/art/poster-ember.png"), tint: 4597792, lines: 1, line1: "EMBER ROAD", size: 64, facts: { count: 1, first: { count: 2, a: { icon: "clock", text: "2019" }, b: { icon: "watch", text: "1 h 5 min left" } } }, icon: "screen" }; centred: true; }
+}
+
+export component Watching inherits VelvetPreview {
+    VelvetListen { x: Tokens.screen.pad-x * Tokens.unit; y: Tokens.screen.pad-y * Tokens.unit; width: parent.width - 2 * self.x; heard: { shown: true, side: 482, cover-w: 321, words-w: 1330, cover-shown: true, cover: @image-url("../../preview/art/poster-ember.png"), tint: 4597792, lines: 1, line1: "EMBER ROAD", size: 64, by: "2019", facts: { count: 1, first: { count: 1, a: { icon: "watch", text: "1 h 5 min left" } } }, icon: "screen" }; centred: true; }
+}
