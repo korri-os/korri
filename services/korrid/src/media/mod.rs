@@ -7,6 +7,8 @@ pub mod level;
 pub mod mixer;
 pub mod pipewire;
 pub mod player;
+pub mod player_unit;
 pub mod problem;
 pub mod release;
+pub mod report;
 pub mod turns;

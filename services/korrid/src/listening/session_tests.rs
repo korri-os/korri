@@ -23,11 +23,10 @@ use tokio::{
 use super::*;
 use crate::listening::{
     music::{Album, Albums, HistoryRow, Track, TrackEvent},
-    report::ManualClock,
     source::{Podcast, Stream},
     state::{Kept, Levels},
 };
-use crate::media::{mixer::RecordingMixer, player::PairedPlayer};
+use crate::media::{mixer::RecordingMixer, player::PairedPlayer, report::ManualClock};
 
 const SOURCE: &str = "@dev:ossicle";
 
@@ -311,6 +310,7 @@ fn bench_named(dir: tempfile::TempDir, source: ConfiguredSource, name: &'static 
                 .unwrap_or_else(|| "@dev:player/player".into()),
             stops: stops.clone(),
             refuse: refuse.clone(),
+            unit: "korri-listening-player.service",
         }),
         mixer: Arc::new(mixer.clone()),
         clock: Arc::new(clock.clone()),

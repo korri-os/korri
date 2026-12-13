@@ -53,7 +53,7 @@ impl Connection {
                     Ok(Some(line)) => match korri_player_treaty::decode::<Event>(&line) {
                         Ok(event) => heard(Heard::Event(event)),
                         // One bad line is the player's fault, not the end.
-                        Err(_) => eprintln!("korrid listening: invalid player event"),
+                        Err(_) => eprintln!("korrid: invalid player event"),
                     },
                     Ok(None) | Err(_) => {
                         heard(Heard::Closed);
@@ -82,6 +82,8 @@ pub struct PairedPlayer {
     pub stops: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     /// When set, `start` fails, as a player that cannot run.
     pub refuse: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// The unit it stands for.
+    pub unit: &'static str,
 }
 
 #[cfg(test)]
@@ -110,6 +112,6 @@ impl PlayerHost for PairedPlayer {
     }
 
     fn unit(&self) -> String {
-        "korri-listening-player.service".into()
+        self.unit.into()
     }
 }
