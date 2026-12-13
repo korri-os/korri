@@ -245,7 +245,7 @@ pub fn set_with_registry(
                 {
                     return Err(invalid("setting must be a scalar"));
                 }
-                validate_setting(registry, &request.place.scope, key, value)?;
+                validate_setting(registry, &request.place, key, value)?;
             }
         }
     }
@@ -414,10 +414,11 @@ fn write_leaf(parent: &mut Mapping, path: &[&str], value: Option<Value>) -> Resu
 
 fn validate_setting(
     registry: Option<&crate::plugin::PluginRegistry>,
-    scope: &LaunchRunnerScope,
+    place: &LaunchPlace,
     key: &str,
     value: &serde_json::Value,
 ) -> Result<()> {
+    let scope = &place.scope;
     if let Some(setting) = korri_settings_treaty::SharedSetting::from_path(key) {
         return if value.is_null() {
             Ok(())
@@ -426,6 +427,13 @@ fn validate_setting(
         };
     }
     let registry = registry.ok_or_else(|| invalid("installed runner registry is unavailable"))?;
+    if let LaunchRunnerScope::Runner(id) = scope {
+        if registry.runners().get(id).is_none() {
+            if let Some(plugin) = super::sources::source_plugin(registry, id) {
+                return validate_source_setting(registry, plugin, place, key, value);
+            }
+        }
+    }
     let mut errors = Vec::new();
     for runner in registry.runners().values().filter(|v| match scope {
         LaunchRunnerScope::Runner(id) => &v.id == id,
@@ -466,6 +474,30 @@ fn validate_setting(
     } else {
         errors.join("; ")
     }))
+}
+/// ADR 0123: a source plugin's own settings, at the device place only.
+fn validate_source_setting(
+    registry: &crate::plugin::PluginRegistry,
+    plugin: &str,
+    place: &LaunchPlace,
+    key: &str,
+    value: &serde_json::Value,
+) -> Result<()> {
+    if !matches!(place.layer, LaunchLayer::Device) {
+        return Err(invalid(format!(
+            "{plugin}'s settings belong to the device place"
+        )));
+    }
+    let description = super::sources::describe(registry, &super::sources::scope_id(plugin))
+        .map_err(invalid)?
+        .ok_or_else(|| invalid(format!("{plugin} describes no settings")))?;
+    let property = schema::cascade::schema_leaf(&description.schema, key)
+        .ok_or_else(|| invalid(format!("unknown setting {key}")))?;
+    if value.is_null() {
+        Ok(())
+    } else {
+        validate_property(property, value).map_err(invalid)
+    }
 }
 pub(crate) fn validate_property(
     property: &serde_json::Value,

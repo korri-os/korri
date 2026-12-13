@@ -250,6 +250,10 @@ pub struct LaunchRunnerSnapshot {
     pub title: String,
     pub selected: bool,
     pub choosable: bool,
+    /// The entry is a plugin's listening or watching sources, not a runner
+    /// (ADR 0123): its settings belong to the device place only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub source: bool,
     #[typeshare(serialized_as = "LaunchJsonValue")]
     pub schema: serde_json::Value,
     pub revision: String,

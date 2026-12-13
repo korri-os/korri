@@ -3,6 +3,7 @@
 //! credentials as `{credential:<name>}`.
 
 use super::{music::*, source::Resolved};
+use crate::media::turns::PluginSettings;
 use crate::media::{
     problem::SourceError,
     turns::{self, input, offers, Turns},
@@ -35,11 +36,12 @@ fn thrown_unauthorized(source: &crate::script::source::SourceSnapshot) -> bool {
 }
 
 impl PluginSource {
-    pub fn new(registry: Registry, credentials: Credentials) -> Self {
+    pub fn new(registry: Registry, credentials: Credentials, settings: PluginSettings) -> Self {
         Self {
             turns: Turns::new(
                 registry,
                 credentials,
+                settings,
                 "listening",
                 owner,
                 thrown_unauthorized,
