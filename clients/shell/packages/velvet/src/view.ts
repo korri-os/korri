@@ -17,7 +17,7 @@
 import type { SurfaceModel as Model } from "../../../../../contracts/generated/surface"
 import { NO_TILE, pictures, stageOf, type StageView } from "./art"
 import { NO_MARQUEE } from "./marquee"
-import { detailGame, focusedGame, homeExits, homeStage, homeView, litGame, lobbyListen, NO_PILL, pill, stageCinema } from "./browse"
+import { detailGame, focusedGame, homeExits, homeStage, homeView, litGame, lobbyListen, lobbyWatch, NO_PILL, pill, stageCinema } from "./browse"
 import { setExits, setView } from "./set-view"
 import { chipView, cornerFit, dockView, exploredItem, heardStage, heardView, keyPills, NO_CHIP, NO_DOCK, NO_HEARD, NO_NOW, nowHead, pageHeard, podcastBox, type Heard } from "./listen-view"
 import { DOCK, onChip, TRANSPORT } from "./listening"
@@ -30,13 +30,14 @@ import { asideOf, cinemaOf, plan, TYPE_FLOOR, type Plan } from "./plan"
 import { NONE as NONE_ACT, type PageSize, type PanelSpec, type RowSpec, type State } from "./types"
 import { panelFocus, split, topLayer } from "./update"
 import { emptyExits, emptyLobby } from "./empty-home"
-import { hintsFor, hintsOf, SHEET_ACTIONS } from "./hints"
+import { hintsFor, hintsOf, SHEET_ACTIONS, STANDING_SHEET_ACTIONS } from "./hints"
 import { asideView, greyed, posterWidth, recedes } from "./aside"
 import { detailView } from "./detail-view"
 import { overlayAside } from "./overlay"
 import { NO_SHEET, OVERLAY_SIDE_SHARE, pageView, panelExits, rowView, sent, sheetRows, sheetWidth, TYPE_LEAST_PX } from "./panel-view"
 import { curtainView, keyboardView, NO_CURTAIN, NO_KEYBOARD, NO_NOTICE, noticeView, windowOf } from "./layers-view"
 import { emptyView } from "./empty-view"
+import { nowHeard, watchHead } from "./watch-view"
 
 const NO_PAGE = { shown: false }
 const OFF = { shown: false }
@@ -139,13 +140,16 @@ function stageWindow(state: State, model: Model) {
   if (top === "curtain") return onStage(home, model, size, { stage: true, sideOnly: true })
   // Now playing's aside fills the Floor; the Stage shows what plays, large, lit by its cover.
   if (top === "sheet" && state.sheet?.kind === "listening") return onStage(state, model, size, { stage: true, elsewhere: true, layersOff: true, heard: { kind: "now" } })
+  // Watching's Now playing fills the Floor; the Stage, under the movie, shows what plays whole.
+  const watched = top === "sheet" && state.sheet?.kind === "watching" ? nowHeard(model) : undefined
+  if (watched !== undefined) return onStage(state, model, size, { stage: true, elsewhere: true, layersOff: true, heard: watched })
   // The detail, with its keyboard over it. An aside stands on the Floor (src/aside.ts): it never
   // covers the game, and the Stage stays lit with the button that opened it marked.
   if (what === "detail") return onStage(state, model, size, top === "sheet" ? { stage: true, elsewhere: true, layersOff: true } : { stage: true })
   // No game: the empty library is the Stage's page; a sheet over it (the house menu) is the Floor's.
   if (what === "home" && lists.pick === undefined) return onStage(state, model, size, top === "sheet" ? { stage: true, elsewhere: true, layersOff: true } : { stage: true })
   // A listening item on a lobby shelf (an episode, a podcast, an album, an artist): the Stage shows it whole.
-  const heard = what === "home" && top === "screen" ? lobbyListen(state, model) : undefined
+  const heard = what === "home" && top === "screen" ? lobbyListen(state, model) ?? lobbyWatch(state, model) : undefined
   if (heard !== undefined) return onStage(state, model, size, { stage: true, elsewhere: true, layersOff: true, heard })
   // Home's row holds the focus: its game's buttons and the Menu pill take a finger, and up
   // from the row lands on them.
@@ -201,6 +205,7 @@ function openerOf(state: State, model: Model): string {
   if (kind === "sort") return "pill"
   if (kind === "menu") return "menu"
   if (kind === "listening") return "chip"
+  if (kind === "watching") return ""
   const panel = screenPanel(state, model)
   return panel === undefined ? "" : panelFocus(panel, state.panels[panel.key]).focus
 }
@@ -279,7 +284,9 @@ function whole(state: State, model: Model, size: Size, part: Part) {
   // A listening item the Stage shows whole, or one the lobby's focus is on, lights the stage with its cover.
   const podcastSide = page === "podcast" && panel?.side?.kind === "listen" ? panel.side : undefined
   const podcastHead: Heard | undefined = podcastSide === undefined ? undefined : pageHeard(podcastSide, panel!.key)
-  const heardLit = part.heard ?? podcastHead ?? (page === "home" && state.depth === 2 ? lobbyListen(state, model) : undefined)
+  // Watching's Now playing filling its window is lit by what plays.
+  const watchLit = aside?.form === "fill" && state.sheet?.kind === "watching" ? nowHeard(model) : undefined
+  const heardLit = part.heard ?? podcastHead ?? watchLit ?? (page === "home" && state.depth === 2 ? lobbyListen(state, model) ?? lobbyWatch(state, model) : undefined)
   const heardLight = heardLit === undefined ? undefined : heardStage(heardLit, model, part.heard !== undefined ? part.veil ?? 0 : veil)
   const lit0: StageView = heardLight !== undefined ? heardLight : page === "empty" || (page === "none" && lead === undefined) ? stageOf(asked, undefined, part.veil ?? 0, false) : stageOf(asked, lead, taken ? Math.max(veil, 0.84) : veil, state.drift && top === "screen" && (page === "home" || page === "detail"), page === "set" || page === "list" || (page === "home" && state.depth === 2), p.width, p.height)
   // Under an aside beside it, the page steps back: its light loses its colour (main.slint dims it).
@@ -308,13 +315,14 @@ function whole(state: State, model: Model, size: Size, part: Part) {
   const chip = chipShown ? chipView(asked, state, model, p, live, detail?.detail.mark) : NO_CHIP
   const heard = page === "listen" && part.heard !== undefined ? heardView(asked, part.heard, model, p) : podcastHead !== undefined && part.sideOff !== true ? heardView(asked, podcastHead, model, p, podcastBox(p, podcastHead.kind === "page" && (podcastHead.by ?? "") !== "")) : NO_HEARD
   // Now playing's head: the cover and the names here, unless the Stage shows them (a window each).
-  const nowRow = sheet?.key === "sheet:listening" ? sheet.rows.find(row => row.id === TRANSPORT) : undefined
+  const nowRow = sheet?.key === "sheet:listening" || sheet?.key === "sheet:watching" ? sheet.rows.find(row => row.id === TRANSPORT) : undefined
+  const headW = aside?.form === "side" && sheet !== undefined ? sheetWidth(sheet, p) : p.width
   const sheetFocus = sheet === undefined ? "" : panelFocus(sheet, state.panels[sheet.key]).focus
   const keyboard = part.layersOff === true ? { keyboard: NO_KEYBOARD, keys: [] } : keyboardView(state, p, top === "keyboard")
   const sideOnly = part.sideOnly === true
   const layer = part.elsewhere === true || (part.layersOff === true && top !== "curtain") ? "screen" : top
   // A sheet that holds the focus says what its buttons do there, at its own foot.
-  const hintRow = hintsOf(hintsFor(model.buttonLabels, layer === "sheet" && sheet !== undefined ? SHEET_ACTIONS : undefined))
+  const hintRow = hintsOf(hintsFor(model.buttonLabels, layer === "sheet" && sheet !== undefined ? (sheet.key === "sheet:watching" ? STANDING_SHEET_ACTIONS : SHEET_ACTIONS) : undefined))
   const drawn = {
     screen: screenOf(p),
     still: state.still,
@@ -366,7 +374,7 @@ function whole(state: State, model: Model, size: Size, part: Part) {
     sheet: aside === undefined ? NO_SHEET : sent(aside),
     sheetPoster: aside?.poster ?? NO_TILE,
     sheetRows: sheet === undefined ? NONE : sheetRows(sheet, state, top === "sheet"),
-    listen: nowRow === undefined ? NO_NOW : nowHead(asked, model, p, aside?.form === "side" ? sheetWidth(sheet!, p) : p.width, part.pane !== "floor"),
+    listen: nowRow === undefined ? NO_NOW : sheet?.key === "sheet:watching" ? watchHead(asked, model, p, headW, true) : nowHead(asked, model, p, headW, part.pane !== "floor"),
     listenKeys: keyPills(nowRow, state, "sheet", top === "sheet" && part.layersOff !== true, sheetFocus),
     heard,
     keyboard: keyboard.keyboard,

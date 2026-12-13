@@ -29,7 +29,9 @@ export component VelvetListen inherits Rectangle {
     property <length> body: Tokens.screen.body * u;
     property <length> fact: Tokens.screen.fact * u;
     property <length> side: root.heard.side * u;
-    property <length> words-x: root.heard.narrow || root.bare ? 0px : root.side + Tokens.screen.pad-x * u * 0.8;
+    // A taller picture (a movie's poster) stands at its own shape in the cover's height.
+    property <length> cover-w: root.heard.cover-w > 0 ? root.heard.cover-w * u : root.side;
+    property <length> words-x: root.heard.narrow || root.bare ? 0px : root.cover-w + Tokens.screen.pad-x * u * 0.8;
     property <length> words-w: root.heard.words-w * u;
     property <length> button-h: root.heard.button.shown ? Tokens.screen.button * u * 2.3 + root.fact * 1.2 : 0px;
     property <length> words-h: title.block + (root.heard.by != "" ? root.body * 1.6 : 0px) + root.fact * 0.8 + facts.block + root.button-h;
@@ -42,7 +44,7 @@ export component VelvetListen inherits Rectangle {
     if !root.bare: Rectangle {
         x: 0;
         y: 0;
-        width: root.side;
+        width: root.cover-w;
         height: root.side;
         border-radius: Tokens.card-radius(root.side);
         background: Tokens.tint(root.heard.tint);

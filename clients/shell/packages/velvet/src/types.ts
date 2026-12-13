@@ -25,6 +25,9 @@ import type {
   SurfaceMedia,
   SurfaceQrCode,
   SurfaceRequest,
+  SurfaceWatchingItem,
+  SurfaceWatchingMovie,
+  SurfaceWatchingShow,
   SurfaceWifiAttempt,
 } from "../../../../../contracts/generated/surface"
 
@@ -154,6 +157,20 @@ export type ListenItem =
   | { readonly kind: "wait"; readonly title: string; readonly words: string }
   | { readonly kind: "retry"; readonly title: string; readonly problem: SurfaceListeningProblem }
 
+/**
+ * What a watching tile on a lobby shelf stands for (src/watching.ts makes the shelves): an item
+ * started and not finished (Continue watching), a movie, a show, a shelf Korri still reads
+ * (`watchWait`), a read that failed (`watchRetry`), or the way into search (`watchSearch`).
+ */
+export type WatchItem =
+  /** `cover`: its picture, an episode's show's poster where Korri published the show. */
+  | { readonly kind: "watch"; readonly item: SurfaceWatchingItem; readonly cover?: SurfaceMedia }
+  | { readonly kind: "movie"; readonly movie: SurfaceWatchingMovie }
+  | { readonly kind: "show"; readonly show: SurfaceWatchingShow }
+  | { readonly kind: "watchWait"; readonly title: string; readonly words: string }
+  | { readonly kind: "watchRetry"; readonly title: string; readonly problem: SurfaceListeningProblem }
+  | { readonly kind: "watchSearch" }
+
 // ---- Acts ----
 
 export type Act =
@@ -183,6 +200,8 @@ export type Act =
   | { readonly t: "queued"; readonly itemId: string; readonly albumId?: string; readonly how: "next" | "last" }
   /** A row of keys (`RowSpec.keys`): the focus goes to its key `at`. */
   | { readonly t: "key"; readonly rowId: string; readonly at: number }
+  /** A show's page shows this season's episodes (src/watch-pages.ts). */
+  | { readonly t: "season"; readonly showId: string; readonly seasonId: string }
   /** Close every page and sheet: back to the library. */
   | { readonly t: "home" }
   | { readonly t: "seq"; readonly acts: readonly Act[] }
@@ -277,6 +296,10 @@ export interface PanelSide {
   readonly logo?: SurfaceMedia
   /** A podcast's or an album's cover (kind "listen"). */
   readonly cover?: SurfaceMedia
+  /** The cover's own shape, width over height (a movie's poster is 2:3); absent: square. */
+  readonly aspect?: number
+  /** The mark on the cover's field where there is no cover; absent: music. */
+  readonly icon?: string
   /** Who an album is by, under its title (kind "listen"). */
   readonly by?: string
   /** The head's facts with their marks (kind "listen"); else each line is a fact with the music mark. */
@@ -332,9 +355,13 @@ export type PageRef =
   | { readonly p: "artist"; readonly name: string }
   /** A track's More as a page: in the gameplay overlay, one level deeper there (it has no sheets). */
   | { readonly p: "track"; readonly itemId: string; readonly albumId?: string }
+  /** Watching (src/watch-pages.ts): a movie, a show, and search. */
+  | { readonly p: "movie"; readonly id: string }
+  | { readonly p: "show"; readonly id: string }
+  | { readonly p: "watchSearch" }
 
-/** "listening": what plays now (src/listening.ts). "track": a track's More (src/music.ts). */
-export type SheetKind = "menu" | "sort" | "actions" | "install" | "listening" | "track"
+/** "listening": what plays now (src/listening.ts). "track": a track's More (src/music.ts). "watching": the movie or episode (src/watching.ts). */
+export type SheetKind = "menu" | "sort" | "actions" | "install" | "listening" | "track" | "watching"
 
 // ---- The keyboard ----
 
@@ -354,6 +381,8 @@ export type Entry =
   | { readonly e: "hiddenPassword"; readonly ssid: string }
   | { readonly e: "storeSearch"; readonly providerId: string; readonly provider: string }
   | { readonly e: "bunker" }
+  /** Search in watching's sources (`SearchWatching`). */
+  | { readonly e: "watchSearch" }
 
 export interface KeyboardState {
   readonly entry: Entry
@@ -420,6 +449,14 @@ export interface ListenState {
   readonly queued?: { readonly itemId: string; readonly albumId?: string; readonly how: "next" | "last"; readonly left: number; readonly seen: number; readonly age: number }
 }
 
+/** Where the person is in watching (src/watching.ts). */
+export interface WatchState {
+  /** The season each show's page shows, by the show's id. */
+  readonly season: Readonly<Record<string, string>>
+  /** The item Now playing last opened for, and whether it played then: a new item or a pause opens it again. */
+  readonly seen?: { readonly id: string; readonly playing: boolean }
+}
+
 /** A window's pages: its size less the hints' strip; `noHints` when it is too low for one (src/hints.ts). */
 export type PageSize = { readonly width: number; readonly height: number; readonly noHints?: true }
 
@@ -465,6 +502,8 @@ export interface State {
   readonly identity: IdentityFlow
   readonly overlay: OverlayState
   readonly listen: ListenState
+  /** Watching's part; absent until watching is first used. */
+  readonly watch?: WatchState
   /** The last Wi-Fi attempt seen, so a fresh rejected key reopens the keyboard once. */
   readonly attempt: SurfaceWifiAttempt
   /** The game Korri last heard has focus (FocusGame). */

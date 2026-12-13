@@ -42,6 +42,17 @@ function sizes(models: readonly any[]): Map<string, [number, number]> {
     const open = listening?.openPodcast?.state === "ready" ? listening.openPodcast : undefined
     const items = [listening?.now?.item, ...(listening?.upNext ?? []), ...(listening?.continueListening ?? []), ...(listening?.podcasts ?? []), open?.podcast, ...(open?.episodes ?? []).map((one: any) => one.item)]
     for (const item of items) if (item?.cover !== undefined) known.set(item.cover.url, [item.cover.width, item.cover.height])
+    // Watching's pictures (ADR 0123): what plays, the shelves, an open movie or show, the search.
+    const watching = model.watching
+    const movieOf = (item: any) => (item?.kind === "movie" ? item.movie : item?.episode)
+    const watched = [
+      movieOf(watching?.now?.item),
+      ...(watching?.continueWatching?.items ?? []).map(movieOf),
+      ...(watching?.movies?.movies ?? []), ...(watching?.shows?.shows ?? []),
+      watching?.openMovie?.movie, watching?.openShow?.show, ...(watching?.openShow?.episodes ?? []),
+      ...(watching?.search?.movies ?? []), ...(watching?.search?.shows ?? []),
+    ]
+    for (const thing of watched) if (thing?.cover !== undefined) known.set(thing.cover.url, [thing.cover.width, thing.cover.height])
     // An account sign-in's logo, on its code's badge (ADR 0089).
     for (const entry of model.accountSignIns ?? []) if (entry.logo !== undefined) known.set(entry.logo.url, [entry.logo.width, entry.logo.height])
     // The overlay's game and Korri's still of the paused frame (ADR 0106).
