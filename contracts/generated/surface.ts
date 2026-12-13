@@ -58,6 +58,8 @@ export type SurfaceButton = "up" | "down" | "left" | "right" | "confirm" | "back
  */
 export type SurfaceCatalog = { _tag: "Loading" } | { _tag: "Error"; message: string } | { _tag: "Empty" } | { _tag: "Ready"; total: number; window: SurfaceGame[]; firstIndex: number; before?: Cursor; after?: Cursor; query: CatalogQuery };
 
+export type SurfaceContinueWatchingShelf = { state: "loading" } | { state: "ready"; items: SurfaceWatchingItem[] } | { state: "problem"; problem: SurfaceListeningProblem };
+
 /**
  * Why something did not work: one code for each situation a person can act
  * on. A surface writes one sentence from the code and its values. Every value
@@ -203,6 +205,8 @@ export type SurfaceMediaKind = "logo" | "picture" | "icon";
  */
 export type SurfaceMessage = { _tag: "Pressed"; button: SurfaceButton } | { _tag: "KorriPublished" } | { _tag: "PreferenceStored"; key: string } | { _tag: "Tick"; idleMs: number } | { _tag: "Resized"; width: number; height: number; window?: number } | { _tag: "Activated"; target: string; at?: number; released?: boolean } | { _tag: "Dragged"; region: string; by: number } | { _tag: "Touched" };
 
+export type SurfaceMovieShelf = { state: "loading" } | { state: "ready"; movies: SurfaceWatchingMovie[] } | { state: "problem"; problem: SurfaceListeningProblem };
+
 /**
  * How this device reaches the network right now. Grounded in legacy
  * `DeviceNetworkState` (`product/platform/device/device-facts.ts`: kind
@@ -216,7 +220,11 @@ export type SurfaceOpenAlbum = { state: "loading"; albumId: string } | { state: 
 
 export type SurfaceOpenArtist = { state: "loading"; artist: string } | { state: "ready"; artist: string; albums: SurfaceListeningAlbum[]; tracks: SurfaceListeningTrack[] } | { state: "problem"; artist: string; problem: SurfaceListeningProblem };
 
+export type SurfaceOpenMovie = { state: "loading"; movieId: string } | { state: "ready"; movie: SurfaceWatchingMovie } | { state: "problem"; movieId: string; problem: SurfaceListeningProblem };
+
 export type SurfaceOpenPodcast = { state: "loading"; podcastId: string } | { state: "ready"; podcast: SurfaceListeningPodcast; episodes: SurfaceListeningEpisode[] } | { state: "problem"; podcastId: string; problem: SurfaceListeningProblem };
+
+export type SurfaceOpenShow = { state: "loading"; showId: string } | { state: "ready"; show: SurfaceWatchingShow; seasons: SurfaceWatchingSeason[]; episodes: SurfaceWatchingEpisode[] } | { state: "problem"; showId: string; problem: SurfaceListeningProblem };
 
 /**
  * Whether a preference follows the person (`shared`) or stays on the device
@@ -243,7 +251,7 @@ export type SurfacePresentation = SurfaceCatalogPresentation | SurfaceGameplayOv
  * hands them to korrid. Each is fire-and-forget: the consequence arrives as
  * a new model.
  */
-export type SurfaceRequest = { _tag: "ReportActivity" } | { _tag: "LaunchGame"; gameId: string; launchLocationId?: string } | { _tag: "RunAction"; actionId: string } | { _tag: "ChangeSetting"; settingId: string; value: string } | { _tag: "DismissSettingsProblem" } | { _tag: "SwitchIdentityToNip46"; bunkerUri: string; disposition: SurfaceIdentityDisposition; trustLossConfirmed: boolean } | { _tag: "DismissIdentityStatus" } | { _tag: "RunGameAction"; gameId: string; actionId: string } | { _tag: "InvokeGameplayControl"; controlId: string; value?: SurfaceGameplayControlValue } | { _tag: "DismissGameplayOverlay" } | { _tag: "Retry" } | { _tag: "Dismiss" } | { _tag: "Reload" } | { _tag: "ScanWifi" } | { _tag: "ConnectWifi"; networkId: string; password?: string } | { _tag: "ConnectHiddenWifi"; ssid: string; password?: string } | { _tag: "FinishOnboarding" } | { _tag: "OpenStore" } | { _tag: "SearchStore"; providerId: string; query: string } | { _tag: "OpenStoreEntry"; entryId: string } | { _tag: "FocusGame"; gameId?: string } | { _tag: "RememberPreference"; key: string; value: string } | { _tag: "MoveCatalog"; query: CatalogQuery; from: CatalogFrom; count: number } | { _tag: "InstallGame"; gameId: string; play: boolean } | { _tag: "MoveInstall"; installId: string; index: number } | { _tag: "CancelInstall"; installId: string } | { _tag: "AnswerStreamMeanwhile"; installId: string; stream: boolean; launchLocationId?: string } | { _tag: "PlayListening"; itemId: string; albumId?: string } | { _tag: "OpenAlbum"; albumId: string } | { _tag: "OpenArtist"; artist: string } | { _tag: "PlayNext"; itemId: string } | { _tag: "AddToQueue"; itemId: string } | { _tag: "PlayAlbum"; albumId: string } | { _tag: "PlayArtist"; artist: string } | { _tag: "ShuffleAlbum"; albumId: string } | { _tag: "ShuffleArtist"; artist: string } | { _tag: "PauseListening" } | { _tag: "ResumeListening" } | { _tag: "SeekListening"; seconds: number } | { _tag: "NextListening" } | { _tag: "JumpListening"; itemId: string } | { _tag: "RemoveFromUpNext"; itemId: string } | { _tag: "OpenPodcast"; podcastId: string } | { _tag: "SetLevel"; level: SurfaceLevel; value: number };
+export type SurfaceRequest = { _tag: "ReportActivity" } | { _tag: "LaunchGame"; gameId: string; launchLocationId?: string } | { _tag: "RunAction"; actionId: string } | { _tag: "ChangeSetting"; settingId: string; value: string } | { _tag: "DismissSettingsProblem" } | { _tag: "SwitchIdentityToNip46"; bunkerUri: string; disposition: SurfaceIdentityDisposition; trustLossConfirmed: boolean } | { _tag: "DismissIdentityStatus" } | { _tag: "RunGameAction"; gameId: string; actionId: string } | { _tag: "InvokeGameplayControl"; controlId: string; value?: SurfaceGameplayControlValue } | { _tag: "DismissGameplayOverlay" } | { _tag: "Retry" } | { _tag: "Dismiss" } | { _tag: "Reload" } | { _tag: "ScanWifi" } | { _tag: "ConnectWifi"; networkId: string; password?: string } | { _tag: "ConnectHiddenWifi"; ssid: string; password?: string } | { _tag: "FinishOnboarding" } | { _tag: "OpenStore" } | { _tag: "SearchStore"; providerId: string; query: string } | { _tag: "OpenStoreEntry"; entryId: string } | { _tag: "FocusGame"; gameId?: string } | { _tag: "RememberPreference"; key: string; value: string } | { _tag: "MoveCatalog"; query: CatalogQuery; from: CatalogFrom; count: number } | { _tag: "InstallGame"; gameId: string; play: boolean } | { _tag: "MoveInstall"; installId: string; index: number } | { _tag: "CancelInstall"; installId: string } | { _tag: "AnswerStreamMeanwhile"; installId: string; stream: boolean; launchLocationId?: string } | { _tag: "PlayListening"; itemId: string; albumId?: string } | { _tag: "OpenAlbum"; albumId: string } | { _tag: "OpenArtist"; artist: string } | { _tag: "PlayNext"; itemId: string } | { _tag: "AddToQueue"; itemId: string } | { _tag: "PlayAlbum"; albumId: string } | { _tag: "PlayArtist"; artist: string } | { _tag: "ShuffleAlbum"; albumId: string } | { _tag: "ShuffleArtist"; artist: string } | { _tag: "PauseListening" } | { _tag: "ResumeListening" } | { _tag: "SeekListening"; seconds: number } | { _tag: "NextListening" } | { _tag: "JumpListening"; itemId: string } | { _tag: "RemoveFromUpNext"; itemId: string } | { _tag: "OpenPodcast"; podcastId: string } | { _tag: "SetLevel"; level: SurfaceLevel; value: number } | { _tag: "OpenMovie"; movieId: string } | { _tag: "OpenShow"; showId: string } | { _tag: "PlayWatching"; itemId: string } | { _tag: "PlayShow"; showId: string } | { _tag: "PauseWatching" } | { _tag: "ResumeWatching" } | { _tag: "SeekWatching"; seconds: number } | { _tag: "StopWatching" } | { _tag: "NextWatching" };
 
 export type SurfaceRunnerChoice = { _tag: "Closed" } | ({ _tag: "Loading" | "Ready" | "Stale" | "Conflict" | "Error" | "Busy" | "Warnings" } & SurfaceRunnerChoiceContent);
 
@@ -305,6 +313,8 @@ export type SurfaceSettingInteraction = { kind: "action"; actionId: string; dest
 export type SurfaceSettingScope = "device" | "shared";
 
 export type SurfaceSettingsStatus = { _tag: "Idle" } | { _tag: "Saving"; settingId: string } | { _tag: "Problem"; settingId: string; message: string };
+
+export type SurfaceShowShelf = { state: "loading" } | { state: "ready"; shows: SurfaceWatchingShow[] } | { state: "problem"; problem: SurfaceListeningProblem };
 
 /**
  * The Starter pack this device ships turned off, offered once during setup.
@@ -400,6 +410,9 @@ export type SurfaceStoreProviders = { _tag: "Loading" } | { _tag: "Problem"; mes
  * the provider found nothing.
  */
 export type SurfaceStoreSearch = { _tag: "Idle" } | { _tag: "Searching"; providerId: string; query: string } | { _tag: "Problem"; providerId: string; query: string; message: string; actions: SurfaceAction[] } | { _tag: "Ready"; providerId: string; query: string; entries: SurfaceStoreEntry[] };
+
+/** A movie, or an episode with its show's title. */
+export type SurfaceWatchingItem = { kind: "movie"; movie: SurfaceWatchingMovie } | { kind: "episode"; episode: SurfaceWatchingEpisode; showTitle: string };
 
 /**
  * `NoAdapter`: NetworkManager reports no Wi-Fi device on this machine.
@@ -1038,6 +1051,31 @@ export interface SurfaceSystem {
 	total: number;
 }
 
+export interface SurfaceWatchingNow {
+	item: SurfaceWatchingItem;
+	/** Whether the picture moves now. False while paused or starting. */
+	playing: boolean;
+	/** Why the item stopped. A surface words it itself, from the code. */
+	problem?: SurfaceListeningProblem;
+}
+
+/**
+ * The device's one watching session. Absent from the model only in hosts
+ * without watching. A read is absent until korrid starts it.
+ */
+export interface SurfaceWatching {
+	/** The item that plays or is paused. Absent when watching is empty. */
+	now?: SurfaceWatchingNow;
+	/** Started and not finished, the latest first. */
+	continueWatching?: SurfaceContinueWatchingShelf;
+	movies?: SurfaceMovieShelf;
+	shows?: SurfaceShowShelf;
+	/** The movie an `OpenMovie` asked for. */
+	openMovie?: SurfaceOpenMovie;
+	/** The show an `OpenShow` asked for. */
+	openShow?: SurfaceOpenShow;
+}
+
 /** Everything Korri publishes to the surface. Replaced wholesale on change. */
 export interface SurfaceModel {
 	/**
@@ -1115,6 +1153,8 @@ export interface SurfaceModel {
 	 * podcasts, so the overlay always has its levels.
 	 */
 	listening?: SurfaceListening;
+	/** This device's watching (ADR 0123). Absent only in hosts without it. */
+	watching?: SurfaceWatching;
 }
 
 /**
@@ -1273,6 +1313,50 @@ export interface SurfaceStoreProvider {
 	/** Opaque. Hand it back unchanged to `SearchStore`. */
 	id: string;
 	title: string;
+}
+
+export interface SurfaceWatchingEpisode {
+	/** Opaque: hand it back unchanged in a request. */
+	id: string;
+	showId: string;
+	seasonId: string;
+	title: string;
+	seasonNumber?: number;
+	episodeNumber?: number;
+	durationSeconds?: number;
+	/** Where the episode stands, in seconds. Zero when not started. */
+	positionSeconds: number;
+	played: boolean;
+	description?: string;
+	cover?: SurfaceMedia;
+}
+
+export interface SurfaceWatchingMovie {
+	/** Opaque: hand it back unchanged in a request. */
+	id: string;
+	title: string;
+	year?: number;
+	durationSeconds?: number;
+	/** Where the movie stands, in seconds. Zero when not started. */
+	positionSeconds: number;
+	played: boolean;
+	description?: string;
+	cover?: SurfaceMedia;
+}
+
+export interface SurfaceWatchingSeason {
+	id: string;
+	title: string;
+	seasonNumber?: number;
+}
+
+export interface SurfaceWatchingShow {
+	/** Opaque: hand it back unchanged in a request. */
+	id: string;
+	title: string;
+	year?: number;
+	description?: string;
+	cover?: SurfaceMedia;
 }
 
 /**
