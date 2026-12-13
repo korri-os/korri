@@ -31,6 +31,7 @@ pub mod listening;
 pub mod ludusavi;
 pub mod media;
 pub mod save_detection;
+pub mod watching;
 
 use axum::{
     extract::State,
@@ -1700,6 +1701,10 @@ pub enum RpcRequest {
     #[typeshare(skip)]
     #[serde(rename = "app.displays.swap")]
     DisplaySwap(host::display_placement::DisplaySwapRequest),
+    /// ADR 0123: Home with no game, as `app.session.leave` is with one.
+    #[typeshare(skip)]
+    #[serde(rename = "app.watching.leave")]
+    WatchingLeave(watching::device::WatchingLeaveRequest),
     #[serde(rename = "app.displays.wake")]
     DisplayWake(host::display_placement::DisplayWakeRequest),
     #[serde(rename = "app.surface.displays")]
@@ -1964,6 +1969,9 @@ pub enum RpcResponse {
     #[typeshare(skip)]
     #[serde(rename = "app.displays.swap")]
     DisplaySwap(host::display_placement::DisplaySwapOutcome),
+    #[typeshare(skip)]
+    #[serde(rename = "app.watching.leave")]
+    WatchingLeave(watching::device::WatchingLeaveOutcome),
     #[serde(rename = "app.displays.wake")]
     DisplayWake(host::display_placement::DisplayWakeOutcome),
     #[serde(rename = "app.surface.displays")]
@@ -4550,10 +4558,13 @@ async fn dispatch(
             ),
         },
         RpcRequest::DisplaySwap(_) => host::display_key::swap(state).await,
+        RpcRequest::WatchingLeave(_) => watching::device::leave().await,
         RpcRequest::CompanionPower(_) => host::display_key::companion_power(state).await,
         RpcRequest::DisplayIdle(_) => {
             use host::display_placement::DisplayIdleOutcome;
             let result = match &state.mode {
+                // ADR 0123: a movie that plays keeps the displays lit.
+                _ if idle_power::watching_holds() => Err("watching holds the displays".into()),
                 ServerMode::Host(host) => host.idle_displays().await,
                 _ => Err("display power requires a local host".into()),
             };
@@ -5055,6 +5066,7 @@ async fn dispatch(
         ),
     };
     state.listening.after_rpc(&response);
+    watching::device::after_rpc(&response);
     match &mut response {
         RpcResponse::SettingsSnapshot(SettingsSnapshotOutcome::Ok(snapshot))
         | RpcResponse::SettingsUpdate(SettingsUpdateOutcome::Ok(snapshot)) => {
@@ -6296,6 +6308,11 @@ fn surface_hub_for(
                 state: surface_host.clone(),
             }))
             .with_listening(Arc::new(listening::device::for_state(surface_host)))
+            .with_watching(Arc::new(watching::device::for_state(
+                surface_host,
+                host::watching_screen::screen(surface_host),
+                listening::device::for_state(surface_host),
+            )))
             .with_save_changes(match &surface_host.mode {
                 ServerMode::Host(host) => match host.save_status_changes() {
                     Ok(changes) => Some(changes),

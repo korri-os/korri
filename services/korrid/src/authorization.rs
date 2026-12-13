@@ -267,7 +267,9 @@ pub fn policy_for(request: &RpcRequest) -> PeerPolicy {
             PeerPolicy::OwnerDeviceOnly
         }
         RpcRequest::SessionEnd(_) => PeerPolicy::ExplicitScope(Scope::StreamLaunch),
-        RpcRequest::SessionLeave(_) => PeerPolicy::ExplicitScope(Scope::StreamLaunch),
+        RpcRequest::SessionLeave(_) | RpcRequest::WatchingLeave(_) => {
+            PeerPolicy::ExplicitScope(Scope::StreamLaunch)
+        }
         RpcRequest::SessionResume(_) => PeerPolicy::ExplicitScope(Scope::StreamLaunch),
         RpcRequest::SessionViewer(_) => PeerPolicy::LocalSurfaceHostOnly,
         RpcRequest::SourceStatus(_) => PeerPolicy::CatalogOrStreamScope,
@@ -406,6 +408,7 @@ pub fn is_security_mutation(request: &RpcRequest) -> bool {
             | RpcRequest::SessionEnd(_)
             | RpcRequest::SessionControlInvoke(_)
             | RpcRequest::SessionLeave(_)
+            | RpcRequest::WatchingLeave(_)
             | RpcRequest::SessionResume(_)
             | RpcRequest::MoonlightCertificateProvision(_)
             | RpcRequest::MoonlightCertificateRevoke(_)

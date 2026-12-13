@@ -42,6 +42,7 @@ mod saves_display_tests;
 mod session_state;
 mod shared_play;
 mod systemd_unit;
+pub(crate) mod watching_screen;
 pub(crate) use prepare::configured_shell;
 pub(crate) use systemd_unit::{configured_runtime_identity, ShellUnit};
 
@@ -2459,6 +2460,7 @@ fn timed_start(
     game_id: &str,
     start: impl FnOnce() -> Result<crate::game_routes::SelectedGameLaunch, RpcFailure>,
 ) -> Result<crate::game_routes::SelectedGameLaunch, RpcFailure> {
+    crate::watching::device::before_game(); // ADR 0123: a game stops watching first.
     let outcome = start();
     match &outcome {
         Ok(launch) => launch_timeline::finish(game_id, Some(&launch.session.launch_id), "started"),
