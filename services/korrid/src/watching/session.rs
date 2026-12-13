@@ -216,12 +216,60 @@ pub(super) struct Actor {
     seek_on_load: Option<f64>,
     cadence: Cadence,
     level: f64,
-    unnamed: Arc<std::sync::atomic::AtomicBool>,
+    /// Reports go out one at a time, in the order korrid made them, so a
+    /// source never stores an older position after a newer one.
+    reports: mpsc::UnboundedSender<Outgoing>,
+}
+
+/// One report waiting for its turn.
+struct Outgoing {
+    source_id: String,
+    item: ReportedItem,
+    seconds: f64,
+    played: bool,
+}
+
+/// Send each report after the one before it has finished.
+async fn send_reports(
+    mut queue: mpsc::UnboundedReceiver<Outgoing>,
+    source: Arc<dyn Source>,
+    name: Arc<dyn Fn() -> String + Send + Sync>,
+) {
+    let mut unnamed = false;
+    while let Some(outgoing) = queue.recv().await {
+        // Reading the device name reads korrid's config: off the async threads.
+        let name = name.clone();
+        let device_name = tokio::task::spawn_blocking(move || name())
+            .await
+            .unwrap_or_default();
+        if device_name.is_empty() {
+            if !unnamed {
+                unnamed = true;
+                eprintln!("korrid watching: this device has no name; playback is not reported");
+            }
+            continue;
+        }
+        let report = Report {
+            item: outgoing.item,
+            seconds: outgoing.seconds,
+            played: outgoing.played,
+            device_name,
+        };
+        if let Err(error) = source.report(&outgoing.source_id, report).await {
+            eprintln!("korrid watching: playback.report failed: {error:?}");
+        }
+    }
 }
 
 impl Actor {
     fn new(deps: Deps, tx: mpsc::UnboundedSender<Msg>) -> Self {
         let level = deps.listening.media_level();
+        let (reports, queue) = mpsc::unbounded_channel();
+        tokio::spawn(send_reports(
+            queue,
+            deps.source.clone(),
+            deps.device_name.clone(),
+        ));
         let actor = Self {
             deps,
             tx,
@@ -243,7 +291,7 @@ impl Actor {
             seek_on_load: None,
             cadence: Cadence::default(),
             level,
-            unnamed: Default::default(),
+            reports,
         };
         actor.out.send_replace(super::model::build(&actor));
         actor
@@ -672,33 +720,11 @@ impl Actor {
             Item::Movie { movie } => ReportedItem::MovieId(movie.id.clone()),
             Item::Episode { episode, .. } => ReportedItem::EpisodeId(episode.id.clone()),
         };
-        let (source, name, unnamed, source_id, seconds) = (
-            self.deps.source.clone(),
-            self.deps.device_name.clone(),
-            self.unnamed.clone(),
-            now.source.clone(),
-            now.position,
-        );
-        tokio::spawn(async move {
-            // Reading the device name reads korrid's config: off the async threads.
-            let device_name = tokio::task::spawn_blocking(move || name())
-                .await
-                .unwrap_or_default();
-            if device_name.is_empty() {
-                if !unnamed.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                    eprintln!("korrid watching: this device has no name; playback is not reported");
-                }
-                return;
-            }
-            let report = Report {
-                item,
-                seconds,
-                played,
-                device_name,
-            };
-            if let Err(error) = source.report(&source_id, report).await {
-                eprintln!("korrid watching: playback.report failed: {error:?}");
-            }
+        let _ = self.reports.send(Outgoing {
+            source_id: now.source.clone(),
+            item,
+            seconds: now.position,
+            played,
         });
     }
 }
