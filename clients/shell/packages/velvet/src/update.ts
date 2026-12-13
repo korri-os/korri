@@ -38,6 +38,7 @@ import { hintStrip } from "./hints"
 import { keysPress, keysTap, LISTEN_START, listenPage, nowOf, OPEN_NOW, podcastBeside, settleListen, upNextMarks } from "./listening"
 import { settleTrackSheet, trackKey } from "./music"
 import { emptyPress, emptyShelves, emptySwipe, emptyTap } from "./empty-home"
+import { chooseSeason, settleWatch, watchPage } from "./watching"
 
 export const MOTION_KEY = "velvet.motion"
 /** The tap target that is the Back button (ADR 0055: a touch screen has none). */
@@ -278,6 +279,8 @@ export function perform(state: State, act: Act | undefined, model: Model, out: R
       return { ...state, listen: { ...state.listen, moving: { ...state.listen.moving, [act.level]: act.value } } }
     case "key":
       return { ...state, listen: { ...state.listen, keys: { ...state.listen.keys, [act.rowId]: act.at } } }
+    case "season":
+      return chooseSeason(state, act.showId, act.seasonId)
     case "queued":
       return { ...state, listen: { ...state.listen, queued: { itemId: act.itemId, ...(act.albumId === undefined ? {} : { albumId: act.albumId }), how: act.how, left: QUEUED_TICKS, seen: 0, age: 0 } } }
     case "seq": {
@@ -289,7 +292,7 @@ export function perform(state: State, act: Act | undefined, model: Model, out: R
 }
 
 export const pageKey = (page: State["pages"][number]): string =>
-  page.p === "provider" || page.p === "podcast" || page.p === "album" ? `page:${page.p}:${page.id}`
+  page.p === "provider" || page.p === "podcast" || page.p === "album" || page.p === "movie" || page.p === "show" ? `page:${page.p}:${page.id}`
     : page.p === "artist" ? `page:artist:${page.name}` : page.p === "track" ? trackKey(page.itemId, page.albumId) : `page:${page.p}`
 
 // ---- The curtain ----
@@ -400,7 +403,7 @@ export function floorHolds(state: State, model: Model): boolean {
  * The house menu, or Now playing, is open: a sheet of the Floor's wherever it was opened from
  * (ADR 0086). Now playing's Stage shows what plays, large.
  */
-export const houseMenu = (state: State, top: string): boolean => top === "sheet" && (state.sheet?.kind === "menu" || state.sheet?.kind === "listening")
+export const houseMenu = (state: State, top: string): boolean => top === "sheet" && (state.sheet?.kind === "menu" || state.sheet?.kind === "listening" || state.sheet?.kind === "watching")
 
 /** The size of the window that holds focus: the plan a press moves by. */
 export function focusSize(state: State, model: Model): { readonly width: number; readonly height: number } {
@@ -432,6 +435,8 @@ function pressed(state: State, button: SurfaceButton, model: Model, out: Request
     // Options closes the sheet it opened; on a row with options of its own (Now playing's Up next) it is the row's.
     const sheet = sheetPanel(state.sheet.kind, state, model)
     const owned = button === "options" && sheet.rows.some(row => row.id === panelFocus(sheet, state.panels[sheet.key]).focus && row.options !== undefined)
+    // Now playing for watching stands while something is in watching: only Stop ends it (src/watching.ts).
+    if (button === "options" && state.sheet.kind === "watching") return state
     if ((button === "options" && state.sheet.kind !== "menu" && !owned) || (button === "menu" && state.sheet.kind === "menu")) return { ...state, sheet: undefined }
     return done(panelPress(state, sheetPanel(state.sheet.kind, state, model), button, p))
   }
@@ -543,7 +548,7 @@ function published(state: State, model: Model): State {
     if (Object.keys(moving).length !== Object.keys(next.overlay.moving).length) next = { ...next, overlay: { ...next.overlay, moving } }
   }
   // A page whose subject Korri no longer publishes closes.
-  const pages = next.pages.filter(page => !(listenPage(page) && model.listening === undefined) && !(page.p === "identity" && model.identityManagement === undefined) && !((page.p === "store" || page.p === "provider" || page.p === "entry") && model.store === undefined) && !(page.p === "wifi" && model.network === undefined) && !(page.p === "installs" && model.installs === undefined))
+  const pages = next.pages.filter(page => !(listenPage(page) && model.listening === undefined) && !(watchPage(page) && model.watching === undefined) && !(page.p === "identity" && model.identityManagement === undefined) && !((page.p === "store" || page.p === "provider" || page.p === "entry") && model.store === undefined) && !(page.p === "wifi" && model.network === undefined) && !(page.p === "installs" && model.installs === undefined))
   if (pages.length !== next.pages.length) next = { ...next, pages }
   // A new invite is announced once, by a notice that takes no focus.
   const invites = model.invites ?? []
@@ -599,6 +604,8 @@ function settle(state: State, model: Model, out: Request[], tick: boolean): Stat
   next = settleListen(next, model)
   // A track's More needs its track on the page it was opened on (src/music.ts).
   next = settleTrackSheet(next, model)
+  // Watching's Now playing stands while something is in watching (src/watching.ts).
+  next = settleWatch(next, model)
   // The curtain: a new one puts focus on its first button; the same one keeps it on the
   // same role while Korri's actions change (src/curtain.ts, heldFocus).
   const curtain = curtainOf(next, model)

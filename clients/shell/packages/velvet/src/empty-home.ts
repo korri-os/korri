@@ -16,9 +16,11 @@
 import type { SurfaceButton, SurfaceModel as Model } from "../../../../../contracts/generated/surface"
 import { shelfAt, shelfHit, shelfRegion, shelfShown, shelvesView, tapActs, type Step } from "./browse"
 import { lineMove } from "./focus"
+import { onForget } from "./memo"
 import type { ShelfSpec } from "./lists"
 import { cornerPress, nowOf } from "./listening"
 import { listenAct, listenShelves } from "./music"
+import { isWatch, watchAct, watchShelves } from "./watching"
 import { pillsStack } from "./pills"
 import { plan, type Plan } from "./plan"
 import type { Pictures } from "./art"
@@ -44,8 +46,21 @@ export function emptyButtons(model: Model): readonly EmptyButton[] {
 
 export const emptyAt = (state: State, model: Model): number => Math.max(0, Math.min(state.panels.empty?.at ?? 0, emptyButtons(model).length - 1))
 
-/** Listening's shelves under an empty library's words (src/music.ts): the games part is the words. */
-export const emptyShelves = (model: Model): readonly ShelfSpec[] => listenShelves(model)
+// Watching's and listening's shelves as one list, kept while both are the same.
+let lastShelves: { readonly seen: readonly ShelfSpec[]; readonly heard: readonly ShelfSpec[]; readonly shelves: readonly ShelfSpec[] } | undefined
+onForget(() => {
+  lastShelves = undefined
+})
+
+/** Watching's and listening's shelves under an empty library's words (src/watching.ts, src/music.ts): the games part is the words. */
+export function emptyShelves(model: Model): readonly ShelfSpec[] {
+  const seen = watchShelves(model)
+  const heard = listenShelves(model)
+  if (seen.length === 0) return heard
+  if (lastShelves?.seen === seen && lastShelves.heard === heard) return lastShelves.shelves
+  lastShelves = { seen, heard, shelves: [...seen, ...heard] }
+  return lastShelves.shelves
+}
 
 /** Where an empty library's focus is. */
 export function emptyFocus(state: State, model: Model): "corner" | "buttons" | "shelves" {
@@ -132,7 +147,7 @@ function shelvesStep(state: State, button: SurfaceButton, model: Model, shelves:
       return { state: upFrom(state, model, true) }
     case "confirm": {
       const item = shelf.items[column]
-      return item === undefined || item.kind === "game" || item.kind === "more" || item.kind === "system" ? { state } : { state, act: listenAct(item) }
+      return item === undefined || item.kind === "game" || item.kind === "more" || item.kind === "system" ? { state } : { state, act: isWatch(item) ? watchAct(item, model) : listenAct(item) }
     }
     default:
       return { state }

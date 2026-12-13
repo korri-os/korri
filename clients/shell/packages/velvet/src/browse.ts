@@ -34,6 +34,9 @@ import { hereButtons, installsLater } from "./installs"
 import { homeOf, shelvesOf, type ShelfItem, type ShelfSpec } from "./lists"
 import { cornerPress, isListen, toCorner, type ListenItem } from "./listening"
 import { listenAct, listenNow } from "./music"
+import { isWatch, watchAct, watchReadout } from "./watching"
+import { watchHeard, watchTile } from "./watch-view"
+import type { Heard } from "./listen-view"
 import { listenTile } from "./listen-view"
 import { onForget } from "./memo"
 import { cinemaOf, plan, shelfSlots, TILE_RATIO, type Cinema, type Plan } from "./plan"
@@ -115,6 +118,16 @@ export function lobbyListen(state: State, model: Model): ListenItem | undefined 
   return item !== undefined && isListen(item) ? item : undefined
 }
 
+/** The watching item the lobby's focus is on (src/watching.ts), whole, if it is on one. */
+export function lobbyWatch(state: State, model: Model): Heard | undefined {
+  if (state.depth < 2 || state.set !== undefined || state.detail !== undefined || state.onMenu) return undefined
+  const shelves = shelvesOf(state.lists, model, lobbySlots(state, model))
+  const shelf = shelves[shelfAt(state, shelves)]
+  const item = shelf?.items[columnOf(state, shelf)]
+  // Search is a way in, as a game shelf's See all is: the Stage keeps the game in front of the person.
+  return item !== undefined && isWatch(item) && item.kind !== "watchSearch" ? watchHeard(item) : undefined
+}
+
 /** The game focus is on in the library, if it is on a game. */
 export function focusedGame(state: State, model: Model): Game | undefined {
   if (state.detail !== undefined) return state.detail.game
@@ -186,6 +199,7 @@ export function pressHome(state: State, button: Direction | "confirm" | "back", 
       const item = shelf.items[column]
       if (item === undefined) return stay(state)
       if (isListen(item)) return { state, act: listenAct(item) }
+      if (isWatch(item)) return { state, act: watchAct(item, model) }
       return item.kind === "game" ? { state, act: { t: "detail", game: item.game } } : { state, act: { t: "set", set: item.set } }
     }
   }
@@ -223,7 +237,7 @@ export function shelfHit(target: string, shelves: readonly ShelfSpec[]): { reado
  * Whether one tap on a shelf's tile acts (ADR 0055): a way in and Try again do; a game or a
  * listening item takes the focus on the first tap and opens on the second.
  */
-export const tapActs = (item: ShelfItem): boolean => !(item.kind === "game" || (isListen(item) && item.kind !== "retry"))
+export const tapActs = (item: ShelfItem): boolean => !(item.kind === "game" || (isListen(item) && item.kind !== "retry") || item.kind === "watch" || item.kind === "movie" || item.kind === "show")
 
 // ---- The home: view ----
 
@@ -245,6 +259,13 @@ function shelfTile(asked: Pictures, item: ShelfItem, region: string, id: string,
     case "album":
     case "artist":
       return listenTile(asked, item, region, id, focused, at, standing.shelf ?? 0, standing.rests === true, drawn, marked)
+    case "watch":
+    case "movie":
+    case "show":
+    case "watchWait":
+    case "watchRetry":
+    case "watchSearch":
+      return watchTile(asked, item, region, id, focused, at, standing, drawn, marked)
   }
 }
 
@@ -291,6 +312,7 @@ function nowOf(state: State, model: Model, shelves: readonly ShelfSpec[], plan: 
   if (item.kind === "game") return { title: item.game.title, fact: ago(item.game.lastPlayedAt, model.publishedAt) }
   if (item.kind === "system") return { title: item.system, fact: gamesWords(item.count) }
   if (isListen(item)) return listenNow(item)
+  if (isWatch(item)) return watchReadout(item)
   return { title: item.set.title, fact: item.count === undefined ? "" : gamesWords(item.count) }
 }
 

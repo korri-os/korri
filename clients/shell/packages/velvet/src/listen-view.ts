@@ -36,10 +36,10 @@ export interface KeyPill {
 
 const NO_KEY: KeyPill = { shown: false, label: "", icon: "", note: "", quiet: false, dim: false, danger: false, focusId: "" }
 
-/** A cover in a box `side` px square, when the budget holds it. */
-function coverImage(asked: Pictures, cover: SurfaceMedia | undefined, side: number): Image | undefined {
+/** A cover in a box `side` px high and `width` px wide (square without it), when the budget holds it. */
+function coverImage(asked: Pictures, cover: SurfaceMedia | undefined, side: number, width = side): Image | undefined {
   if (cover === undefined) return undefined
-  const size = imageSize(side, side)
+  const size = imageSize(width, side)
   return take(asked, cover.url, cover.width, cover.height, size) ? { $image: cover.url, ...(size === undefined ? {} : { size }) } : undefined
 }
 
@@ -125,6 +125,8 @@ export interface NowView {
   readonly cover: Image
   readonly tint: number
   readonly coverSide: number
+  /** The cover's drawn width: its side, or less for a taller picture (a movie's poster). */
+  readonly coverW: number
   readonly titleW: number
   readonly lines: number
   readonly line1: string
@@ -141,7 +143,7 @@ export interface NowView {
   readonly left: string
 }
 
-export const NO_NOW: NowView = { shown: false, named: false, coverShown: false, cover: NO_IMAGE, tint: 0, coverSide: 0, titleW: 0, lines: 0, line1: "", line2: "", line3: "", size: 0, title: "", by: "", problem: "", inRows: false, share: 0, at: "", left: "" }
+export const NO_NOW: NowView = { shown: false, named: false, coverShown: false, cover: NO_IMAGE, tint: 0, coverSide: 0, coverW: 0, titleW: 0, lines: 0, line1: "", line2: "", line3: "", size: 0, title: "", by: "", problem: "", inRows: false, share: 0, at: "", left: "" }
 
 /** The sheet's width for Now playing: a measure of its own, so a long Up next title is cut, not the sheet widened. */
 export const nowSheetWidth = (p: Plan): number => Math.round(Math.min(p.width, Math.max(p.sheetW, p.width * 0.38, p.body * 12)))
@@ -167,7 +169,7 @@ export function nowHead(asked: Pictures, model: Model, p: Plan, width: number, n
   const cover = named ? coverImage(asked, item.cover, coverSide) : undefined
   const left = item.durationSeconds === undefined ? "" : `-${clock(Math.max(0, item.durationSeconds - item.positionSeconds))}`
   return {
-    shown: true, named, coverShown: cover !== undefined, cover: cover ?? NO_IMAGE, tint: fieldOf(item.cover?.color, item.by), coverSide, titleW,
+    shown: true, named, coverShown: cover !== undefined, cover: cover ?? NO_IMAGE, tint: fieldOf(item.cover?.color, item.by), coverSide, coverW: coverSide, titleW,
     lines: fit.lines.length, line1: fit.lines[0] ?? "", line2: fit.lines[1] ?? "", line3: fit.lines[2] ?? "", size: fit.size,
     title: item.title, by: item.by, problem: problemWords(now), inRows: nowShort(p), share: shareOf(item), at: clock(item.positionSeconds), left,
   }
@@ -185,14 +187,15 @@ export interface HeardFact {
 export type Heard =
   | { readonly kind: "now" }
   | ListenItem
-  | { readonly kind: "page"; readonly title: string; readonly lines: readonly string[]; readonly cover?: SurfaceMedia; readonly by?: string; readonly facts?: readonly HeardFact[]; readonly icon?: string }
+  | { readonly kind: "page"; readonly title: string; readonly lines: readonly string[]; readonly cover?: SurfaceMedia; readonly by?: string; readonly facts?: readonly HeardFact[]; readonly icon?: string; readonly aspect?: number }
 
 /** A list page's listening head as the Stage's item (src/view.ts): an artist's has no cover and the person mark. */
-export function pageHeard(side: { readonly title?: string; readonly lines?: readonly string[]; readonly cover?: SurfaceMedia; readonly by?: string; readonly facts?: readonly HeardFact[] }, key: string): Heard {
+export function pageHeard(side: { readonly title?: string; readonly lines?: readonly string[]; readonly cover?: SurfaceMedia; readonly by?: string; readonly facts?: readonly HeardFact[]; readonly icon?: string; readonly aspect?: number }, key: string): Heard {
   return {
     kind: "page", title: side.title ?? "", lines: side.lines ?? [],
     ...(side.cover === undefined ? {} : { cover: side.cover }), ...(side.by === undefined ? {} : { by: side.by }), ...(side.facts === undefined ? {} : { facts: side.facts }),
-    ...(key.startsWith("page:artist:") ? { icon: "person" } : {}),
+    ...(key.startsWith("page:artist:") ? { icon: "person" } : side.icon === undefined ? {} : { icon: side.icon }),
+    ...(side.aspect === undefined ? {} : { aspect: side.aspect }),
   }
 }
 
@@ -200,6 +203,8 @@ export interface HeardView {
   readonly shown: boolean
   readonly narrow: boolean
   readonly side: number
+  /** The cover's drawn width: its side, or less for a taller picture (a movie's poster). */
+  readonly coverW: number
   readonly wordsW: number
   readonly coverShown: boolean
   readonly cover: Image
@@ -216,7 +221,7 @@ export interface HeardView {
   readonly icon: string
 }
 
-export const NO_HEARD: HeardView = { shown: false, narrow: false, side: 0, wordsW: 0, coverShown: false, cover: NO_IMAGE, tint: 0, lines: 0, line1: "", line2: "", line3: "", size: 0, by: "", facts: NO_FACTS, button: NO_KEY, icon: "music" }
+export const NO_HEARD: HeardView = { shown: false, narrow: false, side: 0, coverW: 0, wordsW: 0, coverShown: false, cover: NO_IMAGE, tint: 0, lines: 0, line1: "", line2: "", line3: "", size: 0, by: "", facts: NO_FACTS, button: NO_KEY, icon: "music" }
 
 interface Subject {
   readonly key: string
@@ -226,6 +231,8 @@ interface Subject {
   readonly facts: readonly FactView[]
   readonly resume: boolean
   readonly icon?: string
+  /** The cover's shape, width over height; absent: square. */
+  readonly aspect?: number
 }
 
 function subjectOf(heard: Heard, model: Model): Subject | undefined {
@@ -263,7 +270,7 @@ function subjectOf(heard: Heard, model: Model): Subject | undefined {
       return {
         key: `page:${heard.title}`, title: heard.title, by: heard.by ?? "", ...(heard.cover === undefined ? {} : { cover: heard.cover }),
         facts: heard.facts !== undefined ? heard.facts.flatMap(one => fact(one.icon, one.text)) : heard.lines.flatMap(line => fact("music", line)), resume: false,
-        ...(heard.icon === undefined ? {} : { icon: heard.icon }),
+        ...(heard.icon === undefined ? {} : { icon: heard.icon }), ...(heard.aspect === undefined ? {} : { aspect: heard.aspect }),
       }
   }
 }
@@ -307,12 +314,15 @@ export function podcastBox(p: Plan, by = false): HeardBox {
 export function heardView(asked: Pictures, heard: Heard, model: Model, p: Plan, box: HeardBox = heardBox(p)): HeardView {
   const subject = subjectOf(heard, model)
   if (subject === undefined) return NO_HEARD
-  const fit = fitCaps(subject.title, box.wordsW, box.size * 0.98 * 3, box.size, TYPE_FLOOR, 3)
-  const cover = coverImage(asked, subject.cover, box.side)
+  // A taller picture (a movie's poster) stands at its own shape in the cover's height; beside it the words take what it leaves.
+  const coverW = Math.round(box.side * Math.min(1, subject.aspect ?? 1))
+  const wordsW = box.narrow ? box.wordsW : box.wordsW + box.side - coverW
+  const fit = fitCaps(subject.title, wordsW, box.size * 0.98 * 3, box.size, TYPE_FLOOR, 3)
+  const cover = coverImage(asked, subject.cover, box.side, coverW)
   return {
-    shown: true, narrow: box.narrow, side: box.side, wordsW: box.wordsW, coverShown: cover !== undefined, cover: cover ?? NO_IMAGE, tint: fieldOf(subject.cover?.color, subject.by === "" ? subject.title : subject.by),
+    shown: true, narrow: box.narrow, side: box.side, coverW, wordsW, coverShown: cover !== undefined, cover: cover ?? NO_IMAGE, tint: fieldOf(subject.cover?.color, subject.by === "" ? subject.title : subject.by),
     lines: fit.lines.length, line1: fit.lines[0] ?? "", line2: fit.lines[1] ?? "", line3: fit.lines[2] ?? "", size: fit.size, by: subject.by,
-    facts: factLines(subject.facts, p.detailFact, box.wordsW, 0, 2),
+    facts: factLines(subject.facts, p.detailFact, wordsW, 0, 2),
     button: subject.resume ? { ...NO_KEY, shown: true, label: "Resume", icon: "play" } : NO_KEY,
     icon: subject.icon ?? "music",
   }

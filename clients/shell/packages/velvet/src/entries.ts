@@ -4,6 +4,7 @@
  */
 import { numberFits, WIFI_PASSWORD_MAX, WIFI_SSID_MAX } from "./settings"
 import { NONE, send, type Act, type Entry } from "./types"
+import { SEARCH_MAX } from "./watch-pages"
 
 export const STORE_QUERY_MAX = 40
 
@@ -38,6 +39,8 @@ export function entryHeading(entry: Entry): EntryHeading {
       return { title: "Search", name: entry.provider, secret: false, maxLength: STORE_QUERY_MAX, placeholder: "A game's name" }
     case "bunker":
       return { title: "Bunker address", secret: false, maxLength: 512 }
+    case "watchSearch":
+      return { title: "Search", name: "Movies and TV shows", secret: false, maxLength: SEARCH_MAX, placeholder: "A title" }
   }
 }
 
@@ -67,6 +70,10 @@ export function commitEntry(entry: Entry, draft: string): Act | undefined {
     case "bunker": {
       const uri = draft.trim()
       return uri === "" || uri === "bunker://" ? undefined : { t: "identity", flow: { f: "disposition", source: { kind: "bunker", bunkerUri: uri } } }
+    }
+    case "watchSearch": {
+      const text = draft.trim()
+      return text === "" ? undefined : send({ _tag: "SearchWatching", text })
     }
   }
 }

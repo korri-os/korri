@@ -14,6 +14,11 @@
 //              cover, the field and its mark where the cover would stand (an
 //              artist's is a person: Korri has no portraits). An episode's
 //              progress is a bar at the card's foot.
+//   watching   a movie, a show or a started item (src/watch-view.ts): its poster
+//              fills the card as a game's does, over its field and its title
+//              (they stand until the poster comes, and stay where there is
+//              none); a wide picture stands in a band at the head over the
+//              title. A started item's progress is a bar at the foot.
 //
 // Focus: the tile grows from its foot (Tokens.focus-scale) and takes the
 // edge; its neighbours never move. The game the Stage shows while the focus
@@ -101,7 +106,7 @@ export component VelvetTile inherits Rectangle {
                 centred: true;
             }
         }
-        if root.tile.kind != "nav" && root.tile.kind != "listen" && root.tile.kind != "title": VelvetPoster {
+        if root.tile.kind != "nav" && root.tile.kind != "listen" && root.tile.kind != "watch" && root.tile.kind != "title": VelvetPoster {
             width: parent.width;
             height: parent.height;
             poster: root.tile.poster;
@@ -183,6 +188,59 @@ export component VelvetTile inherits Rectangle {
                 }
             }
         }
+        // Watching: the field and the title at once, the poster over them when it comes.
+        if root.tile.kind == "watch": Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: Tokens.tint(root.tile.field);
+            if watch-art.source.width <= 1: VelvetIcon {
+                x: (parent.width - self.width) / 2;
+                y: (root.tile.art-kind == "frame" ? parent.width * 9 / 16 : parent.height * 0.5) / 2 - self.height / 2;
+                name: root.tile.icon == "" ? "screen" : root.tile.icon;
+                size: parent.width * 0.3;
+                ink: Tokens.house-light;
+                opacity: 0.7;
+            }
+            VelvetCaps {
+                x: parent.width * 0.08;
+                y: root.tile.art-kind == "frame" ? parent.width * 9 / 16 + (parent.height - parent.width * 9 / 16 - self.block) / 2 : parent.height * 0.5 + (parent.height * 0.5 - self.block) / 2;
+                width: parent.width * 0.86;
+                lines: root.tile.cap-lines;
+                size: root.tile.cap-size * parent.width / Tokens.card-w;
+            }
+            watch-art := Image {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: root.tile.art-kind == "frame" ? parent.width * 9 / 16 : parent.height;
+                source: root.tile.art;
+                image-fit: cover;
+            }
+            // Under the bar, a shade, so it reads over any poster.
+            if root.tile.share > 0: Rectangle {
+                x: 0;
+                y: parent.height - self.height;
+                width: parent.width;
+                height: parent.width * 0.22;
+                background: @linear-gradient(180deg, Tokens.clear 0%, Tokens.velvet-55 100%);
+            }
+            if root.tile.share > 0: Rectangle {
+                x: parent.width * 0.08;
+                y: parent.height - parent.width * 0.08 - self.height;
+                width: parent.width * 0.84;
+                height: Math.max(Tokens.thin, parent.width * 0.025);
+                border-radius: self.height / 2;
+                background: Tokens.light-20;
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: parent.width * Math.clamp(root.tile.share, 0, 1);
+                    height: parent.height;
+                    border-radius: parent.border-radius;
+                    background: Tokens.house-light;
+                }
+            }
+        }
         // A logo alone: on a field.
         if root.tile.kind == "game" && root.tile.art-kind == "logo": Rectangle {
             width: parent.width;
@@ -200,7 +258,7 @@ export component VelvetTile inherits Rectangle {
             }
         }
         // The light on the card's head.
-        if root.tile.kind != "nav" && root.tile.kind != "listen" && root.tile.kind != "title": Rectangle {
+        if root.tile.kind != "nav" && root.tile.kind != "listen" && root.tile.kind != "watch" && root.tile.kind != "title": Rectangle {
             x: 0;
             y: 0;
             width: parent.width;

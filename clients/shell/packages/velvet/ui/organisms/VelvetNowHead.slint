@@ -30,6 +30,8 @@ export component VelvetNowHead inherits Rectangle {
     property <length> body: Tokens.screen.body * u;
     property <length> fact: Tokens.screen.fact * u;
     property <length> side: root.now.cover-side * u;
+    // A taller picture (a movie's poster) stands at its own shape in the cover's height.
+    property <length> cover-w: root.now.cover-w > 0 ? root.now.cover-w * u : root.side;
     property <length> gap: root.body * 0.7;
     property <length> key: Tokens.screen.button * u * 2.2;
     // The words beside the cover: the title, what it is from, the failure. The failure wraps in
@@ -53,7 +55,7 @@ export component VelvetNowHead inherits Rectangle {
     property <bool> covered: root.level == 0;
     property <bool> named: root.level <= 1;
     property <bool> progressed: root.level <= 2;
-    property <length> words-x: root.covered ? root.side + root.body * 0.7 : 0px;
+    property <length> words-x: root.covered ? root.cover-w + root.body * 0.7 : 0px;
     property <length> words-h: root.covered ? root.beside-h : root.whole-h;
     property <length> named-h: root.named ? Math.max(root.covered ? root.side : 0px, root.words-h) + root.gap : root.line-h;
     property <length> foot-y: root.named-h + (root.progressed ? root.progress-h : 0px);
@@ -62,7 +64,7 @@ export component VelvetNowHead inherits Rectangle {
     if root.covered: Rectangle {
         x: 0;
         y: 0;
-        width: root.side;
+        width: root.cover-w;
         height: root.side;
         border-radius: Tokens.card-radius(root.side);
         background: Tokens.tint(root.now.tint);
@@ -96,7 +98,7 @@ export component VelvetNowHead inherits Rectangle {
         strong: true;
     }
     problem-beside := VelvetWords {
-        x: root.side + root.body * 0.7;
+        x: root.cover-w + root.body * 0.7;
         y: title.y + title.block + (root.now.by != "" ? root.body * 1.5 : 0px) + root.fact * 0.2;
         width: Math.max(0px, root.width - self.x);
         visible: root.covered && root.now.problem != "";

@@ -23,6 +23,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { musicScenarios } from "./music"
+import { watchingScenarios } from "./watching"
 
 const here = import.meta.dir
 const korri = JSON.parse(readFileSync(join(here, "fixtures/korri.json"), "utf8"))
@@ -592,6 +593,8 @@ const scenarios: Scenario[] = [
   { name: "overlay-filled-no-card", models: [overlay({ ...korri.overlay.plain, overGame: false }, { listening: listening({ now: undefined, upNext: [] }) })], steps: [] },
   // Library music (ADR 0114): preview/music.ts.
   ...musicScenarios({ ready, empty: { ...base, catalog: { _tag: "Empty" } }, loading: { ...base, catalog: { _tag: "Loading" } }, listening, session: (overGame, more) => session(korri.overlay.plain, overGame, true, more), toListening, toDock }),
+  // Watching (ADR 0123): preview/watching.ts.
+  ...watchingScenarios({ ready, empty: { ...base, catalog: { _tag: "Empty" } }, listening, toShelves: toListening }),
 ]
 
 const out = join(here, "scenarios")

@@ -130,6 +130,15 @@ export const SHEET_ACTIONS: readonly { readonly button: keyof typeof GLYPHS; rea
 ]
 
 /** The row's hints with the labels Korri publishes, or the role glyph where it knows none. */
+/**
+ * Watching's Now playing (src/watching.ts): it stands while something is in watching, so Back
+ * does not close it; the menu button brings the house menu over it.
+ */
+export const STANDING_SHEET_ACTIONS: readonly { readonly button: keyof typeof GLYPHS; readonly action: string }[] = [
+  { button: "confirm", action: "Choose" },
+  { button: "menu", action: "Menu" },
+]
+
 export function hintsFor(labels: SurfaceButtonLabels | undefined, actions = ACTIONS): HintInput[] {
   return actions.map(({ button, action }) => ({ button, label: labels?.[button] ?? GLYPHS[button], action }))
 }
