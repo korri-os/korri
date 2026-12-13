@@ -31,7 +31,7 @@
  * action it singles out is the one Korri marks (`declineActionId`).
  */
 import type { SurfaceAction, SurfaceModel as Model, SurfaceStatus, SurfaceSteps } from "../../../../../contracts/generated/surface"
-import { whereOf } from "./art"
+import { whereOf } from "./marquee"
 import { breakLines, textWidth } from "./fit"
 import { meanwhileCurtain } from "./installs"
 import { gameById } from "./lists"
