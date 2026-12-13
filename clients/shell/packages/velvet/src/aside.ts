@@ -20,7 +20,8 @@
  * right, so the aside never half covers it (ui/organisms/VelvetSheet.slint).
  */
 import type { SurfaceModel as Model } from "../../../../../contracts/generated/surface"
-import { gameCard, marqueeOf, NO_IMAGE, NO_MARQUEE, NO_TILE, stageOf, type MarqueeView, type Pictures, type TileView } from "./art"
+import { gameCard, NO_IMAGE, NO_TILE, stageOf, type Pictures, type TileView } from "./art"
+import { marqueeOf, NO_MARQUEE, type MarqueeView } from "./marquee"
 import { clusterOf, NO_CLUSTER, type ClusterView } from "./cluster"
 import { luminance, mix, rgb } from "./colour"
 import { asideOf, ASIDE_BOTTOM_SHARE, TYPE_FLOOR, type AsideForm, type Plan } from "./plan"

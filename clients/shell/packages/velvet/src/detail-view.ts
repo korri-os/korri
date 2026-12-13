@@ -4,7 +4,8 @@
  * What the buttons are and what they do is src/browse.ts's.
  */
 import type { SurfaceModel as Model } from "../../../../../contracts/generated/surface"
-import { factLines, factsOf, marqueeOf, NO_FACTS, type FactView, type MarqueeView, type Pictures } from "./art"
+import { type Pictures } from "./art"
+import { factLines, factsOf, marqueeOf, NO_FACTS, type FactView, type MarqueeView } from "./marquee"
 import { textWidth } from "./fit"
 import { detailButtons, detailGame, detailStacks } from "./browse"
 import { hintsReserve } from "./hints"
