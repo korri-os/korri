@@ -508,7 +508,7 @@ export interface Position {
 
 export interface Release {
 	id: string;
-	/** ADR 0093: audio or video. Slice 1 plays audio only, so it is `true`. */
+	/** ADR 0093: audio or video. */
 	audio: true;
 	format: ReleaseFormat;
 }

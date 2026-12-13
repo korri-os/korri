@@ -38,7 +38,9 @@ pub(super) fn validate(
         let movies = missing(&["movies.list"]);
         let shows = missing(&["shows.list", "seasons.list", "episodes.list"]);
         if !movies.is_empty() && !shows.is_empty() {
-            return Err(format!("watching source needs callable {movies} or {shows}"));
+            return Err(format!(
+                "watching source needs callable {movies} or {shows}"
+            ));
         }
         for name in [
             "resume.list",

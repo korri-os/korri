@@ -5,8 +5,8 @@
 
 use super::music::{Album, Albums, HistoryRow, Track, TrackEvent};
 use crate::media::problem::SourceError;
-pub use crate::media::release::{Resolved, Stream};
 use crate::media::release::{seconds, text, web_address, Release, ReleaseFormat};
+pub use crate::media::release::{Resolved, Stream};
 use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use typeshare::typeshare;
