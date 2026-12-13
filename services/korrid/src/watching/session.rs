@@ -304,7 +304,11 @@ impl Actor {
             Request::OpenMovie { movie_id } => self.open_movie(movie_id),
             Request::OpenShow { show_id } => self.open_show(show_id),
             Request::Play { item_id } => match self.find(&item_id) {
-                Some((source, item)) => self.start(source, item, None).await,
+                Some((source, item)) => {
+                    // The item it replaces is reported where it stood.
+                    self.report_now(false);
+                    self.start(source, item, None).await
+                }
                 None => eprintln!("korrid watching: no movie or episode {item_id} is known"),
             },
             Request::PlayShow { show_id } => self.play_show(show_id).await,
