@@ -15,94 +15,30 @@
  * under it is drawn inert (no target, no tap).
  */
 import type { SurfaceModel as Model } from "../../../../../contracts/generated/surface"
-import { gameCard, marqueeOf, NO_IMAGE, NO_MARQUEE, NO_TILE, pictures, stageOf, take, type Pictures, type StageView } from "./art"
-import { detailGame, focusedGame, homeExits, homeStage, homeView, litGame, lobbyListen, NO_PILL, pill, pillsStack, setExits, setView, stageCinema, type PillView } from "./browse"
-import { chipView, cornerFit, dockView, exploredItem, heardStage, heardView, keyPills, NO_CHIP, NO_DOCK, NO_HEARD, NO_NOW, nowHead, nowSheetWidth, pageHeard, podcastBox, type Heard } from "./listen-view"
-import { DOCK, nowOf, onChip, TRANSPORT } from "./listening"
+import { NO_MARQUEE, NO_TILE, pictures, stageOf, type StageView } from "./art"
+import { detailGame, focusedGame, homeExits, homeStage, homeView, litGame, lobbyListen, NO_PILL, pill, setExits, setView, stageCinema } from "./browse"
+import { chipView, cornerFit, dockView, exploredItem, heardStage, heardView, keyPills, NO_CHIP, NO_DOCK, NO_HEARD, NO_NOW, nowHead, pageHeard, podcastBox, type Heard } from "./listen-view"
+import { DOCK, onChip, TRANSPORT } from "./listening"
 import { clusterOf, NO_CLUSTER } from "./cluster"
-import { curtainLayout, curtainOf, FULL_LAUNCH, headingLines, launchFit, launchLogoBox, launchTitleRoom, asksInAside, type CurtainSpec } from "./curtain"
-import { breakLines, fitCaps, textWidth } from "./fit"
-import { keyGrid } from "./keys"
+import { curtainOf, asksInAside, type CurtainSpec } from "./curtain"
+import { textWidth } from "./fit"
 import { gameById, homeOf } from "./lists"
-import { entryHeading, pageTitle, screenPanel, sheetPanel, shown, stepWords } from "./pages"
-import { badgeModules, QUIET, qrPath } from "./account"
-import { asideOf, cinemaOf, KEY_WORD_PAD, plan, TYPE_FLOOR, type Plan } from "./plan"
+import { screenPanel, sheetPanel, shown } from "./pages"
+import { asideOf, cinemaOf, plan, TYPE_FLOOR, type Plan } from "./plan"
 import { NONE as NONE_ACT, type PageSize, type PanelSpec, type RowSpec, type State } from "./types"
-import { headBeside, panelFocus, panelStacks, split, takesFocus, topLayer } from "./update"
-import { emptyAt, emptyButtons, emptyCovered, emptyExits, emptyFocus, emptyLayout, emptyLobby, emptyShelves } from "./empty-home"
-import { caps } from "./phrases"
-import { hintsFor, hintsOf, hintStrip, SHEET_ACTIONS } from "./hints"
-import { asideView, greyed, posterWidth, recedes, type AsideView } from "./aside"
+import { panelFocus, split, topLayer } from "./update"
+import { emptyExits, emptyLobby } from "./empty-home"
+import { hintsFor, hintsOf, SHEET_ACTIONS } from "./hints"
+import { asideView, greyed, posterWidth, recedes } from "./aside"
 import { detailView } from "./detail-view"
 import { overlayAside } from "./overlay"
+import { NO_SHEET, OVERLAY_SIDE_SHARE, pageView, panelExits, rowView, sent, sheetRows, sheetWidth, TYPE_LEAST_PX } from "./panel-view"
+import { curtainView, keyboardView, NO_CURTAIN, NO_KEYBOARD, NO_NOTICE, noticeView, windowOf } from "./layers-view"
+import { emptyView } from "./empty-view"
 
-interface RowView {
-  readonly kind: string
-  readonly label: string
-  readonly value: string
-  readonly note: string
-  readonly mark: string
-  readonly bars: number
-  readonly dim: boolean
-  readonly danger: boolean
-  readonly share: number
-  readonly focusId: string
-  readonly focused?: boolean
-  readonly focusRegion?: string
-}
-
-
-function rowView(row: RowSpec, region: string, focus: string, live: boolean): RowView {
-  const base = {
-    kind: row.kind, label: row.label, value: row.value ?? "", note: row.note ?? "", mark: row.mark ?? "none", signal: row.bars !== undefined, bars: row.bars ?? 0,
-    dim: row.dim === true, danger: row.danger === true, share: row.share ?? 0, tier: row.tier ?? "", icon: row.icon ?? "", held: false, line: row.line ?? "",
-    number: row.number ?? "", numbered: row.numbered === true,
-    more: row.options === undefined ? "" : row.optionsLabel ?? "",
-  }
-  return takesFocus(row) ? { ...base, focusId: row.id, focused: live && row.id === focus, focusRegion: region } : { ...base, focusId: "" }
-}
-
-const NO_SHEET = { shown: false }
-/** The overlay's side sheet's least share of the window's width. */
-const OVERLAY_SIDE_SHARE = 0.354
-/**
- * An aside as the view sends it: its poster leaves the struct and is a property of the window
- * of its own (`sheetPoster`, the overlay's `poster`). Under a struct the shell sets again the
- * tile stood invisible (README, "What the interpreter taught us" 12; the Thor's overlay).
- */
-const sent = ({ poster: _poster, ...sheet }: AsideView): Omit<AsideView, "poster"> => sheet
-/** ui/tokens.slint's type-least, px: the least side inset of a sheet's rows. */
-const TYPE_LEAST_PX = 8
 const NO_PAGE = { shown: false }
-const NO_KEYBOARD = { shown: false }
-const NO_CURTAIN = { shown: false }
-const NO_NOTICE = { shown: false }
 const OFF = { shown: false }
 const NONE: readonly never[] = []
-
-/**
- * A sheet's width: the plan's, or wider where a row's label (and its value and mark) would be
- * cut at the type floor, up to the window. The sheet is a transient: it takes the room its
- * words need (intrinsic-design rule 8), and the type stays.
- */
-function sheetWidth(panel: PanelSpec, p: Plan): number {
-  if (panel.key === "sheet:listening") return nowSheetWidth(p)
-  const pad = Math.max(TYPE_LEAST_PX, p.padX * 0.3)
-  // An aside's cards keep a column for icons when one of them has one (ui/molecules/VelvetRow.slint).
-  const icons = panel.rows.some(row => row.icon !== undefined) ? 1.7 : 0
-  const need = panel.rows.reduce((most, row) => {
-    if (row.kind !== "row" && row.kind !== "head") return most
-    const words = textWidth(row.label, true) + (row.value === undefined || row.value === "" ? 0 : textWidth(row.value) + 0.8)
-    return Math.max(most, words * p.body + p.body * (0.9 * 2 + icons + (row.mark === undefined ? 0.4 : 1.8)))
-  }, 0)
-  return Math.round(Math.min(p.width, Math.max(p.sheetW, need + 2 * pad)))
-}
-
-function sheetRows(panel: PanelSpec, state: State, live: boolean): RowView[] {
-  const focus = panelFocus(panel, state.panels[panel.key]).focus
-  // A row of keys is drawn by its own part (Now playing's head), not as a row.
-  return panel.rows.filter(row => row.kind !== "keys").map(row => rowView(row, "sheet", focus, live))
-}
 
 /** What gives way in home's corner beside the chip (src/listen-view.ts, `cornerFit`), as Detail's fields. */
 function cornerOf(p: Plan, mark: Parameters<typeof cornerFit>[1], chip: boolean) {
@@ -121,234 +57,6 @@ function chipExits(exits: Record<string, Record<string, { to: string; entry: str
   }
 }
 
-
-function pageView(asked: Pictures, panel: PanelSpec, state: State, p: Plan, live: boolean) {
-  const focus = panelFocus(panel, state.panels[panel.key]).focus
-  const side = panel.side
-  const game = side?.kind === "tile" ? side.game : undefined
-  const qr = side?.kind === "qr" ? side.qr : undefined
-  // The badge's logo, when Korri serves one and the pixel budget holds it; else the letter.
-  const logo = side?.logo !== undefined && take(asked, side.logo.url, side.logo.width, side.logo.height) ? side.logo : undefined
-  // A title too long for one line beside the step takes two, smaller.
-  const heading = pageTitle(p, panel.title, stepWords(panel))
-  const broken = heading.lines.length > 1
-  return {
-    list: {
-      shown: true,
-      key: panel.key,
-      title: caps(panel.title),
-      titleFirst: broken ? heading.lines[0]! : "",
-      titleNext: broken ? heading.lines[1]! : "",
-      titleSize: broken ? heading.size : 0,
-      sub: panel.sub ?? "",
-      step: panel.step ?? 0,
-      steps: panel.steps ?? 0,
-      stack: panelStacks(p, panel),
-      panel: side?.kind ?? "none",
-      panelTitle: side?.title ?? "",
-      codeFirst: panel.codeFirst === true,
-      codeBadge: qr === undefined ? 0 : badgeModules(qr),
-      codeMark: logo === undefined ? side?.mark ?? "" : "",
-      codeLogoShown: logo !== undefined,
-      codeLogo: logo === undefined ? NO_IMAGE : { $image: logo.url },
-      wordsH: wordsHeight(panel, p),
-    },
-    rows: panel.rows.map(row => rowView(row, "rows", focus, live)),
-    // Down from the rows lands on the first button that can be pressed (a dimmed Next waits
-    // beside Skip): that one is the region's active entry, and the rows' exit says so.
-    buttons: panel.buttons.map((button): PillView => ({
-      ...pill(button.label, "buttons", button.id, live && button.id === focus, {
-        icon: button.icon ?? "", quiet: button.quiet === true, dim: button.dim === true, danger: button.danger === true, note: "",
-      }),
-      focusActive: button === (panel.buttons.find(candidate => candidate.dim !== true) ?? panel.buttons[0]),
-    } as PillView)),
-    // A code's words stand beside it or under it, at a width the view decides: they wrap there.
-    panelLines: side?.kind === "qr" ? side.lines ?? [] : (side?.lines ?? []).flatMap(line => breakLines(line.length > 60 && !line.includes(" ") ? chunk(line, 28) : line, p.fact, p.panelW)),
-    tiles: game === undefined ? [] : [gameCard(asked, game)],
-    qr: qr === undefined ? "" : qrPath(qr),
-    qrSize: qr === undefined ? 0 : qr.size + 2 * QUIET,
-  }
-}
-
-/**
- * A listening page whose rows take no focus (a problem, a note): how tall its rows stand over
- * the full width (ui/molecules/VelvetRow.slint: a head, a sentence's lines and its inset), so
- * its head gives way before they are cut (pages/VelvetPodcast.slint). 0 for any other page.
- */
-function wordsHeight(panel: PanelSpec, p: Plan): number {
-  if (panel.side?.kind !== "listen" || panel.rows.length === 0 || panel.rows.some(takesFocus)) return 0
-  const width = p.width - 2 * p.padX - p.body * (0.9 * 2 + 1.5)
-  return panel.rows.reduce((sum, row) => sum + (row.kind === "head" ? p.body * 2.5 : breakLines(row.label, p.body * 0.9, width).length * p.body * 0.9 * 1.25 + p.body * 0.7), 0)
-}
-
-/** A long word with no break in groups, so it wraps where a person can keep their place. */
-function chunk(text: string, size: number): string {
-  const parts: string[] = []
-  for (let i = 0; i < text.length; i += size) parts.push(text.slice(i, i + size))
-  return parts.join("\n")
-}
-
-function panelExits(panel: PanelSpec, p: Plan): Record<string, Record<string, { to: string; entry: string }>> {
-  const rows = panel.rows.some(takesFocus)
-  if (!rows || panel.buttons.length === 0) return {}
-  // A podcast's page keeps its buttons in its head: beside the rows on a wide window, over them on a narrow one.
-  if (panel.side?.kind === "listen") return headBeside(panel, p)
-    ? { rows: { left: { to: "buttons", entry: "active" } }, buttons: { right: { to: "rows", entry: "remembered" } } }
-    : { rows: { up: { to: "buttons", entry: "active" } }, buttons: { down: { to: "rows", entry: "remembered" } } }
-  return { rows: { down: { to: "buttons", entry: "active" } }, buttons: { up: { to: "rows", entry: "remembered" } } }
-}
-
-function keyboardView(state: State, p: Plan, live: boolean) {
-  const keyboard = state.keyboard
-  if (keyboard === undefined) return { keyboard: NO_KEYBOARD, keys: [] }
-  const heading = entryHeading(keyboard.entry)
-  const grid = keyGrid(keyboard.layer, heading.clearLabel, p.keySplit)
-  // A key's words stand while they fit it at the type floor; else its mark does (src/plan.ts).
-  const worded = (label: string, span: number) => span * (p.keyW + p.keyGap) - p.keyGap >= (textWidth(label) + KEY_WORD_PAD) * TYPE_FLOOR
-  return {
-    keyboard: {
-      shown: true,
-      heading: heading.title,
-      name: heading.name ?? "",
-      before: heading.secret ? "•".repeat([...keyboard.draft].length) : keyboard.draft,
-      after: "",
-      placeholder: keyboard.draft === "" ? heading.placeholder ?? "" : "",
-      note: heading.note ?? "",
-    },
-    keys: grid.map(key => ({
-      focusId: key.id, focused: live && key.id === keyboard.key, focusRegion: "keys",
-      label: key.label, icon: key.icon, short: key.short, column: key.column, row: key.row, span: key.span,
-      marked: key.key.kind !== "char" && (p.keyMarks || !worded(key.label, key.span)),
-      lit: key.key.kind === "done", quiet: key.key.kind !== "char",
-    })),
-  }
-}
-
-/**
- * The window's height under a page planned above the hints' strip: the page's and the strip's
- * (src/hints.ts), measured at the page's height, so on the safe side by a pixel or two. A curtain
- * stands over the whole window.
- */
-const windowOf = (p: Plan, noHints: boolean): number => noHints ? p.height : p.height + hintStrip(p.width, p.height)
-
-function curtainView(asked: Pictures, state: State, model: Model, p: Plan, windowH: number) {
-  const spec = curtainOf(state, model)
-  if (spec === undefined) return { curtain: NO_CURTAIN, kicker: [], lines: [], steps: [], buttons: [] }
-  // A curtain about a game wears its mark as the prototype's launch sets it: the logo when the
-  // game has one, else its title at the pick's size. A launch has three fifths of the width;
-  // any other curtain its column, with Korri's kicker as the heading under the mark.
-  const launch = spec.kind === "busy" && spec.game !== undefined
-  const heading = headingLines(spec, p).join("\n")
-  const logoBoxH = launchLogoBox(p)
-  const mark = spec.game !== undefined
-    ? marqueeOf(asked, spec.game, { width: launch ? Math.min(p.width * 0.6, p.width - 2 * p.padX) : p.curtainW, logoH: logoBoxH, title: p.title, fact: p.fact, mark: true, badge: false }, model.publishedAt, [])
-    : undefined
-  const fit = launch ? launchFit(p, launchTitleRoom(p), spec.steps !== undefined, windowH) : FULL_LAUNCH
-  const layout = curtainLayout(spec, p, launch ? fit : undefined)
-  const line = Math.max(0, Math.min(state.curtain.line, Math.max(0, layout.lines.length - layout.room)))
-  const steps = spec.steps
-  const at = Math.max(0, Math.min(state.curtain.at, spec.buttons.length - 1))
-  const kicker = mark !== undefined
-    ? { size: mark.size, lines: mark.logoShown ? [] : [mark.line1, mark.line2, mark.line3].slice(0, mark.lines) }
-    : fitCaps(spec.kicker, p.curtainW, p.kicker * 3, p.kicker, TYPE_FLOOR)
-  return {
-    curtain: {
-      shown: true,
-      kind: spec.kind,
-      kickerSize: kicker.size,
-      // The mark names the game; a name in words is for a game the library does not hold.
-      name: spec.game === undefined ? spec.name ?? "" : "",
-      heading,
-      moreUp: line > 0,
-      moreDown: line + layout.room < layout.lines.length,
-      // The segments show which step of how many; one line says what is happening (src/curtain.ts).
-      stepLine: spec.stepLine ?? "",
-      // A short window's launch: its gaps, the line under its steps and its buttons' padding
-      // yield before its title leaves the top (src/curtain.ts, launchFit).
-      gap: launch ? fit.gap : 0,
-      unlined: launch && !fit.lined,
-      girth: layout.girth < 2.3 ? layout.girth : 0,
-      // The union, as plain properties for the view: its kind, and the share when it is measured.
-      progress: spec.progress.kind,
-      progressShare: spec.progress.kind === "measured" ? spec.progress.fraction : 0,
-      // Korri's own words about the progress stand; Velvet adds its count only when Korri says nothing.
-      progressLine: spec.words.length > 0 ? "" : spec.progressLine ?? "",
-      stack: layout.stack,
-      // A game on its way: black, as the prototype's launch curtain; anything else dims the screen.
-      solid: launch,
-      logoShown: mark?.logoShown ?? false,
-      logo: mark?.logoShown === true ? mark.logo : NO_IMAGE,
-      logoW: mark?.logoShown === true ? mark.logoW : 0,
-      logoH: mark?.logoShown === true ? mark.logoH : 0,
-      wait: spec.wait === true,
-    },
-    kicker: kicker.lines,
-    lines: layout.lines.slice(line, line + layout.room),
-    steps: steps === undefined ? [] : steps.labels.map((label, index) => ({ label, state: index < steps.current ? "done" : index === steps.current ? "now" : "next" })),
-    buttons: spec.buttons.map((button, index): PillView => pill(button.label, "curtain", `x:${index}`, index === at, {
-      note: button.note ?? "", quiet: !layout.stack && index !== at, dim: button.dim === true, danger: button.danger === true,
-    })),
-  }
-}
-
-function noticeView(state: State, model: Model) {
-  const invite = state.notice === undefined ? undefined : (model.invites ?? []).find(candidate => candidate.id === state.notice!.id)
-  if (invite === undefined) return NO_NOTICE
-  return { shown: true, title: `${invite.personName} plays ${invite.gameTitle}`, words: `On ${invite.deviceLabel}. Open the menu to join.` }
-}
-
-function emptyView(asked: Pictures, state: State, model: Model, p: Plan, live: boolean) {
-  const catalog = model.catalog
-  // Listening's shelves stand under the words, one shelf high at the window's foot (src/empty-home.ts).
-  const lobby = emptyShelves(model).length > 0
-  const focus = emptyFocus(state, model)
-  const layout = emptyLayout(p, model, focus === "shelves")
-  // Under the risen shelves the buttons (and in a short window the corner) are not drawn: no targets there.
-  const hidden = emptyCovered(state, model)
-  const buttons = emptyButtons(model)
-  const at = emptyAt(state, model)
-  const title = catalog._tag === "Error" ? "The library did not open" : catalog._tag === "Empty" ? "The stage is yours" : ""
-  const words = catalog._tag === "Error" ? catalog.message
-    : catalog._tag === "Empty" ? "Bring your first games in through a plugin. Once you play, the game you come back to waits for you right here."
-      : ""
-  const width = p.emptyWide ? p.width * 0.44 : Math.min(p.width - 2 * p.padX, 900 * p.kt)
-  const stack = pillsStack(buttons, p)
-  // The words give way before a button leaves the window: as many lines as the column has
-  // room for under the corner and the title (ui/organisms/VelvetEmpty.slint), the last one cut
-  // short, and none where there is no room for one; the title is set in what the buttons
-  // leave (on fewer lines, smaller, to the type floor), and gives way last.
-  const pills = buttons.length === 0 ? 0 : stack ? buttons.length * p.button * 2.8 - p.button * 0.5 : p.button * 2.3
-  const room = (lobby ? layout.foot : p.height) - (p.padY * 0.7 + p.small * 2.3 + p.body * 0.5) - p.padY * 0.6
-  const titleRoom = Math.max(0, room - pills - p.body * 1.4)
-  const fit = fitCaps(title, width, Math.min(p.title * 2.2, titleRoom), Math.max(TYPE_FLOOR, Math.min(p.title, p.height * 0.11)), TYPE_FLOOR)
-  const titleBlock = fit.lines.length === 0 ? 0 : (fit.lines.length - 1) * fit.size * 0.98 + fit.size * 0.8
-  const titled = fit.lines.length > 0 && titleBlock <= titleRoom
-  const most = Math.max(0, Math.floor((room - (titled ? titleBlock : 0) - p.body * 2.5 - pills) / (p.body * 1.3)))
-  const lines = most === 0 ? [] : breakLines(words, p.body, Math.min(width, p.body * 26)).filter(line => line !== "")
-  return {
-    empty: {
-      shown: true,
-      titleSize: fit.size,
-      stack,
-      menu: hidden.corner ? { ...NO_PILL, focusId: "" } : pill("Menu", "menu", "menu", live && focus === "corner" && !onChip(state, model), { icon: "menu", quiet: true }),
-      // The empty places are decoration: the shelves take their room.
-      ghosts: catalog._tag === "Empty" && !lobby,
-      // What plays, at the Menu pill's left, as on home's Stage; no chip while nothing does.
-      chip: hidden.corner ? NO_CHIP : chipView(asked, state, model, p, live && focus === "corner"),
-      // Where the line cannot hold the chip at rest beside the Menu pill, the pill keeps its icon alone.
-      menuBare: cornerFit(p, undefined, nowOf(model) !== undefined).menuBare,
-      lobby,
-      lobbyY: lobby ? layout.lobbyY : 0,
-      foot: lobby ? layout.foot : 0,
-      covered: lobby && layout.covered,
-      cornered: lobby && layout.cornered,
-      entered: focus === "shelves",
-    },
-    title: title === "" || !titled ? [] : fit.lines,
-    lines: lines.length <= most ? lines : [...lines.slice(0, most - 1), `${lines[most - 1]!.replace(/[\s.,;:]+$/, "")}…`],
-    buttons: hidden.buttons ? [] : buttons.map((button, index): PillView => pill(button.label, "empty", button.id, live && focus === "buttons" && index === at, { icon: button.icon, quiet: index > 0 })),
-  }
-}
 
 /** The plan as main.slint's Screen. */
 const screenOf = (p: Plan) => p
