@@ -541,6 +541,7 @@ fn log_action_outcome(action_id: korri_inputd::actions::ActionId, outcome: Actio
 fn log_panel_outcome(outcome: ExactPanelOutcome) {
     let outcome = match outcome {
         ExactPanelOutcome::Opened => "opened",
+        ExactPanelOutcome::WatchingLeft => "watching-left",
         ExactPanelOutcome::Returned => "returned",
         ExactPanelOutcome::FocusFailed => "focus-failed",
         ExactPanelOutcome::LeaveRefused => "leave-refused",

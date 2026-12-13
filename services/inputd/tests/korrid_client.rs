@@ -912,3 +912,45 @@ async fn the_display_key_tap_swaps_and_its_hold_toggles_the_companion_power() {
     assert_eq!(key.key(0, at(1700)), None);
     peer.await.unwrap();
 }
+
+#[tokio::test]
+async fn home_with_no_game_asks_korrid_to_leave_watching_once() {
+    // ADR 0123: korrid pauses the movie and gives the shell focus on one
+    // display (paused), and changes nothing otherwise.
+    for (paused, expected) in [
+        (true, ExactPanelOutcome::WatchingLeft),
+        (false, ExactPanelOutcome::NoActive),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("control.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            assert_eq!(
+                request_body(&mut stream).await["_tag"],
+                "app.session.status"
+            );
+            let none = serde_json::json!({
+                "_tag": "app.session.status",
+                "outcome": { "_tag": "Ok", "payload": { "active": null } }
+            });
+            reply(&mut stream, &none.to_string()).await;
+            let (mut stream, _) = listener.accept().await.unwrap();
+            assert_eq!(
+                request_body(&mut stream).await,
+                serde_json::json!({"_tag": "app.watching.leave", "payload": {}})
+            );
+            let left = serde_json::json!({
+                "_tag": "app.watching.leave",
+                "outcome": { "_tag": "Ok", "payload": { "paused": paused } }
+            });
+            reply(&mut stream, &left.to_string()).await;
+        });
+        let outcome = KorridClient::with_limits(path, limits(1))
+            .toggle_panel_exact()
+            .await
+            .unwrap();
+        assert_eq!(outcome, expected);
+        server.await.unwrap();
+    }
+}

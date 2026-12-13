@@ -120,9 +120,8 @@ impl KorridClient {
                         .await
                 }
                 SessionStatus::Stopping { .. } => Ok(ExactPanelOutcome::AlreadyStopping),
-                SessionStatus::NoActive | SessionStatus::Completed => {
-                    Ok(ExactPanelOutcome::NoActive)
-                }
+                // ADR 0123: with no game, Home pauses a movie on one display.
+                SessionStatus::NoActive | SessionStatus::Completed => self.leave_watching().await,
                 SessionStatus::RecoveryBlocked => Ok(ExactPanelOutcome::RecoveryBlocked),
             }
         }
@@ -150,6 +149,30 @@ impl KorridClient {
             .request_with_timeout(request.to_string().as_bytes(), PANEL_TRANSACTION_TIMEOUT)
             .await?;
         parse_panel_change(&response, expected_tag, operation)
+    }
+
+    /// `app.watching.leave`, as `app.session.leave` is for a game: korrid
+    /// pauses watching and gives the shell focus when watching holds the
+    /// main display, and changes nothing otherwise. Attempted once.
+    async fn leave_watching(&self) -> Result<ExactPanelOutcome, LocalControlError> {
+        let response = self
+            .request_with_timeout(
+                br#"{"_tag":"app.watching.leave","payload":{}}"#,
+                PANEL_TRANSACTION_TIMEOUT,
+            )
+            .await?;
+        match parse_envelope::<WatchingLeaveOutcome>(&response, "app.watching.leave")? {
+            WatchingLeaveOutcome::Ok(WatchingLeft { paused: true }) => {
+                Ok(ExactPanelOutcome::WatchingLeft)
+            }
+            WatchingLeaveOutcome::Ok(WatchingLeft { paused: false }) => {
+                Ok(ExactPanelOutcome::NoActive)
+            }
+            WatchingLeaveOutcome::Err(failure) => Err(LocalControlError::Rejected {
+                code: failure.code,
+                message: failure.message,
+            }),
+        }
     }
 
     pub async fn swap_displays(&self) -> Result<(), LocalControlError> {
@@ -287,6 +310,8 @@ impl SessionStatus {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ExactPanelOutcome {
     Opened,
+    /// No game: watching paused and the shell took the screen (ADR 0123).
+    WatchingLeft,
     Returned,
     FocusFailed,
     LeaveRefused,
@@ -431,6 +456,18 @@ enum Outcome {
 enum SwapOutcome {
     Ok,
     Err(Failure),
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "_tag", content = "payload")]
+enum WatchingLeaveOutcome {
+    Ok(WatchingLeft),
+    Err(Failure),
+}
+
+#[derive(Deserialize)]
+struct WatchingLeft {
+    paused: bool,
 }
 
 #[derive(Deserialize)]
