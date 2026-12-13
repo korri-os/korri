@@ -126,3 +126,75 @@ fn a_player_program_is_a_file_of_its_own_package() {
         "player gst requires file player/other in its own package"
     );
 }
+
+const WATCHING: &str = "export const watching = {'@dev:jellyfin': {title: 'Jellyfin'}};";
+const ALWAYS: [&str; 5] = [
+    "resume.list",
+    "release.resolve-stream",
+    "playback.report",
+    "played.set",
+    "search",
+];
+
+fn watching_handlers(families: &[&str]) -> String {
+    let names: Vec<String> = families
+        .iter()
+        .chain(ALWAYS.iter())
+        .map(|name| format!("'{name}': () => null"))
+        .collect();
+    format!("export const handlers = {{{}}};", names.join(", "))
+}
+
+#[test]
+fn a_watching_source_offers_the_movie_or_show_family_and_the_five_handlers() {
+    for family in [
+        &["movies.list"][..],
+        &["shows.list", "seasons.list", "episodes.list"][..],
+    ] {
+        let plugin = load("@dev", &format!("{WATCHING} {}", watching_handlers(family))).unwrap();
+        let registry = PluginRegistry::new(vec![plugin], ["@dev:ossicle".into()]).unwrap();
+        let (source, owner) = registry.watching_source("@dev:jellyfin").unwrap();
+        assert_eq!((source.title.as_str(), owner), ("Jellyfin", "@dev:ossicle"));
+        assert!(registry.listening_sources().is_empty());
+        assert!(registry.declares_sources("@dev:ossicle"));
+    }
+    // Half a show family and no movies: refused.
+    let error = load(
+        "@dev",
+        &format!("{WATCHING} {}", watching_handlers(&["shows.list"])),
+    )
+    .unwrap_err();
+    assert!(error.contains("seasons.list"), "{error}");
+    for missing in ALWAYS {
+        let mut handlers = watching_handlers(&["movies.list"]);
+        handlers = handlers.replace(&format!("'{missing}': () => null"), "'x': () => null");
+        let error = load("@dev", &format!("{WATCHING} {handlers}")).unwrap_err();
+        assert!(error.contains(missing), "{error}");
+    }
+    let error = load(
+        "@dev",
+        &format!(
+            "export const watching = {{'jellyfin': {{title: 'J'}}}}; {}",
+            watching_handlers(&["movies.list"])
+        ),
+    )
+    .unwrap_err();
+    assert!(error.contains("watching"), "{error}");
+}
+
+#[test]
+fn listening_takes_the_first_audio_player_and_watching_the_first_video_player() {
+    let players = load(
+        "@dev",
+        "export const players = {a: {program: 'video/run', video: true}, b: {program: 'audio/run'}, c: {program: 'video/alt', video: true}};",
+    )
+    .unwrap();
+    let registry = PluginRegistry::new(vec![players], ["@dev:ossicle".into()]).unwrap();
+    assert_eq!(registry.listening_player().unwrap().id, "@dev:ossicle/b");
+    let video = registry.watching_player().unwrap();
+    assert_eq!((video.id.as_str(), video.video), ("@dev:ossicle/a", true));
+    let audio_only = load("@dev", "export const players = {b: {program: 'audio/run'}};").unwrap();
+    let registry = PluginRegistry::new(vec![audio_only], ["@dev:ossicle".into()]).unwrap();
+    assert!(registry.watching_player().is_none());
+    assert!(load("@dev", "export const players = {a: {program: 'v/run', video: 'yes'}};").is_err());
+}
