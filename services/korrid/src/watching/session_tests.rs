@@ -66,6 +66,21 @@ struct ConfiguredSource {
     marks: Arc<Mutex<Vec<(String, bool)>>>,
     resume_reads: Arc<AtomicUsize>,
     pages: Arc<Mutex<Vec<Option<String>>>>,
+    /// Every read fails, as a source that does not answer.
+    down: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl ConfiguredSource {
+    fn read<T: Send + 'static>(&self, value: T) -> BoxFuture<'static, Result<T, SourceError>> {
+        let down = self.down.load(Ordering::SeqCst);
+        Box::pin(async move {
+            if down {
+                Err(SourceError::Unreachable)
+            } else {
+                Ok(value)
+            }
+        })
+    }
 }
 
 impl Source for ConfiguredSource {
@@ -93,14 +108,12 @@ impl Source for ConfiguredSource {
                 cursor: None,
             },
         };
-        Box::pin(async move { Ok(page) })
+        self.read(page)
     }
     fn shows(&self, _: &str, _: Option<String>) -> BoxFuture<'static, Result<Shows, SourceError>> {
-        Box::pin(async {
-            Ok(Shows {
-                shows: vec![show()],
-                cursor: None,
-            })
+        self.read(Shows {
+            shows: vec![show()],
+            cursor: None,
         })
     }
     fn seasons(&self, _: &str, _: &str) -> BoxFuture<'static, Result<Vec<Season>, SourceError>> {
@@ -108,18 +121,18 @@ impl Source for ConfiguredSource {
             json!({"id": "n1", "showId": "s1", "title": "Season 1", "seasonNumber": 1}),
         )
         .unwrap();
-        Box::pin(async move { Ok(vec![season]) })
+        self.read(vec![season])
     }
     fn episodes(&self, _: &str, _: &str) -> BoxFuture<'static, Result<Vec<Episode>, SourceError>> {
         let episodes = self.episodes.lock().unwrap().clone();
-        Box::pin(async move { Ok(episodes) })
+        self.read(episodes)
     }
     fn resume(&self, _: &str) -> BoxFuture<'static, Result<Vec<Item>, SourceError>> {
         self.resume_reads.fetch_add(1, Ordering::SeqCst);
         let row = Item::Movie {
             movie: movie("m9", 600.0),
         };
-        Box::pin(async move { Ok(vec![row]) })
+        self.read(vec![row])
     }
     fn resolve_stream(
         &self,
@@ -156,7 +169,7 @@ impl Source for ConfiguredSource {
             movies: vec![movie(&format!("found-{text}"), 0.0)],
             shows: vec![show()],
         };
-        Box::pin(async move { Ok(found) })
+        self.read(found)
     }
 }
 
@@ -193,7 +206,10 @@ struct Bench {
 }
 
 fn bench() -> Bench {
-    let source = ConfiguredSource::default();
+    bench_with(ConfiguredSource::default())
+}
+
+fn bench_with(source: ConfiguredSource) -> Bench {
     *source.episodes.lock().unwrap() = vec![
         episode("e1", 1, 0.0, true),
         episode("e2", 2, 0.0, false),
@@ -564,4 +580,49 @@ async fn shows_open_with_their_episodes_and_marks_and_search_reach_the_source() 
         bench.session.model().open_movie,
         Some(korri_surface_treaty::SurfaceOpenMovie::Ready { .. })
     ));
+}
+
+#[tokio::test]
+async fn retry_reads_again_every_watching_read_that_ended_in_a_problem() {
+    let source = ConfiguredSource::default();
+    source.down.store(true, Ordering::SeqCst);
+    let bench = bench_with(source);
+    bench.session.perform(Request::OpenMovie {
+        movie_id: "m1".into(),
+    });
+    bench.session.perform(Request::OpenShow {
+        show_id: "s1".into(),
+    });
+    let unreachable = korri_surface_treaty::SurfaceListeningProblem::SourceUnreachable;
+    bench
+        .until("the shelves in problem", |m| {
+            matches!(m.movies, Some(SurfaceMovieShelf::Problem { .. }))
+        })
+        .await;
+    bench.session.perform(Request::Search {
+        text: "dune".into(),
+    });
+    bench
+        .until("every read in problem", |m| {
+            matches!(m.continue_watching, Some(SurfaceContinueWatchingShelf::Problem { problem }) if problem == unreachable)
+                && matches!(m.movies, Some(SurfaceMovieShelf::Problem { .. }))
+                && matches!(m.shows, Some(korri_surface_treaty::SurfaceShowShelf::Problem { .. }))
+                && matches!(m.open_movie, Some(korri_surface_treaty::SurfaceOpenMovie::Problem { .. }))
+                && matches!(m.open_show, Some(SurfaceOpenShow::Problem { .. }))
+                && matches!(m.search, Some(SurfaceWatchingSearch::Problem { .. }))
+        })
+        .await;
+    // The source answers again; Velvet's Try again sends the generic Retry.
+    bench.source.down.store(false, Ordering::SeqCst);
+    bench.session.refresh();
+    bench
+        .until("every read ready", |m| {
+            matches!(&m.continue_watching, Some(SurfaceContinueWatchingShelf::Ready { items }) if items.len() == 1)
+                && matches!(&m.movies, Some(SurfaceMovieShelf::Ready { movies }) if movies.len() == 2)
+                && matches!(&m.shows, Some(korri_surface_treaty::SurfaceShowShelf::Ready { shows }) if shows.len() == 1)
+                && matches!(&m.open_movie, Some(korri_surface_treaty::SurfaceOpenMovie::Ready { movie }) if movie.id == "m1")
+                && matches!(&m.open_show, Some(SurfaceOpenShow::Ready { episodes, .. }) if episodes.len() == 3)
+                && matches!(&m.search, Some(SurfaceWatchingSearch::Ready { text, .. }) if text == "dune")
+        })
+        .await;
 }
