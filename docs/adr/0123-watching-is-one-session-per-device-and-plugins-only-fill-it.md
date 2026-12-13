@@ -77,16 +77,33 @@ plugins repository (ADR 0042).
   page extras are not in it.
 - **Music and podcasts** in the Jellyfin plugin are words only: a section of
   its README. No export and no handler.
+- **A plugin is configured like any game** (owner, 2026-12-12). The
+  server's address is not in the plugin's source. Built from what exists
+  (agent's choice): the plugin declares its own settings with
+  `settings.describe`, as runners and modifiers do; a person sets the value
+  at the device place, in the editor Velvet builds from that schema; korrid
+  passes the plugin's settings to its listening and watching handlers as
+  `settings.plugin`, the name launch handlers read. Game, system and one
+  launch do not apply to a source.
+- **Marking watched**: the request `SetPlayed { itemId, played }` and the
+  handler `played.set { itemId, played }`, for movies and episodes
+  (Jellyfin `POST` and `DELETE /UserPlayedItems/{itemId}`).
+- **Search**: the handler `search { text }` returns `{ movies, shows }`;
+  the request `SearchWatching { text }`; the model's `watching.search?` is
+  `loading { text }`, `ready { text, movies, shows }` or
+  `problem { text, problem }` (Jellyfin `GET /Items?searchTerm=`).
+- **The Thor reaches the server through the Tailscale plugin.** On
+  2026-12-12 the Thor ran `tailscaled` from that folder with the tailnet
+  address `100.89.92.55` and fetched the server's public info by its tailnet
+  address. Tailnet names did not resolve: resolved had no DNS server on
+  `tailscale0`.
 
 ## Not decided here
 
-- Where the plugin's server address lives. The owner refused an address in
-  the public plugin's source (2026-12-12).
-- How the AYN Thor reaches the server: a credential goes only over HTTPS
-  (`plugin_secrets.rs`), and the server's HTTPS name is on the tailnet only.
-- The names and fields for marking watched and for search.
 - A Korri sign-in flow that makes the token on the device. For this build
   the agent makes it with Quick Connect.
+- Tailnet names on a device. The Tailscale plugin does not give resolved
+  the tailnet's DNS server; that is the plugin's fix, not watching's.
 
 ## Considered options
 
