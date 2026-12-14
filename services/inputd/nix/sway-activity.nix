@@ -12,7 +12,10 @@ let
     ];
   });
   patched = (upstream.override { wlroots_0_20 = wlroots; }).overrideAttrs (old: {
-    patches = (old.patches or [ ]) ++ [ ./sway-idle-notify.patch ];
+    patches = (old.patches or [ ]) ++ [
+      ./sway-idle-notify.patch
+      ./sway-cursor-start-hidden.patch
+    ];
   });
 in
 # Keep the flake's upstream source pins and all upstream dependencies/patches.

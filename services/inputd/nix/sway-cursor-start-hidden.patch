@@ -1,0 +1,21 @@
+From: Korri <dev@korri.local>
+Subject: [PATCH] cursor: start hidden until the first pointer activity
+
+Sway creates the seat cursor visible and draws the default image as soon as a
+pointer device attaches. With `seat * hide_cursor <ms>` the cursor then shows
+for the whole timeout at startup, although no pointer was used. Start the
+cursor hidden. Any pointer event unhides it through cursor_handle_activity,
+the same path that unhides it after the hide_cursor timeout.
+
+--- a/sway/input/cursor.c
++++ b/sway/input/cursor.c
+@@ -1072,6 +1072,9 @@
+ 	cursor->previous.y = wlr_cursor->y;
+ 
+ 	cursor->seat = seat;
++	// No pointer activity has happened yet, so the cursor starts hidden. The
++	// first pointer event unhides it through cursor_handle_activity.
++	cursor->hidden = true;
+ 	wlr_cursor_attach_output_layout(wlr_cursor, root->output_layout);
+ 
+ 	cursor->hide_source = wl_event_loop_add_timer(server.wl_event_loop,
