@@ -47,6 +47,8 @@ in
     # This process only reads the selected role and runs the detach workaround.
     systemd.services.tabs6-typec-role-watch = lib.mkIf (!config.tabs6.console.enable) {
       description = "Tab S6 gadget follows the kernel USB data role";
+      # Board unit: a switch never restarts it (README.md, "Deploy").
+      restartIfChanged = false;
       wantedBy = [ "multi-user.target" ];
       after = [ "systemd-modules-load.service" ];
       environment.TABS6_USB_ROLE_HELPER = lib.getExe usbRole;
@@ -69,6 +71,8 @@ in
     boot.blacklistedKernelModules = lib.mkIf (!config.tabs6.console.enable) [ "s2mm005" ];
     systemd.services.tabs6-typec-kernel-policy = lib.mkIf (!config.tabs6.console.enable) {
       description = "Tab S6 read-only USB-C data-role policy (kernel module)";
+      # Board unit: a switch never restarts it (README.md, "Deploy").
+      restartIfChanged = false;
       wantedBy = [ "multi-user.target" ];
       after = [
         "systemd-journal-flush.service"
@@ -84,6 +88,8 @@ in
 
     systemd.services.tabs6-usb-role-boot = {
       description = "Tab S6 USB-C role: gadget at boot";
+      # Board unit: a switch never restarts it (README.md, "Deploy").
+      restartIfChanged = false;
       wantedBy = [ "sysinit.target" ];
       before = [
         "sysinit.target"
@@ -99,6 +105,8 @@ in
     };
     systemd.services.tabs6-usb-role-boot-vbus = {
       description = "Tab S6 USB-C: VBUS boost off at boot";
+      # Board unit: a switch never restarts it (README.md, "Deploy").
+      restartIfChanged = false;
       wantedBy = [ "sysinit.target" ];
       after = [ "systemd-modules-load.service" ];
       unitConfig.DefaultDependencies = false;

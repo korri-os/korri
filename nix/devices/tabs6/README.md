@@ -172,7 +172,14 @@ host must stage and root its own local inputs.
 
 `deploy-over-ssh` copies the closure, syncs `/lib/firmware`, activates the
 system and writes the ESP through `tabs6-esp`. It never reboots unless asked
-and never flashes. Without flags, the product switches the running system
+and never flashes.
+
+A switch never restarts the board units (rmtfs, tqftpserv, `tabs6-wifi`,
+`tabs6-charge`, the USB-C role and policy units): they take a change at the
+next boot. On 2026-12-14 a switch that restarted all of them, with the Kishi
+attached, coincided with a reset (cause not proven). A switch over Wi-Fi
+also stops NetworkManager and drops the deploy's SSH link before the bundle
+is selected; deploy with `--reboot` over Wi-Fi. Without flags, the product switches the running system
 and its bundle together; the console still stages a boot. With `--reboot`,
 the product stages a boot, reboots, then selects the new system's bundle.
 

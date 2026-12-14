@@ -160,6 +160,18 @@ assert lib.all (u: lib.elem u c.systemd.services.tabs6-typec-kernel-policy.after
 assert lib.hasSuffix "modprobe s2mm005" c.systemd.services.tabs6-typec-kernel-policy.serviceConfig.ExecStart;
 assert !(console.systemd.services ? tabs6-typec-kernel-policy);
 assert lib.elem "tabs6-usb-gadget.service" console.systemd.services.tabs6-usb-role-boot.before;
+# A switch never restarts the board units: restarting them with the Kishi
+# attached coincided with a reset on 2026-12-14 (README.md, "Deploy").
+assert lib.all (u: !c.systemd.services.${u}.restartIfChanged) [
+  "rmtfs"
+  "tqftpserv"
+  "tabs6-wifi"
+  "tabs6-charge"
+  "tabs6-typec-role-watch"
+  "tabs6-typec-kernel-policy"
+  "tabs6-usb-role-boot"
+  "tabs6-usb-role-boot-vbus"
+];
 # Display and input facts.
 assert c.services.korriLinuxHost.compositor.backend == "drm";
 assert c.services.korriLinuxHost.compositor.mainDisplay == "DSI-1";

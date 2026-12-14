@@ -70,6 +70,8 @@ lib.mkMerge [
     ];
     systemd.services.tabs6-charge = {
       description = "Tab S6 charge current control (SM5705)";
+      # Board unit: a switch never restarts it (README.md, "Deploy").
+      restartIfChanged = false;
       wantedBy = [ "multi-user.target" ];
       environment = {
         TABS6_INPUT_MA = "2000";

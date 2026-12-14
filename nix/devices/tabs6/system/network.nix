@@ -45,6 +45,8 @@ lib.mkMerge [
   {
     systemd.services.rmtfs = {
       description = "Qualcomm remote filesystem service for the modem";
+      # Board unit: a switch never restarts it (README.md, "Deploy").
+      restartIfChanged = false;
       # The modem asks tqftpserv for files as soon as it boots.
       requires = [
         "dev-disk-by\\x2dpartlabel-modemst1.device"
@@ -74,6 +76,8 @@ lib.mkMerge [
 
     systemd.services.tqftpserv = {
       description = "QRTR TFTP server for modem firmware requests";
+      # Board unit: a switch never restarts it (README.md, "Deploy").
+      restartIfChanged = false;
       serviceConfig = {
         ExecStartPre = [ "-${pkgs.kmod}/bin/modprobe qrtr-smd" ];
         ExecStart = lib.getExe tqftpserv;
@@ -84,6 +88,8 @@ lib.mkMerge [
 
     systemd.services.tabs6-wifi = {
       description = "Tab S6 Wi-Fi bring-up (WCN3990 via the modem WLAN PD)";
+      # Board unit: a switch never restarts it (README.md, "Deploy").
+      restartIfChanged = false;
       wantedBy = [ "multi-user.target" ];
       requires = [
         "rmtfs.service"
