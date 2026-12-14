@@ -77,9 +77,9 @@ assert lib.all (
     "moonlight"
   ]
 ) names;
-# The Rust viewer streams on the Thor (#707); the Tab S6's set has none.
+# The Rust viewer streams on the Thor (#707) and the Tab S6 (#616).
 assert lib.elem "viewer" selection.folders.thor;
-assert !(lib.elem "viewer" selection.folders.tabs6);
+assert lib.elem "viewer" selection.folders.tabs6;
 # Gamescope wraps every launch by default on product images, and only where
 # the image seeds its plugin; recovery images seed no plugin and no modifier.
 assert lib.all (

@@ -24,7 +24,7 @@ let
     # (ADR 0009).
     "gamescope"
     # ADR 0099: Moonlight Embedded is removed. The Rust viewer ships as a
-    # plugin folder on the Thor (`viewer` below).
+    # plugin folder on the Thor and the Tab S6 (`viewer` below).
     "retroarch"
     "nestopia"
     "snes9x"
@@ -80,10 +80,11 @@ let
     "proton"
   ];
   device = shared ++ n64AndDreamcast ++ ds ++ steam;
-  # The Rust viewer, so the Thor streams games from a peer (ADR 0099).
+  # The Rust viewer, so a device streams games from a peer (ADR 0099).
   # korrid selects its stateful V4L2 path (`v4l2m2m`) from the SoC's
-  # compatible, `qcom,sm8550`, on the Iris decoder. Added for the Thor on
-  # 2026-12-11 (#707); the Tab S6's set is unchanged.
+  # compatible: `qcom,sm8550` on the Thor's Iris decoder, `qcom,sm8150` on
+  # the Tab S6's Venus core. Added for the Thor on 2026-12-11 (#707) and for
+  # the Tab S6 on 2026-12-14 (#616).
   viewer = [ "viewer" ];
 in
 # The other devices were retired on 2026-12-06 (#642, tag devices-final).
@@ -100,6 +101,6 @@ assert builtins.isAttrs plugins;
   tabs6 = [ ];
   folders = {
     thor = device ++ viewer;
-    tabs6 = device;
+    tabs6 = device ++ viewer;
   };
 }

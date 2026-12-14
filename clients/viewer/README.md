@@ -2141,15 +2141,13 @@ input through korrid on tabs6 are still open. op6 has no proof: the owner
 approved the install on tabs6 only. The `v4l2request` path still needs its
 bench proof (ADR 0063).
 
-No handheld image seeds `@korri:viewer` yet. The install path for tabs6
-and op6 is the removable plugin (ADR 0061). The korri-plugins branch
-`proof/viewer-aarch64-616` exports the viewer plugin for aarch64, with the
-lifecycle VM gate on x86_64 only, because the hosted ARM runner has no KVM.
-That branch is not on korri-plugins `main`, and the aarch64 viewer is not
-in the published catalog. After publication and a catalog pin, add the
-viewer to just `tabs6` and `op6` in `nix/product/plugin-selection.nix`.
-korrid requires an enabled viewer with a matching treaty (ADR 0099) and
-runs its immutable `files.viewer` through the lifecycle socket.
+The tabs6 image seeds `@korri:viewer` as a plugin folder (ADR 0107's
+plugin sources amendment, #616): `nix/product/plugin-selection.nix` adds
+`viewer` to `folders.tabs6`, as to the Thor's (#707). Its program is the
+aarch64 `korri-viewer-program` of the pinned korri-os/plugins input, built
+from this repository's viewer, so its treaty is korrid's. korrid requires an
+enabled viewer with a matching treaty (ADR 0099) and runs its immutable
+`viewer/viewer` through the lifecycle socket. op6 is retired (#642).
 
 The cross-UID socket proof is an explicit root-only test: build
 `cargo test --manifest-path clients/viewer/Cargo.toml --test lifecycle_security --no-run`
