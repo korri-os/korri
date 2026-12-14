@@ -908,7 +908,7 @@ pub(crate) mod tests {
         )
         .is_err());
         assert!(valid_id("fedcba9876543210fedcba9876543210"));
-        // korrid's polkit rule (nixos-module.nix) grants exactly these names.
+        // korrid's polkit rule (nixos-module-polkit.nix) grants exactly these names.
         let granted =
             regex::Regex::new(r"^korri-steam-host-(job-)?[0-9a-f]{32}\.service$").unwrap();
         assert!(granted.is_match(&mode.unit()), "{}", mode.unit());
@@ -918,7 +918,7 @@ pub(crate) mod tests {
             }
             .unit()
         ));
-        let rule = include_str!("../../nixos-module.nix");
+        let rule = include_str!("../../nixos-module-polkit.nix");
         assert!(rule.contains(r"/^korri-steam-host-(job-)?[0-9a-f]{32}\.service$/"));
         assert!(!valid_id("../x") && !valid_id("FEDCBA9876543210FEDCBA9876543210"));
     }

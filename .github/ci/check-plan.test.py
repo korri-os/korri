@@ -45,6 +45,7 @@ class SelectionTest(unittest.TestCase):
             "clients/shell/nix/shell-unit.conf",
             "services/korrid/nixos-module.nix",
             "services/korrid/nixos-module-options.nix",
+            "services/korrid/nixos-module-polkit.nix",
             "services/inputd/nix/default.nix",
         ]:
             with self.subTest(path=path):
