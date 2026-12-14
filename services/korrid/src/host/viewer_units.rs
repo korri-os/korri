@@ -123,20 +123,21 @@ impl SystemdLaunchUnitBackend {
             ],
         );
         // run() bounds both output streams to 64 KiB and has a hard deadline.
-        let output = match self.run(&self.systemd_run, &args) {
-            Ok(output) if output.status.success() => output,
-            other => {
-                let cause = match other {
-                    Err(error) => error.message,
-                    _ => "bootstrap helper failed".into(),
-                };
-                self.stop(launch)?;
-                if self.state(launch)? != LaunchUnitState::Completed {
-                    return Err(LaunchUnitError::new(
+        // A failed exit keeps systemd-run's stderr in the error.
+        let output = match self.require_success(&self.systemd_run, &args) {
+            Ok(output) => output,
+            Err(error) => {
+                let cause = error.message;
+                self.stop_failed_bootstrap(launch).map_err(|stop| {
+                    LaunchUnitError::new(
                         LaunchUnitErrorKind::Failed,
-                        "Moonlight bootstrap failed and its unit stop was not confirmed",
-                    ));
-                }
+                        format!(
+                            "Moonlight identity bootstrap failed: {cause}; \
+                             its unit stop was not confirmed: {}",
+                            stop.message
+                        ),
+                    )
+                })?;
                 return Err(LaunchUnitError::new(
                     LaunchUnitErrorKind::Failed,
                     format!("Moonlight identity bootstrap failed: {cause}"),
@@ -156,6 +157,23 @@ impl SystemdLaunchUnitBackend {
             )
         })?;
         Ok(certificate)
+    }
+
+    /// systemd-run can refuse a unit before systemd loads it. A stop of that
+    /// unit fails ("not loaded"), so a unit that already reads Completed
+    /// (not found, or inactive) is not stopped.
+    fn stop_failed_bootstrap(&self, launch: &str) -> Result<(), LaunchUnitError> {
+        if matches!(self.state(launch), Ok(LaunchUnitState::Completed)) {
+            return Ok(());
+        }
+        self.stop(launch)?;
+        match self.state(launch)? {
+            LaunchUnitState::Completed => Ok(()),
+            state => Err(LaunchUnitError::new(
+                LaunchUnitErrorKind::Failed,
+                format!("the unit is still {state:?}"),
+            )),
+        }
     }
 }
 

@@ -1836,7 +1836,14 @@ impl SystemdLaunchUnitBackend {
             "--property=AmbientCapabilities=".into(),
             "--property=PrivateTmp=yes".into(),
             "--property=PrivatePIDs=yes".into(),
-            format!("--property=BindReadOnlyPaths={}", read_only_binds.trim_start()),
+        ];
+        // systemd 261 refuses an empty BindReadOnlyPaths= in a transient unit
+        // ("Source path  is not absolute"), so a unit with no bind gets none.
+        if !read_only_binds.is_empty() {
+            let binds = read_only_binds.trim_start();
+            arguments.push(format!("--property=BindReadOnlyPaths={binds}"));
+        }
+        arguments.extend([
             // Kernel tunables stay unwritable to the unprivileged runtime user
             // without this. Steam's FHS and pressure-vessel run bubblewrap,
             // which reads /proc/sys/kernel/overflowuid and mounts a new proc in
@@ -1862,7 +1869,7 @@ impl SystemdLaunchUnitBackend {
                 if self.stream_viewer || !hidden(Path::new(VIEWER_KEYS)) { String::new() } else { format!(" -{VIEWER_KEYS}") }
             ),
             "--property=RestrictSUIDSGID=yes".into(),
-        ];
+        ]);
         if let Some(source) = &sandbox.netplay_config_source {
             arguments.push(format!(
                 "--property=LoadCredential={}:{}",

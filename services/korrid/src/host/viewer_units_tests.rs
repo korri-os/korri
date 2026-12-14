@@ -284,11 +284,12 @@ fn linux_viewer_bootstrap_timeout_stops_the_exact_named_sandbox_unit() {
         ),
     )
     .unwrap();
+    // The timed-out unit is active until korrid stops it.
     std::fs::write(
         &ctl,
         format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nprintf 'LoadState=not-found\\n'\n",
-            calls_path.display()
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{calls}'\n{STOPPABLE_UNIT}",
+            calls = calls_path.display()
         ),
     )
     .unwrap();
@@ -326,4 +327,114 @@ fn linux_viewer_bootstrap_timeout_stops_the_exact_named_sandbox_unit() {
     assert!(std::fs::read_to_string(calls_path)
         .unwrap()
         .contains("stop korri-game-0123456789abcdef0123456789abcdef.service"));
+}
+
+/// systemctl body: the unit is active until `stop`, then systemd forgets it.
+const STOPPABLE_UNIT: &str = r#"case " $* " in
+*" stop "*) : > "$0.stopped" ;;
+*" show "*) if [ -e "$0.stopped" ]; then echo LoadState=not-found
+  else printf 'LoadState=loaded\nActiveState=active\n'; fi ;;
+esac
+"#;
+
+/// A stream-viewer backend whose systemd-run and systemctl are these scripts.
+/// Each script records its arguments, one per line, in `<script>.calls`.
+fn scripted_backend(root: &Path, systemd_run: &str, systemctl: &str) -> SystemdLaunchUnitBackend {
+    use std::os::unix::fs::PermissionsExt;
+    let mut paths = Vec::new();
+    for (name, body) in [("systemd-run", systemd_run), ("systemctl", systemctl)] {
+        let path = root.join(name);
+        let record = "printf '%s\\n' \"$@\" >> \"$0.calls\"\n";
+        std::fs::write(&path, format!("#!/bin/sh\n{record}{body}")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        paths.push(path);
+    }
+    let [run, ctl] = <[PathBuf; 2]>::try_from(paths).unwrap();
+    let mut backend = SystemdLaunchUnitBackend::new(run, ctl, 1001, 1002)
+        .unwrap()
+        .for_stream_viewer();
+    backend.diagnostics_root = root.join("diagnostics");
+    backend
+}
+
+/// The identity bootstrap's environment (linux_viewer/production.rs): HOME
+/// only, so no X display and no Pulse server.
+fn bootstrap(backend: &SystemdLaunchUnitBackend) -> Result<String, LaunchUnitError> {
+    let command = vec![
+        "/nix/store/viewer/bootstrap".into(),
+        "/nix/store/viewer/bin/korri-viewer".into(),
+        "/home/korri/.config/moonlight".into(),
+    ];
+    let env = BTreeMap::from([("HOME".into(), "/home/korri".into())]);
+    let sandbox = LaunchSandbox::new(&command, &env);
+    backend.bootstrap_viewer("0123456789abcdef0123456789abcdef", &command, &env, &sandbox)
+}
+
+#[test]
+fn bootstrap_without_display_or_pulse_sets_no_empty_bind() {
+    // systemd 261 refuses `BindReadOnlyPaths=` with no value:
+    // "Source path  is not absolute."
+    let root = tempfile::tempdir().unwrap();
+    let cert = "-----BEGIN CERTIFICATE-----\nY2VydA==\n-----END CERTIFICATE-----\n";
+    let backend = scripted_backend(
+        root.path(),
+        &format!("printf '%b' '{}'\n", cert.replace('\n', "\\n")),
+        "echo LoadState=not-found\n",
+    );
+    assert_eq!(bootstrap(&backend).unwrap(), cert);
+    let args = std::fs::read_to_string(root.path().join("systemd-run.calls")).unwrap();
+    assert!(
+        args.lines().any(|arg| arg == "--setenv=HOME=/home/korri"),
+        "{args}"
+    );
+    assert!(
+        !args
+            .lines()
+            .any(|arg| arg.starts_with("--property=BindReadOnlyPaths")),
+        "{args}"
+    );
+}
+
+#[test]
+fn refused_bootstrap_unit_reports_systemd_run_stderr_not_a_stop_of_an_unloaded_unit() {
+    let root = tempfile::tempdir().unwrap();
+    let refusal = "Failed to start transient service unit: Source path  is not absolute.";
+    // systemd never loaded the unit, so `systemctl stop` exits 5.
+    let backend = scripted_backend(
+        root.path(),
+        &format!("echo '{refusal}' >&2\nexit 1\n"),
+        "case \" $* \" in\n*\" stop \"*) echo 'Unit not loaded.' >&2; exit 5 ;;\n\
+         *) echo LoadState=not-found ;;\nesac\n",
+    );
+    let error = bootstrap(&backend).unwrap_err();
+    assert_eq!(error.kind, LaunchUnitErrorKind::Failed);
+    assert!(
+        error
+            .message
+            .contains("Moonlight identity bootstrap failed"),
+        "{error:?}"
+    );
+    assert!(error.message.contains(refusal), "{error:?}");
+    assert!(!error.message.contains("not loaded"), "{error:?}");
+    let calls = std::fs::read_to_string(root.path().join("systemctl.calls")).unwrap();
+    assert!(!calls.lines().any(|arg| arg == "stop"), "{calls}");
+}
+
+#[test]
+fn bootstrap_whose_unit_stop_fails_keeps_the_original_cause() {
+    let root = tempfile::tempdir().unwrap();
+    let backend = scripted_backend(
+        root.path(),
+        "echo 'helper exploded' >&2\nexit 1\n",
+        "case \" $* \" in\n*\" stop \"*) echo 'stop refused' >&2; exit 1 ;;\n\
+         *) printf 'LoadState=loaded\\nActiveState=active\\n' ;;\nesac\n",
+    );
+    let error = bootstrap(&backend).unwrap_err();
+    for expected in [
+        "helper exploded",
+        "unit stop was not confirmed",
+        "stop refused",
+    ] {
+        assert!(error.message.contains(expected), "{expected}: {error:?}");
+    }
 }

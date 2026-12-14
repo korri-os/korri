@@ -478,16 +478,17 @@ fn pulse_opt_in_exposes_only_the_launch_socket_and_hides_helper_state_and_device
                 )
                 .unwrap();
             let mut expected = baseline.clone();
-            let bind = expected
-                .iter_mut()
-                .find(|arg| arg.starts_with("--property=BindReadOnlyPaths="))
+            // The baseline has no bind; the launch's follows PrivatePIDs.
+            let pids = expected
+                .iter()
+                .position(|arg| arg == "--property=PrivatePIDs=yes")
                 .unwrap();
-            *bind = format!(
+            expected.insert(pids + 1, format!(
                 "--property=BindReadOnlyPaths=/run/korri-game-audio-{LAUNCH_ID}/native:/run/korri-game-audio/native{}",
                 alsa.as_ref()
                     .map(|path| format!(" {}:/etc/alsa/conf.d", path.display()))
                     .unwrap_or_default()
-            );
+            ));
             let hidden = expected
                 .iter_mut()
                 .find(|arg| arg.starts_with("--property=InaccessiblePaths="))
@@ -723,14 +724,10 @@ fn absent_or_other_pulse_servers_do_not_add_a_bind() {
     let baseline = backend
         .launch_arguments(LAUNCH_ID, &command, &BTreeMap::new())
         .unwrap();
-    assert_eq!(
-        baseline
-            .iter()
-            .filter(|arg| arg.starts_with("--property=BindReadOnlyPaths="))
-            .map(String::as_str)
-            .collect::<Vec<_>>(),
-        ["--property=BindReadOnlyPaths="]
-    );
+    // No bind means no property: systemd refuses an empty BindReadOnlyPaths=.
+    assert!(!baseline
+        .iter()
+        .any(|arg| arg.starts_with("--property=BindReadOnlyPaths")));
     for value in [
         "",
         "tcp:localhost:4713",
