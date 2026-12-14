@@ -336,6 +336,7 @@ fn test_snapshot() -> launch_settings::LaunchSnapshot {
             revision: "runner-rev".into(),
             prepare: LaunchRunnerFacts::Unavailable("not prepared".into()),
             choosable: true,
+            source: false,
         }],
         modifiers: vec![LaunchModifierSnapshot {
             id: "@test/mod".into(),
