@@ -143,7 +143,7 @@ class Parity(unittest.TestCase):
         self.assertIn("device-name", settings)
         check_ids(settings)
         plugins = plugin_ids((SURFACE / "plugins.rs").read_text())
-        self.assertIn("plugin-toggle:", plugins)
+        self.assertIn("plugin-installed:", plugins)
         check_ids(plugins)
         launch = launch_ids((SURFACE / "launch_model.rs").read_text())
         self.assertIn("launch:row:", launch)

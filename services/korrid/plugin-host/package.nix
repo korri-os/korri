@@ -16,9 +16,10 @@ let
     cargoVendorDir = vendor;
   };
   artifacts = craneLib.buildDepsOnly (common // { src = clean; });
-  # The host uses korrid's actual evaluator: materialize that source.
+  # The host uses korrid's actual evaluator: materialize that source and the
+  # example its tests read.
   source = pkgs.runCommand "korri-plugin-host-source" { } ''
-    mkdir -p "$out/src"
+    mkdir -p "$out/src" "$out/examples"
     cp -R ${clean} "$out/plugin-host"
     chmod -R u+w "$out/plugin-host"
     cp ${../src/script.rs} "$out/src/script.rs"
@@ -28,6 +29,7 @@ let
     cp ${../src/plugin_folder.rs} "$out/src/plugin_folder.rs"
     cp ${../src/runner_platform.rs} "$out/src/runner_platform.rs"
     cp ${../src/plugin_discovery.rs} "$out/src/plugin_discovery.rs"
+    cp ${../examples/catalog.plugin.ts} "$out/examples/catalog.plugin.ts"
   '';
 in
 craneLib.buildPackage (

@@ -2,7 +2,6 @@
 #! nix-shell -i python3 -p python3 python3Packages.pyyaml typeshare bash gnused diffutils
 """Exercise the treaty check and validation workflow's actual orchestration."""
 
-import hashlib
 import importlib.util
 import json
 import os
