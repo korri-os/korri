@@ -726,6 +726,7 @@ in
       // lib.optionalAttrs nested {
         WLR_BACKENDS = "wayland";
         WAYLAND_DISPLAY = cfg.compositor.parentSocket;
+        WLR_WL_FULLSCREEN = "1"; # ./wlroots-wayland-fullscreen.patch
       }
       // lib.optionalAttrs (cfg.compositor.backend == "headless") {
         WLR_BACKENDS = "headless";

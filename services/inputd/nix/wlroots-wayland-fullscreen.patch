@@ -1,0 +1,42 @@
+From: Korri <korri@localhost>
+Subject: [PATCH] backend/wayland: opt-in fullscreen output windows
+
+The wayland backend never asks the parent for fullscreen, so a nested
+compositor appears as an ordinary window. With WLR_WL_FULLSCREEN=1 every
+output window calls xdg_toplevel.set_fullscreen before it first maps (and
+again after it is re-enabled). Without the variable nothing changes.
+
+---
+--- a/backend/wayland/output.c
++++ b/backend/wayland/output.c
+@@ -17,6 +17,7 @@
+ #include <wlr/util/log.h>
+ 
+ #include "backend/wayland.h"
++#include "util/env.h"
+ #include "render/pixel_format.h"
+ #include "types/wlr_output.h"
+ 
+@@ -794,6 +795,11 @@
+ 	} else if (output->own_surface && pending_enabled && !output->initialized) {
+ 		xdg_toplevel_set_title(output->xdg_toplevel, output->title);
+ 		xdg_toplevel_set_app_id(output->xdg_toplevel, output->app_id);
++		// Opt-in: ask the parent for a fullscreen window before it maps,
++		// so the first configure already carries the fullscreen size.
++		if (env_parse_bool("WLR_WL_FULLSCREEN")) {
++			xdg_toplevel_set_fullscreen(output->xdg_toplevel, NULL);
++		}
+ 		wl_surface_commit(output->surface);
+ 		output->initialized = true;
+ 
+--- a/docs/env_vars.md
++++ b/docs/env_vars.md
+@@ -43,6 +43,8 @@
+ ## Wayland backend
+ 
+ * *WLR_WL_OUTPUTS*: when using the wayland backend specifies the number of outputs
++* *WLR_WL_FULLSCREEN*: when using the wayland backend, set to 1 to ask the
++  parent compositor to show every output window fullscreen
+ 
+ ## X11 backend
+ 

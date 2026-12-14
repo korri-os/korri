@@ -240,6 +240,8 @@ assert !(builtins.elem "korri-parent-wayland" nested.config.users.users.korri.ex
 assert nested.config.systemd.services.korrid.environment ? KORRI_NESTED_SANDBOX;
 assert nestedCompositor.environment.WLR_BACKENDS == "wayland";
 assert nestedCompositor.environment.WAYLAND_DISPLAY == "/run/user/1001/wayland-1";
+assert nestedCompositor.environment.WLR_WL_FULLSCREEN == "1";
+assert !(valid.config.systemd.services.korri-compositor.environment ? WLR_WL_FULLSCREEN);
 assert nestedCompositor.environment.KORRI_COMPOSITOR_OUTPUT_NAME == "WL-1";
 assert !(nestedCompositor.environment ? KORRI_COMPOSITOR_OUTPUT_WIDTH);
 assert !(nestedCompositor.environment ? KORRI_COMPOSITOR_OUTPUT_HEIGHT);

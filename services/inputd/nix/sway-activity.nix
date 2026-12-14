@@ -13,6 +13,10 @@ let
       # wp_fractional_scale_v1 (or preferred_buffer_scale) and wp_viewporter.
       # Without it the parent stretches a logical-size buffer and it blurs.
       ./wlroots-wayland-output-scale.patch
+      # Nested Korri: WLR_WL_FULLSCREEN=1 asks the parent for a fullscreen
+      # window; the backend never asked before. Only the nested
+      # korri-compositor.service sets it.
+      ./wlroots-wayland-fullscreen.patch
     ];
   });
   patched = (upstream.override { wlroots_0_20 = wlroots; }).overrideAttrs (old: {
