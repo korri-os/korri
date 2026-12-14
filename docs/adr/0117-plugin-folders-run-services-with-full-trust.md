@@ -196,3 +196,20 @@ gadget cable when the plugin chain or Wi-Fi is down.
 - **A token for the state folder in unit files.** Not chosen: the owner did
   not choose a spelling, and the host already names the folder after the
   plugin id.
+
+## Amendment: folders only (owner, 2026-12-14)
+
+Core dropped catalog packages (ADR 0107, "The cut"). The host now runs
+plugin folders only:
+
+- **A folder has no off state.** It is on while it is installed. The admin
+  socket has no `SetEnabled`, and Settings and the CLI have no on/off
+  switch; a person removes a folder to stop it.
+- **No publishers.** Plugin sources are unsigned (ADR 0107's amendment), so
+  the publisher bindings, trust and revocation, and the
+  `PublisherNotTrusted` failure are gone.
+- **The Android app installs no plugins.** Its own plugin admin and the
+  Nix-free install of ADR 0054 served catalog packages only, and went with
+  them.
+- The consequences above about a host older than this ADR and about
+  unreadable receipts describe the package era; there are no receipts now.

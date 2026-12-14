@@ -1,8 +1,7 @@
 # Person CLI: `korri`
 
 Owner commands use HTTP over the local person socket. They never open korrid
-state, load device signing keys, or connect directly to a peer. ADR 0046's
-author commands build locally and manage the author's publisher key only.
+state, load device signing keys, or connect directly to a peer.
 The CLI depends on korrid's Rust library so `RpcRequest`, `RpcResponse`, and `RpcFailure` have one producer.
 The cost is that a CLI build also compiles the daemon's library dependencies.
 
@@ -66,18 +65,9 @@ returns an array, including failed preflights; after launch it contains the
 save-check and launch responses, followed by any `--keep` write replies.
 Setup orchestration returns an array of its
 completed operations; setup restart/finish and an initial failed status return
-one response. Sideload returns an array of observed native responses: a fresh run
-normally returns `[PluginArchiveBegin, PluginArchiveInspect]` or
-`[PluginArchiveBegin, PluginArchiveInstall]`. The begin response's
-`outcome.payload.uploadId` is the resume ID. Successful chunk/finish
-acknowledgements are omitted; a failed upload step is the final response.
-A resumed `--upload ID` run returns only its observed final response in an
-array; it does not invent a begin response to echo the ID the caller supplied.
-Setting writes return their final native response only. `version --json` and
-`completion <shell> --json` return JSON strings. The offline author commands
-`plugins new`, `build` and `publish` also return JSON strings; they have no RPC
-response. Help stays text, even when
-`--json` is supplied; neither help nor these commands contact korrid.
+one response. Setting writes return their final native response only.
+`version --json` and `completion <shell> --json` return JSON strings. Help
+stays text, even when `--json` is supplied; neither contacts korrid.
 
 JSON stdout contains no prompts or progress. Usage, transport and orchestration
 errors use native `RpcFailure` JSON on stderr. RPC failures remain in stdout's
@@ -88,8 +78,8 @@ an otherwise successful status or scan is not a failed observation.
 
 Prompts require both stdin and stdout to be terminals; piped use needs complete
 inputs and explicit destructive `--yes`. Secrets use private stdin or hidden
-terminal input, never arguments. `--yes` does not trust a plugin publisher,
-choose identity data disposition or acknowledge trust loss.
+terminal input, never arguments. `--yes` does not choose identity data
+disposition or acknowledge trust loss.
 
 ### Recovery words
 
@@ -231,7 +221,7 @@ limits.
 
 Physical controller testing remains shell-only; `controllers seats` changes
 the configured count. Setup does not duplicate the optional starter-pack offer;
-existing effects remain through `plugins on` and `library folders rescan`.
+existing effects remain through `plugins install` and `library folders rescan`.
 System launch-setting inspection does not require game context; see
 [the current wire limits](PLAY-LIBRARY.md#settings-and-current-producer-limits).
 Address/free-space facts and power RPCs are deferred.
@@ -340,188 +330,65 @@ and exact-session controls already do.
 
 ### Plugins
 
-Plugin administration includes installed and repository listing, repository
-add/remove, catalog, inspect, install-disabled, update, enable/disable,
-publisher list/trust/revoke, and chunked archive staging/inspect/install. It
-exposes no raw-cache install or update, source switch, remove/purge, restore,
-or target-side package build. Publisher trust is per device, not shared with the author's
-computer or the owner's other devices.
+Plugin administration includes installed and source listing, source
+add/remove, a source's plugins, inspect, install and update (ADR 0107, plugin
+sources). Every plugin is a folder, on while it is installed; there is no
+on/off command. It exposes no source switch, restore or target-side build.
 
-`plugins inspect` and `plugins install` take the same `--device`. Both inspect
-the selected device's package and execution policy; install then installs it
-there, off. Nobody reviews or approves a plugin (ADR 0117). There is no second
-manifest or copied signing credential.
+```sh
+korri plugins list [SOURCE_URL] --device DEVICE
+korri plugins inspect SOURCE_URL @author:hello build-1 --device DEVICE
+korri plugins install SOURCE_URL @author:hello build-1 --device DEVICE
+korri plugins update @author:hello build-2 --device DEVICE
+```
 
-`plugins install` refuses a plugin that is already installed. To move an
-installed repository plugin to another release, use
-`plugins update ID RELEASE`. It is the host's `korri-plugin repository update`:
-the CLI reads the plugin's source from `plugins list` and inspects the release
-at that source. The host resolves only that stored source and the plugin keeps
-its on/off state. A plugin installed
-from a raw cache or a sideload has no repository to update from.
+`plugins inspect` fetches the plugin's folder by hash on the selected device
+and shows what it declares: its services and ports. `plugins install` inspects,
+then installs the release that was shown; the host refuses when the source now
+offers another. `plugins update ID RELEASE` reads the plugin's source from
+`plugins list`, inspects the release there, and installs it from that source
+only. A folder that an image seeded or `korri-plugin-dev` put there has no
+source to update from. Nobody reviews or approves a plugin (ADR 0117).
 
 Plugin calls have no total response deadline, locally or through a
-peer. The root host bounds catalog transfers and detects stalled archives;
-remote install waits as long as the target's active download does. Connection
-and candidate selection remain bounded. Other native calls keep their 5-second
-limit, and other ordinary CLI calls keep 30 seconds. Ctrl-C stops the CLI wait,
-not remote work already accepted by the target. Inspect the selected device's
-plugin state before retrying an interrupted operation. Mutations are never
-retried automatically after send.
+peer. The root host bounds index and archive transfers; remote install waits
+as long as the target's download does. Connection and candidate selection
+remain bounded. Other native calls keep their 5-second limit, and other
+ordinary CLI calls keep 30 seconds. Ctrl-C stops the CLI wait, not remote work
+already accepted by the target. Inspect the selected device's plugin state
+before retrying an interrupted operation. Mutations are never retried
+automatically after send.
 
-The root plugin host retains its lock, publisher signatures, immutable package
-and dependency checks, native-artifact policy, receipts and no-build-on-target
-path. The security cost is explicit: compromise of a verified same-owner device
-now permits these plugin administration calls on its peers, including activation
-of previously installed native artifacts. Repository registration installs
-nothing. Removing a repository retains installed plugins and their state.
+The security cost is explicit: compromise of a verified same-owner device
+permits these plugin administration calls on its peers. Adding a source
+installs nothing. Removing a source keeps the plugins installed from it.
 
 | Caller | Selected launch/status/exact controls | Plugin admin operations | Saves check/choose/restore, identity, Wi-Fi, onboarding |
 | --- | --- | --- | --- |
 | Full surface host / local person CLI | Unchanged | Unchanged | Unchanged, local only |
 | LocalSessions / ReadOnly surface host | Existing session/read permissions | Still installed/repository listing only | Existing local permissions |
-| Verified same-owner peer | Existing authority; starter and exact ID required for controls | Newly supported; root host checks unchanged | Still denied |
+| Verified same-owner peer | Existing authority; starter and exact ID required for controls | Supported; root host checks unchanged | Still denied |
 | Guest / household peer | Existing scoped stream authority only; no selected launch widening | Still denied | Still denied |
 | Unknown, other-owner or revoked peer | Still denied | Still denied | Still denied |
 | inputd LocalUnixControl | Unchanged | Still denied | Unchanged |
 | Trust reconciliation | Unchanged | Still denied | Unchanged |
 
-### Publishers and inspection
-
-```sh
-korri plugins publishers --device DEVICE
-korri plugins trust @author --key 'label:FULL_BASE64_PUBLIC_KEY' --device DEVICE
-korri plugins revoke @author --device DEVICE --yes
-korri plugins inspect https://example.com/catalog.json @author:hello v1 --device DEVICE
-```
-
-`publishers` shows namespace, fingerprint, bound or pinned state, and installed
-plugins. Revoke confirms before removing a pin. Config-bound keys remain host
-policy; the CLI cannot replace or revoke them. Revoked plugins can no longer
-start; stop and cleanup stay available. Existing running units stop at the next
-disable, remove or restore-all, not immediately on revoke.
-
-Inspect shows Bound, Trusted, New, Key changed or Unsigned for the root and every
-dependency, plus native warnings. Fingerprints
-use the key label and first 16 base64 characters, grouped in fours. Unsigned
-releases show the full disclosure each time. Changed keys show both fingerprints
-and the key-change warning.
-
-On a terminal, inspect and install offer explicit trust for New or Key changed
-keys and reinspect after trust. `--yes` never answers that question. Piped and
-JSON runs never prompt or trust. `trust --key` accepts a **full Nix public key**,
-not a fingerprint. For a fingerprint-only input, run inspect to trust the key it
-shows, or obtain the full key from the author. `--json` preserves the wire
-response, including publisher facts and refusals.
-
-### Plugin authors (ADR 0046)
-
-These are the exception to shell mirroring. Nix and `korri-publish` must be
-installed on the author computer (#327 remains out of scope). New, build and
-publish need no korrid, and reject `--device`. No build runs on the target.
-
-```sh
-korri plugins new hello --namespace @author
-cd hello
-korri plugins build
-korri plugins publish ./repository --release v1 --url https://example.com/plugins/
-korri plugins sideload . --device DEVICE --platform aarch64-linux
-```
-
-New refuses existing folders and invalid names. Without `--namespace`, it asks
-on a terminal; scripts must supply it. It writes `plugin.ts` without runner or
-system IDs or a launch handler, a `flake.nix` using Korri's per-system `mkPlugin`,
-`plugin.nix` with a native coreutils program, and the CLI build's complete
-`korrid.ts` contract. Imports use `./korrid`; the
-project needs no Core checkout or package registry for TypeScript checking.
-The Hello runner opens `.hello` files with coreutils `cat`. On a device, its
-output goes to the game's journal, not to the screen. Replace `cat` with your
-runner's program in `plugin.ts` and `plugin.nix`. A plugin without a runner can
-delete `plugin.nix` and the flake's `plugin` line; that argument is optional.
-
-Build prints each Nix output. It builds the plugin's platforms that match Nix's
-`system` or `extra-platforms` on this computer. It does not discover remote Nix
-builder capabilities. Publish builds the same outputs, then calls
-`korri-publish repository` with the explicit release label and HTTPS base URL.
-It prints the repository folder and fingerprint; it does not upload anything.
-The folder contains the catalog, archives and latest mark. Signed native
-archives are slim by default: devices fetch shared packages from
-`https://cache.nixos.org`. Add `--self-contained` to `plugins publish` or
-`plugins sideload` to include the complete content-addressed closure for offline
-installation. Source-only packages are always self-contained. Optional
-`plugins publish --platform SYSTEM` builds that platform and passes the same
-`--platform SYSTEM` hint to `korri-publish repository`. Omit it to retain the
-normal local-platform builds. `--platform any` builds locally and sends no hint.
-
-The first publish or sideload creates a Nix secret key with
-`nix key generate-secret` at
-`$XDG_CONFIG_HOME/korri/publishers/<namespace>.secret` (or under `~/.config` when
-XDG_CONFIG_HOME is unset). Keys must be private regular files owned by you,
-mode 0600. Keep this key backed up. Replacing it changes the fingerprint and
-requires each device owner to trust the new key. Secrets never appear in output.
-
-Sideload signs one archive locally with `korri-publish archive`, then sends it
-through the local korrid to the selected device: begin with SHA-256 and size,
-sequential base64 chunks of at most 1 MiB raw, then finish. Terminal output shows
-upload progress. Peers do not report a platform yet: supply `--platform` for
-native packages. Only packages the publisher marks `any` may omit it or use
-`--platform any`; this builds locally and still requires the publisher to verify
-that the package is architecture-independent. A concrete `--platform SYSTEM`
-is also passed to `korri-publish archive`; absent or `any` values are not passed.
-The publisher uses this hint when no deriver is known and refuses a mismatch
-with a known derivation's system. Eligible source-only packages remain `any`
-regardless of the hint. Sideload uses the platform returned in the publisher's
-archive JSON, not the hint, for its later checks.
-
-The target must already bind or pin the signing key. When inspection refuses
-an unknown/changed author key, terminal sideload shows the local author's
-fingerprint and asks explicitly to trust it, then reinspects the same upload.
-`--yes` never supplies trust. The target retains that
-upload for this trust step; an idle upload expires after 10 minutes. A fresh run
-can resend its retained signed bytes once if the upload expires during terminal
-trust. A resumed `--upload` run never rebuilds or resends bytes; a missing or
-expired upload exits 1 and says to run sideload again without `--upload`.
-Other failures stop without retry; korrid owns staging cleanup.
-
-After inspection, sideload installs the upload, off. JSON output stays an array
-of unchanged native RPC responses, with no CLI envelope or copied begin
-response. korrid has one active staging slot per device.
-
-A publisher-trust refusal also returns the begin response and its upload ID.
-Scripts must run `plugins trust NAMESPACE --key FULL_PUBLIC_KEY` on the same
-`--device`, then resume with `--upload ID`, which skips the build and upload,
-inspects the same bytes and installs them. Terminal
-resumes can offer trust using the same plugin directory (`[dir]`, default `.`): Nix
-resolves its already-built outputs, the generated manifest supplies the
-namespace, and the existing local secret key supplies its public half. This
-performs no build, archive publication, or key creation and stores no CLI
-session. Without that project or key, sideload gives the explicit trust command
-and tells the owner to resume the same upload after trust. `--yes` never trusts
-a key.
-
-Install leaves the plugin off; enable it with `plugins on ID`. The sandbox is
-unchanged.
+Plugin authors write a folder and put it on a device with `nix run
+.#korri-plugin-dev` (Core), or publish a source with `korri-publish
+repository`.
 
 ### Host-only process proof
 
 `cli::remote_tests` launches independent korrid runtime processes with real
 person sockets and signed native peer RPC. Launch units use the existing
-in-memory backend, so these tests never operate a physical device. The plugin
-proof also starts a plugin-host process and uses its real credential-checked
-admin handler, receipts and enablement logic. Its configured
-artifact reports and native effects use the host's existing test runtime; this
-is not proof of a physical device, repository network or new publisher policy.
-Run the focused process proof in `nix develop .#korrid`:
+in-memory backend, so these tests never operate a physical device. Run the
+focused process proof in `nix develop .#korrid`:
 
 ```sh
 cargo build --manifest-path clients/cli/Cargo.toml --bin korri
 export KORRI_REMOTE_CLI_BINARY="$CARGO_TARGET_DIR/debug/korri"
 cargo test --manifest-path services/korrid/Cargo.toml --lib cli::remote_tests::remote_process
 cargo test --manifest-path services/korrid/Cargo.toml --lib cli::remote_tests::remote_process_cli_play_keeps_save_refusal_and_resolves_target_library -- --ignored --exact
-cargo test --manifest-path services/korrid/plugin-host/Cargo.toml --lib remote_admin_process --no-run --message-format=json > /tmp/plugin-host-test-build.jsonl
-export KORRI_REMOTE_PLUGIN_HOST_TEST_BINARY="$(jq -r 'select(.reason == "compiler-artifact" and .target.kind == ["lib"] and .executable != null) | .executable' /tmp/plugin-host-test-build.jsonl)"
-cargo test --manifest-path services/korrid/Cargo.toml --lib cli::remote_tests::remote_process_plugin_install_and_admin_boundary -- --ignored --exact
-cargo test --manifest-path services/korrid/Cargo.toml --lib cli::remote_tests::remote_process_slow_plugin_peer_outlasts_only_the_plugin_wait -- --ignored --exact
 ```
 
 ## Product wire cut

@@ -1,13 +1,11 @@
 # Validation CI
 
-`Korri checks` and `Published plugin acceptance` only validate. They have
-`contents: read`, no publisher secrets, no release upload, and no device effects.
-The signed plugin pins, signed-cache trust, lifecycle VM and negative interface
-controls in published acceptance are unchanged. **Only the Host/shell/surface
-validation workflow gains affected lanes.** Published acceptance keeps its exact
-workflow from base `7e4bf0500c6dab2c0568230906ddb197dbbf69cf`. It still runs fully on
-every existing PR, push-to-main and manual trigger, including docs-only changes.
-Its proposed affected-selection/aggregate path is deferred, not qualified.
+`Korri checks` only validates. It has `contents: read`, no publisher secrets,
+no release upload, and no device effects. The `Published plugin acceptance`
+workflow checked Core's pinned catalog packages; it went with them at the
+catalog cut (2026-12-14, ADR 0107). The sections below that name it are its
+history. Plugin sources are checked in korri-os/plugins and by
+`korri-plugin-sources`.
 
 ## Modes and source identity
 
@@ -119,14 +117,13 @@ consumers. New documentation is unknown until reviewed, not silently skipped.
 | `parity` | `cli-parity-check` / existing Python producer guard, without Nix setup or Rust compilation in the hosted job. Standalone `cli-check` also retains its original parity guard. |
 | `cli` | Existing `cli-check`: parity, fmt, clippy, real-process tests. The CLI carries no source commit; a system records it in `system.configurationRevision`. |
 | `korrid` | `korrid-host-check`: pinned fixture hashes, script setup, all Rust tests, config review, dev binaries, socket-activated signer and real surface host RPC smoke. No individual Rust-test selection, except that three tests with a sub-second budget run after the suite, one at a time (`timing_tests` in `services/korrid/check-in-shell.sh`). |
-| `inputd` | Affected/probe: `inputd-check -- --fast` retains all Rust/core, wasm, portability and deployment-shell checks. Explicit full/scheduled/`ci-full`: default `inputd-check` also retains all eight module/package/VM gates. |
+| `inputd` | Affected/probe: `inputd-check -- --fast` retains all Rust/core, wasm, portability and deployment-shell checks. Explicit full/scheduled/`ci-full`: default `inputd-check` also retains all seven module/package/VM gates. |
 | `limitsd` | Existing `limitsd-check`: fmt, clippy, real filesystem/socket tests. |
 | `velvet` | `velvet-check`, its surface package check app, then `velvet-shell-check`: the shell's tests that load Velvet. Affected/probe: `-- --fast` runs `shell` and `velvet_first_model` (25-minute step limit). Explicit full/scheduled/`ci-full`: it also runs `velvet_package` (50-minute step limit). The `pico` and `zone` lanes went with their packages (#666). |
 | `product` | `product-check`: the six `korri-product-module-*` checks and `korri-product`, one `nix build` each. Evaluation only; nothing is deployed. |
 
-The separate, unselected published workflow always runs its existing
-`korri-published-plugins-check`: both signed architecture pins, stability,
-launch/interface negative controls, image/plugin checks and lifecycle VM.
+The published-plugin workflow and its `korri-published-plugins-check` are gone
+with the catalog packages (2026-12-14).
 
 Formatting and treaty jobs depend only on the small selector job, not on Rust
 compilation or Nix store snapshots.
@@ -166,8 +163,9 @@ explicitly binds only the fixture's temporary socket, never a host bus address.
 For the full profile only, the hosted Inputd job uses the same real KVM permission,
 udev settle and read/write prerequisite as published acceptance, before installing
 Nix. Missing KVM fails that full job; no system-feature override substitutes for
-actual access. Signed native Sunshine preparation remains immediately before
-module evaluation. The fast profile needs neither KVM nor published plugin inputs.
+actual access. Module evaluation reads the Sunshine folder's program from the
+pinned korri-os/plugins input. The fast profile needs neither KVM nor plugin
+inputs.
 
 The deployment-shell fixture also models transport process groups. GNU
 `timeout` creates a group outside the gate's `setsid` group. Interrupted-attempt

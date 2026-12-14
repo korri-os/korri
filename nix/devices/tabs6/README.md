@@ -126,7 +126,6 @@ maintenance and boot boost-off remain unchanged.
 On a Linux build host, never on the tablet:
 
 ```sh
-bash .github/workflows/fetch-image-plugins.sh tabs6     # once: the pinned plugin archives
 nix build .#packages.x86_64-linux.tabs6-toplevel .#packages.x86_64-linux.tabs6-console-toplevel
 nix build .#packages.x86_64-linux.tabs6-deploy-over-ssh
 nix build .#checks.x86_64-linux.tabs6 .#checks.x86_64-linux.tabs6-usb-role .#checks.x86_64-linux.tabs6-esp

@@ -137,3 +137,9 @@ Android apps launched through plugins. The owner accepted the result on
   to it later starts a new live session.
 - Korri owns a signing key for each APK it builds. Losing the key breaks
   updates for every install.
+
+## Amendment (owner, 2026-12-14)
+
+Core dropped catalog packages (ADR 0107, "The cut"). The phone's Nix-free
+install of signed packages and its own plugin admin went with them: the
+Android app installs no plugins now.

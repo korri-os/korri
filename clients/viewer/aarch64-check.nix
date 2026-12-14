@@ -1,6 +1,5 @@
 # Starts the aarch64 viewer on the x86_64 build machine under QEMU user
-# emulation, as nix/product/published-plugin-checks.nix does for the plugin
-# host. It proves the package links and starts; it decodes no picture.
+# emulation. It proves the package links and starts; it decodes no picture.
 { pkgs, package }:
 let
   ffmpeg = package.passthru.ffmpeg;

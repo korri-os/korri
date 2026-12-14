@@ -194,8 +194,29 @@ files, 308 MB, signed by `korri-plugins-source-1`); the official URL is
 The check `korri-plugin-sources` proves file:// and plain HTTP. Product
 images select no catalog package; their plugins are folders (the Starter
 pack is not seeded: it ships off, and a folder has no off state, which is
-open). Catalog packages keep loading until the per-game plugins move; then
-Core drops packages. AppImage programs are not published yet.
+open). AppImage programs are not published yet.
+
+**The cut (owner, 2026-12-14).** Core dropped catalog packages: receipts,
+package install and seeding, publishers and their trust, sideloaded
+archives, `mkPlugin` and the pinned catalog are gone, with no compatibility
+path. Every plugin is a folder from a plugin source, an image seed or
+`korri-plugin-dev --install`.
+
+- A folder is on while it is installed. It has no off state, so Settings
+  and `korri plugins` have no on/off switch: an installed folder shows
+  Installed, or Update when its source offers a newer release. Settings
+  and the CLI install through korrid's admin socket, which reads plugin
+  sources (`Catalog`, `Inspect`, `Install`, `Update`).
+- A folder ships only `plugin.ts` and what it imports, transitively, plus
+  the `package.json` files above them (`korri-publish sources FOLDER`).
+- The official source is
+  `https://github.com/korri-os/plugins/releases/latest/download/catalog.json`.
+  The owner's per-game and private plugins are one `@simonwjackson`
+  source served only on the tailnet
+  (`https://zao.hummingbird-lake.ts.net:8450/source/catalog.json`).
+- The Android app installs no plugins (ADR 0054's Nix-free install went
+  with the packages).
+- Each device's package receipts were removed once, with a backup.
 
 ## Considered options
 
