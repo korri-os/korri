@@ -57,6 +57,7 @@ in
   };
   checks = {
     sway-controller-activity = import ./sway-activity-check.nix { inherit pkgs; };
+    sway-nested = import ./sway-nested-check.nix { inherit pkgs; };
     inputplumber-korri-package = import ./inputplumber-package-check.nix {
       inherit
         pkgs
