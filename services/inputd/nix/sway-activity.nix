@@ -26,6 +26,10 @@ let
       # Nested Korri: the parent sees app_id "korri" and title "Korri", not
       # wlroots' defaults, so it can match and label the window.
       ./sway-nested-app-id.patch
+      # Nested Korri: closing the last nested window exits Sway (status 0),
+      # and korri-compositor.service (Restart=always) starts a fresh one.
+      # Without it Sway runs on with no output and nothing recreates one.
+      ./sway-nested-close-exit.patch
     ];
   });
 in

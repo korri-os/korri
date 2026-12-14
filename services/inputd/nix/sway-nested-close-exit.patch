@@ -1,0 +1,65 @@
+From: Korri <korri@localhost>
+Subject: [PATCH] output: exit when the last nested output is closed
+
+When the parent closes a nested window, wlroots destroys its output and
+Sway kept running with no output; nothing created a new one. Exit with
+status 0 when the last wayland-backend output is destroyed (the window was
+closed or the parent connection was lost). korri-compositor.service
+restarts the compositor in nested mode.
+
+sway_terminate() now keeps the first exit code: outputs destroyed during
+shutdown call it again and must not replace a failure status.
+
+---
+--- a/sway/desktop/output.c
++++ b/sway/desktop/output.c
+@@ -18,6 +18,7 @@
+ #include <wlr/types/wlr_compositor.h>
+ #include <wlr/util/region.h>
+ #include <wlr/util/transform.h>
++#include <wlr/backend/wayland.h>
+ #include "config.h"
+ #include "log.h"
+ #include "sway/config.h"
+@@ -456,9 +457,27 @@
+ 	request_modeset();
+ }
+ 
++// Korri: closing the last nested window ends the compositor, so its service
++// manager can start a fresh one. Sway would otherwise run with no output.
++static void exit_after_last_nested_output(struct wlr_output *destroyed) {
++	if (!wlr_output_is_wl(destroyed)) {
++		return;
++	}
++	struct sway_output *output;
++	wl_list_for_each(output, &root->all_outputs, link) {
++		if (output->wlr_output != NULL && wlr_output_is_wl(output->wlr_output)) {
++			return;
++		}
++	}
++	sway_log(SWAY_INFO, "Last nested output closed, exiting");
++	sway_terminate(EXIT_SUCCESS);
++}
++
+ static void handle_destroy(struct wl_listener *listener, void *data) {
+ 	struct sway_output *output = wl_container_of(listener, output, destroy);
++	struct wlr_output *wlr_output = output->wlr_output;
+ 	begin_destroy(output);
++	exit_after_last_nested_output(wlr_output);
+ }
+ 
+ static void handle_layout_destroy(struct wl_listener *listener, void *data) {
+--- a/sway/main.c
++++ b/sway/main.c
+@@ -36,8 +36,9 @@
+ 	if (!server.wl_display) {
+ 		// Running as IPC client
+ 		exit(exit_code);
+-	} else {
+-		// Running as server
++	} else if (!terminate_request) {
++		// Running as server. Keep the first exit code: outputs destroyed
++		// during shutdown must not replace it.
+ 		terminate_request = true;
+ 		exit_value = exit_code;
+ 		ipc_event_shutdown("exit");
