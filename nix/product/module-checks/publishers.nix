@@ -90,8 +90,8 @@ report "korri-product-module-publishers" (
     (expect "the official key is trusted" (
       builtins.elem productPluginPublicKey productConfig.nix.settings.trusted-public-keys
     ))
-    (expectEqual "the official catalog URL" productPluginHost.officialCatalogUrl
-      (import ../published-plugins.nix).catalogUrl
+    (expectEqual "the official plugin source" productPluginHost.officialCatalogUrl
+      "https://github.com/korri-os/plugins/releases/latest/download/catalog.json"
     )
     (expectEqual "the only plugin package is the host" (productPluginNames (
       map lib.getName productConfig.environment.systemPackages

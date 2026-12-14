@@ -13,7 +13,7 @@ use crate::{
     host::Host,
     package,
     package::Report,
-    provenance::{current_platform, Provenance, SelectionIntent},
+    provenance::{Provenance, SelectionIntent},
     repository::{Configuration, SourceUrl},
     selection::Desired,
     source_store::{AddOutcome, RemoveOutcome},
@@ -196,25 +196,42 @@ pub fn handle(
                     RemoveOutcome::NotFound => PluginRepositoryRemoveResult::NotFound,
                 })
             }),
+        // ADR 0107, plugin sources: a source's `catalog.json`, read as the
+        // `korri-plugin repository` commands read it.
         PluginAdminRequest::Catalog(PluginRepositoryRequest { url }) => {
-            source(&url).and_then(|url| catalog(host, config, &url).map_err(host_failure))
+            configured_source(host, config, &url).and_then(|url| {
+                host.source_catalog(&config.curl, &url)
+                    .map(PluginAdminResponse::Catalog)
+                    .map_err(host_failure)
+            })
         }
-        PluginAdminRequest::Inspect(request) => source(&request.url).and_then(|url| {
-            let report = host
-                .inspect_repository(config, &url, &request.plugin_id, &request.release_version)
-                .map_err(host_failure)?;
-            host.release_download().map_err(host_failure)?;
-            Ok(PluginAdminResponse::Inspection(
-                inspection(host, &report).map_err(host_failure)?,
-            ))
-        }),
-        PluginAdminRequest::Install(request) => source(&request.url).and_then(|url| {
-            let report = host
-                .inspect_repository(config, &url, &request.plugin_id, &request.release_version)
-                .map_err(host_failure)?;
-            host.install_or_reinstall(report).map_err(host_failure)?;
-            Ok(PluginAdminResponse::Applied(PluginChangeApplied {}))
-        }),
+        PluginAdminRequest::Inspect(request) => configured_source(host, config, &request.url)
+            .and_then(|url| {
+                host.source_inspection(
+                    &config.curl,
+                    &url,
+                    &request.plugin_id,
+                    &request.release_version,
+                )
+                .map(PluginAdminResponse::Inspection)
+                .map_err(host_failure)
+            }),
+        PluginAdminRequest::Install(request) => configured_source(host, config, &request.url)
+            .and_then(|url| {
+                host.source_install_release(
+                    &config.curl,
+                    &url,
+                    &request.plugin_id,
+                    &request.release_version,
+                )
+                .map(|()| PluginAdminResponse::Applied(PluginChangeApplied {}))
+                .map_err(host_failure)
+            }),
+        // `repository update ID`: the latest record from the folder's source.
+        PluginAdminRequest::Update(request) if host.source_installed(&request.plugin_id) => host
+            .source_update_release(&config.curl, &request.plugin_id, &request.release_version)
+            .map(|()| PluginAdminResponse::Applied(PluginChangeApplied {}))
+            .map_err(host_failure),
         // The same steps as `repository update`: only the receipt's source.
         PluginAdminRequest::Update(request) => (|| {
             let url = host.installed_source(&request.plugin_id)?;
@@ -233,6 +250,14 @@ pub fn handle(
         })()
         .map(|()| PluginAdminResponse::Applied(PluginChangeApplied {}))
         .map_err(host_failure),
+        PluginAdminRequest::SetEnabled(PluginSetEnabledRequest { id, .. })
+            if host.folder_installed(&id) =>
+        {
+            Err(failure(
+                CODE_REFUSED,
+                format!("{id} is a plugin folder: it is on while it is installed"),
+            ))
+        }
         PluginAdminRequest::SetEnabled(PluginSetEnabledRequest { id, enabled }) => host
             .set_enabled(&id, enabled)
             .map(|()| PluginAdminResponse::Applied(PluginChangeApplied {}))
@@ -302,6 +327,18 @@ fn repositories(host: &Host, config: &Configuration) -> Result<PluginAdminRespon
             }
         }
     }
+    // A folder wins over a package with its id (ADR 0107).
+    let folders = host.folder_installs()?;
+    let ids: Vec<&String> = folders
+        .from_sources
+        .iter()
+        .map(|install| &install.id)
+        .chain(folders.others.iter().map(|install| &install.id))
+        .collect();
+    repository_installs.retain(|install: &PluginRepositoryInstall| !ids.contains(&&install.id));
+    other_installs.retain(|install: &PluginOtherInstall| !ids.contains(&&install.id));
+    repository_installs.extend(folders.from_sources);
+    other_installs.extend(folders.others);
     Ok(PluginAdminResponse::Repositories(PluginRepositories {
         official: config.official.as_ref().map(ToString::to_string),
         user_added,
@@ -310,40 +347,22 @@ fn repositories(host: &Host, config: &Configuration) -> Result<PluginAdminRespon
     }))
 }
 
-fn catalog(
+/// A source the device lists: the official one or one the person added.
+fn configured_source(
     host: &Host,
     config: &Configuration,
-    source: &SourceUrl,
-) -> Result<PluginAdminResponse, PluginRefusal> {
-    let catalog = host.catalog(config, source)?;
-    let mut installed = std::collections::BTreeMap::new();
-    let mut entries = Vec::new();
-    for record in catalog
-        .records
-        .iter()
-        .filter(|record| record.platform == current_platform() || record.platform == "any")
-    {
-        if !installed.contains_key(&record.plugin_id) {
-            let state = host
-                .status(&record.plugin_id)?
-                .and_then(|receipt| installed_state(&receipt.desired));
-            installed.insert(record.plugin_id.clone(), state);
-        }
-        // Catalog validation already proved the "@namespace:name" form.
-        let namespace = record
-            .plugin_id
-            .split_once(':')
-            .map_or("", |(namespace, _)| namespace);
-        entries.push(PluginCatalogEntry {
-            plugin_id: record.plugin_id.clone(),
-            title: record.title.clone(),
-            description: record.description.clone(),
-            release_version: record.release_version.clone(),
-            installed: installed[&record.plugin_id],
-            publisher: host.catalog_publisher(namespace)?,
-        });
+    raw: &str,
+) -> Result<url::Url, PluginAdminFailure> {
+    let url = source(raw)?;
+    let listed = config.official.as_ref() == Some(&url)
+        || host.sources().map_err(host_failure)?.contains(&url);
+    if !listed {
+        return Err(failure(
+            CODE_REFUSED,
+            format!("repository not configured: {url}"),
+        ));
     }
-    Ok(PluginAdminResponse::Catalog(PluginCatalog { entries }))
+    crate::sources::parse_source(url.as_str()).map_err(|error| failure(CODE_URL_INVALID, error))
 }
 
 pub fn inspection(host: &Host, report: &Report) -> Result<PluginInspection, PluginRefusal> {

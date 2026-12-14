@@ -6,6 +6,7 @@ mod graph_update;
 mod left_out;
 #[cfg(test)]
 mod published_tests;
+mod source_admin;
 pub mod sources;
 
 use crate::{
@@ -338,8 +339,10 @@ impl Host {
         if config.official.as_ref() == Some(source) {
             return Ok(source_store::AddOutcome::AlreadyPresent);
         }
-        repository::fetch_catalog(&config.curl, source, config.ca_bundle.as_deref())
-            .map_err(Refusal::from)?;
+        // ADR 0107, plugin sources: a source is added once its index reads.
+        let index_url = crate::sources::parse_source(source.as_str())?;
+        let work = tempfile::tempdir().map_err(|e| e.to_string())?;
+        sources::fetch_index(&config.curl, &index_url, work.path())?;
         source_store::add(&self.state, source).map_err(Refusal::from)
     }
 

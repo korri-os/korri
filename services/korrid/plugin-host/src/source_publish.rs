@@ -575,8 +575,14 @@ mod tests {
                  const n: T = x\n\
                  export const name = \"demo\" + n\n",
             ),
-            ("helper.ts", "import { y } from \"./lib/data.cjs\"\nexport const x = y\n"),
-            ("lib/data.cjs", "module.exports = { y: require(\"./answer.json\").a }\n"),
+            (
+                "helper.ts",
+                "import { y } from \"./lib/data.cjs\"\nexport const x = y\n",
+            ),
+            (
+                "lib/data.cjs",
+                "module.exports = { y: require(\"./answer.json\").a }\n",
+            ),
             ("lib/answer.json", "{\"a\": 1}\n"),
             ("unused.ts", "export const z = 2\n"),
             ("plugin.test.ts", "import { name } from \"./plugin\"\n"),

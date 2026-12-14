@@ -27,6 +27,9 @@ let
     # Every product device opens Velvet (#424), the only surface since #666.
     surfaceId = "velvet";
     korridAddress = "127.0.0.1:39217";
+    # ADR 0107, plugin sources: the official source's index. Each publish
+    # of korri-os/plugins is a release; "latest" names the newest.
+    officialPluginSource = "https://github.com/korri-os/plugins/releases/latest/download/catalog.json";
     publishers = {
       "@korri" = {
         publicKey = "korri-plugins-1:qlK5Mgb3dYhF76WC4jGhrvL+CHsU93De7GpBFtrXb98=";

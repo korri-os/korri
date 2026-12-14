@@ -91,31 +91,12 @@ impl Host {
         let index_url = sources::parse_source(&source)?;
         self.check_binding(namespace, name, index_url.as_str())?;
         let work = tempfile::tempdir().map_err(|e| e.to_string())?;
-        let bytes = fetch(
-            curl,
-            &index_url,
-            &work.path().join(sources::INDEX),
-            sources::MAX_INDEX_BYTES,
-        )?;
-        let index = sources::Index::from_json(&bytes).map_err(|e| format!("{index_url}: {e}"))?;
+        let index = fetch_index(curl, &index_url, work.path())?;
         let record = index
             .record(id)
             .ok_or_else(|| format!("{index_url} has no {id}"))?;
-
         // The source, by hash, unpacked where korrid does not look yet.
-        let archive = fetch(
-            curl,
-            &sources::resolve(&index_url, &record.archive_url)?,
-            &work.path().join("archive.tar"),
-            sources::MAX_ARCHIVE_BYTES,
-        )?;
-        let digest = {
-            use sha2::{Digest, Sha256};
-            hex::encode(Sha256::digest(&archive))
-        };
-        if digest != record.archive_sha256 {
-            return Err(format!("{id}: the archive's SHA-256 is not the record's").into());
-        }
+        let archive = fetch_archive(curl, &index_url, record, work.path())?;
         directory(&self.paths.folders)?;
         directory(&folder)?;
         let staged = folder.join("plugin.new");
@@ -282,7 +263,7 @@ impl Host {
             .is_some()
     }
 
-    fn source_record(&self, name: &str) -> Result<Option<SourceRecord>, Refusal> {
+    pub(super) fn source_record(&self, name: &str) -> Result<Option<SourceRecord>, Refusal> {
         if !sources::is_segment(name) {
             return Err(format!("{name} is not a plugin name").into());
         }
@@ -379,12 +360,7 @@ fn prune_roots(roots: &Path, kept: &BTreeMap<String, serde_json::Value>) -> Resu
 /// The programs and paths the staged `plugin.ts` declares, with the
 /// evaluator korrid's folders use.
 fn declared_programs(source: &Path) -> Result<BTreeMap<String, BTreeMap<String, String>>, Refusal> {
-    let inventory = crate::source_publish::inventory(source)?;
-    let snapshot =
-        crate::script::source::SourceSnapshot::package_plugin(source, "plugin.ts", &inventory)?;
-    let declaration: serde_json::Value =
-        serde_json::from_str(&crate::script::eval_plugin_snapshot(&snapshot)?)
-            .map_err(|e| e.to_string())?;
+    let declaration = declaration(source)?;
     let mut programs = BTreeMap::new();
     if let Some(declared) = declaration["programs"].as_object() {
         for (program, value) in declared {
@@ -405,9 +381,19 @@ fn declared_programs(source: &Path) -> Result<BTreeMap<String, BTreeMap<String, 
     Ok(programs)
 }
 
+/// The raw declaration of an unpacked folder source, evaluated as korrid's
+/// folders evaluate it.
+pub(super) fn declaration(source: &Path) -> Result<serde_json::Value, Refusal> {
+    let inventory = crate::source_publish::inventory(source)?;
+    let snapshot =
+        crate::script::source::SourceSnapshot::package_plugin(source, "plugin.ts", &inventory)?;
+    serde_json::from_str(&crate::script::eval_plugin_snapshot(&snapshot)?)
+        .map_err(|e| Refusal::from(e.to_string()))
+}
+
 /// Unpacks a source archive: regular files with source suffixes only,
 /// relative paths, each directory 0755 and file 0644.
-fn unpack(archive: &[u8], target: &Path) -> Result<(), Refusal> {
+pub(super) fn unpack(archive: &[u8], target: &Path) -> Result<(), Refusal> {
     directory(target)?;
     let mut count = 0;
     for entry in tar::Archive::new(archive)
@@ -453,6 +439,48 @@ fn unpack(archive: &[u8], target: &Path) -> Result<(), Refusal> {
         return Err("archive has no plugin.ts".into());
     }
     Ok(())
+}
+
+/// The source's index, read from `index_url`.
+pub(super) fn fetch_index(
+    curl: &Path,
+    index_url: &Url,
+    work: &Path,
+) -> Result<sources::Index, Refusal> {
+    let bytes = fetch(
+        curl,
+        index_url,
+        &work.join(sources::INDEX),
+        sources::MAX_INDEX_BYTES,
+    )?;
+    sources::Index::from_json(&bytes).map_err(|e| format!("{index_url}: {e}").into())
+}
+
+/// A record's source archive, checked against the record's SHA-256.
+pub(super) fn fetch_archive(
+    curl: &Path,
+    index_url: &Url,
+    record: &sources::Record,
+    work: &Path,
+) -> Result<Vec<u8>, Refusal> {
+    let archive = fetch(
+        curl,
+        &sources::resolve(index_url, &record.archive_url)?,
+        &work.join("archive.tar"),
+        sources::MAX_ARCHIVE_BYTES,
+    )?;
+    let digest = {
+        use sha2::{Digest, Sha256};
+        hex::encode(Sha256::digest(&archive))
+    };
+    if digest != record.archive_sha256 {
+        return Err(format!(
+            "{}: the archive's SHA-256 is not the record's",
+            record.plugin_id
+        )
+        .into());
+    }
+    Ok(archive)
 }
 
 /// Reads a source file (or index) with curl: `https`, `http` or `file`,
@@ -542,7 +570,7 @@ mod tests {
         fs::create_dir(folder.path().join("lib")).unwrap();
         fs::write(
             folder.path().join("plugin.ts"),
-            "export const name = \"demo\"\n",
+            "import { x } from \"./lib/helper\"\nexport const name = \"demo\" + x\n",
         )
         .unwrap();
         fs::write(folder.path().join("lib/helper.ts"), "export const x = 1\n").unwrap();
