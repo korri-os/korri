@@ -116,30 +116,33 @@ in
           test "$declared" = "$sunshine_package/bin/sunshine"
           test -f "$declared"
           provenance="$sunshine_package/share/korri/sunshine-korri/provenance"
-          if grep -Fx 'cuda_enabled=1' "$provenance" >/dev/null; then
-            wrapped="$sunshine_package/bin/.sunshine-wrapped"
-            test ! -L "$declared"
-            test -L "$wrapped"
-            grep -F 'bin/.sunshine-wrapped' "$declared" >/dev/null
-            running="$(readlink -f -- "$wrapped")"
-          else
-            grep -Fx 'cuda_enabled=0' "$provenance" >/dev/null
-            test -L "$declared"
-            running="$(readlink -f -- "$declared")"
-          fi
-          case "$running" in
-            "$sunshine_package"/bin/sunshine-*) ;;
-            *) echo "Sunshine did not resolve to its versioned package target" >&2; exit 1 ;;
-          esac
           sed -n '/^REMOTE_SUNSHINE_PACKAGE_ROOT=/,/^}/p' "$gate" > sunshine-executable-resolver.sh
           # shellcheck disable=SC1091
           source ./sunshine-executable-resolver.sh
-          if grep -Fx 'cuda_enabled=1' "$provenance" >/dev/null; then
+          wrapped="$sunshine_package/bin/.sunshine-wrapped"
+          if grep -Fx 'cuda_enabled=1' "$provenance" >/dev/null && test -L "$wrapped"; then
+            test ! -L "$declared"
+            grep -F 'bin/.sunshine-wrapped' "$declared" >/dev/null
+            running="$(readlink -f -- "$wrapped")"
+            case "$running" in
+              "$sunshine_package"/bin/sunshine-*) ;;
+              *) echo "Sunshine did not resolve to its versioned package target" >&2; exit 1 ;;
+            esac
             remote_resolve_sunshine_executable "$running" "$declared"
             test "$REMOTE_SUNSHINE_PACKAGE_ROOT" = "$sunshine_package"
           else
-            # The existing deployment gate does not approve the ARM symlink
-            # layout. Assert its refusal; do not expand that policy here.
+            # The gate approves only the CUDA wrapper whose .sunshine-wrapped
+            # is a link to a versioned binary. The ARM symlink layout, and the
+            # Sunshine folder's program since the catalog cut (2026-12-14),
+            # whose .sunshine-wrapped is the binary itself, are refused.
+            # Assert the refusal; do not expand that policy here.
+            if test -L "$wrapped"; then
+              running="$(readlink -f -- "$wrapped")"
+            elif test -e "$wrapped"; then
+              running="$wrapped"
+            else
+              running="$(readlink -f -- "$declared")"
+            fi
             if remote_resolve_sunshine_executable "$running" "$declared"; then
               echo "device gate accepted an unsupported Sunshine layout" >&2
               exit 1
