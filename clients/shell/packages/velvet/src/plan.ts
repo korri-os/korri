@@ -64,25 +64,25 @@ export const DETAIL_TOP = 0.3
 export const SHELF_SLOTS = 5
 
 /**
- * Wide-short windows (owner, 2026-12-14: the home row shows about ten recent games on a
- * wide window, not five larger ones). Every value is a guess until it is checked on the
- * phone. All measure the window the pages are planned for: the window less the hints' strip.
+ * Wide-short windows. Every value is a guess until it is checked on the phone. All measure
+ * the window the pages are planned for: the window less the hints' strip.
  *
- * From WIDE_RATIO up, home's row fills the width pad to pad and the Stage gives it height:
- * the detail's facts stand beside its buttons (`factsInline`), the row's tiles take up to
- * ROW_SHARE_WIDE of the height while the Stage keeps `stageLeast`, and the row takes as
- * many places as stand across (`rowSlots`). Its tiles take at most ROW_FIT_GROW more to
- * fill the row, as a set's do. The detail's words stop at a measure (DETAIL_MEASURE).
- * Over COMPOSE_MOST_RATIO the pages compose in a frame that wide, in the window's middle,
- * and the stage's picture fills the window (`frameX`, `frameW`).
+ * From WIDE_RATIO up, home's row keeps its ROW_SLOTS places (five games, then All games)
+ * and the Stage gives its tiles height (owner, 2026-12-14: a short row of larger tiles; a
+ * row that filled the width with about ten games showed again what the library's "Lately"
+ * shelf shows). The detail's facts stand beside its buttons (`factsInline`), and the row's
+ * tiles take up to ROW_SHARE_WIDE of the height while the Stage keeps `stageLeast` and the
+ * six places stand across. The width the row does not take is the Stage's picture. The
+ * detail's words stop at a measure (DETAIL_MEASURE). Over COMPOSE_MOST_RATIO the pages
+ * compose in a frame that wide, in the window's middle, and the stage's picture fills the
+ * window (`frameX`, `frameW`).
  *
  * What yields when the window gets smaller: pads and gaps, then the facts' own line (they
- * stand inline), then the title, down to `stageLeast`; then the tiles, back to ROW_SHARE;
- * then the places, back to ROW_SLOTS. Play, More, Menu and All games never leave.
+ * stand inline), then the title, down to `stageLeast`; then the tiles, back to ROW_SHARE.
+ * Play, More, Menu, the row's places and All games never leave.
  */
 export const WIDE_RATIO = 2.4
-export const ROW_SHARE_WIDE = 0.28
-export const ROW_FIT_GROW = 0.1
+export const ROW_SHARE_WIDE = 0.34
 export const DETAIL_MEASURE = 980
 export const COMPOSE_MOST_RATIO = 3
 
@@ -253,8 +253,6 @@ export interface Plan {
   // ---- a wide-short window (WIDE_RATIO, COMPOSE_MOST_RATIO) ----
   /** The window is WIDE_RATIO wide for its height, or wider (the frame's, when it has one). */
   readonly wide: boolean
-  /** Games home's row shows after the game in front of the person, "All games" after them: ROW_SLOTS at least. */
-  readonly rowSlots: number
   /** Home's Stage stands the detail's facts beside its buttons, not on a line under them. */
   readonly factsInline: boolean
   /**
@@ -356,9 +354,8 @@ function planOf(W: number, H: number, floor: boolean): Plan {
     rowH = Math.min(rowH, Math.max(40, Math.round(H * 0.4)))
   }
   // A wide window under the Stage: the row fills the width, its tiles taller (`wideRow`).
-  const row = wide && !floor ? wideRow(W, H, padX, padY, rowH, stageLeastOf(padY, ft(32)), fs(24, 12)) : { rowH, gap: gapOf(rowH), slots: ROW_SLOTS }
-  rowH = row.rowH
-  const rowGap = row.gap
+  if (wide && !floor) rowH = wideRow(W, H, padX, padY, rowH, stageLeastOf(padY, ft(32)), fs(24, 12))
+  const rowGap = gapOf(rowH)
   const rowNameGap = 0
   if (!floor) rowY = H - padY - rowNameH - rowNameGap - rowH
   // The Stage stands over the row, clear of its focused tile's growth.
@@ -450,7 +447,7 @@ function planOf(W: number, H: number, floor: boolean): Plan {
     curtainW: Math.round(Math.min(W - 2 * padX, Math.max(280, Math.min(W * 0.6, measure(CURTAIN_MEASURE))))),
     kicker: ft(72),
     emptyWide: W / H >= EMPTY_WIDE_RATIO,
-    wide, rowSlots: row.slots, factsInline: wide, frameX: 0, frameW: W,
+    wide, factsInline: wide, frameX: 0, frameW: W,
   }
 }
 
@@ -468,34 +465,19 @@ export function stageLeastOf(padY: number, button: number): number {
 export const stageLeast = (p: Plan): number => stageLeastOf(p.padY, p.button)
 
 /**
- * Home's row on a wide window, under the Stage: its tiles' height and its places. The
- * tiles take ROW_SHARE_WIDE of the height while the Stage keeps `least` (`base`, the
- * row of any other window, is the least they take); then whole tiles fill the width pad
- * to pad, each taking at most ROW_FIT_GROW more, else one tile more and each a little
- * less, as a set's row (never under `base`; there the gaps take the rest). `lift`: the
- * room between the focused tile's growth and the Stage.
+ * Home's row on a wide window, under the Stage: its tiles' height. The row keeps its
+ * ROW_SLOTS places, the game in front of the person and All games, and its tiles take the
+ * largest height up to ROW_SHARE_WIDE of the window that keeps the Stage's `least` and lets
+ * those places stand across, the focused tile's growth spared; never under `base`, the row
+ * of any other window. `lift`: the room between the focused tile's growth and the Stage.
  */
-function wideRow(W: number, H: number, padX: number, padY: number, base: number, least: number, lift: number): { readonly rowH: number; readonly gap: number; readonly slots: number } {
-  const R = TILE_RATIO
+function wideRow(W: number, H: number, padX: number, padY: number, base: number, least: number, lift: number): number {
+  const places = ROW_SLOTS + 2
   const stageOf = (tile: number) => H - padY - tile - growOf(tile) - lift
+  const across = (tile: number) => places * tile * TILE_RATIO + (places - 1) * gapOf(tile) + growOf(tile) <= W - 2 * padX
   let rowH = Math.round(H * ROW_SHARE_WIDE)
-  while (rowH > base && stageOf(rowH) < least) rowH--
-  rowH = Math.max(rowH, base)
-  const gap = gapOf(rowH)
-  // The focused tile grows a little past each side of its place.
-  const inner = W - 2 * padX - growOf(rowH)
-  const across = Math.max(1, Math.floor((inner + gap) / (rowH * R + gap)))
-  // The tile's height that fills the width with `count` (the focus's growth is spared), to a
-  // hundredth of a px: whole px would leave up to a third of a px a tile at the row's end.
-  const fit = (count: number) => Math.round(((inner - (count - 1) * gap) / count / R) * 100) / 100
-  const grows = fit(across) <= rowH * (1 + ROW_FIT_GROW) && (fit(across) <= rowH || stageOf(fit(across)) >= least)
-  const slots = (count: number) => Math.max(ROW_SLOTS, count - 2)
-  if (grows) return { rowH: fit(across), gap, slots: slots(across) }
-  if (fit(across + 1) >= base) return { rowH: fit(across + 1), gap, slots: slots(across + 1) }
-  // Neither: the tiles keep their height (the Stage has none to give, and they never go under
-  // today's), and the gaps take what is left. The game in front of the person and "All
-  // games" take two of the places.
-  return { rowH, gap: across < 2 ? gap : (inner - across * rowH * R) / (across - 1), slots: slots(across) }
+  while (rowH > base && (stageOf(rowH) < least || !across(rowH))) rowH--
+  return Math.max(rowH, base)
 }
 
 /**

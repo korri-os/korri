@@ -30,7 +30,7 @@ import { stageLight } from "../src/colour"
 import { capsWidth, fitCaps, textWidth } from "../src/fit"
 import { freshGames, homeOf, LISTS_START, PICK_DAYS, shelvesOf, wants } from "../src/lists"
 import { forget } from "../src/memo"
-import { DEFAULT_SIZE, plan } from "../src/plan"
+import { plan } from "../src/plan"
 import { posterFor } from "../src/poster"
 import type { Game, Lists, State } from "../src/types"
 import { PACKAGE, Play, scenario, scenarios, SIZES } from "./korri"
@@ -145,7 +145,7 @@ describe("the home's lists: the same lists and the same time give the same row",
     const held = lists({ recent: [edge, other], most: [other, edge] })
     sameWhateverCameBefore([NOW - 1, NOW, NOW + 1, NOW, NOW + 2, NOW - 1], time => said(homeOf(held, time)))
     // The row's places are made from that answer, and follow it.
-    sameWhateverCameBefore([NOW, NOW + 1, NOW, NOW + 2], time => rowItems({ lists: held, size: DEFAULT_SIZE } as State, { publishedAt: time } as any).map(item => (item.kind === "game" ? item.game.id : "all")))
+    sameWhateverCameBefore([NOW, NOW + 1, NOW, NOW + 2], time => rowItems({ lists: held } as State, { publishedAt: time } as any).map(item => (item.kind === "game" ? item.game.id : "all")))
     forget()
     expect(said(homeOf(held, NOW)).pick).toBe("edge")
     expect(said(homeOf(held, NOW + 1)).pick).toBe("other")

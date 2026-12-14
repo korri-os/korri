@@ -88,8 +88,8 @@ decide structure, never a device:
 | `SET_FIT_GROW` | 0.1 | A set's row is always full, pad to pad: its tiles are the lobby's, and take at most a tenth more width before the row takes one more column. |
 | `SET_LEAST` | 60 px | No column more than leaves a set's tile narrower than this. |
 | `SHELF_SLOTS` | 5 | Games on a lobby shelf before "See all": the least. A wide page's shelf shows as many as stand across (`shelfSlots`). |
-| `WIDE_RATIO` | page width / height 2.4 and over | Home's row under the Stage fills the width pad to pad with as many games as stand across (`rowSlots`, `ROW_SLOTS` the least; owner, 2026-12-14: about ten recent games, not five larger ones). The Stage's facts stand beside Play and More (`factsInline`), and the detail's words stop at `DETAIL_MEASURE` (980 at the reference stage). The page is the window less the hints' strip: the phone at Sway scale 1 (2688 x 1215, page 2688 x 1090, 2.47) is wide, 16:9 (1.99) is not. |
-| `ROW_SHARE_WIDE`, `ROW_FIT_GROW` | 0.28 of the height, 0.1 | A wide page's row tiles: this share of the height while the Stage keeps `stageLeast` (the cluster's line, the title at the type floor, the buttons, a pad), then at most a tenth more to fill the row, as a set's row; never less than `ROW_SHARE`'s. |
+| `WIDE_RATIO` | page width / height 2.4 and over | Home's row under the Stage keeps its `ROW_SLOTS` places (five games, then All games) and its tiles grow (`ROW_SHARE_WIDE`); the width it does not take is the Stage's picture (owner, 2026-12-14: a row that filled the width with about ten games showed again what the library's Lately shelf shows). The Stage's facts stand beside Play and More (`factsInline`), and the detail's words stop at `DETAIL_MEASURE` (980 at the reference stage). The page is the window less the hints' strip: the phone at Sway scale 1 (2688 x 1215, page 2688 x 1090, 2.47) is wide, 16:9 (1.99) is not. |
+| `ROW_SHARE_WIDE` | 0.34 of the height | A wide page's row tiles: the largest height up to this share that keeps `stageLeast` for the Stage (the cluster's line, the title at the type floor, the buttons, a pad) and lets the row's six places stand across; never less than `ROW_SHARE`'s. The phone at Sway scale 1: tiles 247 x 371, the row ends at 1793 of 2688. |
 | `COMPOSE_MOST_RATIO` | 3.0 | Over it the pages, sheets, keyboard, curtain and hints compose in a frame this wide for the height, in the window's middle (`frameX`, `frameW`; `width` is the frame's), and the stage's picture fills the window. The gameplay overlay's window does not frame. |
 
 What yields first when the window gets small: the library's peek under the
@@ -99,8 +99,8 @@ button never yields: when a curtain cannot fit, it stands on the window's
 foot and its words give way. On a wide page home yields in this order: pads
 and gaps, then the facts' own line (they stand beside the buttons, and go
 back under them where the first fact does not fit there), then the title,
-down to `stageLeast`; then the row's tiles, back to `ROW_SHARE`; then its
-places, back to `ROW_SLOTS`. Play, More, Menu and All games never leave. Every
+down to `stageLeast`; then the row's tiles, back to `ROW_SHARE`. Play, More,
+Menu, the row's places and All games never leave. Every
 wide threshold is a guess until it is checked on the phone; every page under
 `WIDE_RATIO` plans exactly as before (`test/plan-today.json`, `test/wide.test.ts`).
 

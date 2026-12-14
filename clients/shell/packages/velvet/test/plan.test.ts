@@ -75,8 +75,7 @@ describe("the plan", () => {
       // Everything else is the window's plan.
       expect(p.rowNameH, at).toBe(0)
       expect(p.rowNameGap, at).toBe(0)
-      // A wide window's row under the Stage is longer (`rowSlots`); the Floor's keeps its own.
-      const rest = { stageH: 0, rowY: 0, rowH: 0, rowGap: 0, rowNameGap: 0, rowNameH: 0, peekY: 0, homeHead: false, rowSlots: 0 }
+      const rest = { stageH: 0, rowY: 0, rowH: 0, rowGap: 0, rowNameGap: 0, rowNameH: 0, peekY: 0, homeHead: false }
       expect({ ...p, ...rest }, at).toEqual({ ...one, ...rest })
     }
   })
