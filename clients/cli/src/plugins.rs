@@ -360,7 +360,7 @@ pub(crate) fn result(response: RpcResponse) -> Output {
     Output::one(response, human)
 }
 pub(crate) fn describe_inspection(inspection: &PluginInspection) -> String {
-    let lines = vec![
+    let lines = [
         format!(
             "{}  {}",
             output::text(&inspection.id),
