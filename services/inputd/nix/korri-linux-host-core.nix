@@ -573,24 +573,6 @@ in
 
     users.groups.korri-parent-wayland = lib.mkIf nested { };
     systemd.services.korrid.environment.KORRI_NESTED_SANDBOX = lib.mkIf nested nestedSandbox;
-    systemd.services.korri-plugin-host =
-      lib.mkIf (nested && (config.services.korri.pluginHost.enable or false))
-        {
-          after = [ "korri-compositor.service" ];
-          requires = [ "korri-compositor.service" ];
-          environment = {
-            KORRI_NESTED_SANDBOX = nestedSandbox;
-            KORRI_NESTED_X11_ENV = xwaylandEnvironment;
-          };
-        };
-    systemd.services.korri-plugin-admin =
-      lib.mkIf (nested && (config.services.korri.pluginHost.enable or false))
-        {
-          environment = {
-            KORRI_NESTED_SANDBOX = nestedSandbox;
-            KORRI_NESTED_X11_ENV = xwaylandEnvironment;
-          };
-        };
     users.users.${cfg.runtimeUser} = {
       uid = lib.mkDefault cfg.runtimeUid;
       group = lib.mkDefault cfg.runtimeGroup;
