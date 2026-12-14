@@ -23,6 +23,9 @@ let
     patches = (old.patches or [ ]) ++ [
       ./sway-idle-notify.patch
       ./sway-cursor-start-hidden.patch
+      # Nested Korri: the parent sees app_id "korri" and title "Korri", not
+      # wlroots' defaults, so it can match and label the window.
+      ./sway-nested-app-id.patch
     ];
   });
 in

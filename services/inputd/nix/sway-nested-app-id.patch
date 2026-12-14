@@ -1,0 +1,32 @@
+From: Korri <korri@localhost>
+Subject: [PATCH] output: name nested output windows Korri
+
+The parent compositor saw every nested Korri window as app_id "wlroots"
+and title "wlroots - WL-1". Set app_id "korri" and title "Korri" through
+wlroots' public setters when a wayland-backend output appears, so the
+parent can match, group and label it. Other backends are unchanged.
+
+---
+--- a/sway/desktop/output.c
++++ b/sway/desktop/output.c
+@@ -5,6 +5,7 @@
+ #include <wayland-server-core.h>
+ #include <wlr/config.h>
+ #include <wlr/backend/headless.h>
++#include <wlr/backend/wayland.h>
+ #include <wlr/render/swapchain.h>
+ #include <wlr/render/wlr_renderer.h>
+ #include <wlr/types/wlr_buffer.h>
+@@ -538,6 +539,12 @@
+ 		wlr_output_set_name(wlr_output, name);
+ 	}
+ 
++	// Korri: a nested output is Korri's window in the parent compositor.
++	if (wlr_output_is_wl(wlr_output)) {
++		wlr_wl_output_set_app_id(wlr_output, "korri");
++		wlr_wl_output_set_title(wlr_output, "Korri");
++	}
++
+ 	sway_log(SWAY_DEBUG, "New output %p: %s (non-desktop: %d)",
+ 			wlr_output, wlr_output->name, wlr_output->non_desktop);
+ 
