@@ -1,8 +1,20 @@
 //! #680, ADR 0117: a receipt this host cannot read never stops the restore.
-use super::{Host, Receipt};
+use super::{Host, Receipt, RestorePlan};
 use std::path::PathBuf;
 
 impl Host {
+    /// True when the restore's stop pass must leave this plugin out: the
+    /// host cannot load its package (for example an old manifest with
+    /// `hosts` or with derived ids), so it cannot stop or clean it up. As in
+    /// restore, nothing of it is stopped or released, and the pass goes on.
+    pub(super) fn leave_out_of_stop(&self, receipt: &Receipt, plan: &RestorePlan) -> bool {
+        let Some(Err(why)) = &plan.report else {
+            return false;
+        };
+        eprintln!("korri-plugin: stop left out {}: {why}", receipt.id);
+        true
+    }
+
     /// Takes out of `receipts` each one whose required plugins cannot be
     /// read, and each one that requires a plugin taken out: its id, its
     /// package and why.
@@ -78,6 +90,82 @@ mod tests {
             !events
                 .iter()
                 .any(|event| event.contains("@test:old") || event.contains("@test:user")),
+            "{events:?}"
+        );
+        assert_eq!(published(&host).1, ["@test:clock"]);
+    }
+
+    #[test]
+    fn an_enabled_unreadable_receipt_never_refuses_the_stop_of_another() {
+        // tabs6, 2026-12-14: the enabled @korri:pico8 package carried `hosts`.
+        // Restore left it out, but every other plugin's stop check read it
+        // again and failed, so the host refused to start.
+        let root = tempfile::tempdir().unwrap();
+        let nix = cleanup_program(root.path(), "exit 0");
+        let clock = report("@test:clock", "clock-enabled-unreadable");
+        let old = report("@test:old", "old-enabled-unreadable");
+        let runtime = runtime(&[clock.clone(), old.clone()]);
+        let host = Host::for_test(root.path(), nix, permitted_policy(), runtime.clone()).unwrap();
+        for selected in [&clock, &old] {
+            install(&host, selected.clone());
+            host.set_enabled(&selected.id, true).unwrap();
+        }
+        cold_boot(&runtime);
+        runtime.reports.borrow_mut().remove(&old.package);
+        runtime.events.borrow_mut().clear();
+
+        host.restore_all().unwrap();
+
+        let events = runtime.events.borrow();
+        assert!(
+            events
+                .iter()
+                .any(|event| event.starts_with("start-batch:") && event.contains("@test:clock")),
+            "{events:?}"
+        );
+        assert!(
+            !events.iter().any(|event| event.contains("@test:old")),
+            "{events:?}"
+        );
+        assert_eq!(published(&host).1, ["@test:clock"]);
+    }
+
+    #[test]
+    fn a_package_the_host_cannot_load_is_left_out_of_the_stop_pass() {
+        // tabs6, 2026-12-14: old catalog packages whose required plugins still
+        // read but whose manifests no longer load (`id is derived`). Their
+        // stop failed and refused the whole host start.
+        let root = tempfile::tempdir().unwrap();
+        let nix = cleanup_program(root.path(), "exit 0");
+        let clock = report("@test:clock", "clock-unloadable");
+        let old = report("@test:old", "old-unloadable");
+        let runtime = runtime(&[clock.clone(), old.clone()]);
+        let host = Host::for_test(root.path(), nix, permitted_policy(), runtime.clone()).unwrap();
+        for selected in [&clock, &old] {
+            install(&host, selected.clone());
+            host.set_enabled(&selected.id, true).unwrap();
+        }
+        cold_boot(&runtime);
+        runtime.unloadable.borrow_mut().insert(
+            old.package.clone(),
+            "control openMenu: id is derived; remove it".into(),
+        );
+        runtime.events.borrow_mut().clear();
+
+        host.restore_all().unwrap();
+
+        let events = runtime.events.borrow();
+        assert!(
+            events
+                .iter()
+                .any(|event| event.starts_with("start-batch:") && event.contains("@test:clock")),
+            "{events:?}"
+        );
+        assert!(
+            !events
+                .iter()
+                .any(|event| event.starts_with("stop:@test:old")
+                    || (event.starts_with("start-batch:") && event.contains("@test:old"))),
             "{events:?}"
         );
         assert_eq!(published(&host).1, ["@test:clock"]);

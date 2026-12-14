@@ -96,6 +96,9 @@ pub struct Host {
     resolved: RefCell<BTreeMap<PathBuf, Vec<PathBuf>>>,
     acquiring: RefCell<BTreeSet<PathBuf>>,
     candidate_roots: RefCell<Vec<tempfile::TempDir>>,
+    /// #680, ADR 0117: packages the running restore left out because this
+    /// host cannot read them. A stop check never reads them again.
+    left_out: RefCell<BTreeSet<PathBuf>>,
     #[cfg(test)]
     test_runtime: Option<TestRuntime>,
     #[cfg(test)]
@@ -145,6 +148,9 @@ struct TestRuntime {
     unsafe_stops: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
     graph_checkpoints: std::rc::Rc<std::cell::Cell<usize>>,
     interrupt_graph_at: std::rc::Rc<std::cell::Cell<Option<usize>>>,
+    /// Packages whose report fails to load (an old manifest) while their
+    /// required plugins still read.
+    unloadable: std::rc::Rc<std::cell::RefCell<BTreeMap<PathBuf, String>>>,
 }
 
 impl Drop for Host {
@@ -192,6 +198,7 @@ impl Host {
             resolved: RefCell::default(),
             acquiring: RefCell::default(),
             candidate_roots: RefCell::default(),
+            left_out: RefCell::default(),
             #[cfg(test)]
             test_runtime: None,
             #[cfg(test)]
@@ -236,6 +243,7 @@ impl Host {
             resolved: RefCell::default(),
             acquiring: RefCell::default(),
             candidate_roots: RefCell::default(),
+            left_out: RefCell::default(),
             test_runtime: Some(runtime),
             archive_upstream: None,
         })
@@ -2204,6 +2212,7 @@ impl Host {
         };
         for receipt in self.receipts()? {
             if receipt.id == id
+                || self.left_out.borrow().contains(&receipt.package)
                 || (quiesced.contains(&receipt.package) && !self.units_owned(&receipt.id)?)
                 || !self.cleanup_unfinished(&receipt)?
             {
@@ -2443,6 +2452,7 @@ impl Host {
         for (id, _, why) in &left_out {
             eprintln!("korri-plugin: restore left out {id}: {why}");
         }
+        *self.left_out.borrow_mut() = left_out.iter().map(|(_, p, _)| p.clone()).collect();
         let mut edges = BTreeMap::new();
         let order = crate::dependencies::dependency_order_with::<Refusal>(
             receipts.iter().map(|r| r.package.clone()),
@@ -2518,6 +2528,10 @@ impl Host {
                 continue;
             };
             let plan = &plans[path];
+            if self.leave_out_of_stop(receipt, plan) {
+                blocked.insert(path.clone());
+                continue;
+            }
             let result = (|| {
                 self.check_stop(&receipt.id, &quiesced)?;
                 if !matches!(receipt.desired, Desired::Enabled) {
@@ -3022,6 +3036,9 @@ impl Host {
                 .events
                 .borrow_mut()
                 .push(format!("load:{}", receipt.id));
+            if let Some(why) = runtime.unloadable.borrow().get(&receipt.package) {
+                return Err(why.clone().into());
+            }
             runtime
                 .reports
                 .borrow()
