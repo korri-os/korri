@@ -31,7 +31,8 @@ pub const ENTRY: &str = "plugin.ts";
 pub const PROGRAMS_FILE: &str = "programs.json";
 pub const NAMESPACE_FILE: &str = "namespace";
 const PROGRAMS_BYTES: u64 = 64 * 1024;
-// The same inventory rules as plugin-host/source-package.py.
+// The suffixes of korri-publish's candidates (plugin-host source_publish.rs);
+// an installed folder holds only what its source archive shipped.
 const SOURCE_SUFFIXES: [&str; 5] = [".ts", ".js", ".mjs", ".cjs", ".json"];
 const SOURCE_ENTRIES: usize = 512;
 

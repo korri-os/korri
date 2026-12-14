@@ -54,10 +54,9 @@ let
       ''
         set -euo pipefail
         folder=${source name}
-        # The inventory rules of korri-plugin-dev (services/korrid/dev-plugin.sh).
-        mapfile -t sources < <(cd "$folder" && find . -type f \
-          \( -name '*.ts' -o -name '*.js' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.json' \) \
-          ! -path ./manifest.json -printf '%P\n' | LC_ALL=C sort)
+        # The files the folder ships: plugin.ts and what it imports (ADR 0107).
+        sources_list=$(${publish} sources "$folder")
+        mapfile -t sources <<<"$sources_list"
         declared=$(${publish} dev-programs "$folder" "''${sources[@]}")
         ${declaration} --namespace @korri "$folder" "''${sources[@]}" >/dev/null
         [[ "$(jq -r .name <<<"$declared")" == ${lib.escapeShellArg name} ]] ||

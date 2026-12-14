@@ -167,6 +167,12 @@ impl PreparedGraph {
         Ok(graph)
     }
 
+    /// Every module of the closed graph, by its canonical identity: the
+    /// entry and what it imports or requires, transitively.
+    pub(super) fn module_names(&self) -> impl Iterator<Item = &str> {
+        self.modules.keys().map(String::as_str)
+    }
+
     pub(super) fn install(self, runtime: &Runtime) -> InstalledGraph {
         let linking = Rc::new(Cell::new(true));
         // The resolver and the evaluation-state guard read one immutable import

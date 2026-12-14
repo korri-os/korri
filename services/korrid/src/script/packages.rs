@@ -313,6 +313,24 @@ fn condition(value: &Value, kind: RequestKind) -> Result<Option<&str>, String> {
     }
 }
 
+/// The `package.json` files in the snapshot that may decide how `name`
+/// loads: one per folder from `name`'s up to the snapshot's root. Resolution
+/// reads some of them (`scope`, package `exports`); a folder ships them all.
+pub(super) fn metadata_names(snapshot: &SourceSnapshot, name: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut directory = parent(name);
+    loop {
+        let metadata = join(directory, "package.json");
+        if let Ok(identity) = snapshot.identity(&metadata) {
+            names.push(identity.to_owned());
+        }
+        if directory.is_empty() {
+            return names;
+        }
+        directory = parent(directory);
+    }
+}
+
 fn parent(name: &str) -> &str {
     name.rsplit_once('/').map_or("", |(parent, _)| parent)
 }

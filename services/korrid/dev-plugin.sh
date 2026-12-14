@@ -230,10 +230,10 @@ step "evaluate plugin.ts"
 if symlink=$(cd "$folder" && find . -type l -print -quit) && [[ -n "$symlink" ]]; then
   fail "plugin folder must not contain symlinks: $symlink"
 fi
-# The inventory rules of plugin-host/source-package.py and dev_plugins.rs.
-mapfile -t sources < <(cd "$folder" && find . -type f \
-  \( -name '*.ts' -o -name '*.js' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.json' \) \
-  ! -path ./manifest.json -printf '%P\n' | LC_ALL=C sort)
+# The files the folder ships: plugin.ts and what it imports (ADR 0107).
+sources_list=$(korri-publish sources "$folder") ||
+  fail "korri-publish cannot read plugin.ts's imports (above)"
+mapfile -t sources <<<"$sources_list"
 declaration=$(korri-publish dev-programs "$folder" "${sources[@]}")
 # The admission korrid gives a dev plugin on the device, here, before any
 # build. On failure korrid prints the line it would log on the device.
@@ -466,11 +466,14 @@ chmod 0644 "$dir/programs.json.new" "$dir/programs.previous.json.new"
 mv -f "$dir/programs.previous.json.new" "$dir/programs.previous.json"
 mv -f "$dir/programs.json.new" "$dir/programs.json"
 DEVICE
-rsync -rtp --delete --delete-excluded --prune-empty-dirs --no-owner --no-group --chmod=D755,F644 \
+# Only the files the folder ships (korri-publish sources, above); --delete
+# removes any other file an earlier run left on the device.
+shipped=$(mktemp -d)
+(cd "$folder" && cp --parents -- "${sources[@]}" "$shipped/")
+rsync -rtp --delete --no-owner --no-group --chmod=D755,F644 \
   -e "ssh ${ssh_options[*]} -p $port" \
-  --exclude=/manifest.json --include='*/' --include='*.ts' --include='*.js' --include='*.mjs' \
-  --include='*.cjs' --include='*.json' --exclude='*' \
-  "$folder/" "$device_ssh:$dir/plugin/"
+  "$shipped/" "$device_ssh:$dir/plugin/"
+rm -rf "$shipped"
 echo "    $dir"
 
 if [[ -n "$namespace" ]]; then

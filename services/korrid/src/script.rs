@@ -827,6 +827,20 @@ pub fn eval_dev_program_kinds(snapshot: &source::SourceSnapshot) -> Result<Strin
     .map_err(|failure| failure.to_string())
 }
 
+/// The files a plugin folder ships (ADR 0107): `plugin.ts`, every module it
+/// imports or requires, transitively, and the `package.json` files above
+/// them. Type-only imports are erased before the graph is read, so a type
+/// file never ships. Sorted; nothing else in the folder reaches a device.
+pub fn plugin_files(snapshot: &source::SourceSnapshot) -> Result<Vec<String>, String> {
+    let graph = preparation::PreparedGraph::new(snapshot, "plugin.ts")?;
+    let mut files = std::collections::BTreeSet::new();
+    for module in graph.module_names() {
+        files.insert(module.to_owned());
+        files.extend(packages::metadata_names(snapshot, module));
+    }
+    Ok(files.into_iter().collect())
+}
+
 /// Eagerly prepare the closed source graph from retained bytes only.
 /// Preparation has no hard host-memory or time guarantee; VM limits start after it.
 pub fn eval_plugin_snapshot(snapshot: &source::SourceSnapshot) -> Result<String, String> {

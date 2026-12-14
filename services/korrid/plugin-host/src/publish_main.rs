@@ -94,6 +94,14 @@ fn run(args: Vec<String>) -> Result<(), String> {
             }
             Ok(())
         }
+        // ADR 0107: the files a plugin folder ships, one per line, as
+        // `repository` archives them: plugin.ts and what it imports.
+        ["sources", folder] => {
+            for name in korri_plugin_host::source_publish::inventory(&folder_path(folder))? {
+                println!("{name}");
+            }
+            Ok(())
+        }
         ["dev-programs", source_root, sources @ ..] => {
             // Plugin folders (korrid dev_plugins, `nix run .#korri-plugin-dev`): the
             // raw `name` and `programs` exports (ADR 0107), which installed
@@ -129,6 +137,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             "       korri-publish repository [--secret-key FILE] --release LABEL --base-url URL [--platform SYSTEM] [--self-contained] OUTPUT_DIR STORE_PATH...\n",
             "       korri-publish archive [--secret-key FILE] [--platform SYSTEM] [--self-contained] OUTPUT_DIR STORE_PATH\n",
             "       korri-publish declaration NAMESPACE SOURCE_ROOT SOURCE...\n",
+            "       korri-publish sources FOLDER\n",
             "       korri-publish dev-programs SOURCE_ROOT SOURCE..."
         )
         .into()),

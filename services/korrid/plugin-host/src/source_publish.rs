@@ -15,8 +15,8 @@ use std::{
     time::Duration,
 };
 
-/// The inventory rules of a plugin folder (`plugin_folder.rs` on the device,
-/// korri-plugin-dev): source files by suffix, never `manifest.json`.
+/// The files `plugin.ts` may import from (`plugin_folder.rs` on the device):
+/// source files by suffix, never `manifest.json`.
 const SOURCE_SUFFIXES: [&str; 5] = [".ts", ".js", ".mjs", ".cjs", ".json"];
 const SOURCE_ENTRIES: usize = 512;
 /// The cache is the source's own folder: `nix-cache-info`, narinfos and
@@ -208,9 +208,20 @@ fn publish_folder(
     ))
 }
 
-/// The folder's source files, sorted, by the device's inventory rules. A
+/// The files the folder ships, sorted: `plugin.ts` and what it imports
+/// (`script::plugin_files`), read from the folder's source files. Tests,
+/// fixtures and data that `plugin.ts` does not import stay behind. A
 /// symlink is refused: the device refuses one too.
 pub fn inventory(folder: &Path) -> Result<Vec<String>, String> {
+    let candidates = candidates(folder)?;
+    let snapshot =
+        crate::script::source::SourceSnapshot::package_plugin(folder, "plugin.ts", &candidates)?;
+    crate::script::plugin_files(&snapshot)
+}
+
+/// Every source file in the folder, by the device's inventory rules: the
+/// set `plugin.ts` may import from.
+fn candidates(folder: &Path) -> Result<Vec<String>, String> {
     let mut selected = Vec::new();
     let mut pending = vec![PathBuf::new()];
     while let Some(relative) = pending.pop() {
@@ -555,10 +566,22 @@ mod tests {
     fn the_inventory_and_archive_follow_the_device_rules_and_are_reproducible() {
         let folder = tempfile::tempdir().unwrap();
         fs::create_dir_all(folder.path().join("fixtures")).unwrap();
+        fs::create_dir_all(folder.path().join("lib")).unwrap();
         for (name, text) in [
-            ("plugin.ts", "export const name = \"demo\"\n"),
-            ("helper.ts", "export const x = 1\n"),
-            ("fixtures/answer.json", "{}\n"),
+            (
+                "plugin.ts",
+                "import type { T } from \"./types\"\n\
+                 import { x } from \"./helper\"\n\
+                 const n: T = x\n\
+                 export const name = \"demo\" + n\n",
+            ),
+            ("helper.ts", "import { y } from \"./lib/data.cjs\"\nexport const x = y\n"),
+            ("lib/data.cjs", "module.exports = { y: require(\"./answer.json\").a }\n"),
+            ("lib/answer.json", "{\"a\": 1}\n"),
+            ("unused.ts", "export const z = 2\n"),
+            ("plugin.test.ts", "import { name } from \"./plugin\"\n"),
+            ("types.ts", "export type T = number\n"),
+            ("fixtures/bench.json", "{}\n"),
             ("manifest.json", "{}\n"),
             ("README.md", "# demo\n"),
             ("program.nix", "{ }\n"),
@@ -566,9 +589,11 @@ mod tests {
             fs::write(folder.path().join(name), text).unwrap();
         }
         let inventory = inventory(folder.path()).unwrap();
+        // Only what plugin.ts imports, transitively: no test, no unused
+        // module, no type-only file, no data nothing reads.
         assert_eq!(
             inventory,
-            ["fixtures/answer.json", "helper.ts", "plugin.ts"]
+            ["helper.ts", "lib/answer.json", "lib/data.cjs", "plugin.ts"]
         );
         let first = archive(folder.path(), &inventory).unwrap();
         assert_eq!(first, archive(folder.path(), &inventory).unwrap());
