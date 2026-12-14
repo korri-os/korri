@@ -41,6 +41,32 @@ Denial 0.6.12 (GLES) as one window whose DMA-BUF Denial imported. A client reach
 Denial's socket by its absolute path, and a second UID reached exactly that
 socket through two ACL entries and was refused on Denial's control socket.
 
+## The nested window (2026-12-14)
+
+Four Korri patches in `services/inputd/nix/sway-activity.nix` make the
+nested output a proper window of the parent. Each patch applies on its own.
+
+- `wlroots-wayland-output-scale.patch`: the output follows the parent's
+  preferred scale (`wp_fractional_scale_v1`, else
+  `wl_surface.preferred_buffer_scale`) and shows a buffer of the parent's
+  physical size through `wp_viewporter` at the logical size. Before, Denial
+  stretched a 1075x486 buffer over 2688 px and it blurred.
+- `wlroots-wayland-fullscreen.patch`: `WLR_WL_FULLSCREEN=1` asks the parent
+  for a fullscreen window. Only the nested `korri-compositor.service` sets it.
+- `sway-nested-app-id.patch`: the window is app_id `korri`, title `Korri`.
+- `sway-nested-close-exit.patch`: when the parent closes the last nested
+  window, Sway exits with status 0 and `Restart=always` starts a new
+  compositor after `RestartSec` (30 s). Closing the window is a restart of
+  Korri: games and the shell in it end. Recreating the output in place
+  would keep them, but the window could then never be closed, and a lost
+  parent connection would still need the exit path.
+
+The output mode is now the parent's physical size, so the host sets the
+nested display's `scale` to the parent's real factor. On `asama` (Denial,
+2688 px over 1075 logical) that is `scale = 2.5`: Sway's logical size is
+then 1075x486 again, the size korrid placed in before. `checks.<system>.sway-nested`
+proves the four patches with a Sway nested in a headless Sway at scale 2.5.
+
 ## Switching belongs to the host, not to Korri (2026-12-01)
 
 Korri never drives the parent compositor. The host integration, running as
