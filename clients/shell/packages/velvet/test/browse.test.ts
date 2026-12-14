@@ -699,6 +699,13 @@ describe("the Stage's parts keep to their room", () => {
         // facts give way to the hints' actions (src/browse.ts); at the type floor's one size
         // (owner, 2026-12-08), a 640 px line is all the hints'.
         if (run.view.page !== "detail" || width > 640) expect(detail.facts.count, at).toBeGreaterThanOrEqual(1)
+        // Home's Stage on a wide window: one line of facts beside the buttons, after them.
+        if (detail.factsX > 0) {
+          expect(detail.facts.count, at).toBe(1)
+          expect(detail.factsX, at).toBeGreaterThan(p.padX + p.button * 2)
+          expect(detail.factsX, at).toBeLessThan(p.padX + p.detailW)
+          continue
+        }
         expect(detail.height - p.padY - detail.facts.count * p.detailFact * 1.7, at).toBeGreaterThanOrEqual(detail.foot - 1)
       }
     }

@@ -11,9 +11,12 @@ import { detailButtons, detailGame, detailStacks } from "./browse"
 import { hintsReserve } from "./hints"
 import { hereNote, hereShare } from "./installs"
 import { bytes } from "./phrases"
-import { NO_PILL, pill, type PillView } from "./pills"
-import type { Cinema, Plan } from "./plan"
+import { NO_PILL, pill, pillsWidth, type PillView } from "./pills"
+import { cinemaOf, type Cinema, type Plan } from "./plan"
 import type { Game, State } from "./types"
+
+/** The gap between the buttons and the facts beside them, in fact sizes. */
+const INLINE_GAP = 1.6
 
 function savesWords(game: Game): string | undefined {
   switch (game.saves?._tag) {
@@ -45,13 +48,13 @@ function downloadWords(game: Game, model: Model): string {
 
 /**
  * The Stage's detail of `game` (owner, 2026-12-06: the one way Velvet shows a
- * game). `cinema`: the Stage it stands in (`stageCinema`). `menu`: home's
+ * game). `stage`: the Stage it stands in (`stageCinema`). `menu`: home's
  * Menu pill, beside the cluster at the top right; absent elsewhere.
  */
-export function detailView(asked: Pictures, state: State, model: Model, plan: Plan, live: boolean, cinema: Cinema, menu?: PillView, strip = false) {
+export function detailView(asked: Pictures, state: State, model: Model, plan: Plan, live: boolean, stage: Cinema, menu?: PillView, strip = false) {
   const game = detailGame(state, model)
   if (state.detail === undefined || game === undefined) return undefined
-  const buttons = detailButtons(game, model, plan, cinema.height)
+  const buttons = detailButtons(game, model, plan, stage.height)
   const at = Math.max(0, Math.min(state.detail.at, buttons.length - 1))
   const extra: FactView[] = [
     ...(game.activeProfile === undefined ? [] : [{ icon: "sliders", text: `Profile: ${game.activeProfile}`, strong: false }]),
@@ -70,7 +73,16 @@ export function detailView(asked: Pictures, state: State, model: Model, plan: Pl
   const firstW = first === undefined ? 0 : plan.detailFact * (1.5 + textWidth(first.text, first.strong))
   const lifted = strip && (plan.narrow || firstW > besideW)
   const inStrip = strip && !lifted
-  const footW = inStrip ? besideW : plan.width - 2 * plan.padX
+  // Home's Stage on a wide window (`factsInline`): the facts stand beside the buttons, on the
+  // line they had under them (the whole line, as there), while the first stands there whole;
+  // else under them, where the Stage has the room.
+  const pillsW = detailStacks(buttons, plan) ? 0 : pillsWidth(buttons, plan.button)
+  const inlineX = plan.padX + pillsW + plan.detailFact * INLINE_GAP
+  const inlineW = plan.width - plan.padX - inlineX
+  const inline = stage.factsInline && pillsW > 0 && firstW <= inlineW
+  // Where the first fact does not stand there whole, they take their own line under the buttons.
+  const cinema = stage.factsInline && !inline ? cinemaOf(plan, stage.height) : stage
+  const footW = inline ? inlineW : inStrip ? besideW : plan.width - 2 * plan.padX
   const footFits = !inStrip || footW >= plan.detailFact * 4
   // Cinema (owner, 2026-11-13): no card. The picture lights the stage when there is one; the
   // logo, or the title set large, stands at the left either way.
@@ -80,8 +92,9 @@ export function detailView(asked: Pictures, state: State, model: Model, plan: Pl
       shown: true,
       mark,
       stack: detailStacks(buttons, plan),
-      facts: footFits ? factLines(facts, plan.detailFact, footW, 0, inStrip ? 1 : cinema.factLines) : NO_FACTS,
+      facts: footFits ? factLines(facts, plan.detailFact, footW, 0, inStrip || inline ? 1 : cinema.factLines) : NO_FACTS,
       lifted,
+      factsX: inline ? Math.round(inlineX) : 0,
       note: downloadWords(game, model),
       share: hereShare(game, model) ?? 0,
       progress: hereShare(game, model) !== undefined,

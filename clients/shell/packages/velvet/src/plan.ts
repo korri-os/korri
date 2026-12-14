@@ -56,10 +56,35 @@ export const ROW_SLOTS = 4
 export const ROW_SHARE = 0.22
 /** The detail's buttons stand on this share of the Stage's height (a wide Stage). */
 export const DETAIL_FOOT = 0.64
+/** With its facts beside them (`factsInline`), the buttons stand on this share: the lowest VelvetCinema puts them. */
+export const DETAIL_FOOT_INLINE = 0.78
 /** A narrow Stage's words start at this share of its height, under the picture. */
 export const DETAIL_TOP = 0.3
-/** Games a lobby shelf shows before "See all". */
+/** Games a lobby shelf shows before "See all": the least; a wide window's shelf shows as many as stand across. */
 export const SHELF_SLOTS = 5
+
+/**
+ * Wide-short windows (owner, 2026-12-14: the home row shows about ten recent games on a
+ * wide window, not five larger ones). Every value is a guess until it is checked on the
+ * phone. All measure the window the pages are planned for: the window less the hints' strip.
+ *
+ * From WIDE_RATIO up, home's row fills the width pad to pad and the Stage gives it height:
+ * the detail's facts stand beside its buttons (`factsInline`), the row's tiles take up to
+ * ROW_SHARE_WIDE of the height while the Stage keeps `stageLeast`, and the row takes as
+ * many places as stand across (`rowSlots`). Its tiles take at most ROW_FIT_GROW more to
+ * fill the row, as a set's do. The detail's words stop at a measure (DETAIL_MEASURE).
+ * Over COMPOSE_MOST_RATIO the pages compose in a frame that wide, in the window's middle,
+ * and the stage's picture fills the window (`frameX`, `frameW`).
+ *
+ * What yields when the window gets smaller: pads and gaps, then the facts' own line (they
+ * stand inline), then the title, down to `stageLeast`; then the tiles, back to ROW_SHARE;
+ * then the places, back to ROW_SLOTS. Play, More, Menu and All games never leave.
+ */
+export const WIDE_RATIO = 2.4
+export const ROW_SHARE_WIDE = 0.28
+export const ROW_FIT_GROW = 0.1
+export const DETAIL_MEASURE = 980
+export const COMPOSE_MOST_RATIO = 3
 
 /**
  * The games a lobby shelf shows before its "See all" in a window with the plan `p`: as many as
@@ -72,6 +97,8 @@ export function shelfSlots(p: Plan): number {
   const tile = p.shelfH * TILE_RATIO
   // The focused tile grows from its foot, a little past each side.
   const across = Math.floor((p.width - 2 * p.padX - tile * (FOCUS_SCALE - 1) + p.shelfGap) / (tile + p.shelfGap))
+  // A wide window fills the shelf as home's row fills it: SHELF_SLOTS is the least.
+  if (p.wide) return Math.max(SHELF_SLOTS, across - 1)
   return Math.max(1, Math.min(SHELF_SLOTS, across - 1))
 }
 /** A list page stands beside its panel only when the window is this wide for its height. */
@@ -223,6 +250,19 @@ export interface Plan {
   readonly kicker: number
   // ---- the empty library ----
   readonly emptyWide: boolean
+  // ---- a wide-short window (WIDE_RATIO, COMPOSE_MOST_RATIO) ----
+  /** The window is WIDE_RATIO wide for its height, or wider (the frame's, when it has one). */
+  readonly wide: boolean
+  /** Games home's row shows after the game in front of the person, "All games" after them: ROW_SLOTS at least. */
+  readonly rowSlots: number
+  /** Home's Stage stands the detail's facts beside its buttons, not on a line under them. */
+  readonly factsInline: boolean
+  /**
+   * Where the pages compose: from `frameX` in the window, `frameW` wide (`width` is the same).
+   * 0 and the window's width, except over COMPOSE_MOST_RATIO. The window is `frameW + 2 * frameX`.
+   */
+  readonly frameX: number
+  readonly frameW: number
 }
 
 export const DEFAULT_SIZE = { width: 1280, height: 720 } as const
@@ -236,6 +276,8 @@ const growOf = (tile: number): number => Math.ceil(tile * (FOCUS_SCALE - 1))
 interface Kept {
   readonly plan: Plan
   readonly floor: boolean
+  /** The window's width asked for: a framed plan's `width` is its frame's. */
+  readonly width: number
 }
 let last: Kept | undefined
 let before: Kept | undefined
@@ -245,7 +287,7 @@ onForget(() => {
 })
 
 const holds = (kept: Kept | undefined, width: number, height: number, floor: boolean): kept is Kept =>
-  kept !== undefined && kept.plan.width === width && kept.plan.height === height && kept.floor === floor
+  kept !== undefined && kept.width === width && kept.plan.height === height && kept.floor === floor
 
 /**
  * The plan for a window. `floor`: the window is the Floor's own, when korrid
@@ -262,6 +304,15 @@ export function plan(width: number, height: number, floor = false): Plan {
   before = last
   const W = Math.max(1, width)
   const H = Math.max(1, height)
+  // Wider than COMPOSE_MOST_RATIO: the pages compose in a frame that wide, in the middle.
+  const frameW = W / H > COMPOSE_MOST_RATIO ? Math.round(H * COMPOSE_MOST_RATIO) : W
+  const made: Plan = { ...planOf(frameW, H, floor), frameX: Math.round((W - frameW) / 2), frameW }
+  last = { plan: made, floor, width }
+  return made
+}
+
+/** The plan of a window `W` x `H` with no frame. */
+function planOf(W: number, H: number, floor: boolean): Plan {
   const k = Math.max(0.4, Math.min(W / 1600, H / 900))
   // Below the 1600 x 900 reference, type follows the fourth root of the area's
   // ratio: it shrinks slowly, and a tall or a wide window pays for it with its
@@ -274,6 +325,7 @@ export function plan(width: number, height: number, floor = false): Plan {
   const padX = Math.round(Math.max(18, Math.min(W * 0.05, H * 0.05 * PAD_SHARE)))
   const padY = Math.round(Math.max(14, Math.min(H * 0.055, W * 0.055 * PAD_SHARE)))
   const narrow = W / H < NARROW_RATIO
+  const wide = !narrow && W / H >= WIDE_RATIO
   const R = TILE_RATIO
   // The type floor (owner, 2026-12-08): one size in every window, `TYPE_FLOOR`. A fact, a
   // label, the detail's facts and the small type (a hint, a badge, the clock) stand at it.
@@ -303,7 +355,10 @@ export function plan(width: number, height: number, floor = false): Plan {
     // The row never takes more than the Stage leaves it: on a short window its tiles yield first.
     rowH = Math.min(rowH, Math.max(40, Math.round(H * 0.4)))
   }
-  const rowGap = gapOf(rowH)
+  // A wide window under the Stage: the row fills the width, its tiles taller (`wideRow`).
+  const row = wide && !floor ? wideRow(W, H, padX, padY, rowH, stageLeastOf(padY, ft(32)), fs(24, 12)) : { rowH, gap: gapOf(rowH), slots: ROW_SLOTS }
+  rowH = row.rowH
+  const rowGap = row.gap
   const rowNameGap = 0
   if (!floor) rowY = H - padY - rowNameH - rowNameGap - rowH
   // The Stage stands over the row, clear of its focused tile's growth.
@@ -337,13 +392,14 @@ export function plan(width: number, height: number, floor = false): Plan {
   const poolRows = Math.ceil((H - libTop) / (tileH + gridGap)) + 2
 
   // The detail: its width here, its heights from the Stage it stands in (`cinemaOf`).
-  const detailW = narrow ? W - 2 * padX : Math.round(W * 0.5)
+  // A wide window's words stop at a measure: a line keeps its length in letters.
+  const measure = (px: number) => Math.round(px * kt)
+  const detailW = narrow ? W - 2 * padX : wide ? Math.min(Math.round(W * 0.5), measure(DETAIL_MEASURE)) : Math.round(W * 0.5)
 
   // List pages.
   const body = ft(BODY_PX)
   const rowHeight = Math.round(Math.max(30, Math.min(H * 0.078, body * ROW_BODIES)))
   const panelBeside = W / H >= PANEL_BESIDE_RATIO && W >= 560
-  const measure = (px: number) => Math.round(px * kt)
   const pageW = panelBeside ? Math.round(Math.min((W - 2 * padX) * 0.58, measure(PAGE_MEASURE))) : Math.min(W - 2 * padX, measure(PAGE_MEASURE))
   const panelW = panelBeside ? W - 2 * padX - pageW - Math.round(padX * 0.8) : W - 2 * padX
 
@@ -377,7 +433,7 @@ export function plan(width: number, height: number, floor = false): Plan {
   // The heading over the draft, the draft and the note under it (ui/organisms/VelvetKeyboard.slint).
   const keyHead = keysY >= Math.round(padY * 0.5) + body * 3.4 + TYPE_FLOOR * 2.3
 
-  const made: Plan = {
+  return {
     width: W, height: H, k, kt, padX, padY, narrow,
     title: ft(104), head, body, fact, label, button: ft(32), small: typeFloor,
     stageH,
@@ -394,9 +450,52 @@ export function plan(width: number, height: number, floor = false): Plan {
     curtainW: Math.round(Math.min(W - 2 * padX, Math.max(280, Math.min(W * 0.6, measure(CURTAIN_MEASURE))))),
     kicker: ft(72),
     emptyWide: W / H >= EMPTY_WIDE_RATIO,
+    wide, rowSlots: row.slots, factsInline: wide, frameX: 0, frameW: W,
   }
-  last = { plan: made, floor }
-  return made
+}
+
+/**
+ * The least height home's Stage keeps over a wide window's row (`button`: the buttons'
+ * size): the cluster's line, the title on one line at the type floor, the buttons, and a
+ * pad under them. The facts stand beside the buttons there (`factsInline`).
+ */
+export function stageLeastOf(padY: number, button: number): number {
+  const topLine = padY * 0.7 + TYPE_FLOOR * 2.6
+  return Math.round(topLine + TYPE_FLOOR * 1.5 + TYPE_FLOOR * 1.2 + button * 2.3 + padY * 0.3)
+}
+
+/** The least height home's Stage keeps over a wide window's row, in the plan `p`. */
+export const stageLeast = (p: Plan): number => stageLeastOf(p.padY, p.button)
+
+/**
+ * Home's row on a wide window, under the Stage: its tiles' height and its places. The
+ * tiles take ROW_SHARE_WIDE of the height while the Stage keeps `least` (`base`, the
+ * row of any other window, is the least they take); then whole tiles fill the width pad
+ * to pad, each taking at most ROW_FIT_GROW more, else one tile more and each a little
+ * less, as a set's row (never under `base`; there the gaps take the rest). `lift`: the
+ * room between the focused tile's growth and the Stage.
+ */
+function wideRow(W: number, H: number, padX: number, padY: number, base: number, least: number, lift: number): { readonly rowH: number; readonly gap: number; readonly slots: number } {
+  const R = TILE_RATIO
+  const stageOf = (tile: number) => H - padY - tile - growOf(tile) - lift
+  let rowH = Math.round(H * ROW_SHARE_WIDE)
+  while (rowH > base && stageOf(rowH) < least) rowH--
+  rowH = Math.max(rowH, base)
+  const gap = gapOf(rowH)
+  // The focused tile grows a little past each side of its place.
+  const inner = W - 2 * padX - growOf(rowH)
+  const across = Math.max(1, Math.floor((inner + gap) / (rowH * R + gap)))
+  // The tile's height that fills the width with `count` (the focus's growth is spared), to a
+  // hundredth of a px: whole px would leave up to a third of a px a tile at the row's end.
+  const fit = (count: number) => Math.round(((inner - (count - 1) * gap) / count / R) * 100) / 100
+  const grows = fit(across) <= rowH * (1 + ROW_FIT_GROW) && (fit(across) <= rowH || stageOf(fit(across)) >= least)
+  const slots = (count: number) => Math.max(ROW_SLOTS, count - 2)
+  if (grows) return { rowH: fit(across), gap, slots: slots(across) }
+  if (fit(across + 1) >= base) return { rowH: fit(across + 1), gap, slots: slots(across + 1) }
+  // Neither: the tiles keep their height (the Stage has none to give, and they never go under
+  // today's), and the gaps take what is left. The game in front of the person and "All
+  // games" take two of the places.
+  return { rowH, gap: across < 2 ? gap : (inner - across * rowH * R) / (across - 1), slots: slots(across) }
 }
 
 /**
@@ -437,30 +536,40 @@ export interface Cinema {
   readonly top: number
   /** Lines of facts the Stage's foot holds (1 to 3): a short Stage keeps one. */
   readonly factLines: number
+  /** The facts stand beside the buttons, on their line (home's Stage on a wide window: `factsInline`). */
+  readonly factsInline: boolean
 }
 
 /** A line of the detail's facts, in its fact sizes (ui/molecules/VelvetFacts.slint). */
 const FACT_PITCH = 1.7
 
-export function cinemaOf(p: Plan, height: number): Cinema {
+/**
+ * `overRow`: the Stage stands over home's row in one window (`p.stageH`). On a wide window
+ * its facts stand beside the buttons (`factsInline`), so the buttons stand low, where the
+ * line of facts stood, and the mark over them has the room.
+ */
+export function cinemaOf(p: Plan, height: number, overRow = false): Cinema {
   const S = Math.max(1, height)
   const line = p.detailFact * FACT_PITCH
   const gap = p.fact * 1.2
+  const factsInline = overRow && p.factsInline
   // Wide: the buttons stand on a share of the Stage, and never so low that one line of facts
   // cannot stand under them. The facts take the lines left under the buttons, three at most.
-  const foot = Math.round(Math.min(S * DETAIL_FOOT, S - p.padY - line - gap * 0.5))
-  const factLines = p.narrow ? 3 : Math.max(1, Math.min(3, Math.floor((S - p.padY - foot - gap * 0.5) / line)))
+  const foot = factsInline ? Math.round(Math.min(S * DETAIL_FOOT_INLINE, S - p.padY * 0.6)) : Math.round(Math.min(S * DETAIL_FOOT, S - p.padY - line - gap * 0.5))
+  const factLines = factsInline ? 1 : p.narrow ? 3 : Math.max(1, Math.min(3, Math.floor((S - p.padY - foot - gap * 0.5) / line)))
   // The logo stands over the buttons, under the cluster's line: on a short Stage it yields first.
   const base = p.narrow ? Math.round(Math.max(48, S * 0.12) * 1.25) : Math.round(Math.max(70, S * 0.24) * 1.25)
   const logoH = p.narrow ? base : Math.max(24, Math.min(base, Math.round(foot - p.button * 2.3 - gap - p.padY * 0.5)))
   return {
     height: S,
     logoH,
-    logoW: p.narrow ? Math.round(p.width * 0.9) - p.padX : Math.round(p.width * 0.5),
+    // Wide, the mark stands in the words' column (VelvetCinema's `box-w`): half the window, or the measure.
+    logoW: p.narrow ? Math.round(p.width * 0.9) - p.padX : p.detailW,
     title: Math.max(TYPE_FLOOR, Math.round(Math.max(Math.min(28, logoH), (logoH / 1.25) * 0.46) * 1.2)),
     foot,
     top: Math.round(S * DETAIL_TOP),
     factLines,
+    factsInline,
   }
 }
 

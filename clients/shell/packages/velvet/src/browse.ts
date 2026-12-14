@@ -53,7 +53,7 @@ export type RowItem = { readonly kind: "game"; readonly game: Game; readonly pic
 
 /** The row's places: the game in front of the person (the list's pick), its games, then "All games". */
 export function rowItems(state: State, model: Model): readonly RowItem[] {
-  const home = homeOf(state.lists, model.publishedAt)
+  const home = homeOf(state.lists, model.publishedAt, rowSlots(state, model))
   if (lastRow?.home === home) return lastRow.items
   const items: readonly RowItem[] = home.pick === undefined ? [] : [{ kind: "game", game: home.pick, pick: true }, ...home.row.map((game): RowItem => ({ kind: "game", game, pick: false })), { kind: "all" }]
   lastRow = { home, items }
@@ -87,6 +87,12 @@ export function lobbySlots(state: State, model: Model): number {
   return shelfSlots(plan(size.width, size.height, split(model)))
 }
 
+/** The games home's row shows after the game in front of the person, in the window that draws the row (src/plan.ts, `rowSlots`). */
+export function rowSlots(state: State, model: Model): number {
+  const size = split(model) ? state.floor ?? state.size : state.size
+  return plan(size.width, size.height, split(model)).rowSlots
+}
+
 export function split(model: Model): boolean {
   return (model.windows?.length ?? 0) >= 2
 }
@@ -106,7 +112,8 @@ export const homeStage = (state: State): boolean => state.set === undefined && s
  * the Stage over the row (`p.stageH`).
  */
 export function stageCinema(state: State, model: Model, p: Plan): Cinema {
-  return cinemaOf(p, split(model) || !homeStage(state) || p.stageH <= 0 ? p.height : p.stageH)
+  const overRow = !split(model) && homeStage(state) && p.stageH > 0
+  return cinemaOf(p, overRow ? p.stageH : p.height, overRow)
 }
 
 /** The listening item the lobby's focus is on (src/listening.ts), if it is on one. */
@@ -297,7 +304,7 @@ function standingOf(shelf: number, rests: boolean): Standing {
 }
 const ROW_RESTS: Standing = { rests: true }
 const ROW_UP: Standing = { rests: false }
-const ROW_IDS = Array.from({ length: 12 }, (_, at) => `row:${at}`)
+const ROW_IDS = Array.from({ length: 16 }, (_, at) => `row:${at}`)
 
 /** The line at the library's head: the focused thing's name and one fact. */
 function nowOf(state: State, model: Model, shelves: readonly ShelfSpec[], plan: Plan): { title: string; fact: string } {

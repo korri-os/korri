@@ -117,6 +117,11 @@ export component Surface inherits Window {
     // The pages stand above the strip the button hints keep: the logic plans them for the
     // window less the strip (src/hints.ts), and the plan says how tall that is.
     property <length> page-h: Math.min(root.height, root.screen.height * Tokens.unit);
+    // A window wider than the plan composes for (src/plan.ts, COMPOSE_MOST_RATIO): the pages,
+    // the sheets, the keyboard, the curtain and the hints stand in a frame in its middle, and
+    // the stage's picture fills the window. Else the frame is the window.
+    property <length> frame-x: root.screen.frame-x > 0 ? root.screen.frame-x * Tokens.unit : 0px;
+    property <length> frame-w: root.screen.frame-x > 0 ? root.screen.frame-w * Tokens.unit : root.width;
 
     // ---- The Tokens' inputs ----
     // The house lights are up: set once, a moment after Velvet opens, so the change is
@@ -163,8 +168,9 @@ export component Surface inherits Window {
         stage: root.stage;
     }
     if root.paged && root.page == "home" && root.home.shown: VelvetBrowse {
+        x: root.frame-x;
         y: 0;
-        width: root.width;
+        width: root.frame-w;
         height: root.page-h;
         cluster: root.cluster;
         home: root.home;
@@ -181,8 +187,9 @@ export component Surface inherits Window {
         dragged(region, by) => { root.dragged(region, by); }
     }
     if root.paged && root.page == "empty" && root.empty.shown: VelvetHouse {
+        x: root.frame-x;
         y: 0;
-        width: root.width;
+        width: root.frame-w;
         height: root.page-h;
         cluster: root.cluster;
         empty: root.empty;
@@ -197,8 +204,9 @@ export component Surface inherits Window {
         dragged(region, by) => { root.dragged(region, by); }
     }
     if root.paged && root.page == "set" && root.set.shown: VelvetSet {
+        x: root.frame-x;
         y: 0;
-        width: root.width;
+        width: root.frame-w;
         height: root.page-h;
         cluster: root.cluster;
         set: root.set;
@@ -210,9 +218,10 @@ export component Surface inherits Window {
         dragged(region, by) => { root.dragged(region, by); }
     }
     if root.paged && root.page == "detail" && root.detail.shown: VelvetDetail {
+        x: root.frame-x;
         // Its facts stand in the strip, on the hints' line (src/browse.ts).
         y: 0;
-        width: root.width;
+        width: root.frame-w;
         height: root.height;
         cluster: root.cluster;
         detail: root.detail;
@@ -221,8 +230,9 @@ export component Surface inherits Window {
         activated(target, at, released) => { root.activated(target, at, released); }
     }
     if root.paged && root.page == "list" && root.list.shown: VelvetList {
+        x: root.frame-x;
         y: 0;
-        width: root.width;
+        width: root.frame-w;
         height: root.page-h;
         cluster: root.cluster;
         page: root.list;
@@ -236,8 +246,9 @@ export component Surface inherits Window {
         activated(target, at, released) => { root.activated(target, at, released); }
     }
     if root.paged && root.page == "podcast" && root.list.shown: VelvetPodcast {
+        x: root.frame-x;
         y: 0;
-        width: root.width;
+        width: root.frame-w;
         height: root.page-h;
         cluster: root.cluster;
         page: root.list;
@@ -248,8 +259,9 @@ export component Surface inherits Window {
         activated(target, at, released) => { root.activated(target, at, released); }
     }
     if root.paged && root.page == "listen" && root.heard.shown: VelvetListening {
+        x: root.frame-x;
         y: 0;
-        width: root.width;
+        width: root.frame-w;
         height: root.page-h;
         cluster: root.cluster;
         heard: root.heard;
@@ -273,7 +285,8 @@ export component Surface inherits Window {
         activated(target, at, released) => { root.activated(target, at, released); }
     }
     if root.sheet.shown: VelvetSheet {
-        width: root.width;
+        x: root.frame-x;
+        width: root.frame-w;
         height: root.height;
         sheet: root.sheet;
         poster: root.sheet-poster;
@@ -290,7 +303,8 @@ export component Surface inherits Window {
         activated(target, at, released) => { root.activated(target, at, released); }
     }
     if root.keyboard.shown: VelvetKeyboard {
-        width: root.width;
+        x: root.frame-x;
+        width: root.frame-w;
         height: root.height;
         keyboard: root.keyboard;
         keys: root.keys;
@@ -298,7 +312,8 @@ export component Surface inherits Window {
         activated(target, at, released) => { root.activated(target, at, released); }
     }
     if root.curtain.shown: VelvetCurtain {
-        width: root.width;
+        x: root.frame-x;
+        width: root.frame-w;
         height: root.height;
         curtain: root.curtain;
         kicker: root.curtain-kicker;
@@ -317,9 +332,9 @@ export component Surface inherits Window {
     // (ui/molecules/VelvetFacts.slint); the keyboard and the curtain take the house, so they
     // go under those. A sheet that holds the focus draws them at its own foot.
     if root.hints-shown && root.layer != "keyboard" && root.layer != "curtain" && root.layer != "sheet": VelvetHints {
-        x: root.width - Tokens.screen.pad-x * Tokens.unit - self.width;
+        x: root.frame-x + root.frame-w - Tokens.screen.pad-x * Tokens.unit - self.width;
         y: root.height - Tokens.screen.pad-y * Tokens.unit - Tokens.screen.detail-fact * Tokens.unit * 0.85 - self.height / 2;
-        room: root.width - 2 * Tokens.screen.pad-x * Tokens.unit;
+        room: root.frame-w - 2 * Tokens.screen.pad-x * Tokens.unit;
         hints: root.hints;
         least-w: root.hints-least-w;
     }

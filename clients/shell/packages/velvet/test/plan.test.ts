@@ -75,7 +75,8 @@ describe("the plan", () => {
       // Everything else is the window's plan.
       expect(p.rowNameH, at).toBe(0)
       expect(p.rowNameGap, at).toBe(0)
-      const rest = { stageH: 0, rowY: 0, rowH: 0, rowGap: 0, rowNameGap: 0, rowNameH: 0, peekY: 0, homeHead: false }
+      // A wide window's row under the Stage is longer (`rowSlots`); the Floor's keeps its own.
+      const rest = { stageH: 0, rowY: 0, rowH: 0, rowGap: 0, rowNameGap: 0, rowNameH: 0, peekY: 0, homeHead: false, rowSlots: 0 }
       expect({ ...p, ...rest }, at).toEqual({ ...one, ...rest })
     }
   })
@@ -152,7 +153,9 @@ describe("the plan", () => {
         const p = plan(width, height, floor)
         const at = `${width}x${height}${floor ? " floor" : ""}`
         const used = p.columns * p.tileW + (p.columns - 1) * p.gridGap
-        const right = width - p.padX - used
+        // A window wider than COMPOSE_MOST_RATIO composes in its frame (`width`), in the middle.
+        expect(Math.abs(p.frameW + 2 * p.frameX - width), at).toBeLessThanOrEqual(1)
+        const right = p.width - p.padX - used
         // What is left over is the rounding of each column's width: under one px a column.
         expect(right - p.padX, at).toBeGreaterThanOrEqual(0)
         expect(right - p.padX, at).toBeLessThan(p.columns)
@@ -168,10 +171,10 @@ describe("the plan", () => {
         const at = `${width}x${height}${floor ? " floor" : ""}`
         const lobby = Math.max(p.shelfH, 90) * TILE_RATIO
         // Never more than SET_FIT_GROW larger than the lobby's, unless one more column would be under SET_LEAST.
-        const more = (width - 2 * p.padX - p.columns * p.gridGap) / (p.columns + 1)
+        const more = (p.width - 2 * p.padX - p.columns * p.gridGap) / (p.columns + 1)
         if (more >= SET_LEAST) expect(p.tileW, at).toBeLessThanOrEqual(Math.ceil(lobby * (1 + SET_FIT_GROW)))
         // As many as stand at the lobby's size, or one more where those would grow past SET_FIT_GROW.
-        const tileOf = (count: number) => (width - 2 * p.padX - (count - 1) * p.gridGap) / count
+        const tileOf = (count: number) => (p.width - 2 * p.padX - (count - 1) * p.gridGap) / count
         if (p.columns > 2 && more >= SET_LEAST) {
           const asMany = tileOf(p.columns) >= lobby - 1 && tileOf(p.columns + 1) < lobby
           const oneMore = tileOf(p.columns - 1) > lobby * (1 + SET_FIT_GROW) - 1

@@ -8,7 +8,9 @@
 // It lays out in its own height, the Stage's (src/plan.ts, `cinemaOf`): the
 // window's, or on one window the room over home's row. Wide: the buttons
 // stand on `foot` and the mark over them. Narrow: the words start at `top`,
-// under the picture, and the buttons follow them.
+// under the picture, and the buttons follow them. Home's Stage on a wide window
+// stands the facts beside the buttons (`facts-x`), and the buttons on the line
+// the facts held.
 
 import { Tokens } from "../tokens.slint";
 import { Marquee, Pill, Facts } from "../types.slint";
@@ -34,6 +36,8 @@ export component VelvetCinema inherits Rectangle {
     in property <bool> inert;
     // The facts stand above the hints' strip (the page's foot), not on its line (src/browse.ts).
     in property <bool> lifted;
+    // Home's Stage on a wide window: the facts stand beside the buttons, from this x in px; 0: at the foot.
+    in property <float> facts-x;
     // Home's corner needs the mark's line (src/listen-view.ts, `cornerFit`): the mark gives way.
     in property <bool> mark-shown: true;
     property <length> u: Tokens.unit;
@@ -95,10 +99,10 @@ export component VelvetCinema inherits Rectangle {
     // A short stage gives the note the room before the facts: the note says what can be
     // done (why an install cannot happen, how far it is), the facts are a readout.
     VelvetFacts {
-        x: Tokens.screen.pad-x * root.u;
-        y: (root.lifted ? Math.min(parent.height, Tokens.screen.height * root.u) : parent.height) - Tokens.screen.pad-y * root.u - self.block;
-        visible: (root.note == "" || note-words.y + note-words.preferred-height + root.gap * 0.5 <= self.y) && root.buttons-y + buttons-row.block + root.gap * 0.5 <= self.y;
-        width: parent.width - 2 * Tokens.screen.pad-x * root.u;
+        x: root.facts-x > 0 ? root.facts-x * root.u : Tokens.screen.pad-x * root.u;
+        y: root.facts-x > 0 ? root.buttons-y + (buttons-row.block - self.block) / 2 : (root.lifted ? Math.min(parent.height, Tokens.screen.height * root.u) : parent.height) - Tokens.screen.pad-y * root.u - self.block;
+        visible: root.facts-x > 0 || ((root.note == "" || note-words.y + note-words.preferred-height + root.gap * 0.5 <= self.y) && root.buttons-y + buttons-row.block + root.gap * 0.5 <= self.y);
+        width: root.facts-x > 0 ? parent.width - Tokens.screen.pad-x * root.u - root.facts-x * root.u : parent.width - 2 * Tokens.screen.pad-x * root.u;
         facts: root.foot-facts;
         size: Tokens.screen.detail-fact * root.u;
     }

@@ -536,13 +536,51 @@ export interface HomeLists {
 // depends on the kept lists and on which played games are within the week of Korri's time,
 // and on nothing else. So it is kept with the stretch of Korri's time over which no game
 // crosses the week's line (`after` < time <= `until`): inside it the answer is the same one,
-// outside it the lists are read again. (src/memo.ts has the rule.)
-let lastHome: { readonly kept: Lists["kept"]; readonly timed: boolean; readonly after: number; readonly until: number; readonly home: HomeLists } | undefined
+// outside it the lists are read again. Each row length asked for is kept with it (a wide
+// window's row is longer: `rowSlots`). (src/memo.ts has the rule.)
+let lastHome: {
+  readonly kept: Lists["kept"]
+  readonly timed: boolean
+  readonly after: number
+  readonly until: number
+  readonly ground: HomeGround
+  readonly homes: Map<number, HomeLists>
+} | undefined
+
+/** What every length of the row is made from: the pick, its reason, the game not yet started, and the row's games in their order. */
+interface HomeGround {
+  readonly pick: Game | undefined
+  readonly why: HomeLists["why"]
+  readonly fresh: Game | undefined
+  readonly games: readonly Game[]
+}
 
 const WEEK = PICK_DAYS * 24 * 60 * 60 * 1000
 
-export function homeOf(lists: Lists, publishedAt: number | undefined): HomeLists {
-  if (lastHome !== undefined && lastHome.kept === lists.kept && lastHome.timed === (publishedAt !== undefined) && (publishedAt === undefined || (publishedAt > lastHome.after && publishedAt <= lastHome.until))) return lastHome.home
+/**
+ * The home's pick and its row of `slots` games (ROW_SLOTS at least: a wide window asks for
+ * more, `rowSlots`). The pick does not depend on `slots`.
+ */
+export function homeOf(lists: Lists, publishedAt: number | undefined, slots = ROW_SLOTS): HomeLists {
+  const kept = lastHome !== undefined && lastHome.kept === lists.kept && lastHome.timed === (publishedAt !== undefined) && (publishedAt === undefined || (publishedAt > lastHome.after && publishedAt <= lastHome.until))
+  if (!kept) lastHome = groundOf(lists, publishedAt)
+  const length = Math.max(ROW_SLOTS, slots)
+  let home = lastHome!.homes.get(length)
+  if (home === undefined) {
+    home = rowOf(lastHome!.ground, length)
+    lastHome!.homes.set(length, home)
+  }
+  return home
+}
+
+/** The row of `slots` games: the first of the ground's games, then the game not yet started last. */
+function rowOf(ground: HomeGround, slots: number): HomeLists {
+  const row = ground.games.slice(0, slots - (ground.fresh === undefined ? 0 : 1))
+  if (ground.fresh !== undefined) row.push(ground.fresh)
+  return { pick: ground.pick, why: ground.why, row }
+}
+
+function groundOf(lists: Lists, publishedAt: number | undefined): NonNullable<typeof lastHome> {
   const recent = playedOf(lists.kept.recent)
   const most = (lists.kept.most ?? []).filter(game => (game.totalPlaytimeSeconds ?? 0) > 0)
   const newest = recent[0]
@@ -556,16 +594,15 @@ export function homeOf(lists: Lists, publishedAt: number | undefined): HomeLists
   else [pick, why] = [lists.kept.korri?.[0] ?? lists.kept.recent?.[0], "first"]
   // The row's last place: the first game not yet started, in Korri's order.
   const fresh = freshGames(lists).find(game => game.id !== pick?.id)
-  const row: Game[] = []
-  const room = ROW_SLOTS - (fresh === undefined ? 0 : 1)
+  // The row's games in their order: this week's, the most played, the recent, Korri's own; no repeats.
+  const games: Game[] = []
+  const placed = new Set([pick?.id, fresh?.id])
   const thisWeekGames = publishedAt === undefined ? recent : recent.filter(game => within(game.lastPlayedAt, publishedAt, PICK_DAYS))
   for (const game of [...thisWeekGames, ...most, ...recent, ...(lists.kept.korri ?? [])]) {
-    if (row.length >= room) break
-    if (game.id === pick?.id || game.id === fresh?.id || row.some(other => other.id === game.id)) continue
-    row.push(game)
+    if (placed.has(game.id)) continue
+    placed.add(game.id)
+    games.push(game)
   }
-  if (fresh !== undefined) row.push(fresh)
-  const home = { pick, why, row }
   // A game is this week's while Korri's time is no later than its last session and a week.
   let after = Number.NEGATIVE_INFINITY
   let until = Number.POSITIVE_INFINITY
@@ -576,8 +613,7 @@ export function homeOf(lists: Lists, publishedAt: number | undefined): HomeLists
       else until = Math.min(until, line)
     }
   }
-  lastHome = { kept: lists.kept, timed: publishedAt !== undefined, after, until, home }
-  return home
+  return { kept: lists.kept, timed: publishedAt !== undefined, after, until, ground: { pick, why, fresh, games }, homes: new Map() }
 }
 
 export type ShelfItem =

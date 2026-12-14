@@ -257,7 +257,8 @@ describe("a picture is chosen for the size it is drawn at, and the budget picks 
     for (const [width, height] of [[3840, 2160], [1920, 1080], [1920, 460]] as const) {
       const run = new Play(model, width, height)
       run.press("down", "down")
-      for (let i = 0; i < 8 && !(run.view.shelfTiles as any[]).some(tile => tile.focused && tile.kind === "nav"); i++) run.press("right")
+      // A wide window's shelf shows more games before its way in (src/plan.ts, `shelfSlots`).
+      for (let i = 0; i < 20 && !(run.view.shelfTiles as any[]).some(tile => tile.focused && tile.kind === "nav"); i++) run.press("right")
       run.press("confirm")
       expect(run.view.page).toBe("set")
       const columns = run.view.screen.columns

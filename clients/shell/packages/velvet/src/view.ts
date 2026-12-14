@@ -288,7 +288,7 @@ function whole(state: State, model: Model, size: Size, part: Part) {
   const watchLit = aside?.form === "fill" && state.sheet?.kind === "watching" ? nowHeard(model) : undefined
   const heardLit = part.heard ?? podcastHead ?? watchLit ?? (page === "home" && state.depth === 2 ? lobbyListen(state, model) ?? lobbyWatch(state, model) : undefined)
   const heardLight = heardLit === undefined ? undefined : heardStage(heardLit, model, part.heard !== undefined ? part.veil ?? 0 : veil)
-  const lit0: StageView = heardLight !== undefined ? heardLight : page === "empty" || (page === "none" && lead === undefined) ? stageOf(asked, undefined, part.veil ?? 0, false) : stageOf(asked, lead, taken ? Math.max(veil, 0.84) : veil, state.drift && top === "screen" && (page === "home" || page === "detail"), page === "set" || page === "list" || (page === "home" && state.depth === 2), p.width, p.height)
+  const lit0: StageView = heardLight !== undefined ? heardLight : page === "empty" || (page === "none" && lead === undefined) ? stageOf(asked, undefined, part.veil ?? 0, false) : stageOf(asked, lead, taken ? Math.max(veil, 0.84) : veil, state.drift && top === "screen" && (page === "home" || page === "detail"), page === "set" || page === "list" || (page === "home" && state.depth === 2), p.frameW + 2 * p.frameX, p.height)
   // Under an aside beside it, the page steps back: its light loses its colour (main.slint dims it).
   const stage: StageView = aside !== undefined && recedes(aside.form) && top === "sheet" ? { ...lit0, light: greyed(lit0.light) } : lit0
   const exits = top !== "screen" || part.elsewhere === true ? {}
@@ -304,7 +304,7 @@ function whole(state: State, model: Model, size: Size, part: Part) {
   const lit = state.detail === undefined && page === "home" && part.floor !== true ? litGame(state, model) : undefined
   const staged: State = lit === undefined ? state : { ...state, detail: { game: lit, at: 0 } }
   const detail = page === "detail" ? detailView(asked, state, model, p, live, stageCinema(state, model, p), homeStage(state) ? menu : undefined, size.noHints !== true)
-    : page === "home" && part.floor !== true ? detailView(asked, staged, model, p, live && state.detail !== undefined, cinemaOf(p, p.stageH), menu) : undefined
+    : page === "home" && part.floor !== true ? detailView(asked, staged, model, p, live && state.detail !== undefined, cinemaOf(p, p.stageH, true), menu) : undefined
   // The Stage names the game: no name line under the row's focused tile.
   const home = page === "home" ? homeView(asked, state, model, p, live && state.detail === undefined, false) : undefined
   const set = page === "set" && state.set !== undefined ? setView(asked, state, state.set, model, p, live) : undefined
