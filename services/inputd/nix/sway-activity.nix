@@ -2,13 +2,17 @@
 let
   upstream = pkgs.sway-unwrapped;
   upstreamWlroots = pkgs.wlroots_0_20;
-  # A gamma reset on a CRTC with no gamma table is a no-op, not a failure.
-  # Without this, the first panel power-on after idle fails on sun4i-drm
-  # (RG35XX Pro; korri-os/korri#149).
   wlroots = upstreamWlroots.overrideAttrs (old: {
     patches = (old.patches or [ ]) ++ [
+      # A gamma reset on a CRTC with no gamma table is a no-op, not a failure.
+      # Without this, the first panel power-on after idle fails on sun4i-drm
+      # (RG35XX Pro; korri-os/korri#149).
       ./wlroots-legacy-gamma-reset.patch
       ./wlroots-libinput-touch-output.patch
+      # Nested Korri (ADR 0124): render at the parent's physical size through
+      # wp_fractional_scale_v1 (or preferred_buffer_scale) and wp_viewporter.
+      # Without it the parent stretches a logical-size buffer and it blurs.
+      ./wlroots-wayland-output-scale.patch
     ];
   });
   patched = (upstream.override { wlroots_0_20 = wlroots; }).overrideAttrs (old: {
@@ -19,7 +23,8 @@ let
   });
 in
 # Keep the flake's upstream source pins and all upstream dependencies/patches.
-# Review the native idle boundary and the gamma reset again when upgrading.
+# Review the native idle boundary, the gamma reset and the nested (wayland
+# backend) patches again when upgrading.
 assert upstream.version == "1.12";
 assert upstream.src.outputHash == "sha256-OcF7jOOHhFPhM5APn5riy8S5jsEr9jALCVh9nBtD7Nk=";
 assert upstreamWlroots.version == "0.20.2";
