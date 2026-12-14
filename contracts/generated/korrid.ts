@@ -1580,81 +1580,20 @@ export interface PlayLog {
 	entries: PlayEntry[];
 }
 
-export interface PluginAccount {
-	title: string;
-	offer?: string;
-	/** The logo's absolute path in the installed package. */
-	logo?: string;
-}
-
-export interface PluginArchiveBeginRequest {
-	sha256: string;
-	size: number;
-}
-
-export interface PluginArchiveChunkRequest {
-	uploadId: string;
-	offset: number;
-	data: string;
-}
-
-export interface PluginArchiveInstallRequest {
-	path: string;
-}
-
-export interface PluginArchiveRequest {
-	path: string;
-}
-
-export interface PluginArchiveUpload {
-	uploadId: string;
-}
-
-export interface PluginArchiveUploadInstallRequest {
-	uploadId: string;
-}
-
-export interface PluginArchiveUploadRequest {
-	uploadId: string;
-}
-
-export enum PluginInstalledState {
-	Disabled = "Disabled",
-	Enabled = "Enabled",
-}
-
-export enum PluginPublisherState {
-	Bound = "Bound",
-	Trusted = "Trusted",
-	New = "New",
-	KeyChanged = "KeyChanged",
-	Unsigned = "Unsigned",
-}
-
-export interface PluginPublisher {
-	namespace: string;
-	state: PluginPublisherState;
-	fingerprint?: string;
-	previousFingerprint?: string;
-	disclosure?: string;
-	publicKey?: string;
-}
-
 export interface PluginCatalogEntry {
 	pluginId: string;
 	title?: string;
 	description?: string;
 	releaseVersion: string;
-	installed?: PluginInstalledState;
-	publisher: PluginPublisher;
+	installed: boolean;
 }
 
 export interface PluginCatalog {
-	/** Records for this host's platform only, in catalog order. */
+	/** The source's records with a build for this device, in source order. */
 	entries: PluginCatalogEntry[];
 }
 
-/** The host committed the change. Install leaves the plugin Disabled. */
+/** The host committed the change. */
 export interface PluginChangeApplied {
 }
 
@@ -1809,15 +1748,6 @@ export interface PluginComposeInput {
 	game?: PluginGameFacts;
 }
 
-export interface PluginDependency {
-	publisher: PluginPublisher;
-	id: string;
-	title?: string;
-	warning: string;
-	/** This exact package is already installed from this source. */
-	alreadyInstalled: boolean;
-}
-
 /**
  * Legacy `PluginHttpResponse` data fields; `text()` became `text`.
  * `setCookies` and `bytes` are not carried.
@@ -1893,13 +1823,10 @@ export interface PluginPorts {
 }
 
 export interface PluginInspection {
-	publisher: PluginPublisher;
 	id: string;
 	title?: string;
-	warning: string;
 	ports: PluginPorts;
 	nativeUnits: string[];
-	brings: PluginDependency[];
 }
 
 export interface PluginInstallRequest {
@@ -1971,50 +1898,27 @@ export interface PluginListResponse {
 export interface PluginOtherInstall {
 	id: string;
 	title?: string;
-	enabled: boolean;
-	/** As `PluginRepositoryInstall.account`. */
-	account?: PluginAccount;
-}
-
-/** Publishers emits only Bound or Trusted; the shared state type also serves inspection. */
-export interface PluginPublisherEntry {
-	namespace: string;
-	fingerprint: string;
-	state: PluginPublisherState;
-	installed: string[];
-}
-
-export interface PluginPublishers {
-	entries: PluginPublisherEntry[];
-}
-
-export interface PluginPublishersRequest {
 }
 
 export interface PluginRepositoryInstall {
 	id: string;
 	sourceUrl: string;
 	releaseVersion: string;
-	enabled: boolean;
-	/**
-	 * The installed declaration's `account` (ADR 0089), on or off. Absent
-	 * when it declares none or cannot be read.
-	 */
-	account?: PluginAccount;
 }
 
 export interface PluginRepositories {
 	/**
 	 * Absent until the device's trusted configuration names an official
-	 * catalog (`services.korri.pluginHost.officialCatalogUrl`).
+	 * source (`services.korri.pluginHost.officialCatalogUrl`).
 	 */
 	official?: string;
 	userAdded: string[];
-	repositoryInstalls: PluginRepositoryInstall[];
 	/**
-	 * Every other installed plugin, on or off: image-seeded and raw-cache
-	 * installs.
+	 * The plugin folders installed from a source. A folder is on while it
+	 * is installed.
 	 */
+	repositoryInstalls: PluginRepositoryInstall[];
+	/** Every other plugin folder: image seeds and `korri-plugin-dev --install`. */
 	otherInstalls: PluginOtherInstall[];
 }
 
@@ -2036,20 +1940,11 @@ export interface PluginResolveDownloadInput {
 	responses: PluginHttpResponse[];
 }
 
-export interface PluginRevokePublisherRequest {
-	namespace: string;
-}
-
 /** `claims.search` input: legacy `SearchRequest.query` for one provider. */
 export interface PluginSearchInput {
 	providerId: string;
 	query: string;
 	responses: PluginHttpResponse[];
-}
-
-export interface PluginSetEnabledRequest {
-	id: string;
-	enabled: boolean;
 }
 
 export interface PluginSetting {
@@ -2112,15 +2007,9 @@ export interface PluginTitleCleanOutput {
 	title?: string;
 }
 
-export interface PluginTrustPublisherRequest {
-	namespace: string;
-	publicKey: string;
-}
-
 /**
- * A new release of an installed repository plugin, from the source in its
- * receipt. Producer: `korri-plugin repository update ID RELEASE`
- * (`main.rs`), which resolves only that stored source.
+ * The latest record of an installed folder, from the source in its
+ * `source.json`. Producer: `korri-plugin repository update ID`.
  */
 export interface PluginUpdateRequest {
 	pluginId: string;
@@ -2897,10 +2786,6 @@ export type PeerListOutcome =
 	| { _tag: "Ok", payload: PeerList }
 	| { _tag: "Err", payload: RpcFailure };
 
-export type PluginArchiveBeginOutcome =
-	| { _tag: "Ok", payload: PluginArchiveUpload }
-	| { _tag: "Err", payload: RpcFailure };
-
 export type PluginCatalogOutcome =
 	| { _tag: "Ok", payload: PluginCatalog }
 	| { _tag: "Err", payload: RpcFailure };
@@ -2915,10 +2800,6 @@ export type PluginInspectOutcome =
 
 export type PluginListOutcome =
 	| { _tag: "Ok", payload: PluginListResponse }
-	| { _tag: "Err", payload: RpcFailure };
-
-export type PluginPublishersOutcome =
-	| { _tag: "Ok", payload: PluginPublishers }
 	| { _tag: "Err", payload: RpcFailure };
 
 export type PluginRepositoriesOutcome =
@@ -3036,22 +2917,13 @@ export type RpcRequest =
 	| { _tag: "system.identity.join.enter", payload: JoinEnterRequest }
 	| { _tag: "system.identity.join.status", payload: JoinStatusRequest }
 	| { _tag: "system.identity.join.accept", payload: JoinAcceptRequest }
-	| { _tag: "system.plugins.publishers", payload: PluginPublishersRequest }
-	| { _tag: "system.plugins.publisher.trust", payload: PluginTrustPublisherRequest }
-	| { _tag: "system.plugins.publisher.revoke", payload: PluginRevokePublisherRequest }
-	| { _tag: "system.plugins.archive.begin", payload: PluginArchiveBeginRequest }
-	| { _tag: "system.plugins.archive.chunk", payload: PluginArchiveChunkRequest }
-	| { _tag: "system.plugins.archive.finish", payload: PluginArchiveUploadRequest }
-	| { _tag: "system.plugins.archive.inspect", payload: PluginArchiveUploadRequest }
-	| { _tag: "system.plugins.archive.install", payload: PluginArchiveUploadInstallRequest }
 	| { _tag: "system.plugins.repositories", payload: PluginRepositoriesRequest }
 	| { _tag: "system.plugins.repository.add", payload: PluginRepositoryRequest }
 	| { _tag: "system.plugins.repository.remove", payload: PluginRepositoryRequest }
 	| { _tag: "system.plugins.catalog", payload: PluginRepositoryRequest }
 	| { _tag: "system.plugins.inspect", payload: PluginInspectRequest }
 	| { _tag: "system.plugins.install", payload: PluginInstallRequest }
-	| { _tag: "system.plugins.update", payload: PluginUpdateRequest }
-	| { _tag: "system.plugins.setEnabled", payload: PluginSetEnabledRequest };
+	| { _tag: "system.plugins.update", payload: PluginUpdateRequest };
 
 export type RpcResponse =
 	| { _tag: "app.displays.idle", outcome: DisplayIdleOutcome }
@@ -3141,22 +3013,13 @@ export type RpcResponse =
 	| { _tag: "system.identity.join.enter", outcome: JoinOutcome }
 	| { _tag: "system.identity.join.status", outcome: JoinOutcome }
 	| { _tag: "system.identity.join.accept", outcome: JoinOutcome }
-	| { _tag: "system.plugins.publishers", outcome: PluginPublishersOutcome }
-	| { _tag: "system.plugins.publisher.trust", outcome: PluginChangeOutcome }
-	| { _tag: "system.plugins.publisher.revoke", outcome: PluginChangeOutcome }
-	| { _tag: "system.plugins.archive.begin", outcome: PluginArchiveBeginOutcome }
-	| { _tag: "system.plugins.archive.chunk", outcome: PluginChangeOutcome }
-	| { _tag: "system.plugins.archive.finish", outcome: PluginChangeOutcome }
-	| { _tag: "system.plugins.archive.inspect", outcome: PluginInspectOutcome }
-	| { _tag: "system.plugins.archive.install", outcome: PluginChangeOutcome }
 	| { _tag: "system.plugins.repositories", outcome: PluginRepositoriesOutcome }
 	| { _tag: "system.plugins.repository.add", outcome: PluginRepositoryAddOutcome }
 	| { _tag: "system.plugins.repository.remove", outcome: PluginRepositoryRemoveOutcome }
 	| { _tag: "system.plugins.catalog", outcome: PluginCatalogOutcome }
 	| { _tag: "system.plugins.inspect", outcome: PluginInspectOutcome }
 	| { _tag: "system.plugins.install", outcome: PluginChangeOutcome }
-	| { _tag: "system.plugins.update", outcome: PluginChangeOutcome }
-	| { _tag: "system.plugins.setEnabled", outcome: PluginChangeOutcome };
+	| { _tag: "system.plugins.update", outcome: PluginChangeOutcome };
 
 export type SaveCheckOutcome =
 	| { _tag: "Ok", payload: SaveCheck }
