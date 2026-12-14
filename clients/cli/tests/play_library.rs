@@ -329,6 +329,7 @@ fn test_snapshot() -> launch_settings::LaunchSnapshot {
             family: Some("@test/family".into()),
             title: "Runner".into(),
             selected: true,
+            source: false,
             // Settings are nested (ADR 0037): the section `@test/mod` makes the
             // runner path `@test/mod.option` collide with the modifier's option.
             schema: serde_json::json!({"properties":{"plugin":{"type":"object","properties":{"speed":{"type":"integer","minimum":1,"maximum":10}}},"@test/mod":{"type":"object","properties":{"option":{"type":"boolean"}}}}}),
