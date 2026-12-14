@@ -131,7 +131,7 @@ pub fn installed_viewer(
     Arc::new(InstalledLinuxStreamViewer::new(
         Arc::new(korri),
         Arc::new(|| {
-            let packages = crate::plugin_policy::installed_packages().map_err(error)?;
+            let packages = crate::plugin_policy::installed_packages();
             select(&packages, &read_immutable)
         }),
     ))

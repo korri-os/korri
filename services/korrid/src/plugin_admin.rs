@@ -1,10 +1,10 @@
 //! Wire between korrid and the root plugin host's admin socket.
 //!
-//! korrid runs unprivileged and still cannot reach the host's state, receipts
-//! or store. The host's `korri-plugin serve-admin` accepts only the typed
-//! requests below from korrid's uid only, and runs each through the same
-//! `Host` method the `korri-plugin` CLI uses. Lock, catalog validation,
-//! archive hash and publisher signature checks stay in the host. Every shape is a subset of an existing host producer, cited per type.
+//! korrid runs unprivileged and cannot write the plugin folders. The host's
+//! `korri-plugin serve-admin` accepts only the typed requests below from
+//! korrid's uid only, and runs each through the same `Host` method the
+//! `korri-plugin` CLI uses (ADR 0107, plugin sources). Every shape is a
+//! subset of an existing host producer, cited per type.
 //! The plugin host compiles this file through `#[path]`, so both sides share
 //! one definition. korrid's `/rpc` returns these payloads unchanged.
 use serde::{Deserialize, Serialize};
@@ -15,37 +15,22 @@ use typeshare::typeshare;
 pub const MAX_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
 
 /// korrid could not reach the admin socket or read its answer.
-pub const CODE_UPLOAD_NOT_FOUND: &str = "PluginUploadNotFound";
 pub const CODE_UNAVAILABLE: &str = "PluginHostUnavailable";
 /// The host refused the request; the message is the host's own error text.
 pub const CODE_REFUSED: &str = "PluginHostRefused";
 /// The repository address failed `https_url::parse`; the message is its text.
 pub const CODE_URL_INVALID: &str = "PluginRepositoryUrlInvalid";
-pub const CODE_PUBLISHER_NOT_TRUSTED: &str = "PluginPublisherNotTrusted";
-pub const CODE_PUBLISHER_KEY_CHANGED: &str = "PluginPublisherKeyChanged";
-pub const CODE_NAMESPACE_TAKEN: &str = "PluginNamespaceTaken";
-pub const CODE_REQUIREMENT_CONFLICT: &str = "PluginRequirementConflict";
 
 /// Internal refusal categories. These are not a new persisted or wire shape;
 /// the admin socket still sends PluginAdminFailure { code, message }.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PluginRefusalCategory {
-    PublisherNotTrusted,
-    PublisherKeyChanged,
-    NamespaceTaken,
-    RequirementConflict,
-    UploadNotFound,
     Other,
 }
 
 impl PluginRefusalCategory {
     pub fn code(self) -> &'static str {
         match self {
-            Self::PublisherNotTrusted => CODE_PUBLISHER_NOT_TRUSTED,
-            Self::PublisherKeyChanged => CODE_PUBLISHER_KEY_CHANGED,
-            Self::NamespaceTaken => CODE_NAMESPACE_TAKEN,
-            Self::RequirementConflict => CODE_REQUIREMENT_CONFLICT,
-            Self::UploadNotFound => CODE_UPLOAD_NOT_FOUND,
             Self::Other => CODE_REFUSED,
         }
     }
@@ -103,25 +88,25 @@ impl PartialEq<&str> for PluginRefusal {
 
 // Producers: `main.rs` `repository list` (official vs user-added split),
 // `source_store.rs` list_sources, `repository.rs` Configuration.official, and
-// the host receipts (`selection.rs` Receipt, `provenance.rs` Repository).
+// the plugin folders (`host/source_admin.rs` folder_installs).
 #[typeshare]
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PluginRepositories {
     /// Absent until the device's trusted configuration names an official
-    /// catalog (`services.korri.pluginHost.officialCatalogUrl`).
+    /// source (`services.korri.pluginHost.officialCatalogUrl`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub official: Option<String>,
     pub user_added: Vec<String>,
+    /// The plugin folders installed from a source. A folder is on while it
+    /// is installed.
     pub repository_installs: Vec<PluginRepositoryInstall>,
-    /// Every other installed plugin, on or off: image-seeded and raw-cache
-    /// installs.
+    /// Every other plugin folder: image seeds and `korri-plugin-dev --install`.
     pub other_installs: Vec<PluginOtherInstall>,
 }
 
-// Producer: `selection.rs:10` Receipt (`id`, `desired` Enabled/Disabled) with
-// `provenance.rs:12` Provenance::Repository (`source_url`,
-// `release_version`). Receipts in the Removed state are left out.
+// Producer: a folder's `source.json` (`host/sources.rs` SourceRecord) and its
+// recorded namespace.
 #[typeshare]
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -129,32 +114,9 @@ pub struct PluginRepositoryInstall {
     pub id: String,
     pub source_url: String,
     pub release_version: String,
-    pub enabled: bool,
-    /// The installed declaration's `account` (ADR 0089), on or off. Absent
-    /// when it declares none or cannot be read.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub account: Option<PluginAccount>,
 }
 
-// Producer: the installed declaration's `account`
-// (`plugin_references.rs` AccountDeclaration), with `logo` resolved through
-// the package's verified `files`. `program` stays with the plugin host.
-#[typeshare]
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PluginAccount {
-    pub title: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub offer: Option<String>,
-    /// The logo's absolute path in the installed package.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub logo: Option<String>,
-}
-
-// Producers: `selection.rs:10` Receipt (`id`, `desired` Enabled/Disabled) for
-// every receipt whose provenance is not Provenance::Repository, and
-// `declaration.rs` Declaration.title of the installed package, left out when
-// that declaration cannot be read. Receipts in the Removed state are left out.
+// Producer: a folder without `source.json`, and its plugin.ts `title`.
 #[typeshare]
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -162,10 +124,6 @@ pub struct PluginOtherInstall {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    pub enabled: bool,
-    /// As `PluginRepositoryInstall.account`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub account: Option<PluginAccount>,
 }
 
 // Producer: `source_store.rs:40` AddOutcome, returned by `host.rs` add_source.
@@ -185,25 +143,16 @@ pub enum PluginRepositoryRemoveResult {
     NotFound,
 }
 
-// Producer: `selection.rs` Desired without its Removed variant.
-#[typeshare]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
-pub enum PluginInstalledState {
-    Disabled,
-    Enabled,
-}
-
 #[typeshare]
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PluginCatalog {
-    /// Records for this host's platform only, in catalog order.
+    /// The source's records with a build for this device, in source order.
     pub entries: Vec<PluginCatalogEntry>,
 }
 
-// Producers: `catalog.rs:31` CatalogRecord (`plugin_id`, `title`,
-// `description`, `release_version`), `selection.rs:10` Receipt.desired, and
-// `package.rs:214` PublisherBindings membership of the plugin_id namespace.
+// Producer: `sources.rs` Record (`plugin_id`, `title`, `description`,
+// `release_version`) and whether a folder supplies the id.
 #[typeshare]
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -214,26 +163,20 @@ pub struct PluginCatalogEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     pub release_version: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub installed: Option<PluginInstalledState>,
-    pub publisher: PluginPublisher,
+    pub installed: bool,
 }
 
-// Producer: `package.rs:24-52` Report, returned by `host.rs:270`
-// inspect_repository. `title` is Report.declaration.title, `nativeUnits` the
-// keys of Report.native_units, `ports` Report.ports.
+// Producer: the record's folder source, evaluated (`host/source_admin.rs`
+// source_inspection): its `title`, `ports` and `services`.
 #[typeshare]
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PluginInspection {
-    pub publisher: PluginPublisher,
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    pub warning: String,
     pub ports: PluginPorts,
     pub native_units: Vec<String>,
-    pub brings: Vec<PluginDependency>,
 }
 
 // Producer: `firewall.rs` Ports, with its NixOS field names.
@@ -247,22 +190,7 @@ pub struct PluginPorts {
     pub allowed_udp_ports: Vec<u16>,
 }
 
-// Producer: `package.rs` DependencyReport (its Report's id, declaration title
-// and warning, plus `already_installed`).
-#[typeshare]
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PluginDependency {
-    pub publisher: PluginPublisher,
-    pub id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub title: Option<String>,
-    pub warning: String,
-    /// This exact package is already installed from this source.
-    pub already_installed: bool,
-}
-
-/// The host committed the change. Install leaves the plugin Disabled.
+/// The host committed the change.
 #[typeshare]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -298,102 +226,14 @@ pub struct PluginInstallRequest {
     pub release_version: String,
 }
 
-/// A new release of an installed repository plugin, from the source in its
-/// receipt. Producer: `korri-plugin repository update ID RELEASE`
-/// (`main.rs`), which resolves only that stored source.
+/// The latest record of an installed folder, from the source in its
+/// `source.json`. Producer: `korri-plugin repository update ID`.
 #[typeshare]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PluginUpdateRequest {
     pub plugin_id: String,
     pub release_version: String,
-}
-
-#[typeshare]
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PluginSetEnabledRequest {
-    pub id: String,
-    pub enabled: bool,
-}
-
-// Approved plugin-direction schema sheet, rows 7, 9, 14-17.
-#[typeshare]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
-pub enum PluginPublisherState {
-    Bound,
-    Trusted,
-    New,
-    KeyChanged,
-    Unsigned,
-}
-
-#[typeshare]
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PluginPublisher {
-    pub namespace: String,
-    pub state: PluginPublisherState,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fingerprint: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub previous_fingerprint: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub disclosure: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub public_key: Option<String>,
-}
-
-#[typeshare]
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-/// Publishers emits only Bound or Trusted; the shared state type also serves inspection.
-pub struct PluginPublisherEntry {
-    pub namespace: String,
-    pub fingerprint: String,
-    pub state: PluginPublisherState,
-    pub installed: Vec<String>,
-}
-
-#[typeshare]
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct PluginPublishers {
-    pub entries: Vec<PluginPublisherEntry>,
-}
-
-#[typeshare]
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct PluginPublishersRequest {}
-
-#[typeshare]
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PluginTrustPublisherRequest {
-    pub namespace: String,
-    pub public_key: String,
-}
-
-#[typeshare]
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct PluginRevokePublisherRequest {
-    pub namespace: String,
-}
-
-#[typeshare]
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct PluginArchiveRequest {
-    pub path: String,
-}
-
-#[typeshare]
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct PluginArchiveInstallRequest {
-    pub path: String,
 }
 
 /// ADR 0117: one of a plugin's credentials, by `{credential:<name>}`'s name.
@@ -440,27 +280,20 @@ pub struct PluginCredentialValue {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "_tag", content = "payload", deny_unknown_fields)]
 pub enum PluginAdminRequest {
-    Publishers(PluginPublishersRequest),
-    TrustPublisher(PluginTrustPublisherRequest),
-    RevokePublisher(PluginRevokePublisherRequest),
-    InspectArchive(PluginArchiveRequest),
-    InstallArchive(PluginArchiveInstallRequest),
     /// `repository list`
     Repositories(PluginRepositoriesRequest),
     /// `repository add URL`
     RepositoryAdd(PluginRepositoryRequest),
     /// `repository remove URL`
     RepositoryRemove(PluginRepositoryRequest),
-    /// `repository catalog URL`
+    /// The source's catalog.json, as this device sees it.
     Catalog(PluginRepositoryRequest),
-    /// `repository inspect URL ID RELEASE`
+    /// The record's folder, evaluated and not installed.
     Inspect(PluginInspectRequest),
-    /// `repository install URL ID RELEASE`
+    /// `repository install URL ID`
     Install(PluginInstallRequest),
-    /// `repository update ID RELEASE`
+    /// `repository update ID`
     Update(PluginUpdateRequest),
-    /// `enable ID` / `disable ID`
-    SetEnabled(PluginSetEnabledRequest),
     /// ADR 0117: a plugin's systemd credentials.
     CredentialSet(PluginCredentialSetRequest),
     CredentialClear(PluginCredentialRequest),
@@ -477,10 +310,7 @@ pub struct PluginAdminFailure {
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "_tag", content = "payload", deny_unknown_fields)]
-// One owned JSON response per connection; keep the shared constructors simple.
-#[allow(clippy::large_enum_variant)]
 pub enum PluginAdminResponse {
-    Publishers(PluginPublishers),
     Repositories(PluginRepositories),
     RepositoryAdded(PluginRepositoryAddResult),
     RepositoryRemoved(PluginRepositoryRemoveResult),
@@ -490,41 +320,4 @@ pub enum PluginAdminResponse {
     CredentialNames(PluginCredentialNames),
     CredentialValue(PluginCredentialValue),
     Refused(PluginAdminFailure),
-}
-
-// Chunked archive transport. Only korrid maps these opaque IDs to paths.
-#[typeshare]
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct PluginArchiveBeginRequest {
-    pub sha256: String,
-    #[typeshare(serialized_as = "f64")]
-    pub size: u64,
-}
-#[typeshare]
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PluginArchiveUpload {
-    pub upload_id: String,
-}
-#[typeshare]
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PluginArchiveChunkRequest {
-    pub upload_id: String,
-    #[typeshare(serialized_as = "f64")]
-    pub offset: u64,
-    pub data: String,
-}
-#[typeshare]
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PluginArchiveUploadRequest {
-    pub upload_id: String,
-}
-#[typeshare]
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PluginArchiveUploadInstallRequest {
-    pub upload_id: String,
 }

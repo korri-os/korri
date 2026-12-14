@@ -130,10 +130,6 @@ function failure(failure: SurfaceFailure): string {
     case "InstalledNotInLibrary": return "It's installed, but it isn't in the library yet. Try again."
     case "NoRepositoryOffers": return "No source on this device offers it."
     case "PluginCheckFailed": return "Korri couldn't check it. Try again."
-    case "PublisherNotTrusted": {
-      const publisher = named(failure.publisher)
-      return publisher === undefined ? "Trust its publishers first, in settings under Plugins." : `Trust ${publisher} first, in settings under Plugins.`
-    }
     case "InstallSourceUnreachable": return "No device that has it is in reach."
     case "InstallFailed": return "The install didn't finish. Try again."
     // Netplay.

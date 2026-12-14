@@ -122,9 +122,6 @@ describe("Velvet's English is the owner's approved table", () => {
     expect(WORDS.attempt("Download")).toBe("Download stopped")
     expect(WORDS.failure({ code: "LaunchOptionNeedsSetup" })).toBe("One of this game's launch options needs setting up. Check launch settings.")
     expect(WORDS.failure({ code: "BusyElsewhere", device: "zao" })).toBe("zao is already playing a game.")
-    expect(WORDS.failure({ code: "PublisherNotTrusted", publisher: "Fern Works" })).toBe("Trust Fern Works first, in settings under Plugins.")
-    // Several publishers to trust: Korri names none, so the sentence names them all.
-    expect(WORDS.failure({ code: "PublisherNotTrusted" })).toBe("Trust its publishers first, in settings under Plugins.")
     expect(WORDS.ended).toBe("Session ended")
     expect(WORDS.end({ code: "DeviceLost", device: "zao" })).toBe("Lost zao.")
     expect(WORDS.end({ code: "EndedOn", device: "zao" })).toBe("The game ended on zao.")

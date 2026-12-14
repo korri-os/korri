@@ -45,9 +45,7 @@ impl Device {
             response,
             LibraryFoldersRescan(LibraryFoldersSnapshotOutcome::Ok(_))
                 | PluginInstall(PluginChangeOutcome::Ok(_))
-                | PluginArchiveInstall(PluginChangeOutcome::Ok(_))
                 | PluginUpdate(PluginChangeOutcome::Ok(_))
-                | PluginSetEnabled(PluginChangeOutcome::Ok(_))
         ) {
             if let Some(session) = self.0.lock().expect("listening device poisoned").as_ref() {
                 session.registry_changed();

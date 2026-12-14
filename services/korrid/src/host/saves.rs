@@ -363,7 +363,7 @@ impl HostRuntime {
                 }
                 if matches!(self.dynamic, Some(DynamicHostSource::Installed(_))) {
                     inputs.push(InputPath {
-                        path: crate::plugin_installation::REGISTRY_PATH.into(),
+                        path: crate::dev_plugins::PRODUCT_DIRECTORY.into(),
                         recursive: false,
                         filter: None,
                     });

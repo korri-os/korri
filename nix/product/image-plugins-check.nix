@@ -1,13 +1,12 @@
-# ADR 0107 (plugin sources, owner 2026-12-11): the product images select no
-# catalog package; every plugin is a folder that a boot unit seeds before the
-# plugin host (image-folders.nix).
+# ADR 0107 (plugin sources, owner 2026-12-11): every plugin is a folder that a
+# boot unit seeds before the plugin host (image-folders.nix).
 {
   pkgs,
   devices,
 }:
 let
   lib = pkgs.lib;
-  selection = import ./plugin-selection.nix { plugins = { }; };
+  selection = import ./plugin-selection.nix;
   names = [
     "thor"
     "tabs6"
@@ -26,14 +25,12 @@ let
       );
     };
 in
-assert lib.all (name: selection.${name} == [ ]) names;
 assert lib.all (
   name:
   let
     config = devices.${name}.configuration.config;
   in
   config.sdImage.populateRootCommands == ""
-  && !(config.systemd.services ? korri-plugin-offline-proofs)
 ) names;
 assert lib.all (
   name:

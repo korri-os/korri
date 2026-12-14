@@ -1,95 +1,23 @@
-# Plugin publishers and the root plugin host: the official publisher binding,
-# owner publishers, the trusted keys, and the plugin host's units, socket and
-# directories.
+# The plugin folders' host (ADR 0107, 0117): the official plugin source, and
+# the plugin host's units, socket and directories.
 common:
 let
   inherit (common)
     lib
-    check
-    standalone
-    requirements
     productConfig
-    forceAt
     expect
     expectEqual
     report
     ;
 
-  ownerPublisher = {
-    publicKey = "review-owner-1:4SchQgTMNU3syZ2ZzN/cJXPMigc/PIt+EaqHAStgJs8=";
-    cacheUrl = "file:///var/lib/review-owner/cache";
-  };
-  withOwnerPublisher = standalone.extendModules {
-    modules = [ { services.korri.pluginHost.publishers."@review-owner" = ownerPublisher; } ];
-  };
-  ownerConfig = withOwnerPublisher.config;
-  officialPublishers = requirements.constants.publishers;
-  publisherRequirement = builtins.head (
-    builtins.filter (
-      requirement: requirement.name == "official plugin publisher binding"
-    ) requirements.settings
-  );
-  invalidPublisherMaps = {
-    "official publisher removed" = {
-      "@review-owner" = ownerPublisher;
-    };
-    "official public key replaced" = officialPublishers // {
-      "@korri" = officialPublishers."@korri" // {
-        publicKey = ownerPublisher.publicKey;
-      };
-    };
-    "official cache replaced" = officialPublishers // {
-      "@korri" = officialPublishers."@korri" // {
-        cacheUrl = ownerPublisher.cacheUrl;
-      };
-    };
-  };
-  invalidPublisherFailures = lib.mapAttrsToList (
-    label: publishers:
-    expect "${label}: the gate reports the official publisher binding" (
-      builtins.elem (check.settingFailure "changed-official-publisher" publisherRequirement) (
-        check.validate "changed-official-publisher" (
-          forceAt [ "services" "korri" "pluginHost" "publishers" ] publishers
-        )
-      )
-    )
-  ) invalidPublisherMaps;
-
   productPluginHost = productConfig.services.korri.pluginHost;
   productPluginRestore = productConfig.systemd.services.korri-plugin-host;
-  productPluginPublicKey = officialPublishers."@korri".publicKey;
   productPluginNames = names: builtins.filter (lib.hasPrefix "korri-plugin-") names;
   productPluginDirectories = builtins.filter (lib.hasInfix "korri-plugin-host") productConfig.systemd.tmpfiles.rules;
-  publishersJson =
-    config: builtins.fromJSON config.environment.etc."korri-plugin-host/publishers.json".text;
 in
-report "korri-product-module-publishers" (
-  invalidPublisherFailures
-  ++ [
-    (expectEqual "an owner publisher passes the gate"
-      (check.validate "owner-publisher" withOwnerPublisher)
-      [ ]
-    )
-    (expectEqual "an owner publisher joins the official ones"
-      ownerConfig.services.korri.pluginHost.publishers
-      (officialPublishers // { "@review-owner" = ownerPublisher; })
-    )
-    (expect "an owner publisher's key is trusted" (
-      builtins.elem ownerPublisher.publicKey ownerConfig.nix.settings.trusted-public-keys
-    ))
-    (expectEqual "publishers.json carries the owner publisher" (publishersJson ownerConfig) (
-      officialPublishers // { "@review-owner" = ownerPublisher; }
-    ))
+report "korri-product-module-plugins" (
+  [
     (expect "the plugin host is enabled" productPluginHost.enable)
-    (expectEqual "the product has only the official publishers" productPluginHost.publishers
-      officialPublishers
-    )
-    (expectEqual "publishers.json carries the official publishers" (publishersJson productConfig)
-      officialPublishers
-    )
-    (expect "the official key is trusted" (
-      builtins.elem productPluginPublicKey productConfig.nix.settings.trusted-public-keys
-    ))
     (expectEqual "the official plugin source" productPluginHost.officialCatalogUrl
       "https://github.com/korri-os/plugins/releases/latest/download/catalog.json"
     )
@@ -103,7 +31,6 @@ report "korri-product-module-publishers" (
       (productPluginNames (builtins.attrNames productConfig.environment.etc))
       [
         "korri-plugin-host/official-catalog-url"
-        "korri-plugin-host/publishers.json"
       ]
     )
     (expectEqual "plugin services"
@@ -156,11 +83,11 @@ report "korri-product-module-publishers" (
     )
     (expectEqual "plugin host directories" productPluginDirectories [
       "d /var/lib/korri-plugin-host 0700 root root -"
-      "Z /var/lib/korri-plugin-host - root root -"
       "d /run/korri-plugin-host 0755 root root -"
-      "d /nix/var/nix/gcroots/korri-plugin-host 0700 root root -"
-      "Z /nix/var/nix/gcroots/korri-plugin-host - root root -"
     ])
+    (expect "the plugin folders' directory is root's" (
+      builtins.elem "d /var/lib/korri-plugins 0755 root root -" productConfig.systemd.tmpfiles.rules
+    ))
     (expect "plugin restore is enabled" productPluginRestore.enable)
     (expectEqual "plugin restore runs at boot" productPluginRestore.wantedBy [ "multi-user.target" ])
     (expect "plugin restore runs before korrid" (
@@ -185,10 +112,5 @@ report "korri-product-module-publishers" (
     (expectEqual "plugin restore's cache" productPluginRestore.environment.XDG_CACHE_HOME
       "/run/korri-plugin-host"
     )
-    (expect "plugin restore restarts when publishers.json changes" (
-      productPluginRestore.restartTriggers == [
-        productConfig.environment.etc."korri-plugin-host/publishers.json".source
-      ]
-    ))
   ]
 ) ""

@@ -289,6 +289,20 @@ pub fn resolve(index: &Url, reference: &str) -> Result<Url, String> {
     Ok(url)
 }
 
+/// This device's Nix system: the key of a record's builds it installs.
+pub fn current_platform() -> &'static str {
+    #[cfg(target_arch = "x86_64")]
+    {
+        "x86_64-linux"
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        "aarch64-linux"
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    compile_error!("plugin host supports the x86_64-linux and aarch64-linux targets only");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

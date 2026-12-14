@@ -1,6 +1,11 @@
-// Build-side CLI. Metadata modes need no writable store or ambient Nix.
-use korri_plugin_host::publisher;
+// Build-side CLI (ADR 0107, plugin sources). Needs no device and no ambient Nix.
 use std::{env, path::Path, path::PathBuf, process::ExitCode};
+
+const USAGE: &str = concat!(
+    "usage: korri-publish repository [--secret-key FILE] --namespace @NS --release LABEL [--system SYSTEM]... [--upstream-cache URL]... [--override-input NAME FLAKE]... OUTPUT_DIR FOLDER...\n",
+    "       korri-publish sources FOLDER\n",
+    "       korri-publish dev-programs SOURCE_ROOT SOURCE..."
+);
 
 fn main() -> ExitCode {
     match run(env::args().skip(1).collect()) {
@@ -13,82 +18,32 @@ fn main() -> ExitCode {
 }
 
 fn run(args: Vec<String>) -> Result<(), String> {
-    let (args, key, self_contained) = if matches!(
-        args.first().map(String::as_str),
-        Some("archive" | "repository")
-    ) {
-        archive_arguments(args)?
-    } else {
-        (args, None, false)
-    };
-    let (args, platform) = if matches!(
-        args.first().map(String::as_str),
-        Some("archive" | "repository")
-    ) {
-        platform_argument(args)?
-    } else {
-        (args, None)
-    };
     match args
         .iter()
         .map(String::as_str)
         .collect::<Vec<_>>()
         .as_slice()
     {
-        ["declaration", namespace, source_root, sources @ ..] => {
-            // Build-side metadata from an explicit, closed source inventory.
-            // This evaluates no native files and grants no installation authority.
-            let sources = sources
-                .iter()
-                .map(|name| name.to_string())
-                .collect::<Vec<_>>();
-            let snapshot = korri_plugin_host::script::source::SourceSnapshot::package_plugin(
-                Path::new(source_root),
-                "plugin.ts",
-                &sources,
-            )?;
-            let declaration = korri_plugin_host::declaration::Declaration::evaluate_snapshot(
-                namespace, &snapshot,
-            )?;
-            println!(
-                "{}",
-                serde_json::to_string(&declaration).map_err(|e| e.to_string())?
-            );
-            Ok(())
-        }
-        ["archive", output, path] => {
-            let nix = env::var("KORRI_PUBLISH_NIX").map_err(|_| "package must supply KORRI_PUBLISH_NIX")?;
-            let platform = publisher::publication_platform(Path::new(&nix), Path::new(path), platform.as_deref())?;
-            std::fs::create_dir_all(output).map_err(|e| e.to_string())?;
-            let result = publisher::publish_archive(&publisher::PublishArgs { nix: nix.into(), secret_key: key.clone(), self_contained, input_store_path: path.into(), release_version: "sideload".into(), platform, archive_url: String::new(), output_dir: output.into() })?;
-            println!("{}", serde_json::json!({ "archive": result.archive_path, "sha256": result.archive_sha256, "platform": result.platform, "storePath": result.ca_store_path }));
-            Ok(())
-        }
-        ["repository", "--release", release, "--base-url", base, output, paths @ ..] => {
-            let nix = env::var("KORRI_PUBLISH_NIX").map_err(|_| "package must supply KORRI_PUBLISH_NIX")?;
-            publisher::publish_repository(&publisher::RepositoryArgs { nix: Path::new(&nix), secret_key: key.as_deref(), release, base_url: base, output: Path::new(output), packages: &paths.iter().map(PathBuf::from).collect::<Vec<_>>(), platform: platform.as_deref(), self_contained })?;
-            println!("{output}");
-            Ok(())
-        }
-        // ADR 0107, plugin sources: the whole static source for FOLDER....
-        ["repository", rest @ ..] if !rest.contains(&"--base-url") => {
-            let options = source_arguments(rest).map_err(|error| {
-                format!("{error}\nusage: korri-publish repository [--secret-key FILE] --namespace @NS --release LABEL [--system SYSTEM]... [--upstream-cache URL]... [--override-input NAME FLAKE]... OUTPUT_DIR FOLDER...")
-            })?;
-            let nix = env::var("KORRI_PUBLISH_NIX").map_err(|_| "package must supply KORRI_PUBLISH_NIX")?;
+        // The whole static source for FOLDER....
+        ["repository", rest @ ..] => {
+            let options = source_arguments(rest).map_err(|error| format!("{error}\n{USAGE}"))?;
+            let nix = env::var("KORRI_PUBLISH_NIX")
+                .map_err(|_| "package must supply KORRI_PUBLISH_NIX")?;
             let declaration = env::var_os("KORRI_PUBLISH_DECLARATION").map(PathBuf::from);
-            let index = korri_plugin_host::source_publish::publish(&korri_plugin_host::source_publish::PublishArgs {
-                nix: Path::new(&nix),
-                declaration: declaration.as_deref(),
-                secret_key: key.as_deref(),
-                namespace: &options.namespace,
-                release: &options.release,
-                systems: &options.systems,
-                upstream: &options.upstream,
-                overrides: &options.overrides,
-                output: Path::new(&options.output),
-                folders: &options.folders,
-            })?;
+            let index = korri_plugin_host::source_publish::publish(
+                &korri_plugin_host::source_publish::PublishArgs {
+                    nix: Path::new(&nix),
+                    declaration: declaration.as_deref(),
+                    secret_key: options.secret_key.as_deref(),
+                    namespace: &options.namespace,
+                    release: &options.release,
+                    systems: &options.systems,
+                    upstream: &options.upstream,
+                    overrides: &options.overrides,
+                    output: Path::new(&options.output),
+                    folders: &options.folders,
+                },
+            )?;
             for record in &index.records {
                 println!("{} {}", record.plugin_id, record.release_version);
             }
@@ -109,7 +64,10 @@ fn run(args: Vec<String>) -> Result<(), String> {
             // `kinds` lists each program's kinds in declared order: a device
             // uses the first one it can run, and this crate's serde_json sorts
             // the keys of `programs`.
-            let sources = sources.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+            let sources = sources
+                .iter()
+                .map(|name| name.to_string())
+                .collect::<Vec<_>>();
             let snapshot = korri_plugin_host::script::source::SourceSnapshot::package_plugin(
                 &folder_path(source_root),
                 "plugin.ts",
@@ -132,19 +90,12 @@ fn run(args: Vec<String>) -> Result<(), String> {
             );
             Ok(())
         }
-        _ => Err(concat!(
-            "usage: korri-publish repository [--secret-key FILE] --namespace @NS --release LABEL [--system SYSTEM]... [--upstream-cache URL]... [--override-input NAME FLAKE]... OUTPUT_DIR FOLDER...\n",
-            "       korri-publish repository [--secret-key FILE] --release LABEL --base-url URL [--platform SYSTEM] [--self-contained] OUTPUT_DIR STORE_PATH...\n",
-            "       korri-publish archive [--secret-key FILE] [--platform SYSTEM] [--self-contained] OUTPUT_DIR STORE_PATH\n",
-            "       korri-publish declaration NAMESPACE SOURCE_ROOT SOURCE...\n",
-            "       korri-publish sources FOLDER\n",
-            "       korri-publish dev-programs SOURCE_ROOT SOURCE..."
-        )
-        .into()),
+        _ => Err(USAGE.into()),
     }
 }
 
 struct SourceArguments {
+    secret_key: Option<PathBuf>,
     namespace: String,
     release: String,
     systems: Vec<String>,
@@ -161,8 +112,17 @@ fn source_arguments(args: &[&str]) -> Result<SourceArguments, String> {
     let (mut namespace, mut release, mut systems, mut upstream, mut positional) =
         (None, None, Vec::new(), Vec::new(), Vec::new());
     let mut overrides = Vec::new();
+    let mut secret_key = None;
     while let Some(argument) = args.next() {
         match *argument {
+            "--secret-key" => {
+                if secret_key.is_some() {
+                    return Err("--secret-key may be supplied only once".into());
+                }
+                secret_key = Some(PathBuf::from(
+                    args.next().ok_or("--secret-key needs a file")?,
+                ));
+            }
             "--namespace" => {
                 namespace = Some(
                     args.next()
@@ -175,7 +135,11 @@ fn source_arguments(args: &[&str]) -> Result<SourceArguments, String> {
             }
             "--system" => {
                 let system = args.next().ok_or("--system needs a Nix system")?;
-                korri_plugin_host::catalog::validate_platform(system)?;
+                if !matches!(*system, "x86_64-linux" | "aarch64-linux") {
+                    return Err(format!(
+                        "--system must be x86_64-linux or aarch64-linux, not {system}"
+                    ));
+                }
                 systems.push(system.to_string());
             }
             "--upstream-cache" => upstream.push(
@@ -204,6 +168,7 @@ fn source_arguments(args: &[&str]) -> Result<SourceArguments, String> {
         return Err("repository needs at least one FOLDER".into());
     }
     Ok(SourceArguments {
+        secret_key,
         namespace: namespace.ok_or("repository needs --namespace @NS")?,
         release: release.ok_or("repository needs --release LABEL")?,
         systems,
@@ -219,86 +184,9 @@ fn folder_path(path: &str) -> PathBuf {
     Path::new(path).components().collect()
 }
 
-fn archive_arguments(args: Vec<String>) -> Result<(Vec<String>, Option<PathBuf>, bool), String> {
-    let mut args = args.into_iter();
-    let mut positional = Vec::new();
-    let mut key = None;
-    let mut self_contained = false;
-    while let Some(argument) = args.next() {
-        match argument.as_str() {
-            "--secret-key" => {
-                if key.is_some() {
-                    return Err("--secret-key may be supplied only once".into());
-                }
-                key = Some(PathBuf::from(
-                    args.next().ok_or("--secret-key needs a file")?,
-                ));
-            }
-            "--self-contained" => {
-                if self_contained {
-                    return Err("--self-contained may be supplied only once".into());
-                }
-                self_contained = true;
-            }
-            _ => positional.push(argument),
-        }
-    }
-    Ok((positional, key, self_contained))
-}
-
-fn platform_argument(args: Vec<String>) -> Result<(Vec<String>, Option<String>), String> {
-    let mut args = args.into_iter();
-    let mut positional = Vec::new();
-    let mut platform = None;
-    while let Some(argument) = args.next() {
-        if argument != "--platform" {
-            positional.push(argument);
-            continue;
-        }
-        if platform.is_some() {
-            return Err("--platform may be supplied only once".into());
-        }
-        let value = args.next().ok_or("--platform needs a Nix system")?;
-        korri_plugin_host::catalog::validate_platform(&value)?;
-        platform = Some(value);
-    }
-    Ok((positional, platform))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn archive_modes_accept_unsigned_and_self_contained_without_catalog_fields() {
-        let args = |args: &[&str]| args.iter().map(|s| s.to_string()).collect();
-        assert_eq!(
-            archive_arguments(args(&[
-                "archive",
-                "--self-contained",
-                "--secret-key",
-                "key",
-                "out",
-                "path"
-            ]))
-            .unwrap(),
-            (
-                args(&["archive", "out", "path"]),
-                Some(PathBuf::from("key")),
-                true
-            )
-        );
-        assert_eq!(
-            archive_arguments(args(&["archive", "out", "path"])).unwrap(),
-            (args(&["archive", "out", "path"]), None, false)
-        );
-        for invalid in [
-            vec!["archive", "--self-contained", "--self-contained"],
-            vec!["archive", "--secret-key"],
-            vec!["archive", "--secret-key", "one", "--secret-key", "two"],
-        ] {
-            assert!(archive_arguments(args(&invalid)).is_err());
-        }
-    }
 
     #[test]
     fn dev_programs_accepts_a_folder_with_a_trailing_slash() {
@@ -315,28 +203,37 @@ mod tests {
     }
 
     #[test]
-    fn platform_argument_is_optional_validated_and_not_repeatable() {
-        let input = |args: &[&str]| args.iter().map(|s| s.to_string()).collect();
-        assert_eq!(
-            platform_argument(input(&[
-                "archive",
-                "--platform",
-                "aarch64-linux",
-                "output",
-                "path"
-            ]))
-            .unwrap(),
-            (
-                input(&["archive", "output", "path"]),
-                Some("aarch64-linux".into())
-            )
-        );
-        for args in [
-            vec!["--platform"],
-            vec!["--platform", "invalid"],
-            vec!["--platform", "x86_64-linux", "--platform", "aarch64-linux"],
+    fn repository_arguments_need_namespace_release_output_and_folders() {
+        let options = source_arguments(&[
+            "--secret-key",
+            "key",
+            "--namespace",
+            "@a",
+            "--release",
+            "r1",
+            "out",
+            "f/",
+        ])
+        .unwrap();
+        assert_eq!(options.secret_key, Some(PathBuf::from("key")));
+        assert_eq!(options.systems, ["x86_64-linux", "aarch64-linux"]);
+        assert_eq!(options.folders, [PathBuf::from("f")]);
+        for bad in [
+            vec!["--namespace", "@a", "out", "f"],
+            vec!["--release", "r1", "out", "f"],
+            vec!["--namespace", "@a", "--release", "r1", "out"],
+            vec![
+                "--system",
+                "riscv64-linux",
+                "--namespace",
+                "@a",
+                "--release",
+                "r",
+                "o",
+                "f",
+            ],
         ] {
-            assert!(platform_argument(input(&args)).is_err());
+            assert!(source_arguments(&bad).is_err(), "{bad:?}");
         }
     }
 }

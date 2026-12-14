@@ -38,7 +38,7 @@ class SelectionTest(unittest.TestCase):
         for path in [
             "nix/product/nixos-module.nix",
             "nix/product/module-checks/units.nix",
-            "nix/product/published-plugins-check.sh",
+            "nix/product/plugin-selection.nix",
             "nix/devices/thor/default.nix",
             "nix/devices/thor/sm8550/kernel/config",
             "clients/shell/nix/nixos-module.nix",

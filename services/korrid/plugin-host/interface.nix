@@ -1,10 +1,6 @@
-# Supported build-side plugin interface. No host binary or host test enters
-# plugin package construction. Callers own the package set they pass in.
-let
-  mkPlugin = import ./builder.nix;
-in
+# The Core contracts a plugin folder type-checks against (ADR 0107). A plugin
+# repository reads them from its korri input; no host binary enters here.
 {
-  inherit mkPlugin;
   pluginContract = builtins.path {
     path = ../../../contracts/generated/korrid.ts;
     name = "korrid.ts";
@@ -20,10 +16,4 @@ in
     path = ../../../contracts/generated/settings.ts;
     name = "settings.ts";
   };
-  pluginBuilderCheck =
-    { pkgs }:
-    import ./builder-check.nix {
-      inherit pkgs;
-      mkPlugin = mkPlugin { inherit pkgs; };
-    };
 }

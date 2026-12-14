@@ -34,15 +34,13 @@ if [[ "$profile" == fast ]]; then
   exit 0
 fi
 
-# Module and VM evaluation reads Sunshine's immutable manifest. Prepare only
-# this consumer's signed native input, after the independent Rust/shell checks.
-nix run "$ROOT#inputd-plugins-prepare"
+# Module and VM evaluation reads the Sunshine plugin folder's program from the
+# pinned korri-os/plugins input.
 nix build --no-link \
   .#checks."$(nix eval --raw --impure --expr builtins.currentSystem)".inputplumber-korri-package \
   .#checks."$(nix eval --raw --impure --expr builtins.currentSystem)".korri-input-module \
   .#checks."$(nix eval --raw --impure --expr builtins.currentSystem)".korrid-linux-device-module \
   .#checks."$(nix eval --raw --impure --expr builtins.currentSystem)".korri-linux-host-module \
-  .#checks."$(nix eval --raw --impure --expr builtins.currentSystem)".korri-sunshine-plugin-native \
   .#checks."$(nix eval --raw --impure --expr builtins.currentSystem)".korri-input-seat-core \
   .#checks."$(nix eval --raw --impure --expr builtins.currentSystem)".korri-input-seat-receiver \
   .#checks."$(nix eval --raw --impure --expr builtins.currentSystem)".korri-inputd-package

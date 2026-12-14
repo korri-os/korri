@@ -860,24 +860,12 @@ impl Installs {
             return;
         }
         let review = plugins::review_for(&checked, &target).cloned();
-        let (Some(review), None) = (review, failure.clone()) else {
+        let (Some(_), None) = (review, failure.clone()) else {
             return self.flow_failed(
                 SurfaceFailure::PluginCheckFailed,
                 Some(failure.unwrap_or_else(|| format!("{title} could not be checked."))),
             );
         };
-        let untrusted: Vec<String> = plugins::publishers_to_trust(&review.report)
-            .into_iter()
-            .map(|publisher| publisher.namespace)
-            .collect();
-        if !untrusted.is_empty() {
-            return self.flow_failed(
-                SurfaceFailure::PublisherNotTrusted {
-                    publisher: super::failure::one_publisher(&untrusted),
-                },
-                None,
-            );
-        }
         self.set_phase(PluginPhase::Installing);
         let (_, failure) = super::shared_play::plugin_step(
             &self.korrid,
@@ -1274,7 +1262,7 @@ mod tests {
                 "pluginId": plugin_id,
                 "title": title,
                 "releaseVersion": "1.0.0",
-                "publisher": {"namespace": "@korri", "state": "Bound"}
+                "installed": false
             }))
             .unwrap()]),
         );

@@ -55,7 +55,7 @@ let
         python3 .github/ci/check-orchestration.test.py
         python3 .github/ci/size-check.test.py
         python3 -m pyflakes .github/ci/*.py
-        actionlint .github/workflows/korri-checks.yml .github/workflows/published-plugin-checks.yml
+        actionlint .github/workflows/korri-checks.yml
         shellcheck -s bash services/korrid/check.sh services/korrid/check-in-shell.sh \
           services/korrid/check-treaty.sh
       '';
@@ -67,14 +67,14 @@ let
       script = ''exec python3 "$KORRI_ROOT/.github/ci/size-check.py" --root "$KORRI_ROOT" "$@"'';
     };
     ci-full-check = {
-      description = "Run every validation lane locally, including published-plugin acceptance (x86 KVM required).";
+      description = "Run every validation lane locally (x86 KVM required).";
       runtimeInputs = [ pkgs.nix ];
       script = ''
         cd "$KORRI_ROOT"
         for task in ci-plan-check size-check korri-nix-cache-check \
           korrid-fmt-check korrid-treaty-check \
           cli-parity-check cli-check korrid-host-check inputd-check limitsd-check velvet-check \
-          shell-check product-check korri-published-plugins-check; do
+          shell-check product-check; do
           nix run ".#$task"
         done
       '';
@@ -518,19 +518,6 @@ let
         exec gitleaks git --staged --redact --verbose --no-banner .
       '';
     };
-    korri-published-plugins-check = {
-      description = "Check actual pinned catalog archives, image receipts, offline recovery, and published install/update.";
-      runtimeInputs = [
-        pkgs.nix
-        pkgs.jq
-        pkgs.python3
-        pkgs.git
-        pkgs.curl
-      ];
-      script = ''
-        exec bash "$KORRI_ROOT/nix/product/published-plugins-check.sh"
-      '';
-    };
     korri-nix-cache = {
       description = "Publish Korri's own outputs to korri-os/nix-cache as a signed Nix binary cache.";
       usageSuffix = " -- <export|prepare|upload|combine|validate> ...";
@@ -681,19 +668,6 @@ let
       };
       script = ''
         exec bash "$KORRI_ROOT/services/korrid/check.sh" "$@"
-      '';
-    };
-
-    inputd-plugins-prepare = {
-      description = "Read the exact native Sunshine plugin signed by the product's bound publisher.";
-      runtimeInputs = [
-        pkgs.nix
-        pkgs.jq
-        pkgs.python3
-      ];
-      script = ''
-        cd "$KORRI_ROOT"
-        exec bash "$KORRI_ROOT/.github/workflows/fetch-image-plugins.sh" --inputd
       '';
     };
 

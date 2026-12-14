@@ -443,35 +443,6 @@ fn plugin_administration_widens_only_to_verified_same_owner_devices() {
         .unwrap();
     for (tag, payload) in [
         ("system.plugins.repositories", serde_json::json!({})),
-        ("system.plugins.publishers", serde_json::json!({})),
-        (
-            "system.plugins.publisher.trust",
-            serde_json::json!({"namespace":"@test", "publicKey":"key"}),
-        ),
-        (
-            "system.plugins.publisher.revoke",
-            serde_json::json!({"namespace":"@test"}),
-        ),
-        (
-            "system.plugins.archive.begin",
-            serde_json::json!({"sha256":"a".repeat(64), "size":3}),
-        ),
-        (
-            "system.plugins.archive.chunk",
-            serde_json::json!({"uploadId":"id", "offset":0, "data":"YWJj"}),
-        ),
-        (
-            "system.plugins.archive.finish",
-            serde_json::json!({"uploadId":"id"}),
-        ),
-        (
-            "system.plugins.archive.inspect",
-            serde_json::json!({"uploadId":"id"}),
-        ),
-        (
-            "system.plugins.archive.install",
-            serde_json::json!({"uploadId":"id"}),
-        ),
         (
             "system.plugins.repository.add",
             serde_json::json!({"url":"https://example.com"}),
@@ -495,10 +466,6 @@ fn plugin_administration_widens_only_to_verified_same_owner_devices() {
         (
             "system.plugins.update",
             serde_json::json!({"pluginId":"@test:a", "releaseVersion":"2"}),
-        ),
-        (
-            "system.plugins.setEnabled",
-            serde_json::json!({"id":"@test:a", "enabled":true}),
         ),
     ] {
         let request = request(serde_json::json!({"_tag":tag,"payload":payload}));

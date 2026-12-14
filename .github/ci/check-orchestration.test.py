@@ -121,8 +121,7 @@ if call[:2] == ["nix", "eval"]:
             result = subprocess.run(
                 ["bash", str(ROOT / "services/inputd/check-in-shell.sh"), *args],
                 env={**os.environ, "KORRI_ROOT": str(root), "PATH": f"{commands}:{os.environ['PATH']}",
-                     "COMMAND_LOG": str(log), "FAIL_COMMAND":
-                     f"nix run {root}#inputd-plugins-prepare" if fail_command == "signed-preparation" else fail_command},
+                     "COMMAND_LOG": str(log), "FAIL_COMMAND": fail_command},
                 capture_output=True, text=True, check=False,
             )
             calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
@@ -144,27 +143,18 @@ if call[:2] == ["nix", "eval"]:
             ["test-device-bitmap.sh"], ["test-device-check.sh"],
         ])
 
-    def test_default_still_runs_fast_then_signed_preparation_and_all_eight_checks(self):
+    def test_default_still_runs_fast_then_all_seven_checks(self):
         result, calls = self.run_profile()
         fast, fast_calls = self.run_profile(["--fast"])
         self.assertEqual((result.returncode, fast.returncode), (0, 0), result.stderr)
         self.assertEqual(calls[:len(fast_calls)], fast_calls)
-        self.assertEqual(calls[len(fast_calls)], ["nix", "run", calls[len(fast_calls)][2]])
-        self.assertTrue(calls[len(fast_calls)][2].endswith("#inputd-plugins-prepare"))
         self.assertEqual(calls[-1], ["nix", "build", "--no-link", *[
             f".#checks.x86_64-linux.{check}" for check in (
                 "inputplumber-korri-package", "korri-input-module", "korrid-linux-device-module",
-                "korri-linux-host-module", "korri-sunshine-plugin-native", "korri-input-seat-core",
+                "korri-linux-host-module", "korri-input-seat-core",
                 "korri-input-seat-receiver", "korri-inputd-package",
             )
         ]])
-
-    def test_full_signed_preparation_failure_prevents_module_evaluation(self):
-        result, calls = self.run_profile(fail_command="signed-preparation")
-        self.assertEqual(result.returncode, 7)
-        self.assertEqual(calls[-1][:2], ["nix", "run"])
-        self.assertTrue(calls[-1][2].endswith("#inputd-plugins-prepare"))
-        self.assertFalse(any(call[:2] == ["nix", "build"] for call in calls))
 
     def test_invalid_profile_fails_before_any_checks(self):
         for args in (["--typo"], ["--fast", "--fast"]):
@@ -182,20 +172,6 @@ if call[:2] == ["nix", "eval"]:
 
 
 class WorkflowContractTest(unittest.TestCase):
-    def test_inputd_prepares_only_signed_native_inputs_at_its_module_boundary(self):
-        source = (ROOT / "services/inputd/check-in-shell.sh").read_text()
-        preparation = source.index('nix run "$ROOT#inputd-plugins-prepare"')
-        self.assertLess(source.index("cargo test --all-targets"), preparation)
-        self.assertLess(source.index("services/inputd/deploy/test-device-check.sh\n"), preparation)
-        self.assertLess(preparation, source.index("nix build --no-link"))
-        tasks = (ROOT / "nix/tasks.nix").read_text()
-        task = tasks.split("    inputd-plugins-prepare = {", 1)[1].split("\n    };", 1)[0]
-        self.assertIn("pkgs.nix", task)
-        self.assertIn("pkgs.jq", task)
-        self.assertIn('fetch-image-plugins.sh" --inputd', task)
-        self.assertNotIn("korri-published-plugins-check", task)
-        self.assertEqual(ci.affected([".github/workflows/fetch-image-plugins.sh"]), {"policy", "cache"})
-
     def test_explicit_full_schedule_and_ci_full_label_control_the_same_profile(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/korri-checks.yml").read_text())
         triggers = workflow.get("on", workflow.get(True))
@@ -208,21 +184,15 @@ class WorkflowContractTest(unittest.TestCase):
         self.assertIn("contains(github.event.pull_request.labels.*.name, 'ci-full')", expression)
         self.assertIn("'full' || 'affected'", expression)
 
-    def test_cache_app_runs_real_plugin_read_cases_outside_a_builder(self):
+    def test_cache_app_runs_its_cases_outside_a_builder(self):
         tasks = (ROOT / "nix/tasks.nix").read_text()
         cache = tasks.split("    korri-nix-cache-check = {", 1)[1].split("\n    };", 1)[0]
         self.assertIn('python3 "$KORRI_ROOT/nix/cache/prepare.test.py"', cache)
-        fixture = (ROOT / "nix/cache/prepare.test.py").read_text()
-        self.assertIn("def test_plugin_reads_use_real_signed_receiving_stores", fixture)
-        self.assertIn(".github/workflows/test_fetch_image_plugins.py", fixture)
         self.assertNotIn("nix build", cache)
 
     def test_inputd_prepares_real_kvm_access_before_nix_installation(self):
         checks = yaml.safe_load(
             (ROOT / ".github/workflows/korri-checks.yml").read_text()
-        )
-        published = yaml.safe_load(
-            (ROOT / ".github/workflows/published-plugin-checks.yml").read_text()
         )
         steps = checks["jobs"]["inputd"]["steps"]
         kvm = next(
@@ -240,12 +210,6 @@ class WorkflowContractTest(unittest.TestCase):
         )
         self.assertLess(kvm, install)
         self.assertLess(install, run)
-        established = next(
-            step
-            for step in published["jobs"]["acceptance"]["steps"]
-            if step["name"] == "Enable the disposable lifecycle VM"
-        )
-        self.assertEqual(steps[kvm]["run"], established["run"])
         full = "fromJSON(needs.select.outputs.plan).mode == 'full'"
         self.assertEqual(steps[kvm]["if"], full)
         self.assertEqual(steps[run]["if"], full)
@@ -386,36 +350,6 @@ class WorkflowContractTest(unittest.TestCase):
         steps = workflow["jobs"]["parity"]["steps"]
         self.assertEqual(steps[-1]["run"], "python3 clients/cli/tests/parity.py")
         self.assertFalse(any("install-nix" in step.get("uses", "") for step in steps))
-
-    def test_published_acceptance_preserves_the_frozen_main_base_byte_for_byte(self):
-        source = (ROOT / ".github/workflows/published-plugin-checks.yml").read_bytes()
-        # Actual blob at 7e4bf0500c6dab2c0568230906ddb197dbbf69cf, not moving main.
-        self.assertEqual(hashlib.sha256(source).hexdigest(),
-                         "ece70c4b1b8d02013eb4c4e08cf552a30b6e2f37c3765f9b0cd40ae9d32ceb22")
-        workflow = yaml.safe_load(source)
-        self.assertEqual(set(workflow.get("on", workflow.get(True))),
-                         {"workflow_dispatch", "pull_request", "push"})
-        self.assertEqual(set(workflow["jobs"]), {"acceptance"})
-        job = workflow["jobs"]["acceptance"]
-        self.assertNotIn("if", job)
-        self.assertNotIn("needs", job)
-        self.assertEqual(job["timeout-minutes"], 60)
-        steps = job["steps"]
-        self.assertFalse(any(step.get("id") == "plan" for step in steps))
-        self.assertFalse(any(step.get("continue-on-error", False) for step in steps))
-        for step in steps[:-2]:
-            self.assertNotIn("if", step)
-        by_id = {step["id"]: step for step in steps if "id" in step}
-        check = by_id["published-plugins-check"]
-        self.assertEqual(check["run"], "nix run .#korri-published-plugins-check")
-        self.assertEqual(check["timeout-minutes"], 40)
-        prepare = by_id["prepare-nix-store"]
-        self.assertEqual(prepare["timeout-minutes"], 3)
-        self.assertIn("always()", prepare["if"])
-        self.assertIn("steps.nix-store.outcome == 'success'", prepare["if"])
-        self.assertIn("steps.nix-store.outputs.hit-primary-key != 'true'", prepare["if"])
-        self.assertIn("steps.prepare-nix-store.outcome == 'success'", steps[-1]["if"])
-        self.assertIn("github.run_id, github.run_attempt", steps[-1]["with"]["primary-key"])
 
     def test_static_jobs_and_aggregate_dependencies_cover_the_host_plan(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/korri-checks.yml").read_text())

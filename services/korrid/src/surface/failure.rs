@@ -113,15 +113,6 @@ pub fn surface_failure(failure: &RpcFailure, device: Option<&str>) -> SurfaceFai
     }
 }
 
-/// The publisher to trust, when the plugin needs exactly one; a surface
-/// words several without naming them.
-pub fn one_publisher(untrusted: &[String]) -> Option<String> {
-    match untrusted {
-        [publisher] => Some(publisher.clone()),
-        _ => None,
-    }
-}
-
 /// Journal the raw failure where its words stop reaching the screen, once.
 pub fn journal(attempt: SurfaceAttempt, failure: &RpcFailure) {
     journal_raw(attempt, &failure.code, &failure.message);

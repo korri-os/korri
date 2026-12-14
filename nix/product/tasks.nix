@@ -8,25 +8,22 @@
       cd "$KORRI_ROOT"
       system=${pkgs.stdenv.hostPlatform.system}
       # A read-only evaluation (below) builds nothing, so build first what
-      # evaluation reads: the pinned catalog (catalog-plugins.nix) and the
-      # Tab S6 kernel configuration, a cross build nixpkgs parses.
-      nix build --no-link --impure --expr \
-        'let pin = import ./nix/product/published-plugins.nix; in import <nix/fetchurl.nix> { url = pin.catalogUrl; hash = pin.catalogSha256; }'
+      # evaluation reads: the Tab S6 kernel configuration, a cross build
+      # nixpkgs parses.
       nix build --no-link .#nixosConfigurations.tabs6.config.boot.kernelPackages.kernel.configfile
       # One build each, so an evaluation error in one check does not hide
       # the verdict of the others.
       failed=()
       for check in korri-product-module-settings korri-product-module-units \
-        korri-product-module-native korri-product-module-publishers \
+        korri-product-module-native korri-product-module-plugins \
         korri-product-module-compositor korri-product-module-devices korri-product; do
         echo "== $check" >&2
         case "$check" in
           korri-product-module-devices | korri-product)
             # These two pass or fail at evaluation; their derivation only
-            # touches $out. The device systems name the catalog's plugin
-            # outputs as store paths, which a fresh runner does not hold and
-            # no substituter it trusts serves. A read-only evaluation needs
-            # none of them (CI, 2026-12-11).
+            # touches $out. The device systems name the plugin folders'
+            # programs as store paths, which a fresh runner does not hold. A
+            # read-only evaluation needs none of them (CI, 2026-12-11).
             nix eval --read-only --raw ".#checks.$system.$check.drvPath" >/dev/null || failed+=("$check")
             ;;
           *)

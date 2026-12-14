@@ -23,7 +23,7 @@ let
   lib = pkgs.lib;
   system = pkgs.stdenv.hostPlatform.system;
   pluginsInput = korri.inputs.plugins;
-  names = (import ./plugin-selection.nix { plugins = { }; }).folders.${device} or [ ];
+  names = (import ./plugin-selection.nix).folders.${device} or [ ];
   publish = "${korri.packages.${system}.korri-plugin-host}/bin/korri-publish";
   declaration = lib.getExe korri.packages.${system}.korrid.devDeclaration;
   # The plugins flake's programs a folder may name: `korri-<name>-program`,

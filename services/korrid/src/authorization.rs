@@ -325,7 +325,7 @@ pub fn policy_for(request: &RpcRequest) -> PeerPolicy {
         | RpcRequest::JoinStatus(_)
         | RpcRequest::JoinAccept(_) => PeerPolicy::LocalOnly,
         // ADR 0031: root plugin administration also accepts verified owner
-        // devices. The root host still owns signatures and exact approvals.
+        // devices. The root host performs every install (ADR 0107, 0117).
         RpcRequest::PluginRepositories(_)
         | RpcRequest::PluginRepositoryAdd(_)
         | RpcRequest::PluginRepositoryRemove(_)
@@ -333,15 +333,6 @@ pub fn policy_for(request: &RpcRequest) -> PeerPolicy {
         | RpcRequest::PluginInspect(_)
         | RpcRequest::PluginInstall(_)
         | RpcRequest::PluginUpdate(_)
-        | RpcRequest::PluginPublishers(_)
-        | RpcRequest::PluginTrustPublisher(_)
-        | RpcRequest::PluginRevokePublisher(_)
-        | RpcRequest::PluginArchiveBegin(_)
-        | RpcRequest::PluginArchiveChunk(_)
-        | RpcRequest::PluginArchiveFinish(_)
-        | RpcRequest::PluginArchiveInspect(_)
-        | RpcRequest::PluginArchiveInstall(_)
-        | RpcRequest::PluginSetEnabled(_)
         // ADR 0094: this device's surface host reads a stored image on
         // `/game-assets-object`, and a device of this owner reads one on
         // `/peer-game-assets-object`. Art never leaves one owner's devices.
@@ -437,14 +428,6 @@ pub fn is_security_mutation(request: &RpcRequest) -> bool {
             | RpcRequest::PluginInspect(_)
             | RpcRequest::PluginInstall(_)
             | RpcRequest::PluginUpdate(_)
-            | RpcRequest::PluginTrustPublisher(_)
-            | RpcRequest::PluginRevokePublisher(_)
-            | RpcRequest::PluginArchiveBegin(_)
-            | RpcRequest::PluginArchiveChunk(_)
-            | RpcRequest::PluginArchiveFinish(_)
-            | RpcRequest::PluginArchiveInspect(_)
-            | RpcRequest::PluginArchiveInstall(_)
-            | RpcRequest::PluginSetEnabled(_)
     )
 }
 

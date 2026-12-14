@@ -13,8 +13,6 @@ pub mod library;
 pub mod module;
 pub mod output;
 pub mod play;
-pub mod plugin_author;
-pub mod plugin_sideload;
 pub mod plugins;
 mod private_terminal;
 pub mod prompt;

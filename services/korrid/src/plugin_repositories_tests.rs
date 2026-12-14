@@ -81,46 +81,17 @@ async fn call(app: &Router, body: Value) -> (StatusCode, Value) {
     )
 }
 
-fn publisher() -> PluginPublisher {
-    PluginPublisher {
-        namespace: "@example".into(),
-        state: PluginPublisherState::Trusted,
-        fingerprint: Some("test key".into()),
-        previous_fingerprint: None,
-        disclosure: None,
-        public_key: None,
-    }
-}
-
 fn answer(request: PluginAdminRequest) -> PluginAdminResponse {
     match request {
-        PluginAdminRequest::Publishers(_) => PluginAdminResponse::Publishers(PluginPublishers {
-            entries: vec![PluginPublisherEntry {
-                namespace: "@example".into(),
-                fingerprint: "test key".into(),
-                state: PluginPublisherState::Trusted,
-                installed: vec!["@example:clock".into()],
-            }],
+        PluginAdminRequest::Inspect(_) => PluginAdminResponse::Inspection(PluginInspection {
+            id: "@example:clock".into(),
+            title: None,
+            ports: PluginPorts {
+                allowed_tcp_ports: vec![],
+                allowed_udp_ports: vec![],
+            },
+            native_units: vec![],
         }),
-        PluginAdminRequest::TrustPublisher(_)
-        | PluginAdminRequest::RevokePublisher(_)
-        | PluginAdminRequest::InstallArchive(_) => {
-            PluginAdminResponse::Applied(PluginChangeApplied {})
-        }
-        PluginAdminRequest::InspectArchive(_) => {
-            PluginAdminResponse::Inspection(PluginInspection {
-                publisher: publisher(),
-                id: "@example:clock".into(),
-                title: None,
-                warning: String::new(),
-                ports: PluginPorts {
-                    allowed_tcp_ports: vec![],
-                    allowed_udp_ports: vec![],
-                },
-                native_units: vec![],
-                brings: vec![],
-            })
-        }
         PluginAdminRequest::Repositories(_) => {
             PluginAdminResponse::Repositories(PluginRepositories {
                 official: None,
@@ -129,14 +100,10 @@ fn answer(request: PluginAdminRequest) -> PluginAdminResponse {
                     id: "@example:clock".into(),
                     source_url: "https://removed.example/catalog.json".into(),
                     release_version: "v1".into(),
-                    enabled: true,
-                    account: None,
                 }],
                 other_installs: vec![PluginOtherInstall {
                     id: "@korri:mgba".into(),
                     title: Some("mGBA".into()),
-                    enabled: false,
-                    account: None,
                 }],
             })
         }
@@ -149,24 +116,20 @@ fn answer(request: PluginAdminRequest) -> PluginAdminResponse {
                 title: Some("Clock".into()),
                 description: None,
                 release_version: "v1".into(),
-                installed: Some(PluginInstalledState::Disabled),
-                publisher: publisher(),
+                installed: false,
             }],
         }),
-        PluginAdminRequest::SetEnabled(request) if request.enabled => {
-            PluginAdminResponse::Refused(PluginAdminFailure {
-                code: CODE_REFUSED.into(),
-                message: host_refusal_text().into(),
-            })
-        }
-        PluginAdminRequest::SetEnabled(_) => PluginAdminResponse::Applied(PluginChangeApplied {}),
+        PluginAdminRequest::Install(_) => PluginAdminResponse::Refused(PluginAdminFailure {
+            code: CODE_REFUSED.into(),
+            message: host_refusal_text().into(),
+        }),
         // The wrong kind for any other request.
         _ => PluginAdminResponse::Applied(PluginChangeApplied {}),
     }
 }
 
 fn host_refusal_text() -> &'static str {
-    "plugin removal is unfinished"
+    "@example:clock is now v2 in this source; check it again"
 }
 
 #[tokio::test]
@@ -193,10 +156,9 @@ async fn plugin_requests_reach_the_host_socket_and_return_its_answers() {
             "repositoryInstalls":[{
                 "id":"@example:clock",
                 "sourceUrl":"https://removed.example/catalog.json",
-                "releaseVersion":"v1",
-                "enabled":true
+                "releaseVersion":"v1"
             }],
-            "otherInstalls":[{"id":"@korri:mgba","title":"mGBA","enabled":false}]
+            "otherInstalls":[{"id":"@korri:mgba","title":"mGBA"}]
         }})
     );
 
@@ -221,26 +183,18 @@ async fn plugin_requests_reach_the_host_socket_and_return_its_answers() {
             "pluginId":"@example:clock",
             "title":"Clock",
             "releaseVersion":"v1",
-            "installed":"Disabled",
-            "publisher":{"namespace":"@example","state":"Trusted","fingerprint":"test key"}
+            "installed":false
         })
     );
 
     let (_, value) = call(
         &app,
-        json!({"_tag":"system.plugins.setEnabled","payload":{"id":"@example:clock","enabled":true}}),
+        json!({"_tag":"system.plugins.install","payload":{"url":"https://plugins.example/catalog.json","pluginId":"@example:clock","releaseVersion":"v1"}}),
     )
     .await;
     assert_eq!(value["outcome"]["_tag"], "Err");
     assert_eq!(value["outcome"]["payload"]["code"], "PluginHostRefused");
     assert_eq!(value["outcome"]["payload"]["message"], host_refusal_text());
-
-    let (_, value) = call(
-        &app,
-        json!({"_tag":"system.plugins.setEnabled","payload":{"id":"@example:clock","enabled":false}}),
-    )
-    .await;
-    assert_eq!(value["outcome"], json!({"_tag":"Ok","payload":{}}));
 
     // A response of the wrong kind is never passed off as an answer.
     let (_, value) = call(
@@ -255,7 +209,7 @@ async fn plugin_requests_reach_the_host_socket_and_return_its_answers() {
     assert_eq!(seen[0], json!({"_tag":"Repositories","payload":{}}));
     assert_eq!(
         seen[3],
-        json!({"_tag":"SetEnabled","payload":{"id":"@example:clock","enabled":true}})
+        json!({"_tag":"Install","payload":{"url":"https://plugins.example/catalog.json","pluginId":"@example:clock","releaseVersion":"v1"}})
     );
 }
 
@@ -294,7 +248,7 @@ async fn read_only_shell_may_list_plugins_but_cannot_administer_them() {
     for body in [
         json!({"_tag":"system.plugins.repository.add","payload":{"url":"https://a.example/"}}),
         json!({"_tag":"system.plugins.catalog","payload":{"url":"https://a.example/"}}),
-        json!({"_tag":"system.plugins.setEnabled","payload":{"id":"@a:b","enabled":true}}),
+        json!({"_tag":"system.plugins.install","payload":{"url":"https://a.example/","pluginId":"@a:b","releaseVersion":"v1"}}),
     ] {
         let (status, _) = call(&app, body).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
@@ -419,7 +373,7 @@ fn plugin_admin_authority_requires_a_person_surface_or_verified_owner_peer() {
         AuthorizationContext::Peer(Principal::Unknown { .. })
     ));
 
-    // ADR 0031 widens exactly the seven existing admin operations to verified
+    // ADR 0031 widens exactly the existing admin operations to verified
     // same-owner peers. It grants nothing to inputd, reconciliation or passes.
     for body in [
         json!({"_tag":"system.plugins.repositories","payload":{}}),
@@ -428,7 +382,7 @@ fn plugin_admin_authority_requires_a_person_surface_or_verified_owner_peer() {
         json!({"_tag":"system.plugins.catalog","payload":{"url":"https://a.example/"}}),
         json!({"_tag":"system.plugins.inspect","payload":{"url":"https://a.example/","pluginId":"@a:b","releaseVersion":"v1"}}),
         json!({"_tag":"system.plugins.install","payload":{"url":"https://a.example/","pluginId":"@a:b","releaseVersion":"v1"}}),
-        json!({"_tag":"system.plugins.setEnabled","payload":{"id":"@a:b","enabled":true}}),
+        json!({"_tag":"system.plugins.update","payload":{"pluginId":"@a:b","releaseVersion":"v1"}}),
     ] {
         let request: RpcRequest = serde_json::from_value(body).unwrap();
         assert_eq!(

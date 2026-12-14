@@ -456,59 +456,11 @@ with socketserver.UnixStreamServer(socket_path, Handler) as server:
                 "system.plugins.update",
                 serde_json::json!({"pluginId":"@test:a","releaseVersion":"v2"}),
             ),
-            (
-                "system.plugins.setEnabled",
-                serde_json::json!({"id":"@test:a","enabled":true}),
-            ),
         ] {
             let request: RpcRequest =
                 serde_json::from_value(serde_json::json!({"_tag":tag,"payload":payload})).unwrap();
             assert_eq!(request_wait(&request, DEFAULT_TIMEOUT), None);
             let expected = korrid::cli::failure_response(&request, signer_failure()).unwrap();
-            for device in [None, Some("peer")] {
-                let server = DelayedServer::start(&expected);
-                let result = server.client.request_on(device, &request).unwrap();
-                assert_eq!(
-                    serde_json::to_value(result).unwrap(),
-                    serde_json::to_value(&expected).unwrap()
-                );
-            }
-        }
-    }
-    #[test]
-    fn new_plugin_owner_and_upload_calls_wait_for_the_target_without_retry() {
-        use korrid::plugin_admin::*;
-        let requests = [
-            RpcRequest::PluginPublishers(PluginPublishersRequest {}),
-            RpcRequest::PluginTrustPublisher(PluginTrustPublisherRequest {
-                namespace: "@author".into(),
-                public_key: "author:public".into(),
-            }),
-            RpcRequest::PluginRevokePublisher(PluginRevokePublisherRequest {
-                namespace: "@author".into(),
-            }),
-            RpcRequest::PluginArchiveBegin(PluginArchiveBeginRequest {
-                sha256: "00".repeat(32),
-                size: 1,
-            }),
-            RpcRequest::PluginArchiveChunk(PluginArchiveChunkRequest {
-                upload_id: "upload".into(),
-                offset: 0,
-                data: "YQ==".into(),
-            }),
-            RpcRequest::PluginArchiveFinish(PluginArchiveUploadRequest {
-                upload_id: "upload".into(),
-            }),
-            RpcRequest::PluginArchiveInspect(PluginArchiveUploadRequest {
-                upload_id: "upload".into(),
-            }),
-            RpcRequest::PluginArchiveInstall(PluginArchiveUploadInstallRequest {
-                upload_id: "upload".into(),
-            }),
-        ];
-        for request in requests {
-            let tag = serde_json::to_value(&request).unwrap()["_tag"].clone();
-            let expected: RpcResponse = serde_json::from_value(serde_json::json!({ "_tag":tag, "outcome":{"_tag":"Err","payload":{"code":"PluginHostUnavailable","message":"Host unavailable"}} })).unwrap();
             for device in [None, Some("peer")] {
                 let server = DelayedServer::start(&expected);
                 let result = server.client.request_on(device, &request).unwrap();

@@ -89,7 +89,7 @@ not treated as dependency-free. Manual `full`, the weekly schedule and the expli
 broaden affected lanes but never opt an ordinary run into this heavy profile.
 
 The `product` lane runs the six product module checks
-(`korri-product-module-settings`, `-units`, `-native`, `-publishers`,
+(`korri-product-module-settings`, `-units`, `-native`, `-plugins`,
 `-compositor`, `-devices`) and `korri-product`. A change under `nix/product/`,
 `nix/devices/`, `clients/shell/nix/` or `services/inputd/nix/`, or to
 `services/korrid/nixos-module.nix`, selects it. Most of those files are Nix,

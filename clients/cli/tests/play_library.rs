@@ -1594,20 +1594,20 @@ fn play_library_remote_plugin_install_inspects_then_installs_on_the_selected_dev
         .into_iter()
         .map(|response| serde_json::to_value(response).unwrap())
         .collect::<Vec<_>>();
-    responses.push(serde_json::to_value(RpcResponse::PluginInspect(PluginInspectOutcome::Ok(
-        PluginInspection {
-            id: "@test:clock".into(),
-            title: None,
-            warning: "native authority".into(),
-            ports: PluginPorts {
-                allowed_tcp_ports: vec![],
-                allowed_udp_ports: vec![],
+    responses.push(
+        serde_json::to_value(RpcResponse::PluginInspect(PluginInspectOutcome::Ok(
+            PluginInspection {
+                id: "@test:clock".into(),
+                title: None,
+                ports: PluginPorts {
+                    allowed_tcp_ports: vec![],
+                    allowed_udp_ports: vec![],
+                },
+                native_units: vec![],
             },
-            native_units: vec![],
-            brings: vec![],
-            publisher: serde_json::from_value(serde_json::json!({"namespace":"@test","state":"Bound","fingerprint":"test AbCd EfGh IjKl MnOp"})).unwrap(),
-        },
-    ))).unwrap());
+        )))
+        .unwrap(),
+    );
     responses.push(
         serde_json::to_value(RpcResponse::PluginInstall(PluginChangeOutcome::Ok(
             PluginChangeApplied {},
@@ -1711,7 +1711,10 @@ fn parity_downloads_runner_status_and_invalid_inputs_have_no_start_effects() {
 
 #[test]
 fn play_library_remote_ambiguous_device_never_launches_or_installs() {
-    for command in [vec!["play", "game"], vec!["plugins", "on", "@test:clock"]] {
+    for command in [
+        vec!["play", "game"],
+        vec!["plugins", "update", "@test:clock", "2"],
+    ] {
         let mut responses = target_responses();
         if let RpcResponse::PeerList(PeerListOutcome::Ok(list)) = &mut responses[2] {
             list.peers.push(PeerListEntry {

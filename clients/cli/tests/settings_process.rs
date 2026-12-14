@@ -375,27 +375,15 @@ fn plugins_credential_sends_the_secret_once_and_shows_only_its_status() {
     server.done();
 }
 
-fn publisher() -> korrid::plugin_admin::PluginPublisher {
-    serde_json::from_value(serde_json::json!({"namespace":"@test", "state":"Bound", "fingerprint":"test AbCd EfGh IjKl MnOp"})).unwrap()
-}
 fn inspection() -> korrid::plugin_admin::PluginInspection {
     korrid::plugin_admin::PluginInspection {
         id: "plugin".into(),
         title: Some("Plugin".into()),
-        warning: "Permission warning".into(),
         ports: plugin_admin::PluginPorts {
             allowed_tcp_ports: vec![80],
             allowed_udp_ports: vec![90],
         },
         native_units: vec!["plugin.service".into()],
-        publisher: publisher(),
-        brings: vec![korrid::plugin_admin::PluginDependency {
-            id: "dependency".into(),
-            title: None,
-            warning: "Dependency warning".into(),
-            already_installed: false,
-            publisher: publisher(),
-        }],
     }
 }
 fn inspect_request() -> RpcRequest {
@@ -421,14 +409,7 @@ fn settings_plugin_inspect_shows_every_permission() {
     );
     assert!(output.status.success());
     let human = String::from_utf8(output.stdout).unwrap();
-    for value in [
-        "Permission warning",
-        "plugin.service",
-        "80",
-        "90",
-        "dependency",
-        "Dependency warning",
-    ] {
+    for value in ["Plugin", "plugin.service", "80", "90"] {
         assert!(human.contains(value), "{value}: {human}");
     }
     server.done();
@@ -438,7 +419,7 @@ fn settings_plugin_inspect_shows_every_permission() {
 fn settings_plugin_install_inspects_then_installs_and_keeps_host_refusals() {
     let response = RpcResponse::PluginInstall(PluginChangeOutcome::Err(RpcFailure::new(
         "PluginHostRefused",
-        "Publisher signature refused.",
+        "@test:plugin is now 2 in this source; check it again",
     )));
     let server = RpcServer::start(vec![
         exchange(
@@ -481,14 +462,10 @@ fn installed_repositories() -> RpcResponse {
                 id: "plugin".into(),
                 source_url: "https://example.com/catalog".into(),
                 release_version: "0".into(),
-                enabled: true,
-                account: None,
             }],
             other_installs: vec![plugin_admin::PluginOtherInstall {
                 id: "seeded".into(),
                 title: None,
-                enabled: false,
-                account: None,
             }],
         },
     ))
@@ -760,25 +737,6 @@ fn settings_repository_and_enable_actions_keep_existing_typed_requests_and_respo
             RpcResponse::PluginRepositoryRemove(PluginRepositoryRemoveOutcome::Ok(
                 PluginRepositoryRemoveResult::Removed,
             )),
-        ),
-        (
-            vec!["plugins", "on", "exact-plugin", "--json"],
-            RpcRequest::PluginSetEnabled(PluginSetEnabledRequest {
-                id: "exact-plugin".into(),
-                enabled: true,
-            }),
-            RpcResponse::PluginSetEnabled(PluginChangeOutcome::Err(RpcFailure::new(
-                CODE_REFUSED,
-                "Plugin removal is unfinished.",
-            ))),
-        ),
-        (
-            vec!["plugins", "off", "exact-plugin", "--json"],
-            RpcRequest::PluginSetEnabled(PluginSetEnabledRequest {
-                id: "exact-plugin".into(),
-                enabled: false,
-            }),
-            RpcResponse::PluginSetEnabled(PluginChangeOutcome::Ok(PluginChangeApplied {})),
         ),
     ];
     for (args, request, response) in cases {

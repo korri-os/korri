@@ -156,7 +156,7 @@ pub(super) fn immutable_file(path: &Path) -> bool {
 }
 
 fn installed_files(plugin: ViewerPlugin) -> Result<ViewerFiles, LinuxViewerError> {
-    let packages = crate::plugin_policy::installed_packages().map_err(error)?;
+    let packages = crate::plugin_policy::installed_packages();
     let package = enabled(&packages, plugin)?
         .ok_or_else(|| error(format!("{} plugin is not enabled", plugin.title())))?;
     // Selection checked this too; the package can change between the two reads.

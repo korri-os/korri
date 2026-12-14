@@ -95,9 +95,6 @@
         };
         pluginHost = import ./services/korrid/plugin-host {
           inherit pkgs crane korridPackage;
-          inputdPackage = inputplumber.packages.korri-inputd;
-          sshPackage = publishedPlugins.korri-plugin-ssh;
-          sunshinePlugin = publishedPlugins.korri-plugin-sunshine;
           hostModule = nixosModules.korri-plugin-host;
         };
         viewer = import ./clients/viewer { inherit pkgs; };
@@ -114,7 +111,6 @@
         korridPackage = import ./services/korrid/package.nix {
           inherit pkgs proseql crane;
         };
-        publishedPlugins = (import ./nix/product/catalog-plugins.nix { inherit pkgs system; }).plugins;
         inputplumber = import ./services/inputd/nix {
           inherit
             pkgs
@@ -122,7 +118,8 @@
             crane
             korridPackage
             ;
-          sunshinePlugin = publishedPlugins.korri-plugin-sunshine;
+          # The Sunshine plugin folder's program (korri-os/plugins).
+          sunshineProgram = self.inputs.plugins.packages.${system}.korri-sunshine-program;
           inputplumberNixpkgs = inputplumber-nixpkgs;
           korriBundleModule = nixosModules.korri-bundle;
           korriInputModule = nixosModules.korri-input;
@@ -255,12 +252,7 @@
         checks = pkgs.lib.optionalAttrs pkgs.stdenv.isLinux (
           inputplumber.checks
           // pluginHost.checks
-          // (import ./nix/product/published-plugin-checks.nix {
-            inherit pkgs korridPackage;
-            korri = self;
-            hostPackage = pluginHost.packages.korri-plugin-host;
-          })
-          # korri-product-module-{settings,units,native,publishers,compositor,devices}
+          # korri-product-module-{settings,units,native,plugins,compositor,devices}
           // (import ./nix/product/module-checks {
             inherit pkgs nixpkgs;
             korri = self;
@@ -274,12 +266,6 @@
               korri = self;
             };
             korri-plugins-typecheck = import ./plugins/typecheck.nix { inherit pkgs; };
-            korri-published-game-launch = import ./services/korrid/published-game-launch-check.nix {
-              inherit pkgs korridPackage;
-            };
-            korri-published-interface-break = import ./services/korrid/published-interface-break-check.nix {
-              inherit pkgs korridPackage;
-            };
             korri-product = import ./nix/product/check.nix {
               inherit pkgs nixpkgs;
               korri = self;

@@ -1,6 +1,7 @@
 //! Port of `clients/portal/src/surface/starter-pack-onboarding.ts`: the
-//! Starter pack offered once per setup session. No persisted state beyond the
-//! plugin host's receipt.
+//! Starter pack offered once per setup session, installed from the official
+//! plugin source (ADR 0107, plugin sources). No persisted state beyond the
+//! plugin folder.
 
 use std::{
     sync::{Arc, Mutex},
@@ -9,9 +10,14 @@ use std::{
 
 use korri_surface_treaty::{SurfaceAction, SurfaceStarterPack};
 
-use super::{korrid::Korrid, owner_binding::Hook, Notify};
+use super::{
+    korrid::{ask, Korrid},
+    owner_binding::Hook,
+    Notify,
+};
 use crate::{
-    LibraryFoldersSnapshotOutcome, LibraryFoldersState, PluginChangeOutcome,
+    plugin_admin::{PluginInstallRequest, PluginRepositoryRequest},
+    LibraryFoldersSnapshotOutcome, LibraryFoldersState, PluginCatalogOutcome, PluginChangeOutcome,
     PluginRepositoriesOutcome,
 };
 
@@ -24,7 +30,7 @@ struct Inner {
     state: Option<SurfaceStarterPack>,
     needed: bool,
     busy: bool,
-    pack_enabled: bool,
+    pack_installed: bool,
     generation: u64,
 }
 
@@ -44,13 +50,20 @@ fn failed() -> SurfaceStarterPack {
     }
 }
 
-fn pack_enabled(outcome: &PluginRepositoriesOutcome) -> Option<bool> {
+/// Whether the Starter pack's folder is on the device; `None` when korrid
+/// cannot tell.
+fn pack_installed(outcome: &PluginRepositoriesOutcome) -> Option<bool> {
     match outcome {
-        PluginRepositoriesOutcome::Ok(repositories) => repositories
-            .other_installs
-            .iter()
-            .find(|install| install.id == PACK_ID)
-            .map(|install| install.enabled),
+        PluginRepositoriesOutcome::Ok(repositories) => Some(
+            repositories
+                .repository_installs
+                .iter()
+                .any(|install| install.id == PACK_ID)
+                || repositories
+                    .other_installs
+                    .iter()
+                    .any(|install| install.id == PACK_ID),
+        ),
         PluginRepositoriesOutcome::Err(_) => None,
     }
 }
@@ -116,21 +129,18 @@ impl StarterPack {
         };
         self.publish(Some(SurfaceStarterPack::Installing));
         let result: Result<(), ()> = async {
-            // A lost enable reply may still have committed. Retry reads the
-            // receipt before repeating that effect.
-            if retry && !self.lock().pack_enabled {
+            // A lost install reply may still have committed. Retry reads the
+            // folders before repeating that effect.
+            if retry && !self.lock().pack_installed {
                 let repositories = self.korrid.plugin_repositories().await;
                 if matches!(repositories, PluginRepositoriesOutcome::Err(_)) {
                     return Err(());
                 }
-                self.lock().pack_enabled = pack_enabled(&repositories) == Some(true);
+                self.lock().pack_installed = pack_installed(&repositories) == Some(true);
             }
-            if !self.lock().pack_enabled {
-                let enabled = self.korrid.set_plugin_enabled(PACK_ID.into(), true).await;
-                if matches!(enabled, PluginChangeOutcome::Err(_)) {
-                    return Err(());
-                }
-                self.lock().pack_enabled = true;
+            if !self.lock().pack_installed {
+                self.install_from_official().await?;
+                self.lock().pack_installed = true;
             }
             // Finishing setup hides this operation, but never cancels its effects.
             let rescanned = self.korrid.rescan_library_folders().await;
@@ -148,6 +158,43 @@ impl StarterPack {
         self.lock().busy = false;
     }
 
+    /// The official source's Starter pack record, installed.
+    async fn install_from_official(&self) -> Result<(), ()> {
+        let PluginRepositoriesOutcome::Ok(repositories) = self.korrid.plugin_repositories().await
+        else {
+            return Err(());
+        };
+        let url = repositories.official.ok_or(())?;
+        let PluginCatalogOutcome::Ok(catalog) = ask!(
+            self.korrid,
+            Route,
+            PluginCatalog,
+            PluginRepositoryRequest { url: url.clone() },
+            PluginCatalogOutcome
+        ) else {
+            return Err(());
+        };
+        let entry = catalog
+            .entries
+            .into_iter()
+            .find(|entry| entry.plugin_id == PACK_ID)
+            .ok_or(())?;
+        match ask!(
+            self.korrid,
+            Route,
+            PluginInstall,
+            PluginInstallRequest {
+                url,
+                plugin_id: PACK_ID.into(),
+                release_version: entry.release_version,
+            },
+            PluginChangeOutcome
+        ) {
+            PluginChangeOutcome::Ok(_) => Ok(()),
+            PluginChangeOutcome::Err(_) => Err(()),
+        }
+    }
+
     async fn read(self: Arc<Self>, current: u64) {
         let outcome = self.korrid.plugin_repositories().await;
         {
@@ -156,8 +203,8 @@ impl StarterPack {
                 return;
             }
         }
-        if pack_enabled(&outcome) == Some(false) {
-            self.lock().pack_enabled = false;
+        if pack_installed(&outcome) == Some(false) {
+            self.lock().pack_installed = false;
             self.publish(Some(SurfaceStarterPack::Offered {
                 actions: vec![SurfaceAction::new(INSTALL_ACTION, "Install", true)],
             }));

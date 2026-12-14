@@ -44,7 +44,7 @@ pub(super) fn folder_units(
     read: impl Fn(&Path) -> Result<String, String>,
 ) -> Result<Vec<ManagedUnit>, String> {
     let owner = owner_marker(&folder.id);
-    let directory = crate::package::unit_name(&folder.id);
+    let directory = crate::unit::unit_name(&folder.id);
     let mut units = Vec::new();
     for (name, file) in &folder.services {
         let source = substitute(&read(file)?, &folder.files)
@@ -204,7 +204,7 @@ mod tests {
         );
         // The host adds the state and runtime folders the plugin id names,
         // and nothing else: no hardening.
-        let directory = crate::package::unit_name("@korri:net");
+        let directory = crate::unit::unit_name("@korri:net");
         assert_eq!(
             units[0].policy,
             format!("# korri-plugin-owner: @korri:net\n# {FOLDER_POLICY}\n[Service]\nStateDirectory={directory}\nStateDirectoryMode=0700\nRuntimeDirectory={directory}\nRuntimeDirectoryMode=0700\n")
@@ -245,7 +245,7 @@ mod tests {
             "{template}"
         );
         assert!(template.contains("LoadCredentialEncrypted=authkey:net.authkey\n"));
-        let directory = crate::package::unit_name("@korri:net");
+        let directory = crate::unit::unit_name("@korri:net");
         assert!(template.contains(&format!("RUNTIME_DIRECTORY=/run/{directory}\n")));
 
         assert_eq!(

@@ -1676,22 +1676,6 @@ pub enum PluginChangeOutcome {
 #[typeshare]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "_tag", content = "payload")]
-pub enum PluginPublishersOutcome {
-    Ok(plugin_admin::PluginPublishers),
-    Err(RpcFailure),
-}
-
-#[typeshare]
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(tag = "_tag", content = "payload")]
-pub enum PluginArchiveBeginOutcome {
-    Ok(plugin_admin::PluginArchiveUpload),
-    Err(RpcFailure),
-}
-
-#[typeshare]
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(tag = "_tag", content = "payload")]
 pub enum RpcRequest {
     #[serde(rename = "app.displays.idle")]
     DisplayIdle(host::display_placement::DisplayIdleRequest),
@@ -1921,22 +1905,6 @@ pub enum RpcRequest {
     JoinStatus(join::JoinStatusRequest),
     #[serde(rename = "system.identity.join.accept")]
     JoinAccept(join::JoinAcceptRequest),
-    #[serde(rename = "system.plugins.publishers")]
-    PluginPublishers(plugin_admin::PluginPublishersRequest),
-    #[serde(rename = "system.plugins.publisher.trust")]
-    PluginTrustPublisher(plugin_admin::PluginTrustPublisherRequest),
-    #[serde(rename = "system.plugins.publisher.revoke")]
-    PluginRevokePublisher(plugin_admin::PluginRevokePublisherRequest),
-    #[serde(rename = "system.plugins.archive.begin")]
-    PluginArchiveBegin(plugin_admin::PluginArchiveBeginRequest),
-    #[serde(rename = "system.plugins.archive.chunk")]
-    PluginArchiveChunk(plugin_admin::PluginArchiveChunkRequest),
-    #[serde(rename = "system.plugins.archive.finish")]
-    PluginArchiveFinish(plugin_admin::PluginArchiveUploadRequest),
-    #[serde(rename = "system.plugins.archive.inspect")]
-    PluginArchiveInspect(plugin_admin::PluginArchiveUploadRequest),
-    #[serde(rename = "system.plugins.archive.install")]
-    PluginArchiveInstall(plugin_admin::PluginArchiveUploadInstallRequest),
     #[serde(rename = "system.plugins.repositories")]
     PluginRepositories(plugin_admin::PluginRepositoriesRequest),
     #[serde(rename = "system.plugins.repository.add")]
@@ -1951,8 +1919,6 @@ pub enum RpcRequest {
     PluginInstall(plugin_admin::PluginInstallRequest),
     #[serde(rename = "system.plugins.update")]
     PluginUpdate(plugin_admin::PluginUpdateRequest),
-    #[serde(rename = "system.plugins.setEnabled")]
-    PluginSetEnabled(plugin_admin::PluginSetEnabledRequest),
 }
 
 #[typeshare]
@@ -2173,22 +2139,6 @@ pub enum RpcResponse {
     JoinStatus(join::JoinOutcome),
     #[serde(rename = "system.identity.join.accept")]
     JoinAccept(join::JoinOutcome),
-    #[serde(rename = "system.plugins.publishers")]
-    PluginPublishers(PluginPublishersOutcome),
-    #[serde(rename = "system.plugins.publisher.trust")]
-    PluginTrustPublisher(PluginChangeOutcome),
-    #[serde(rename = "system.plugins.publisher.revoke")]
-    PluginRevokePublisher(PluginChangeOutcome),
-    #[serde(rename = "system.plugins.archive.begin")]
-    PluginArchiveBegin(PluginArchiveBeginOutcome),
-    #[serde(rename = "system.plugins.archive.chunk")]
-    PluginArchiveChunk(PluginChangeOutcome),
-    #[serde(rename = "system.plugins.archive.finish")]
-    PluginArchiveFinish(PluginChangeOutcome),
-    #[serde(rename = "system.plugins.archive.inspect")]
-    PluginArchiveInspect(PluginInspectOutcome),
-    #[serde(rename = "system.plugins.archive.install")]
-    PluginArchiveInstall(PluginChangeOutcome),
     #[serde(rename = "system.plugins.repositories")]
     PluginRepositories(PluginRepositoriesOutcome),
     #[serde(rename = "system.plugins.repository.add")]
@@ -2203,8 +2153,6 @@ pub enum RpcResponse {
     PluginInstall(PluginChangeOutcome),
     #[serde(rename = "system.plugins.update")]
     PluginUpdate(PluginChangeOutcome),
-    #[serde(rename = "system.plugins.setEnabled")]
-    PluginSetEnabled(PluginChangeOutcome),
 }
 
 #[derive(Clone)]
@@ -4913,82 +4861,6 @@ async fn dispatch(
             Some(join) => join_outcome(join.decide(request.accept).await),
             None => join::JoinOutcome::Err(identity_unavailable()),
         }),
-        RpcRequest::PluginPublishers(request) => RpcResponse::PluginPublishers(
-            (plugin_admin_call(
-                state,
-                PluginAdminRequest::Publishers(request),
-                |r| match r {
-                    PluginAdminResponse::Publishers(payload) => Some(payload),
-                    _ => None,
-                },
-            )
-            .await)
-                .map(PluginPublishersOutcome::Ok)
-                .unwrap_or_else(PluginPublishersOutcome::Err),
-        ),
-        RpcRequest::PluginTrustPublisher(request) => RpcResponse::PluginTrustPublisher(
-            (plugin_admin_call(state, PluginAdminRequest::TrustPublisher(request), applied).await)
-                .map(PluginChangeOutcome::Ok)
-                .unwrap_or_else(PluginChangeOutcome::Err),
-        ),
-        RpcRequest::PluginRevokePublisher(request) => RpcResponse::PluginRevokePublisher(
-            (plugin_admin_call(state, PluginAdminRequest::RevokePublisher(request), applied).await)
-                .map(PluginChangeOutcome::Ok)
-                .unwrap_or_else(PluginChangeOutcome::Err),
-        ),
-        RpcRequest::PluginArchiveBegin(request) => RpcResponse::PluginArchiveBegin(
-            (match &state.plugin_admin {
-                Some(socket) => {
-                    socket
-                        .begin_archive(state.private_state_root(), request)
-                        .await
-                }
-                None => Err(plugin_repositories::not_configured()),
-            })
-            .map(PluginArchiveBeginOutcome::Ok)
-            .unwrap_or_else(PluginArchiveBeginOutcome::Err),
-        ),
-        RpcRequest::PluginArchiveChunk(request) => RpcResponse::PluginArchiveChunk(
-            (match &state.plugin_admin {
-                Some(socket) => socket.chunk_archive(request).await,
-                None => Err(plugin_repositories::not_configured()),
-            })
-            .map(PluginChangeOutcome::Ok)
-            .unwrap_or_else(PluginChangeOutcome::Err),
-        ),
-        RpcRequest::PluginArchiveFinish(request) => RpcResponse::PluginArchiveFinish(
-            (match &state.plugin_admin {
-                Some(socket) => socket.finish_archive(request).await,
-                None => Err(plugin_repositories::not_configured()),
-            })
-            .map(PluginChangeOutcome::Ok)
-            .unwrap_or_else(PluginChangeOutcome::Err),
-        ),
-        RpcRequest::PluginArchiveInspect(request) => RpcResponse::PluginArchiveInspect(
-            (match &state.plugin_admin {
-                Some(socket) => socket
-                    .use_archive(&request.upload_id, plugin_repositories::ArchiveUse::Inspect)
-                    .await
-                    .and_then(|r| match r {
-                        PluginAdminResponse::Inspection(payload) => Ok(payload),
-                        _ => Err(plugin_repositories::wrong_response()),
-                    }),
-                None => Err(plugin_repositories::not_configured()),
-            })
-            .map(PluginInspectOutcome::Ok)
-            .unwrap_or_else(PluginInspectOutcome::Err),
-        ),
-        RpcRequest::PluginArchiveInstall(request) => RpcResponse::PluginArchiveInstall(
-            (match &state.plugin_admin {
-                Some(socket) => socket
-                    .use_archive(&request.upload_id, plugin_repositories::ArchiveUse::Install)
-                    .await
-                    .and_then(|r| (applied)(r).ok_or_else(plugin_repositories::wrong_response)),
-                None => Err(plugin_repositories::not_configured()),
-            })
-            .map(PluginChangeOutcome::Ok)
-            .unwrap_or_else(PluginChangeOutcome::Err),
-        ),
         RpcRequest::PluginRepositories(request) => RpcResponse::PluginRepositories(
             plugin_admin_call(
                 state,
@@ -5058,12 +4930,6 @@ async fn dispatch(
                 .map(PluginChangeOutcome::Ok)
                 .unwrap_or_else(PluginChangeOutcome::Err),
         ),
-        RpcRequest::PluginSetEnabled(request) => RpcResponse::PluginSetEnabled(
-            plugin_admin_call(state, PluginAdminRequest::SetEnabled(request), applied)
-                .await
-                .map(PluginChangeOutcome::Ok)
-                .unwrap_or_else(PluginChangeOutcome::Err),
-        ),
     };
     state.listening.after_rpc(&response);
     watching::device::after_rpc(&response);
@@ -5085,39 +4951,11 @@ async fn plugin_admin_call<T>(
     request: PluginAdminRequest,
     answer: impl FnOnce(PluginAdminResponse) -> Option<T>,
 ) -> Result<T, RpcFailure> {
-    if state.plugin_admin.is_none() {
-        // ADR 0054: the Android app answers plugin requests itself.
-        if let Some(admin) = android_plugin_admin() {
-            let response = tokio::task::spawn_blocking(move || admin.handle(request))
-                .await
-                .map_err(|_| plugin_repositories::not_configured())??;
-            return answer(response).ok_or_else(plugin_repositories::wrong_response);
-        }
-    }
     let socket = state
         .plugin_admin
         .as_ref()
         .ok_or_else(plugin_repositories::not_configured)?;
     answer(socket.request(&request).await?).ok_or_else(plugin_repositories::wrong_response)
-}
-
-static ANDROID_PLUGIN_ADMIN: std::sync::OnceLock<android_plugin_admin::AndroidPluginAdmin> =
-    std::sync::OnceLock::new();
-
-fn android_plugin_admin() -> Option<&'static android_plugin_admin::AndroidPluginAdmin> {
-    ANDROID_PLUGIN_ADMIN.get()
-}
-
-/// Called once by the Android edge after `use_android_store`.
-pub fn use_android_plugin_admin(private_root: &std::path::Path, official: Option<String>) {
-    if let Some(store) = nixfree_install::android_store() {
-        let _ = ANDROID_PLUGIN_ADMIN.set(android_plugin_admin::AndroidPluginAdmin::new(
-            private_root,
-            store,
-            official,
-            Box::new(android_plugin_admin::https_fetch),
-        ));
-    }
 }
 
 fn applied(response: PluginAdminResponse) -> Option<plugin_admin::PluginChangeApplied> {
@@ -5468,7 +5306,7 @@ struct PluginAccountFacts {
 impl surface::account_sign_ins::PluginAccountAccess for PluginAccountFacts {
     fn presence(&self) -> String {
         use std::os::unix::fs::MetadataExt;
-        std::fs::metadata(plugin_installation::REGISTRY_PATH)
+        std::fs::metadata(dev_plugins::PRODUCT_DIRECTORY)
             .map(|metadata| {
                 format!(
                     "{}.{}:{}",
@@ -6098,13 +5936,9 @@ impl surface::steam_account::SteamEngineAccess for SteamEngineFacts {
     }
 
     fn presence(&self) -> String {
-        plugin_installation::read()
-            .ok()
-            .and_then(|packages| {
-                packages
-                    .into_iter()
-                    .find(|package| steam_engine::is_steam_plugin(&package.id))
-            })
+        plugin_policy::installed_packages()
+            .into_iter()
+            .find(|package| steam_engine::is_steam_plugin(&package.id))
             .map(|package| {
                 let downloads = self.downloads.marks(&package.package, || {
                     let (root, registry) = self.state.acquisition_context().ok()?;
@@ -7222,13 +7056,9 @@ pub fn start_local_shell_server(
 }
 
 fn embedded_registry_source() -> plugin_policy::RegistrySource {
-    // ADR 0054: the Android app installs plugins into its own storage and
-    // reads them from there (plugin_installation::read).
-    if nixfree_install::android_store().is_some() {
-        return plugin_policy::RegistrySource::Installed;
-    }
-    // Other embedded entrypoints use an explicit empty selection, never the
-    // standalone Linux installed registry.
+    // Embedded entrypoints (the Android app) use an explicit empty
+    // selection, never the standalone Linux installed registry: they install
+    // no plugins.
     plugin_policy::RegistrySource::Selected(Arc::new(
         plugin::PluginRegistry::new(Vec::new(), Vec::new())
             .expect("an empty plugin selection is valid"),
@@ -7569,7 +7399,6 @@ pub fn local_server_capability() -> Option<String> {
 
 pub mod android_local;
 
-pub mod android_plugin_admin;
 #[cfg(any(test, target_os = "android"))]
 mod android_storage;
 #[cfg(test)]
@@ -7578,7 +7407,6 @@ pub mod dev_plugins;
 mod file_changes;
 pub mod host;
 pub mod launcher;
-pub mod nixfree_install;
 pub mod plugin;
 pub mod plugin_discovery;
 pub mod plugin_installation;

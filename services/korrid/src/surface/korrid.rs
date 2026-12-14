@@ -12,10 +12,9 @@ use crate::{
     game_routes::SelectedGameLaunchOutcome,
     network, onboarding, plugin_admin, CatalogSnapshotOutcome, HealthOutcome,
     IdentityStatusOutcome, IdentitySwitchOutcome, LibraryFoldersSnapshotOutcome,
-    LocalGamesListOutcome, OwnerBindingOutcome, PeerListOutcome, PluginChangeOutcome,
-    PluginRepositoriesOutcome, RpcFailure, RpcRequest, RpcResponse, SessionEndOutcome,
-    SessionReserveOutcome, SessionStatusOutcome, SessionTransitionOutcome, SettingsSnapshotOutcome,
-    SettingsUpdateOutcome,
+    LocalGamesListOutcome, OwnerBindingOutcome, PeerListOutcome, PluginRepositoriesOutcome,
+    RpcFailure, RpcRequest, RpcResponse, SessionEndOutcome, SessionReserveOutcome,
+    SessionStatusOutcome, SessionTransitionOutcome, SettingsSnapshotOutcome, SettingsUpdateOutcome,
 };
 
 pub type Reply = Pin<Box<dyn Future<Output = Result<RpcResponse, Refusal>> + Send>>;
@@ -653,15 +652,6 @@ impl Korrid {
             PluginRepositories,
             plugin_admin::PluginRepositoriesRequest {},
             PluginRepositoriesOutcome
-        )
-    }
-    pub async fn set_plugin_enabled(&self, id: String, enabled: bool) -> PluginChangeOutcome {
-        call!(
-            self,
-            Mapping::Route,
-            PluginSetEnabled,
-            plugin_admin::PluginSetEnabledRequest { id, enabled },
-            PluginChangeOutcome
         )
     }
 

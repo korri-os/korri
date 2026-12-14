@@ -1,7 +1,7 @@
 {
   pkgs,
   module,
-  sunshinePlugin,
+  sunshineProgram,
   inputdPackage,
   inputplumberKorri,
   korridPackage,
@@ -365,7 +365,7 @@ pkgs.runCommand "korri-linux-host-module-check"
         inputdPackage
         receiver
         seatRules
-        sunshinePlugin
+        sunshineProgram
         ;
       selector = cfg.systemd.services.korri-bundle-selector;
     };

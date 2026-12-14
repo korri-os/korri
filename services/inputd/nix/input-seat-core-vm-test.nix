@@ -6,13 +6,18 @@
   receiver,
   selector,
   seatRules,
-  sunshinePlugin,
+  sunshineProgram,
 }:
 let
-  setupUnit = pkgs.runCommand "sunshine-seat-vm-native-unit" { nativeBuildInputs = [ pkgs.jq ]; } ''
+  # The folder's unit as the plugin host runs it (ADR 0117): its
+  # {program:<program>/<path key>} tokens replaced by the program's files.
+  setupUnit = pkgs.runCommand "sunshine-seat-vm-native-unit" { } ''
     mkdir -p "$out/lib/systemd/system"
-    setup="$(jq -er '.services["korri-sunshine-input-setup"]' ${sunshinePlugin}/manifest.json)"
-    ln -s "$setup" "$out/lib/systemd/system/korri-sunshine-input-setup.service"
+    sed -e 's|{program:sunshine/setup}|${sunshineProgram}/bin/korri-sunshine-input-seat-setup|g' \
+      -e 's|{program:sunshine/sleep}|${sunshineProgram}/bin/sleep|g' \
+      ${sunshineProgram}/lib/systemd/system/korri-sunshine-input-setup.service \
+      > "$out/lib/systemd/system/korri-sunshine-input-setup.service"
+    ! grep -F '{program:' "$out/lib/systemd/system/korri-sunshine-input-setup.service"
   '';
   inspect = pkgs.writeText "inspect-core-seats.py" ''
     import json, os, pathlib, stat

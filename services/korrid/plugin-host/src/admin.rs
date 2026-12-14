@@ -3,19 +3,12 @@
 //! systemd owns the socket (root, korrid's group, 0660) and passes it in.
 //! This server also checks the peer with SO_PEERCRED and serves only korrid's
 //! uid. Each accepted request maps 1:1 to the `Host` method that the CLI
-//! command named on its `PluginAdminRequest` variant already calls. The host
-//! keeps its lock, catalog validation, archive hash and publisher signature
-//! checks. Raw-cache install, update, switch, remove, purge,
-//! restore and enabled-packages are not reachable from here; repository
-//! update is.
+//! command named on its `PluginAdminRequest` variant already calls (ADR
+//! 0107, plugin sources). Switch and restore are not reachable from here.
 pub use crate::plugin_admin::*;
 use crate::{
     host::Host,
-    package,
-    package::Report,
-    provenance::{Provenance, SelectionIntent},
     repository::{Configuration, SourceUrl},
-    selection::Desired,
     source_store::{AddOutcome, RemoveOutcome},
 };
 use std::{
@@ -152,31 +145,6 @@ pub fn handle(
     request: PluginAdminRequest,
 ) -> PluginAdminResponse {
     let result = match request {
-        PluginAdminRequest::Publishers(_) => host
-            .publishers()
-            .map(PluginAdminResponse::Publishers)
-            .map_err(host_failure),
-        PluginAdminRequest::TrustPublisher(request) => host
-            .trust_publisher(&request.namespace, &request.public_key)
-            .map(|()| PluginAdminResponse::Applied(PluginChangeApplied {}))
-            .map_err(host_failure),
-        PluginAdminRequest::RevokePublisher(request) => host
-            .revoke_publisher(&request.namespace)
-            .map(|()| PluginAdminResponse::Applied(PluginChangeApplied {}))
-            .map_err(host_failure),
-        PluginAdminRequest::InspectArchive(request) => host
-            .inspect_archive(config, std::path::Path::new(&request.path))
-            .and_then(|report| {
-                host.release_download()?;
-                inspection(host, &report)
-            })
-            .map(PluginAdminResponse::Inspection)
-            .map_err(host_failure),
-        PluginAdminRequest::InstallArchive(request) => host
-            .inspect_archive(config, std::path::Path::new(&request.path))
-            .and_then(|report| host.install_or_reinstall(report))
-            .map(|()| PluginAdminResponse::Applied(PluginChangeApplied {}))
-            .map_err(host_failure),
         PluginAdminRequest::Repositories(PluginRepositoriesRequest {}) => {
             repositories(host, config).map_err(host_failure)
         }
@@ -228,38 +196,8 @@ pub fn handle(
                 .map_err(host_failure)
             }),
         // `repository update ID`: the latest record from the folder's source.
-        PluginAdminRequest::Update(request) if host.source_installed(&request.plugin_id) => host
+        PluginAdminRequest::Update(request) => host
             .source_update_release(&config.curl, &request.plugin_id, &request.release_version)
-            .map(|()| PluginAdminResponse::Applied(PluginChangeApplied {}))
-            .map_err(host_failure),
-        // The same steps as `repository update`: only the receipt's source.
-        PluginAdminRequest::Update(request) => (|| {
-            let url = host.installed_source(&request.plugin_id)?;
-            let report = host.inspect_repository(
-                config,
-                &url,
-                &request.plugin_id,
-                &request.release_version,
-            )?;
-            host.install(
-                report,
-                SelectionIntent::Update {
-                    id: &request.plugin_id,
-                },
-            )
-        })()
-        .map(|()| PluginAdminResponse::Applied(PluginChangeApplied {}))
-        .map_err(host_failure),
-        PluginAdminRequest::SetEnabled(PluginSetEnabledRequest { id, .. })
-            if host.folder_installed(&id) =>
-        {
-            Err(failure(
-                CODE_REFUSED,
-                format!("{id} is a plugin folder: it is on while it is installed"),
-            ))
-        }
-        PluginAdminRequest::SetEnabled(PluginSetEnabledRequest { id, enabled }) => host
-            .set_enabled(&id, enabled)
             .map(|()| PluginAdminResponse::Applied(PluginChangeApplied {}))
             .map_err(host_failure),
         PluginAdminRequest::CredentialSet(_)
@@ -273,15 +211,6 @@ pub fn handle(
     result.unwrap_or_else(PluginAdminResponse::Refused)
 }
 
-/// A receipt's on/off state; a receipt whose removal is unfinished has none.
-fn installed_state(desired: &Desired) -> Option<PluginInstalledState> {
-    match desired {
-        Desired::Enabled => Some(PluginInstalledState::Enabled),
-        Desired::Disabled => Some(PluginInstalledState::Disabled),
-        Desired::Removed { .. } => None,
-    }
-}
-
 fn repositories(host: &Host, config: &Configuration) -> Result<PluginAdminResponse, PluginRefusal> {
     let user_added = host
         .sources()?
@@ -289,61 +218,12 @@ fn repositories(host: &Host, config: &Configuration) -> Result<PluginAdminRespon
         .filter(|source| config.official.as_ref() != Some(source))
         .map(|source| source.to_string())
         .collect();
-    let mut repository_installs = Vec::new();
-    let mut other_installs = Vec::new();
-    for receipt in host.installed()? {
-        let Some(state) = installed_state(&receipt.desired) else {
-            continue;
-        };
-        let enabled = state == PluginInstalledState::Enabled;
-        // The installed declaration, on or off. Its title and account are
-        // projected; a failed read omits them.
-        let declaration = package::load_declaration(&receipt.package).ok();
-        let account = declaration.as_ref().and_then(|declaration| {
-            package::projected_account(&receipt.package, declaration)
-                .ok()
-                .flatten()
-        });
-        match receipt.provenance {
-            Provenance::Repository {
-                source_url,
-                release_version,
-                ..
-            } => repository_installs.push(PluginRepositoryInstall {
-                id: receipt.id,
-                source_url,
-                release_version,
-                enabled,
-                account,
-            }),
-            // Image-seeded and raw-cache installs.
-            Provenance::RawCache { .. } | Provenance::Sideload { .. } => {
-                other_installs.push(PluginOtherInstall {
-                    title: declaration.and_then(|declaration| declaration.title),
-                    id: receipt.id,
-                    enabled,
-                    account,
-                })
-            }
-        }
-    }
-    // A folder wins over a package with its id (ADR 0107).
     let folders = host.folder_installs()?;
-    let ids: Vec<&String> = folders
-        .from_sources
-        .iter()
-        .map(|install| &install.id)
-        .chain(folders.others.iter().map(|install| &install.id))
-        .collect();
-    repository_installs.retain(|install: &PluginRepositoryInstall| !ids.contains(&&install.id));
-    other_installs.retain(|install: &PluginOtherInstall| !ids.contains(&&install.id));
-    repository_installs.extend(folders.from_sources);
-    other_installs.extend(folders.others);
     Ok(PluginAdminResponse::Repositories(PluginRepositories {
         official: config.official.as_ref().map(ToString::to_string),
         user_added,
-        repository_installs,
-        other_installs,
+        repository_installs: folders.from_sources,
+        other_installs: folders.others,
     }))
 }
 
@@ -363,40 +243,6 @@ fn configured_source(
         ));
     }
     crate::sources::parse_source(url.as_str()).map_err(|error| failure(CODE_URL_INVALID, error))
-}
-
-pub fn inspection(host: &Host, report: &Report) -> Result<PluginInspection, PluginRefusal> {
-    Ok(PluginInspection {
-        publisher: report.publisher.clone().unwrap_or(
-            host.catalog_publisher(report.id.split_once(':').ok_or("invalid plugin ID")?.0)?,
-        ),
-        id: report.id.clone(),
-        title: report.declaration.title.clone(),
-        warning: report.warning.clone(),
-        ports: PluginPorts {
-            allowed_tcp_ports: report.ports.allowed_tcp_ports.clone(),
-            allowed_udp_ports: report.ports.allowed_udp_ports.clone(),
-        },
-        native_units: report.native_units.keys().cloned().collect(),
-        brings: report
-            .brings
-            .iter()
-            .map(|dependency| PluginDependency {
-                publisher: dependency.report.publisher.clone().unwrap_or_else(|| {
-                    crate::trust::publisher(
-                        dependency.report.id.split_once(':').unwrap().0,
-                        PluginPublisherState::New,
-                        None,
-                    )
-                    .unwrap()
-                }),
-                id: dependency.report.id.clone(),
-                title: dependency.report.declaration.title.clone(),
-                warning: dependency.report.warning.clone(),
-                already_installed: dependency.already_installed,
-            })
-            .collect(),
-    })
 }
 
 #[cfg(test)]
@@ -427,38 +273,9 @@ mod tests {
     }
 
     #[test]
-    fn domain_refusal_codes_do_not_depend_on_diagnostic_wording() {
-        use PluginRefusalCategory::*;
-        for (category, code) in [
-            (PublisherNotTrusted, CODE_PUBLISHER_NOT_TRUSTED),
-            (PublisherKeyChanged, CODE_PUBLISHER_KEY_CHANGED),
-            (NamespaceTaken, CODE_NAMESPACE_TAKEN),
-            (RequirementConflict, CODE_REQUIREMENT_CONFLICT),
-            (UploadNotFound, CODE_UPLOAD_NOT_FOUND),
-        ] {
-            let failure = host_failure(PluginRefusal::new(
-                category,
-                "wording can change without changing this decision",
-            ));
-            assert_eq!(failure.code, code);
-            assert_eq!(
-                failure.message,
-                "wording can change without changing this decision"
-            );
-        }
-        assert_eq!(
-            host_failure(PluginRefusal::from(
-                "publisher @a key changed: was x, now y"
-            ))
-            .code,
-            CODE_REFUSED
-        );
-    }
-
-    #[test]
     fn a_peer_with_another_uid_is_refused_before_its_request_is_read() {
         let own = unsafe { libc::geteuid() };
-        let request = br#"{"_tag":"SetEnabled","payload":{"id":"@test:a","enabled":true}}"#;
+        let request = br#"{"_tag":"Repositories","payload":{}}"#;
         let (served, response) = exchange(own.wrapping_add(1), request, |_| {
             panic!("a refused peer must never reach the host")
         });
@@ -480,7 +297,8 @@ mod tests {
             br#"{"_tag":"Update","payload":{"id":"@test:a"}}"#,
             br#"{"_tag":"RawInstall","payload":{"cache":"file:///c","package":"/nix/store/x"}}"#,
             br#"{"_tag":"EnabledPackages","payload":{}}"#,
-            br#"{"_tag":"SetEnabled","payload":{"id":"@test:a","enabled":true,"purge":true}}"#,
+            br#"{"_tag":"SetEnabled","payload":{"id":"@test:a","enabled":true}}"#,
+            br#"{"_tag":"TrustPublisher","payload":{"namespace":"@a","publicKey":"k"}}"#,
             b"not json",
             b"",
         ] {
@@ -505,7 +323,6 @@ mod tests {
             r#"{"_tag":"Inspect","payload":{"url":"https://a.example/","pluginId":"@a:b","releaseVersion":"1"}}"#,
             r#"{"_tag":"Install","payload":{"url":"https://a.example/","pluginId":"@a:b","releaseVersion":"1"}}"#,
             r#"{"_tag":"Update","payload":{"pluginId":"@a:b","releaseVersion":"2"}}"#,
-            r#"{"_tag":"SetEnabled","payload":{"id":"@a:b","enabled":false}}"#,
         ] {
             serde_json::from_str::<PluginAdminRequest>(request).unwrap();
         }

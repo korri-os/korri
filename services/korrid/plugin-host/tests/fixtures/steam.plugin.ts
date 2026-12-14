@@ -1,1 +1,0 @@
-../../../tests/fixtures/first-party/steam/plugin.ts

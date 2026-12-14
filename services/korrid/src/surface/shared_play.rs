@@ -981,27 +981,13 @@ impl SharedPlayController {
             return;
         }
         let review = review_for(&checked, &target).cloned();
-        let (Some(review), None) = (review, failure.clone()) else {
+        let (Some(_), None) = (review, failure.clone()) else {
             self.install_failed(
                 SurfaceFailure::PluginCheckFailed,
                 Some(failure.unwrap_or_else(|| format!("{title} could not be checked."))),
             );
             return;
         };
-        // Trusting a key is Settings' question, asked with the key in view.
-        let untrusted: Vec<String> = publishers_to_trust(&review.report)
-            .into_iter()
-            .map(|publisher| publisher.namespace)
-            .collect();
-        if !untrusted.is_empty() {
-            self.install_failed(
-                SurfaceFailure::PublisherNotTrusted {
-                    publisher: super::failure::one_publisher(&untrusted),
-                },
-                None,
-            );
-            return;
-        }
         self.dispatch(SharedPlayEvent::InstallStepped {
             op,
             step: InstallStep::Installing,

@@ -623,7 +623,6 @@ fn listed(failure: &SurfaceFailure) {
         | InstalledNotInLibrary
         | NoRepositoryOffers
         | PluginCheckFailed
-        | PublisherNotTrusted { .. }
         | InstallSourceUnreachable
         | InstallFailed
         | NoNetplayRoute { .. }
@@ -731,12 +730,6 @@ fn every_failure() -> Vec<(SurfaceFailure, &'static str)> {
         unit(InstalledNotInLibrary),
         unit(NoRepositoryOffers),
         unit(PluginCheckFailed),
-        (
-            PublisherNotTrusted {
-                publisher: Some("korri".into()),
-            },
-            r#"{ code: "PublisherNotTrusted"; publisher?: string }"#,
-        ),
         unit(InstallSourceUnreachable),
         unit(InstallFailed),
         (
@@ -814,10 +807,6 @@ fn failure_wires() {
     assert_eq!(
         serde_json::to_value(SurfaceFailure::GamesUnreadable { device: None }).unwrap(),
         json!({"code": "GamesUnreadable"})
-    );
-    assert_eq!(
-        serde_json::to_value(SurfaceFailure::PublisherNotTrusted { publisher: None }).unwrap(),
-        json!({"code": "PublisherNotTrusted"})
     );
     check_tagged_wire(
         "SurfaceSessionEndWire",

@@ -3,108 +3,18 @@ use korri_plugin_host::{
     admin,
     host::sources::SourceIntent,
     host::Host,
-    lifecycle::LifecyclePolicy,
-    package,
-    provenance::{Provenance, SelectionIntent},
     repository::{Configuration, SourceUrl},
-    selection::{Desired, Receipt},
     source_store,
 };
 use std::{env, path::Path, process::ExitCode};
 
+const USAGE: &str = "usage: korri-plugin restore-all | folder start NAME | folder stop NAME | restore ID | unit ID | repository COMMAND | serve-admin";
+const REPOSITORY_USAGE: &str = "usage: korri-plugin repository add URL | remove URL | list | catalog URL | install SOURCE ID | update ID | switch ID SOURCE";
+
 fn main() -> ExitCode {
     let args = env::args().skip(1).collect::<Vec<_>>();
-    // Image-time seeding writes the receipt for a package that is already in
-    // the store. It reads no host state and changes nothing, so it needs
-    // neither administrator access nor nix. The device re-derives the
-    // same report with the full closure check before it trusts the receipt.
-    if let ["seed", package, cache_url] = args
-        .iter()
-        .map(String::as_str)
-        .collect::<Vec<_>>()
-        .as_slice()
-    {
-        return match seed_receipt(package, cache_url) {
-            Ok(receipt) => {
-                println!("{receipt}");
-                ExitCode::SUCCESS
-            }
-            Err(error) => {
-                eprintln!("korri-plugin: {}", error.escape_default());
-                ExitCode::FAILURE
-            }
-        };
-    }
-    // A product supplies its existing PublisherBindings and the complete exact
-    // selection, not a host configuration or an inherited dependency cache.
-    if args.first().is_some_and(|word| word == "seed-graph") {
-        return match seed_graph(&args[1..]) {
-            Ok(receipts) => match print_json(&receipts) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(error) => {
-                    eprintln!("korri-plugin: {}", error.escape_default());
-                    ExitCode::FAILURE
-                }
-            },
-            Err(error) => {
-                eprintln!("korri-plugin: {}", error.escape_default());
-                ExitCode::FAILURE
-            }
-        };
-    }
-    if args.first().is_some_and(|word| word == "seed-catalog") {
-        let result = (|| {
-            let (disabled, bindings, words) = seed_graph_args(&args[1..])?;
-            let [catalog, source, packages @ ..] = words else {
-                return Err("seed-catalog requires CATALOG SOURCE_URL PACKAGE...".into());
-            };
-            if packages.is_empty() {
-                return Err("seed-catalog requires selected packages".into());
-            }
-            let bindings = package::publisher_bindings(Path::new(bindings))?;
-            let catalog = korri_plugin_host::catalog::Catalog::from_json(
-                &std::fs::read(catalog).map_err(|e| e.to_string())?,
-            )?;
-            let source = SourceUrl::parse(source)?;
-            let reports = package::load_catalog_graph_for_seed(
-                &packages
-                    .iter()
-                    .map(std::path::PathBuf::from)
-                    .collect::<Vec<_>>(),
-                &bindings,
-                &catalog,
-                &source,
-            )?;
-            print_json(&seed_selections(&reports, &disabled)?)
-        })();
-        return image_result(result);
-    }
-    if let [command, input, sha256, output] = args.as_slice() {
-        if command == "image-extract" {
-            return image_result(korri_plugin_host::image::extract(
-                Path::new(input),
-                sha256,
-                Path::new(output),
-            ));
-        }
-    }
-    if args.first().is_some_and(|word| word == "image") {
-        let result = (|| {
-            let nix = env::var("KORRI_PLUGIN_NIX")
-                .map_err(|_| "host package must supply KORRI_PLUGIN_NIX")?;
-            let curl = env::var("KORRI_PLUGIN_CURL")
-                .map_err(|_| "host package must supply KORRI_PLUGIN_CURL")?;
-            let config = Configuration {
-                curl: curl.into(),
-                official: None,
-                ca_bundle: None,
-            };
-            korri_plugin_host::image::run(Path::new(&nix), &config, &args[1..])
-        })();
-        return image_result(result);
-    }
-    // The image builder needs the same receipt directory and GC-root name as
-    // the running host. Keep that name in one producer, not in a shell copy.
+    // The image builder needs the same unit name as the running host. Keep
+    // that name in one producer, not in a shell copy.
     if let ["unit-name", id] = args
         .iter()
         .map(String::as_str)
@@ -115,7 +25,7 @@ fn main() -> ExitCode {
             eprintln!("korri-plugin: {error}");
             return ExitCode::FAILURE;
         }
-        println!("{}", package::unit_name(id));
+        println!("{}", korri_plugin_host::unit::unit_name(id));
         return ExitCode::SUCCESS;
     }
     if unsafe { libc::geteuid() } != 0 {
@@ -131,114 +41,6 @@ fn main() -> ExitCode {
     }
 }
 
-fn image_result(result: Result<(), String>) -> ExitCode {
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("korri-plugin: {}", error.escape_default());
-            ExitCode::FAILURE
-        }
-    }
-}
-
-fn seed_graph(args: &[String]) -> Result<Vec<Receipt>, String> {
-    let (disabled, bindings, packages) = seed_graph_args(args)?;
-    let bindings = package::publisher_bindings(Path::new(bindings))?;
-    let selected = packages
-        .iter()
-        .map(std::path::PathBuf::from)
-        .collect::<Vec<_>>();
-    let reports = package::load_graph_for_seed(&selected, &bindings)?;
-    seed_selections(&reports, &disabled)
-}
-
-fn seed_selections(
-    reports: &[package::Report],
-    disabled: &std::collections::BTreeSet<&str>,
-) -> Result<Vec<Receipt>, String> {
-    for id in disabled {
-        if !reports.iter().any(|report| &report.id == id) {
-            return Err(format!(
-                "disabled plugin {id} is not among selected packages"
-            ));
-        }
-    }
-    for report in reports {
-        if disabled.contains(report.id.as_str()) {
-            continue;
-        }
-        for required in &report.requires {
-            let dependency = reports
-                .iter()
-                .find(|candidate| &candidate.package == required)
-                .expect("validated complete selection");
-            if disabled.contains(dependency.id.as_str()) {
-                return Err(format!(
-                    "enabled plugin {} requires disabled plugin {}",
-                    report.id, dependency.id
-                ));
-            }
-        }
-    }
-    Ok(reports
-        .iter()
-        .map(|report| {
-            let mut receipt = seed_selection(report);
-            if disabled.contains(report.id.as_str()) {
-                receipt.desired = Desired::Disabled;
-            }
-            receipt
-        })
-        .collect())
-}
-
-fn seed_graph_args(
-    args: &[String],
-) -> Result<(std::collections::BTreeSet<&str>, &str, &[String]), String> {
-    let mut disabled = std::collections::BTreeSet::new();
-    let mut words = args;
-    while let [option, rest @ ..] = words {
-        if option != "--disabled" {
-            break;
-        }
-        let [id, rest @ ..] = rest else {
-            return Err("--disabled requires a plugin ID".into());
-        };
-        korri_plugin_host::declaration::validate_id(id)?;
-        disabled.insert(id.as_str());
-        words = rest;
-    }
-    let [bindings, packages @ ..] = words else {
-        return Err("seed-graph requires publisher bindings and selected packages".into());
-    };
-    if packages.is_empty() {
-        return Err("seed-graph requires at least one selected package".into());
-    }
-    Ok((disabled, bindings, packages))
-}
-
-fn seed_receipt(package: &str, cache_url: &str) -> Result<String, String> {
-    let provenance = Provenance::RawCache {
-        cache_url: cache_url.into(),
-    };
-    let report = package::load_for_seed(Path::new(package), provenance.clone())?;
-    serde_json::to_string_pretty(&seed_selection(&report)).map_err(|e| e.to_string())
-}
-
-fn seed_selection(report: &package::Report) -> Receipt {
-    Receipt {
-        id: report.id.clone(),
-        package: report.package.clone(),
-        provenance: report.provenance.clone(),
-        desired: Desired::Enabled,
-        previous: None,
-    }
-}
-
-fn print_report(report: &package::Report) -> Result<(), Refusal> {
-    print_json(report).map_err(Refusal::from)
-}
-
 fn print_json(value: &impl serde::Serialize) -> Result<(), String> {
     println!(
         "{}",
@@ -247,41 +49,15 @@ fn print_json(value: &impl serde::Serialize) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(feature = "vm-lifecycle-policy"))]
-fn lifecycle_policy() -> Result<LifecyclePolicy, String> {
-    // The generic operator CLI has no product or release authority from which
-    // to classify required behavior. Keep every removal unavailable rather
-    // than silently treating that missing authority as an empty policy.
-    Ok(LifecyclePolicy::removal_unavailable())
-}
-
-#[cfg(feature = "vm-lifecycle-policy")]
-fn lifecycle_policy() -> Result<LifecyclePolicy, String> {
-    use korri_plugin_host::lifecycle::RequiredPlugin;
-
-    // Private VM fixture: this compiles an explicit product caller around the
-    // same production Host boundary. The normal package never enables it.
-    LifecyclePolicy::new(vec![RequiredPlugin::new(
-        "@example:required-lifecycle",
-        "shell accepts local input",
-    )?])
-}
-
 fn open_host() -> Result<Host, Refusal> {
-    let nix =
-        env::var("KORRI_PLUGIN_NIX").map_err(|_| "host package must supply KORRI_PLUGIN_NIX")?;
-    let systemctl = env::var("KORRI_PLUGIN_SYSTEMCTL")
-        .map_err(|_| "host package must supply KORRI_PLUGIN_SYSTEMCTL")?;
-    let iptables = env::var("KORRI_PLUGIN_IPTABLES")
-        .map_err(|_| "host package must supply KORRI_PLUGIN_IPTABLES")?;
-    let ip6tables = env::var("KORRI_PLUGIN_IP6TABLES")
-        .map_err(|_| "host package must supply KORRI_PLUGIN_IP6TABLES")?;
+    let tool = |name: &str| {
+        env::var(name).map_err(|_| Refusal::from(format!("host package must supply {name}")))
+    };
     Host::open(
-        Path::new(&nix),
-        Path::new(&systemctl),
-        Path::new(&iptables),
-        Path::new(&ip6tables),
-        lifecycle_policy()?,
+        Path::new(&tool("KORRI_PLUGIN_NIX")?),
+        Path::new(&tool("KORRI_PLUGIN_SYSTEMCTL")?),
+        Path::new(&tool("KORRI_PLUGIN_IPTABLES")?),
+        Path::new(&tool("KORRI_PLUGIN_IP6TABLES")?),
     )
 }
 
@@ -321,8 +97,8 @@ fn inherited_listener() -> Result<std::os::unix::net::UnixListener, String> {
     Ok(unsafe { std::os::unix::net::UnixListener::from_raw_fd(3) })
 }
 
-/// One request at a time. Each opens the host, and so takes its lock, only
-/// for that request; boot restore and the CLI keep working in between.
+/// One host request at a time. Each opens the host only for that request; a
+/// credential request (ADR 0117) never waits for an install.
 fn serve_admin() -> Result<(), Refusal> {
     let peer = admin_peer_uid()?;
     let listener = inherited_listener()?;
@@ -331,8 +107,6 @@ fn serve_admin() -> Result<(), Refusal> {
             .map(std::path::PathBuf::from)
             .ok_or("KORRI_PLUGIN_SYSTEMD_CREDS must name systemd-creds")?,
     ));
-    // Requests that open the host take turns, as one at a time before; a
-    // credential request (ADR 0117) never waits for an install.
     let host_turn = std::sync::Arc::new(std::sync::Mutex::new(()));
     for stream in listener.incoming() {
         let stream = match stream {
@@ -374,49 +148,18 @@ fn run(args: Vec<String>) -> Result<(), Refusal> {
         ["repository", commands @ ..] => {
             repository_command(&host, &repository_configuration()?, commands)
         }
-        ["inspect", source, path] => {
-            print_report(&host.inspect(&repository_configuration()?, source, Path::new(path))?)?;
-            host.release_download()
-        }
-        ["install", source, id, "--release", revision] => {
-            let report = host.inspect_release(&repository_configuration()?, source, id, revision)?;
-            print_report(&report)?;
-            host.install(report, SelectionIntent::Install)
-        }
-        ["install", source, path] => {
-            let report = host.inspect(&repository_configuration()?, source, Path::new(path))?;
-            print_report(&report)?;
-            host.install(report, SelectionIntent::Install)
-        }
-        ["update", id, source, path] => {
-            let report = host.inspect(&repository_configuration()?, source, Path::new(path))?;
-            print_report(&report)?;
-            host.install(report, SelectionIntent::Update { id })
-        }
-        ["enable", id] => host.set_enabled(id, true),
-        ["disable", id] => host.set_enabled(id, false),
-        ["remove", id] => host.remove(id, false),
-        ["remove", id, "--purge"] => host.remove(id, true),
-        ["status", id] => print_json(&host.status(id)?.ok_or("plugin is not installed")?).map_err(Refusal::from),
-        // ADR 0117: plugin folders start even when a package does not.
-        ["restore-all"] => {
-            let packages = host.restore_all();
-            let folders = host.restore_folders();
-            packages.and(folders)
-        }
+        ["restore-all"] => host.restore_folders(),
         ["folder", "start", name] => host.folder_start(name),
         ["folder", "stop", name] => host.folder_stop(name),
         // A folder from a plugin source (ADR 0107) restores its previous
-        // source and builds; a package rolls back its receipt.
-        ["restore", id] if host.source_installed(id) => host.source_restore(id),
-        ["restore", id] => host.rollback(id),
-        ["enabled-packages"] => print_json(&host.enabled_packages()?).map_err(Refusal::from),
+        // source and builds.
+        ["restore", id] => host.source_restore(id),
         ["unit", id] => {
             korri_plugin_host::declaration::validate_id(id)?;
-            println!("{}.service", package::unit_name(id));
+            println!("{}.service", korri_plugin_host::unit::unit_name(id));
             Ok(())
         }
-        _ => Err("usage: korri-plugin seed PACKAGE CACHE_URL | seed-graph [--disabled ID]... PUBLISHER_BINDINGS PACKAGE... | inspect CACHE PACKAGE | install CACHE ID --release COMMIT | install CACHE PACKAGE | update ID CACHE PACKAGE | enable ID | disable ID | remove ID [--purge] | status ID | unit ID | restore-all | restore ID | folder start NAME | folder stop NAME | enabled-packages | repository COMMAND | serve-admin".into()),
+        _ => Err(USAGE.into()),
     }
 }
 
@@ -431,147 +174,41 @@ fn repository_command(host: &Host, config: &Configuration, args: &[&str]) -> Res
         ["remove", raw] => {
             let source = SourceUrl::parse(raw)?;
             match host.remove_source(config, &source)? {
-                source_store::RemoveOutcome::Removed => { println!("repository removed: {source}"); Ok(()) }
-                source_store::RemoveOutcome::NotFound => Err(format!("repository not configured: {source}").into()),
+                source_store::RemoveOutcome::Removed => {
+                    println!("repository removed: {source}");
+                    Ok(())
+                }
+                source_store::RemoveOutcome::NotFound => {
+                    Err(format!("repository not configured: {source}").into())
+                }
             }
         }
         ["list"] => {
             match &config.official {
                 Some(source) => println!("official: {source}"),
-                None => println!("official: not configured; set services.korri.pluginHost.officialCatalogUrl"),
+                None => println!(
+                    "official: not configured; set services.korri.pluginHost.officialCatalogUrl"
+                ),
             }
             for source in host.sources()? {
-                if config.official.as_ref() != Some(&source) { println!("user-added: {source}"); }
+                if config.official.as_ref() != Some(&source) {
+                    println!("user-added: {source}");
+                }
             }
             Ok(())
         }
-        ["catalog", source] => print_json(&host.catalog(config, &SourceUrl::parse(source)?)?).map_err(Refusal::from),
-        ["inspect", source, id, release] => {
-            print_report(&host.inspect_repository(config, &SourceUrl::parse(source)?, id, release)?)?;
-            host.release_download()
-        }
-        ["install", source, id, release] => {
-            let report = host.inspect_repository(config, &SourceUrl::parse(source)?, id, release)?;
-            print_report(&report)?;
-            host.install(report, SelectionIntent::Install)
-        }
-        ["update", id, release] => {
-            let source = host.installed_source(id)?;
-            let report = host.inspect_repository(config, &source, id, release)?;
-            print_report(&report)?;
-            host.install(report, SelectionIntent::Update { id })
+        ["catalog", source] => {
+            let url = korri_plugin_host::sources::parse_source(source)?;
+            print_json(&host.source_catalog(&config.curl, &url)?).map_err(Refusal::from)
         }
         // Plugin folders from a plugin source (ADR 0107): the latest record.
-        ["install", source, id] => host.source_install(&config.curl, Some(source), id, SourceIntent::Install),
+        ["install", source, id] => {
+            host.source_install(&config.curl, Some(source), id, SourceIntent::Install)
+        }
         ["update", id] => host.source_install(&config.curl, None, id, SourceIntent::Update),
-        ["switch", id, source] => host.source_install(&config.curl, Some(source), id, SourceIntent::Switch),
-        ["switch", id, source, release] => {
-            let report = host.inspect_repository(config, &SourceUrl::parse(source)?, id, release)?;
-            print_report(&report)?;
-            host.install(report, SelectionIntent::SwitchSource { id })
+        ["switch", id, source] => {
+            host.source_install(&config.curl, Some(source), id, SourceIntent::Switch)
         }
-        _ => Err("usage: korri-plugin repository add URL | remove URL | list | catalog URL | install SOURCE ID | update ID | switch ID SOURCE | inspect URL ID RELEASE | install URL ID RELEASE | update ID RELEASE | switch ID URL RELEASE".into()),
-    }
-}
-
-#[cfg(test)]
-mod seed_tests {
-    use super::*;
-    fn report(name: &str, requires: Vec<std::path::PathBuf>) -> package::Report {
-        package::Report {
-            publisher: None,
-            id: format!("@korri:{name}"),
-            package: format!("/nix/store/{name}").into(),
-            requires,
-            provenance: Provenance::RawCache {
-                cache_url: "https://cache.example".into(),
-            },
-            policy: package::BASE_POLICY,
-            warning: String::new(),
-            unit: None,
-            state_directory: String::new(),
-            runtime_directory: String::new(),
-            unit_configuration: String::new(),
-            declaration: korri_plugin_host::declaration::Declaration::evaluate(
-                "@korri",
-                &format!("export const name = {name:?};"),
-            )
-            .unwrap(),
-            native_units: Default::default(),
-            ports: Default::default(),
-            packages: Default::default(),
-            files: Default::default(),
-            entry: "plugin.ts".into(),
-            sources: vec!["plugin.ts".into()],
-            brings: vec![],
-        }
-    }
-
-    #[test]
-    fn seeding_disables_only_selected_ids_and_refuses_enabled_dependents() {
-        let runner = report("fake08", vec![]);
-        let pack = report("starter-pack", vec![runner.package.clone()]);
-        let reports = [runner, pack];
-        let receipts = seed_selections(
-            &reports,
-            &std::collections::BTreeSet::from(["@korri:starter-pack"]),
-        )
-        .unwrap();
-        assert_eq!(receipts[0].desired, Desired::Enabled);
-        assert_eq!(receipts[1].desired, Desired::Disabled);
-        assert_eq!(receipts[1].package, reports[1].package);
-        assert!(seed_selections(
-            &reports,
-            &std::collections::BTreeSet::from(["@korri:missing"])
-        )
-        .unwrap_err()
-        .contains("not among selected"));
-        assert!(seed_selections(
-            &reports,
-            &std::collections::BTreeSet::from(["@korri:fake08"])
-        )
-        .unwrap_err()
-        .contains("requires disabled"));
-        assert!(
-            seed_selections(&reports, &std::collections::BTreeSet::new())
-                .unwrap()
-                .iter()
-                .all(|r| r.desired == Desired::Enabled)
-        );
-        let all_off = std::collections::BTreeSet::from(["@korri:fake08", "@korri:starter-pack"]);
-        assert!(seed_selections(&reports, &all_off)
-            .unwrap()
-            .iter()
-            .all(|r| r.desired == Desired::Disabled));
-    }
-
-    #[test]
-    fn disabled_options_precede_bindings_and_repeat() {
-        let args = [
-            "--disabled",
-            "@korri:starter-pack",
-            "--disabled",
-            "@games:other",
-            "publishers.json",
-            "/nix/store/package",
-        ]
-        .map(String::from);
-        let (disabled, bindings, packages) = seed_graph_args(&args).unwrap();
-        assert_eq!(
-            disabled.into_iter().collect::<Vec<_>>(),
-            ["@games:other", "@korri:starter-pack"]
-        );
-        assert_eq!(bindings, "publishers.json");
-        assert_eq!(packages, ["/nix/store/package"]);
-        for args in [
-            vec![],
-            vec!["--disabled"],
-            vec!["--disabled", "bad", "bindings", "package"],
-            vec!["bindings"],
-        ] {
-            assert!(
-                seed_graph_args(&args.into_iter().map(String::from).collect::<Vec<_>>()).is_err()
-            );
-        }
+        _ => Err(REPOSITORY_USAGE.into()),
     }
 }

@@ -14,7 +14,10 @@
 //! ```
 use super::Host;
 use crate::plugin_admin::PluginRefusal as Refusal;
-use crate::{plugin_folder, process, provenance::current_platform, sources};
+use crate::{
+    plugin_folder, process,
+    sources::{self, current_platform},
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,

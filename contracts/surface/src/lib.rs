@@ -834,8 +834,6 @@ pub enum SurfaceAttempt {
 ///   other device's name.
 /// - `NotEnoughSpace`: `bytes` is how much more space is needed, when Korri
 ///   knows it.
-/// - `PublisherNotTrusted`: `publisher` is the one name the person trusts
-///   in Settings, under Plugins; absent when the plugin needs several.
 /// - `LibraryIncomplete`: how many listed games need a runner that is not
 ///   installed, and how many miss their files. At least one is above 0.
 /// - `GamesUnreadable`: `device` is the device whose games Korri could not
@@ -914,10 +912,6 @@ pub enum SurfaceFailure {
     InstalledNotInLibrary,
     NoRepositoryOffers,
     PluginCheckFailed,
-    PublisherNotTrusted {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        publisher: Option<String>,
-    },
     InstallSourceUnreachable,
     InstallFailed,
     // Netplay

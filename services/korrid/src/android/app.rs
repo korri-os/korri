@@ -33,11 +33,6 @@ use jni::{
 };
 use std::path::Path;
 
-/// The official catalog the Android app offers (ADR 0043), from
-/// `KORRI_OFFICIAL_CATALOG_URL` at build time. No build sets it today, so the
-/// person adds a repository by hand.
-const ANDROID_OFFICIAL_CATALOG: Option<&str> = option_env!("KORRI_OFFICIAL_CATALOG_URL");
-
 /// Start korrid in this process for `activity`'s application, or return the
 /// port of the korrid that an earlier activity of this process started.
 /// `product_relays` is the product's relay list as JSON
@@ -92,12 +87,6 @@ pub fn start(
             crate::android_network_change::Reader::new(env, &context).map_err(jni)?,
         ),
     };
-    // ADR 0054: plugins live in app storage; korrid installs them itself.
-    crate::nixfree_install::use_android_store(Path::new(&private_state_root));
-    crate::use_android_plugin_admin(
-        Path::new(&private_state_root),
-        ANDROID_OFFICIAL_CATALOG.map(str::to_owned),
-    );
     match start_local_shell_server(&local_storage_root, &private_state_root, platform) {
         // Another activity of this process won the start.
         Err(ServerError::AlreadyRunning) => local_server_port().ok_or(ServerError::AlreadyRunning),

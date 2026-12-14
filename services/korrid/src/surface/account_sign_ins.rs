@@ -2,12 +2,11 @@
 //! 0089): the generic account host. Steam's entry comes from
 //! `steam_account.rs`.
 //!
-//! The list is the plugin host's projection of every installed plugin, on or
-//! off (`PluginRepositories`): its title, setup offer and logo. A plugin that
-//! is off is signed out; Sign in turns it on (`set_plugin_enabled`) and then
-//! asks its program for a code. korrid talks to the program only while the
-//! plugin's first service runs, so the program always runs as that
-//! service's user. Every action runs through `RunAction`.
+//! The list is every plugin folder that declares an account (ADR 0107,
+//! 0117): its title, setup offer and logo. A folder is on while it is
+//! installed; Sign in asks its program for a code. korrid talks to the
+//! program only while the plugin's first service runs, so the program always
+//! runs as that service's user. Every action runs through `RunAction`.
 use std::{
     collections::BTreeMap,
     sync::{
@@ -20,15 +19,20 @@ use std::{
 use korri_surface_treaty::{SurfaceAccountSignIn, SurfaceMedia, SurfaceMediaKind};
 
 use super::Notify;
-use crate::{
-    account_sign_in::{
-        job::{AccountHosts, Job},
-        protocol::{self, Command, Event},
-        state::{self, Account, Problem},
-    },
-    plugin_admin::PluginAccount,
-    PluginChangeOutcome, PluginRepositoriesOutcome,
+use crate::account_sign_in::{
+    job::{AccountHosts, Job},
+    protocol::{self, Command, Event},
+    state::{self, Account, Problem},
 };
+
+/// A plugin's `account` (ADR 0089), with `logo` resolved to its file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginAccount {
+    pub title: String,
+    pub offer: Option<String>,
+    /// The logo's absolute path in the installed folder's program.
+    pub logo: Option<String>,
+}
 
 /// korrid's side, read in process.
 pub trait PluginAccountAccess: Send + Sync {
@@ -98,7 +102,6 @@ struct Entry {
 }
 
 pub struct PluginAccounts {
-    korrid: super::korrid::Korrid,
     access: Option<Arc<dyn PluginAccountAccess>>,
     entries: Mutex<BTreeMap<String, Entry>>,
     notify: Notify,
@@ -108,10 +111,10 @@ pub struct PluginAccounts {
 }
 
 impl PluginAccounts {
+    /// The account access `korrid` carries, if any.
     pub fn new(korrid: super::korrid::Korrid, notify: Notify) -> Arc<Self> {
         Arc::new(Self {
             access: korrid.plugin_accounts.clone(),
-            korrid,
             entries: Mutex::new(BTreeMap::new()),
             notify,
             reading: tokio::sync::Mutex::new(()),
@@ -204,29 +207,15 @@ impl PluginAccounts {
             return;
         }
         let _reading = self.reading.lock().await;
-        let PluginRepositoriesOutcome::Ok(repositories) = self.korrid.plugin_repositories().await
+        let access = Arc::clone(self.access.as_ref().expect("checked above"));
+        let Ok(folders) = tokio::task::spawn_blocking(move || access.folder_accounts()).await
         else {
             // Nothing is known: the list stays as it was.
             return;
         };
-        let access = Arc::clone(self.access.as_ref().expect("checked above"));
-        let folders = tokio::task::spawn_blocking(move || access.folder_accounts())
-            .await
-            .unwrap_or_default();
-        let folder_ids: Vec<String> = folders.iter().map(|(id, _)| id.clone()).collect();
-        let installs = repositories
-            .repository_installs
+        let installs = folders
             .into_iter()
-            .map(|install| (install.id, install.enabled, install.account))
-            .chain(
-                repositories
-                    .other_installs
-                    .into_iter()
-                    .map(|install| (install.id, install.enabled, install.account)),
-            )
-            .filter_map(|(id, enabled, account)| Some((id, enabled, account?)))
-            .filter(|(id, _, _)| !folder_ids.contains(id))
-            .chain(folders.into_iter().map(|(id, account)| (id, true, account)))
+            .map(|(id, account)| (id, true, account))
             // Steam has its own entry.
             .filter(|(id, _, _)| !crate::steam_engine::is_steam_plugin(id))
             .collect::<Vec<_>>();
@@ -423,7 +412,7 @@ impl PluginAccounts {
     }
 
     fn sign_in(self: &Arc<Self>, plugin: String) {
-        let enabled = {
+        {
             let mut entries = self.lock();
             let Some(entry) = entries.get_mut(&plugin) else {
                 return;
@@ -432,36 +421,11 @@ impl PluginAccounts {
                 return;
             }
             entry.account = Account::Starting;
-            entry.enabled
-        };
+        }
         (self.notify)();
         let this = Arc::clone(self);
         tokio::spawn(async move {
-            if !enabled {
-                match this.korrid.set_plugin_enabled(plugin.clone(), true).await {
-                    PluginChangeOutcome::Ok(_) => {
-                        if let Some(entry) = this.lock().get_mut(&plugin) {
-                            entry.enabled = true;
-                        }
-                    }
-                    // The same request as the Settings switch (`plugins.rs`
-                    // toggle).
-                    PluginChangeOutcome::Err(failure) => {
-                        eprintln!(
-                            "korrid account sign-in: {plugin}: not turned on: {}",
-                            failure.message
-                        );
-                        this.set(
-                            &plugin,
-                            Account::Problem {
-                                problem: Problem::NotEnabled,
-                            },
-                        );
-                        return;
-                    }
-                }
-            }
-            // A Cancel while the plugin was turned on ends the sign-in here.
+            // A Cancel before the program started ends the sign-in here.
             if this.account(&plugin) != Some(Account::Starting) {
                 return;
             }
@@ -596,11 +560,7 @@ fn svg_size(text: &str) -> Option<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        account_sign_in::job::process::{script, ProcessHosts},
-        plugin_admin::{PluginChangeApplied, PluginOtherInstall, PluginRepositories},
-        RpcFailure, RpcRequest, RpcResponse,
-    };
+    use crate::account_sign_in::job::process::{script, ProcessHosts};
     use korri_surface_treaty::SurfaceAccountState;
 
     const ID: &str = "@korri:tailscale";
@@ -631,83 +591,18 @@ mod tests {
         }
     }
 
-    /// The fake plugin host: one install of `ID`, on or off; enabling it
-    /// succeeds unless `refuse` is set.
+    /// One plugin folder, `ID`, that declares an account.
     struct Fake {
-        enabled: Arc<AtomicBool>,
-        refuse: Arc<AtomicBool>,
         active: Arc<AtomicBool>,
         presence: Arc<Mutex<String>>,
         accounts: Arc<PluginAccounts>,
     }
 
-    fn fake(temp: &std::path::Path, body: &str, enabled: bool) -> Fake {
-        fake_with_folders(temp, body, enabled, Vec::new())
-    }
-
-    fn fake_with_folders(
-        temp: &std::path::Path,
-        body: &str,
-        enabled: bool,
-        folders: Vec<(String, PluginAccount)>,
-    ) -> Fake {
-        let enabled = Arc::new(AtomicBool::new(enabled));
-        let refuse = Arc::new(AtomicBool::new(false));
-        let active = Arc::new(AtomicBool::new(enabled.load(Ordering::SeqCst)));
+    fn fake(temp: &std::path::Path, body: &str, active: bool) -> Fake {
+        let active = Arc::new(AtomicBool::new(active));
         let presence = Arc::new(Mutex::new("v1".into()));
-        let (on, no, up) = (
-            Arc::clone(&enabled),
-            Arc::clone(&refuse),
-            Arc::clone(&active),
-        );
-        let korrid = super::super::korrid::Korrid::new(Arc::new(move |request| {
-            let (on, no, up) = (Arc::clone(&on), Arc::clone(&no), Arc::clone(&up));
-            Box::pin(async move {
-                Ok(match request {
-                    RpcRequest::PluginRepositories(_) => RpcResponse::PluginRepositories(
-                        PluginRepositoriesOutcome::Ok(PluginRepositories {
-                            official: None,
-                            user_added: vec![],
-                            repository_installs: vec![],
-                            other_installs: vec![PluginOtherInstall {
-                                id: ID.into(),
-                                title: Some("Tailscale".into()),
-                                enabled: on.load(Ordering::SeqCst),
-                                account: Some(PluginAccount {
-                                    title: "Tailscale".into(),
-                                    offer: Some(
-                                        "Private network: reach your devices from anywhere".into(),
-                                    ),
-                                    logo: None,
-                                }),
-                            }],
-                        }),
-                    ),
-                    RpcRequest::PluginSetEnabled(request) => {
-                        assert_eq!(request.id, ID);
-                        if no.load(Ordering::SeqCst) {
-                            RpcResponse::PluginSetEnabled(PluginChangeOutcome::Err(
-                                RpcFailure::new(
-                                    "PluginHostRefused",
-                                    "plugin removal is unfinished",
-                                ),
-                            ))
-                        } else {
-                            on.store(request.enabled, Ordering::SeqCst);
-                            // The service comes up a little after the enable.
-                            let up = Arc::clone(&up);
-                            tokio::spawn(async move {
-                                tokio::time::sleep(Duration::from_millis(300)).await;
-                                up.store(true, Ordering::SeqCst);
-                            });
-                            RpcResponse::PluginSetEnabled(PluginChangeOutcome::Ok(
-                                PluginChangeApplied {},
-                            ))
-                        }
-                    }
-                    _ => return Err(super::super::korrid::Refusal::Unreachable("test".into())),
-                })
-            })
+        let korrid = super::super::korrid::Korrid::new(Arc::new(move |_| {
+            Box::pin(async move { Err(super::super::korrid::Refusal::Unreachable("test".into())) })
         }))
         .with_plugin_accounts(Arc::new(Access {
             hosts: Arc::new(ProcessHosts {
@@ -715,13 +610,18 @@ mod tests {
             }),
             active: Arc::clone(&active),
             presence: Arc::clone(&presence),
-            folders,
+            folders: vec![(
+                ID.into(),
+                PluginAccount {
+                    title: "Tailscale".into(),
+                    offer: Some("Private network: reach your devices from anywhere".into()),
+                    logo: None,
+                },
+            )],
         }));
         let mut accounts = PluginAccounts::new(korrid, Arc::new(|| {}));
         Arc::get_mut(&mut accounts).unwrap().service_wait = Duration::from_secs(2);
         Fake {
-            enabled,
-            refuse,
             active,
             presence,
             accounts,
@@ -757,9 +657,9 @@ mod tests {
 done"#;
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn an_idle_plugin_is_signed_out_and_sign_in_turns_it_on_then_shows_its_code() {
+    async fn a_signed_out_plugin_shows_its_code_then_signs_in_and_out() {
         let temp = tempfile::tempdir().unwrap();
-        let fake = fake(temp.path(), HOST, false);
+        let fake = fake(temp.path(), HOST, true);
         Arc::clone(&fake.accounts).refresh().await;
         let entry = &fake.accounts.snapshot()[0];
         assert_eq!(entry.id, ID);
@@ -768,29 +668,20 @@ done"#;
             entry.offer.as_deref(),
             Some("Private network: reach your devices from anywhere")
         );
-        assert_eq!(
-            entry.state,
-            SurfaceAccountState::SignedOut {
-                kicker: None,
-                actions: vec![korri_surface_treaty::SurfaceAction::new(
-                    state::action_id(state::SIGN_IN, ID),
-                    "Sign in",
-                    true
-                )],
-            }
-        );
+        until(&fake.accounts, |s| {
+            matches!(s, SurfaceAccountState::SignedOut { .. })
+        })
+        .await;
         assert!(fake.accounts.act(&state::action_id(state::SIGN_IN, ID)));
         until(&fake.accounts, |s| {
             matches!(s, SurfaceAccountState::Code { .. })
         })
         .await;
-        assert!(fake.enabled.load(Ordering::SeqCst), "Sign in turned it on");
-        assert!(fake.active.load(Ordering::SeqCst));
         until(&fake.accounts, |s| {
             matches!(s, SurfaceAccountState::SignedIn { account_name, .. } if account_name == "p@example.com")
         })
         .await;
-        // A new selection is read again; the plugin stays on and signed in.
+        // A new folder list is read again; the plugin stays signed in.
         *fake.presence.lock().unwrap() = "v2".into();
         Arc::clone(&fake.accounts).refresh().await;
         until(&fake.accounts, |s| {
@@ -802,43 +693,6 @@ done"#;
             matches!(s, SurfaceAccountState::SignedOut { kicker: None, .. })
         })
         .await;
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_plugin_folders_account_is_on_and_wins_over_the_package_with_its_id() {
-        // ADR 0117: the package with this id is off, and a folder supplies it.
-        let temp = tempfile::tempdir().unwrap();
-        let folder = PluginAccount {
-            title: "Tailscale (folder)".into(),
-            offer: None,
-            logo: None,
-        };
-        let fake = fake_with_folders(temp.path(), HOST, false, vec![(ID.into(), folder)]);
-        fake.active.store(true, Ordering::SeqCst);
-        Arc::clone(&fake.accounts).refresh().await;
-        let snapshot = fake.accounts.snapshot();
-        assert_eq!(snapshot.len(), 1);
-        assert_eq!(snapshot[0].title, "Tailscale (folder)");
-        until(&fake.accounts, |s| {
-            matches!(
-                s,
-                SurfaceAccountState::SignedOut {
-                    kicker: Some(_),
-                    ..
-                }
-            )
-        })
-        .await;
-        // Sign in needs no enable: the folder is on.
-        assert!(fake.accounts.act(&state::action_id(state::SIGN_IN, ID)));
-        until(&fake.accounts, |s| {
-            matches!(s, SurfaceAccountState::SignedIn { .. })
-        })
-        .await;
-        assert!(
-            !fake.enabled.load(Ordering::SeqCst),
-            "the package stays off"
-        );
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -873,24 +727,15 @@ done"#;
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_refused_enable_is_a_problem_and_cancel_ends_a_code() {
+    async fn cancel_ends_a_code() {
         let temp = tempfile::tempdir().unwrap();
-        let fake = fake(temp.path(), HOST, false);
-        fake.refuse.store(true, Ordering::SeqCst);
-        Arc::clone(&fake.accounts).refresh().await;
-        fake.accounts.act(&state::action_id(state::SIGN_IN, ID));
-        until(&fake.accounts, |s| {
-            matches!(s, SurfaceAccountState::Problem { kicker, .. } if kicker == "Tailscale could not be turned on")
-        })
-        .await;
-        fake.refuse.store(false, Ordering::SeqCst);
         let slow = fake_slow(temp.path());
         Arc::clone(&slow.accounts).refresh().await;
         until(&slow.accounts, |s| {
             matches!(s, SurfaceAccountState::SignedOut { .. })
         })
         .await;
-        slow.accounts.act(&state::action_id(state::RETRY, ID));
+        slow.accounts.act(&state::action_id(state::SIGN_IN, ID));
         until(&slow.accounts, |s| {
             matches!(s, SurfaceAccountState::Code { .. })
         })

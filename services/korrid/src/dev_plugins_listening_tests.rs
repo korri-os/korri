@@ -13,8 +13,7 @@ fn player_trust_follows_the_placement_not_the_publisher_name() {
     let (root, owner) = tree();
     write_plugin(root.path(), "ossicle", source, programs);
     let packages = packages_in(root.path(), owner);
-    let (registry, left_out) =
-        crate::plugin_policy::registry_from(Ok(vec![]), vec![], packages).unwrap();
+    let (registry, left_out) = crate::plugin_policy::registry_from(vec![], packages).unwrap();
     assert!(left_out.is_empty());
     let player = registry.listening_player().unwrap();
     assert_eq!(
@@ -27,17 +26,11 @@ fn player_trust_follows_the_placement_not_the_publisher_name() {
     write_plugin(product.path(), "ossicle", source, programs);
     fs::write(product.path().join("ossicle/namespace"), "@simonwjackson\n").unwrap();
     let (packages, _) = scan(product.path(), owner, Namespace::Recorded);
-    let (registry, left_out) =
-        crate::plugin_policy::registry_from(Ok(vec![]), packages.clone(), vec![]).unwrap();
+    let (registry, left_out) = crate::plugin_policy::registry_from(packages, vec![]).unwrap();
     assert!(left_out.is_empty());
     assert_eq!(
         registry.listening_source("@dev:ossicle").unwrap().1,
         "@simonwjackson:ossicle"
     );
     assert!(registry.listening_player().unwrap().trusted);
-    // The same bytes and namespace, now coming from the host snapshot.
-    let (registry, _) = crate::plugin_policy::registry_from(Ok(packages), vec![], vec![]).unwrap();
-    assert!(registry
-        .listening_player()
-        .is_none_or(|player| !player.trusted));
 }

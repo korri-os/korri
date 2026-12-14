@@ -3,13 +3,11 @@
 # from this release's defaults. These are build-time choices, not a persisted
 # plugin schema or proof that a device can run each selected game.
 #
-# ADR 0107 (plugin sources, owner 2026-12-11): every shared plugin is a
-# plugin folder, so the images select no catalog package. Each device's
-# plugins are folders, seeded from the pinned korri-os/plugins revision
-# (nix/product/image-folders.nix) into /var/lib/korri-plugins/<name> when
-# absent. A libretro core's folder is generated (option B2): the plugins
+# ADR 0107 (plugin sources, owner 2026-12-11): every plugin is a plugin
+# folder. Each device's folders are seeded from the pinned korri-os/plugins
+# revision (nix/product/image-folders.nix) into /var/lib/korri-plugins/<name>
+# when absent. A libretro core's folder is generated (option B2): the plugins
 # flake's `korri-<core>-folder`. The name `folders` is pending owner approval.
-{ plugins }:
 let
   # Owner decision: the Starter pack ships off on every product device and
   # setup offers to turn it on offline. A plugin folder has no off state, so
@@ -88,17 +86,13 @@ let
   viewer = [ "viewer" ];
 in
 # The other devices were retired on 2026-12-06 (#642, tag devices-final).
-# `plugins` is the catalog's package set; no product image selects from it.
-assert builtins.isAttrs plugins;
 {
-  # The Odin 2 Portal's set, with Steam since 2026-12-04 (ADR 0083).
-  thor = [ ];
-  # The Galaxy Tab S6 (SM8150, Adreno 640) takes the SM8250 handhelds' set,
-  # with Steam since 2026-11-23 (ADR 0083). Owner decision 2026-11-19:
-  # Sunshine on every device. It encodes on the Venus core through the Xiaomi
-  # Pad 5 port's Iris driver (nix/devices/tabs6/kernel/README.md, "Video
-  # codec").
-  tabs6 = [ ];
+  # The Thor: the Odin 2 Portal's set, with Steam since 2026-12-04 (ADR
+  # 0083), and the viewer. The Galaxy Tab S6 (SM8150, Adreno 640) takes the
+  # SM8250 handhelds' set, with Steam since 2026-11-23 (ADR 0083). Owner
+  # decision 2026-11-19: Sunshine on every device. It encodes on the Venus
+  # core through the Xiaomi Pad 5 port's Iris driver
+  # (nix/devices/tabs6/kernel/README.md, "Video codec").
   folders = {
     thor = device ++ viewer;
     tabs6 = device ++ viewer;

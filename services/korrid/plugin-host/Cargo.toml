@@ -4,14 +4,9 @@ version = "0.0.0"
 edition = "2021"
 publish = false
 
-[features]
-vm-lifecycle-policy = []
-
 [dependencies]
 base64 = "0.22"
-ring = "0.17"
 tempfile = "3"
-xz2 = "0.1"
 hex = "0.4"
 libc = "0.2"
 oxc = { version = "0.142.0", features = ["transformer", "codegen", "semantic"] }
@@ -27,10 +22,6 @@ typeshare = { package = "typeshare-annotation", version = "1" }
 url = "2.5.8"
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
 
-[dev-dependencies]
-rcgen = "0.13"
-rustls = { version = "0.23", features = ["ring"] }
-
 [[bin]]
 name = "korri-plugin"
 path = "src/main.rs"
@@ -38,8 +29,3 @@ path = "src/main.rs"
 [[bin]]
 name = "korri-publish"
 path = "src/publish_main.rs"
-
-# The NAR preflight test hashes more than 3 GiB of generated zeros to prove
-# packages have no size cap. Optimize only the hash so debug tests stay fast.
-[profile.dev.package.sha2]
-opt-level = 3

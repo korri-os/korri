@@ -252,7 +252,7 @@ async fn offered_until_the_holders_routes_say_otherwise() {
         "https://plugins.example".into(),
         CatalogView::Ready(vec![from(json!({
             "pluginId": "@korri:snes9x", "title": "Snes9x", "releaseVersion": "1.0.0",
-            "publisher": { "namespace": "@korri", "state": "Bound" }
+            "installed": false
         }))]),
     );
     let (installs, _) = controller(gba_runner_here(), outcomes, facts);
@@ -717,7 +717,6 @@ async fn a_status_korrid_forgot_is_gone() {
 }
 
 fn plugin_outcomes() -> HashMap<String, Value> {
-    let publisher = json!({ "namespace": "@korri", "state": "Bound", "fingerprint": "fp" });
     let mut outcomes = idle_outcomes(0);
     for (tag, payload) in [
         (
@@ -729,27 +728,19 @@ fn plugin_outcomes() -> HashMap<String, Value> {
             json!({ "_tag": "Ok", "payload": { "official": "https://plugins.example", "userAdded": [], "repositoryInstalls": [], "otherInstalls": [] } }),
         ),
         (
-            "system.plugins.publishers",
-            json!({ "_tag": "Ok", "payload": { "entries": [] } }),
-        ),
-        (
             "system.plugins.catalog",
             json!({ "_tag": "Ok", "payload": { "entries": [
-                { "pluginId": "@korri:snes9x", "title": "Snes9x", "releaseVersion": "1.0.0", "publisher": publisher }
+                { "pluginId": "@korri:snes9x", "title": "Snes9x", "releaseVersion": "1.0.0", "installed": false }
             ] } }),
         ),
         (
             "system.plugins.inspect",
-            json!({ "_tag": "Ok", "payload": { "publisher": publisher, "id": "@korri:snes9x", "title": "Snes9x",
-                "warning": "Runs games.", "ports": { "allowedTCPPorts": [], "allowedUDPPorts": [] },
-                "nativeUnits": [], "brings": [] } }),
+            json!({ "_tag": "Ok", "payload": { "id": "@korri:snes9x", "title": "Snes9x",
+                "ports": { "allowedTCPPorts": [], "allowedUDPPorts": [] },
+                "nativeUnits": [] } }),
         ),
         (
             "system.plugins.install",
-            json!({ "_tag": "Ok", "payload": {} }),
-        ),
-        (
-            "system.plugins.setEnabled",
             json!({ "_tag": "Ok", "payload": {} }),
         ),
     ] {
@@ -764,7 +755,7 @@ fn snes_offered() -> PluginFacts {
         "https://plugins.example".into(),
         CatalogView::Ready(vec![from(json!({
             "pluginId": "@korri:snes9x", "title": "Snes9x", "releaseVersion": "1.0.0",
-            "publisher": { "namespace": "@korri", "state": "Bound" }
+            "installed": false
         }))]),
     );
     facts

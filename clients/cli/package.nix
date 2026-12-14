@@ -53,7 +53,6 @@ let
       )
       || builtins.elem relative [
         "clients/cli/tests/settings-terminal.py"
-        "clients/cli/tests/plugin-terminal.py"
         "clients/cli/tests/play-library-terminal.py"
         "services/korrid/src/script/completion.js"
         "services/korrid/src/script/code_generation.js"

@@ -1,7 +1,7 @@
 //! The host owns filter/korri-plugins in both IP families. Ports use the
 //! existing NixOS firewall option names; native programs never receive a
 //! firewall command contribution. The host lock serializes reconciliation.
-use crate::{package, process};
+use crate::{process, unit::unit_name};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
@@ -73,7 +73,7 @@ impl Firewall {
                                 "-m",
                                 "comment",
                                 "--comment",
-                                &package::unit_name(id),
+                                &unit_name(id),
                                 "-j",
                                 "ACCEPT",
                             ],
@@ -130,7 +130,7 @@ impl Firewall {
             Err(error) if is_unsupported(&error) => return Ok(()),
             Err(error) => return Err(error),
         };
-        let marker = package::unit_name(id);
+        let marker = unit_name(id);
         let indices: Vec<_> = rules
             .lines()
             .filter(|line| line.starts_with(&format!("-A {CHAIN} ")))

@@ -1,8 +1,8 @@
 //! Ports of `clients/portal/src/surface/plugin-repositories.ts` (pure: the
 //! rows and their words) and `plugin-repositories-controller.ts` (the
-//! effects): plugin repositories, what each offers, what is installed from
-//! it, the trusted publishers, and the publisher check a first "on" needs.
-//! No plugin is reviewed or approved (ADR 0117).
+//! effects): plugin sources, what each offers, and the plugin folders
+//! installed from them (ADR 0107, plugin sources). A folder is on while it is
+//! installed; nothing is reviewed or approved (ADR 0117).
 
 use std::{
     collections::BTreeMap,
@@ -10,25 +10,20 @@ use std::{
 };
 
 use korri_surface_treaty::{
-    SurfaceSettingChoice, SurfaceSettingConfirmation, SurfaceSettingGroup,
-    SurfaceSettingInteraction, SurfaceSettingItem, SurfaceSettingsStatus,
+    SurfaceSettingConfirmation, SurfaceSettingGroup, SurfaceSettingInteraction, SurfaceSettingItem,
+    SurfaceSettingsStatus,
 };
 
 use super::korrid::{ask, Korrid};
 use crate::{
     plugin_admin::{
         PluginCatalogEntry, PluginInspectRequest, PluginInspection, PluginInstallRequest,
-        PluginInstalledState, PluginPublisher, PluginPublisherEntry, PluginPublisherState,
-        PluginPublishers, PluginPublishersRequest, PluginRepositories, PluginRepositoriesRequest,
-        PluginRepositoryAddResult, PluginRepositoryInstall, PluginRepositoryRequest,
-        PluginRevokePublisherRequest, PluginSetEnabledRequest, PluginTrustPublisherRequest,
+        PluginRepositories, PluginRepositoriesRequest, PluginRepositoryAddResult,
+        PluginRepositoryInstall, PluginRepositoryRequest, PluginUpdateRequest,
     },
-    PluginCatalogOutcome, PluginChangeOutcome, PluginInspectOutcome, PluginPublishersOutcome,
-    PluginRepositoriesOutcome, PluginRepositoryAddOutcome, PluginRepositoryRemoveOutcome,
-    PluginSetting, RpcFailure,
+    PluginCatalogOutcome, PluginChangeOutcome, PluginInspectOutcome, PluginRepositoriesOutcome,
+    PluginRepositoryAddOutcome, PluginRepositoryRemoveOutcome, PluginSetting, RpcFailure,
 };
-
-pub const UNSIGNED_DISCLOSURE: &str = "This plugin is not signed. Korri cannot confirm who made it, or that updates come from the same person. Install it only if you trust the address you got it from.";
 
 // ---------------------------------------------------------------- state
 
@@ -66,9 +61,8 @@ pub struct PluginFacts {
     /// By repository URL.
     pub catalogs: BTreeMap<String, CatalogView>,
     /// Inspection reports, by release key, kept until the release is
-    /// installed: they name the publishers to trust first.
+    /// installed.
     pub reviews: BTreeMap<String, PluginReview>,
-    pub publishers: Read<PluginPublishers>,
 }
 
 impl Default for PluginFacts {
@@ -77,7 +71,6 @@ impl Default for PluginFacts {
             repositories: Read::Loading,
             catalogs: BTreeMap::new(),
             reviews: BTreeMap::new(),
-            publishers: Read::Loading,
         }
     }
 }
@@ -120,14 +113,10 @@ pub const OFFICIAL_REPOSITORY_ROW: &str = "plugin-repository:official";
 const REPOSITORY_ROW: &str = "plugin-repository:";
 const REMOVE_ACTION: &str = "plugin-repository-remove:";
 const RELEASE_ROW: &str = "plugin-release:";
+const INSTALLED_ROW: &str = "plugin-installed:";
 const INSPECT_ACTION: &str = "plugin-inspect:";
 const INSTALL_ACTION: &str = "plugin-install:";
-const TOGGLE_SETTING: &str = "plugin-toggle:";
-const TRUST_ACTION: &str = "plugin-trust:";
-const REVIEW_PUBLISHER_ROW: &str = "plugin-review-publisher:";
-const PUBLISHER_ROW: &str = "plugin-publisher:";
-const REVOKE_ACTION: &str = "plugin-publisher-revoke:";
-pub const PUBLISHERS_STATUS_ROW: &str = "plugin-publishers:status";
+const UPDATE_ACTION: &str = "plugin-update:";
 
 pub fn release_key(target: &ReleaseTarget) -> String {
     [
@@ -167,30 +156,17 @@ pub fn remove_repository_action_id(url: &str) -> String {
 pub fn release_row_id(target: &ReleaseTarget) -> String {
     format!("{RELEASE_ROW}{}", release_key(target))
 }
+pub fn installed_row_id(plugin_id: &str) -> String {
+    format!("{INSTALLED_ROW}{}", enc(plugin_id))
+}
 pub fn inspect_action_id(target: &ReleaseTarget) -> String {
     format!("{INSPECT_ACTION}{}", release_key(target))
 }
 pub fn install_action_id(target: &ReleaseTarget) -> String {
     format!("{INSTALL_ACTION}{}", release_key(target))
 }
-pub fn toggle_setting_id(plugin_id: &str) -> String {
-    format!("{TOGGLE_SETTING}{}", enc(plugin_id))
-}
-pub fn trust_action_id(target: &ReleaseTarget, namespace: &str) -> String {
-    format!("{TRUST_ACTION}{}:{}", release_key(target), enc(namespace))
-}
-pub fn review_publisher_row_id(target: &ReleaseTarget, namespace: &str) -> String {
-    format!(
-        "{REVIEW_PUBLISHER_ROW}{}:{}",
-        release_key(target),
-        enc(namespace)
-    )
-}
-pub fn publisher_row_id(namespace: &str) -> String {
-    format!("{PUBLISHER_ROW}{}", enc(namespace))
-}
-pub fn revoke_action_id(namespace: &str) -> String {
-    format!("{REVOKE_ACTION}{}", enc(namespace))
+pub fn update_action_id(target: &ReleaseTarget) -> String {
+    format!("{UPDATE_ACTION}{}", release_key(target))
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -198,8 +174,7 @@ pub enum PluginAction {
     Remove(String),
     Inspect(ReleaseTarget),
     Install(ReleaseTarget),
-    Trust(ReleaseTarget, String),
-    Revoke(String),
+    Update(ReleaseTarget),
 }
 
 pub fn plugin_action_from(action_id: &str) -> Option<PluginAction> {
@@ -208,22 +183,14 @@ pub fn plugin_action_from(action_id: &str) -> Option<PluginAction> {
             .filter(|url| !url.is_empty())
             .map(PluginAction::Remove);
     }
-    if let Some(namespace) = action_id.strip_prefix(REVOKE_ACTION) {
-        return dec(namespace)
-            .filter(|namespace| !namespace.is_empty())
-            .map(PluginAction::Revoke);
-    }
-    if let Some(key) = action_id.strip_prefix(TRUST_ACTION) {
-        let split = key.rfind(':').filter(|split| *split > 0)?;
-        let target = target_of(&key[..split])?;
-        let namespace = dec(&key[split + 1..]).filter(|namespace| !namespace.is_empty())?;
-        return Some(PluginAction::Trust(target, namespace));
-    }
     if let Some(key) = action_id.strip_prefix(INSPECT_ACTION) {
         return target_of(key).map(PluginAction::Inspect);
     }
     if let Some(key) = action_id.strip_prefix(INSTALL_ACTION) {
         return target_of(key).map(PluginAction::Install);
+    }
+    if let Some(key) = action_id.strip_prefix(UPDATE_ACTION) {
+        return target_of(key).map(PluginAction::Update);
     }
     None
 }
@@ -231,23 +198,14 @@ pub fn plugin_action_from(action_id: &str) -> Option<PluginAction> {
 #[derive(Clone, Debug, PartialEq)]
 pub enum PluginChange {
     AddRepository(String),
-    Toggle(String, bool),
 }
 
 pub fn plugin_change_from(setting_id: &str, value: &str) -> Option<PluginChange> {
-    if setting_id == ADD_REPOSITORY_SETTING {
-        return Some(PluginChange::AddRepository(value.into()));
-    }
-    let plugin_id = dec(setting_id.strip_prefix(TOGGLE_SETTING)?).filter(|id| !id.is_empty())?;
-    match value {
-        "true" => Some(PluginChange::Toggle(plugin_id, true)),
-        "false" => Some(PluginChange::Toggle(plugin_id, false)),
-        _ => None,
-    }
+    (setting_id == ADD_REPOSITORY_SETTING).then(|| PluginChange::AddRepository(value.into()))
 }
 
 pub fn is_plugin_setting_id(setting_id: &str) -> bool {
-    setting_id == ADD_REPOSITORY_SETTING || setting_id.starts_with(TOGGLE_SETTING)
+    setting_id == ADD_REPOSITORY_SETTING
 }
 
 // ---------------------------------------------------------------- reducers
@@ -268,19 +226,6 @@ pub fn https_address(typed: &str) -> Option<String> {
 
 pub const INVALID_ADDRESS: &str = "Use an https:// address";
 pub const ALREADY_ADDED: &str = "Already added";
-
-pub fn with_publishers(mut facts: PluginFacts, outcome: PluginPublishersOutcome) -> PluginFacts {
-    match outcome {
-        PluginPublishersOutcome::Ok(value) => facts.publishers = Read::Ready(value),
-        // A failed re-read keeps what was last read.
-        PluginPublishersOutcome::Err(failure) => {
-            if !matches!(facts.publishers, Read::Ready(_)) {
-                facts.publishers = Read::Failed(failure.message);
-            }
-        }
-    }
-    facts
-}
 
 pub fn with_repositories(
     mut facts: PluginFacts,
@@ -371,6 +316,7 @@ pub fn without_report(mut facts: PluginFacts, target: &ReleaseTarget) -> PluginF
     facts
 }
 
+/// The install of `plugin_id` from a source, when there is one.
 pub fn install_of<'a>(
     facts: &'a PluginFacts,
     plugin_id: &str,
@@ -384,12 +330,11 @@ pub fn install_of<'a>(
     }
 }
 
+/// The row that shows `target`: its installed row once it is installed.
 pub fn row_id_for_release(facts: &PluginFacts, target: &ReleaseTarget) -> String {
     match install_of(facts, &target.plugin_id) {
-        Some(install) if install.source_url == target.source_url => {
-            toggle_setting_id(&target.plugin_id)
-        }
-        _ => release_row_id(target),
+        Some(_) => installed_row_id(&target.plugin_id),
+        None => release_row_id(target),
     }
 }
 
@@ -405,131 +350,11 @@ pub fn repository_name(url: &str) -> String {
     without.trim_end_matches('/').to_owned()
 }
 
-pub fn publisher_of(plugin_id: &str) -> &str {
-    match plugin_id.find(':') {
-        Some(colon) if colon > 0 => &plugin_id[..colon],
-        _ => plugin_id,
-    }
-}
-
 fn count(n: usize, noun: &str) -> String {
     if n == 1 {
         format!("1 {noun}")
     } else {
         format!("{n} {noun}s")
-    }
-}
-
-pub fn is_trusted_publisher(publisher: &PluginPublisher) -> bool {
-    matches!(
-        publisher.state,
-        PluginPublisherState::Bound | PluginPublisherState::Trusted
-    )
-}
-
-fn awaits_trust(publisher: &PluginPublisher) -> bool {
-    matches!(
-        publisher.state,
-        PluginPublisherState::New | PluginPublisherState::KeyChanged
-    )
-}
-
-pub fn publisher_state_label(state: PluginPublisherState) -> &'static str {
-    match state {
-        PluginPublisherState::Bound => "Configured",
-        PluginPublisherState::Trusted => "Trusted",
-        PluginPublisherState::New => "Not trusted yet",
-        PluginPublisherState::KeyChanged => "Key changed",
-        PluginPublisherState::Unsigned => "Not signed",
-    }
-}
-
-/// Every publisher an inspected install brings, the plugin's own first, once
-/// each. When one namespace comes with two states, the one that asks wins.
-pub fn publishers_of(report: &PluginInspection) -> Vec<PluginPublisher> {
-    let mut out: Vec<PluginPublisher> = Vec::new();
-    for publisher in
-        std::iter::once(&report.publisher).chain(report.brings.iter().map(|bring| &bring.publisher))
-    {
-        match out
-            .iter_mut()
-            .find(|known| known.namespace == publisher.namespace)
-        {
-            None => out.push(publisher.clone()),
-            Some(known) => {
-                if !awaits_trust(known) && awaits_trust(publisher) {
-                    *known = publisher.clone();
-                }
-            }
-        }
-    }
-    out
-}
-
-pub fn publishers_to_trust(report: &PluginInspection) -> Vec<PluginPublisher> {
-    publishers_of(report)
-        .into_iter()
-        .filter(awaits_trust)
-        .collect()
-}
-
-pub fn key_change_lines(publisher: &PluginPublisher) -> Vec<String> {
-    vec![
-        format!("The publisher key for {} changed.", publisher.namespace),
-        format!(
-            "Before: {}.",
-            publisher
-                .previous_fingerprint
-                .as_deref()
-                .unwrap_or("unknown")
-        ),
-        format!(
-            "Now: {}.",
-            publisher.fingerprint.as_deref().unwrap_or("unknown")
-        ),
-        "This can mean the author replaced their key, or that someone else is publishing as them."
-            .into(),
-        "Trust the new key only if the author told you about the change.".into(),
-    ]
-}
-
-fn disclosure_of(publisher: &PluginPublisher) -> String {
-    publisher
-        .disclosure
-        .as_deref()
-        .map(str::trim)
-        .filter(|text| !text.is_empty())
-        .unwrap_or(UNSIGNED_DISCLOSURE)
-        .to_owned()
-}
-
-fn publisher_description(publisher: &PluginPublisher) -> String {
-    let key = publisher
-        .fingerprint
-        .as_ref()
-        .filter(|key| !key.is_empty())
-        .map_or(String::new(), |key| format!("Key {key}."));
-    match publisher.state {
-        PluginPublisherState::Bound => format!("{key} This device's configuration trusts it.")
-            .trim()
-            .to_owned(),
-        PluginPublisherState::Trusted => format!("{key} You trusted it on this device.")
-            .trim()
-            .to_owned(),
-        PluginPublisherState::New => {
-            format!("{key} Check it with the plugin maker before you trust it.")
-                .trim()
-                .to_owned()
-        }
-        PluginPublisherState::KeyChanged => format!(
-            "Before {}. Now {}.",
-            publisher
-                .previous_fingerprint
-                .as_deref()
-                .unwrap_or("unknown"),
-            publisher.fingerprint.as_deref().unwrap_or("unknown")
-        ),
-        PluginPublisherState::Unsigned => disclosure_of(publisher),
     }
 }
 
@@ -547,247 +372,108 @@ fn action(
     SurfaceSettingInteraction::Action {
         action_id,
         destructive,
-        confirmation: confirmation.map(|(title, message, confirm_label)| {
-            SurfaceSettingConfirmation {
-                title,
-                message,
-                confirm_label,
-            }
+        confirmation: confirmation.map(|(title, message, confirm)| SurfaceSettingConfirmation {
+            title,
+            message,
+            confirm_label: confirm,
         }),
     }
 }
 
-fn trust_row(
-    id: String,
-    label: &str,
-    review: &PluginReview,
-    publisher: &PluginPublisher,
-    waiting: &[PluginPublisher],
-) -> SurfaceSettingItem {
-    let plugin = review
-        .report
-        .title
-        .clone()
-        .unwrap_or_else(|| label.to_owned());
-    let later: Vec<String> = waiting
+/// What an inspected release brings: its services and open ports.
+fn review_description(report: &PluginInspection) -> Option<String> {
+    let mut parts = Vec::new();
+    if !report.native_units.is_empty() {
+        parts.push(format!("Runs {}.", report.native_units.join(", ")));
+    }
+    let ports: Vec<String> = report
+        .ports
+        .allowed_tcp_ports
         .iter()
-        .filter(|other| other.namespace != publisher.namespace)
-        .map(|other| other.namespace.clone())
+        .map(|port| format!("TCP {port}"))
+        .chain(
+            report
+                .ports
+                .allowed_udp_ports
+                .iter()
+                .map(|port| format!("UDP {port}")),
+        )
         .collect();
-    let then: Vec<String> = if later.is_empty() {
-        Vec::new()
-    } else {
-        vec![format!(
-            "After this, {plugin} also needs you to trust {}.",
-            later.join(", ")
-        )]
-    };
-    if publisher.public_key.is_none() {
-        // Nothing to send: the host must report the key before anyone trusts it.
-        return SurfaceSettingItem {
-            value: Some("Check again".into()),
-            description: Some(format!(
-                "Korri did not get the key of {}. Check the plugin again.",
-                publisher.namespace
-            )),
-            interaction: Some(action(inspect_action_id(&review.target), None, None)),
-            ..item(id, label)
-        };
+    if !ports.is_empty() {
+        parts.push(format!("Opens {}.", ports.join(", ")));
     }
-    if publisher.state == PluginPublisherState::KeyChanged {
-        let mut message = key_change_lines(publisher);
-        message.extend(then);
-        return SurfaceSettingItem {
-            value: Some("Trust the new key".into()),
-            description: Some(format!(
-                "The publisher key for {} changed.",
-                publisher.namespace
-            )),
+    (!parts.is_empty()).then(|| parts.join(" "))
+}
+
+/// An installed folder: Installed, or Update when its source offers a newer
+/// release.
+fn installed_row(
+    install: &PluginRepositoryInstall,
+    label: &str,
+    offered: Option<&PluginCatalogEntry>,
+    description: Option<String>,
+) -> SurfaceSettingItem {
+    let newer = offered.filter(|entry| entry.release_version != install.release_version);
+    match newer {
+        Some(entry) => SurfaceSettingItem {
+            value: Some(format!("Update to {}", entry.release_version)),
+            description: Some(format!("Version {} is installed.", install.release_version)),
             interaction: Some(action(
-                trust_action_id(&review.target, &publisher.namespace),
-                Some(true),
-                Some((
-                    format!("Trust the new key for {}?", publisher.namespace),
-                    message.join("\n"),
-                    "Trust the new key".into(),
-                )),
+                update_action_id(&ReleaseTarget {
+                    source_url: install.source_url.clone(),
+                    plugin_id: install.id.clone(),
+                    release_version: entry.release_version.clone(),
+                }),
+                None,
+                None,
             )),
-            ..item(id, label)
-        };
-    }
-    let own = publisher.namespace == review.report.publisher.namespace;
-    let needs = review
-        .report
-        .brings
-        .iter()
-        .find(|bring| bring.publisher.namespace == publisher.namespace);
-    let first = match (own, needs) {
-        (false, Some(needs)) => format!(
-            "{plugin} needs {} from {}. This device has not trusted it before.",
-            needs.title.as_deref().unwrap_or(&needs.id),
-            publisher.namespace
-        ),
-        _ => format!(
-            "{plugin} comes from {}. This device has not trusted it before.",
-            publisher.namespace
-        ),
-    };
-    let mut message = vec![
-        first,
-        format!(
-            "Key {}.",
-            publisher.fingerprint.as_deref().unwrap_or("unknown")
-        ),
-        "Trust it only if the plugin maker gave you this key.".into(),
-        format!(
-            "Later plugins from {} must have the same key.",
-            publisher.namespace
-        ),
-    ];
-    message.extend(then);
-    SurfaceSettingItem {
-        value: Some(format!("Trust {}", publisher.namespace)),
-        description: Some(format!(
-            "{} is not trusted yet. Check its key, then trust it.",
-            publisher.namespace
-        )),
-        interaction: Some(action(
-            trust_action_id(&review.target, &publisher.namespace),
-            None,
-            Some((
-                format!("Trust {}?", publisher.namespace),
-                message.join("\n"),
-                "Trust".into(),
-            )),
-        )),
-        ..item(id, label)
-    }
-}
-
-fn review_rows(
-    id: String,
-    label: &str,
-    review: &PluginReview,
-    description: Option<String>,
-) -> Vec<SurfaceSettingItem> {
-    let waiting = publishers_to_trust(&review.report);
-    let step = match waiting.first() {
-        Some(next) => trust_row(id, label, review, next, &waiting),
+            ..item(installed_row_id(&install.id), label)
+        },
         None => SurfaceSettingItem {
-            value: Some("Turn on".into()),
+            value: Some("Installed".into()),
             description,
-            interaction: Some(action(install_action_id(&review.target), None, None)),
-            ..item(id, label)
+            ..item(installed_row_id(&install.id), label)
         },
-    };
-    let mut rows = vec![step];
-    rows.extend(
-        publishers_of(&review.report)
-            .iter()
-            .map(|publisher| SurfaceSettingItem {
-                value: Some(publisher_state_label(publisher.state).into()),
-                description: Some(publisher_description(publisher)),
-                ..item(
-                    review_publisher_row_id(&review.target, &publisher.namespace),
-                    format!("Publisher {}", publisher.namespace),
-                )
-            }),
-    );
-    rows
-}
-
-fn on_off() -> Vec<SurfaceSettingChoice> {
-    vec![
-        SurfaceSettingChoice {
-            value: "true".into(),
-            label: "On".into(),
-        },
-        SurfaceSettingChoice {
-            value: "false".into(),
-            label: "Off".into(),
-        },
-    ]
-}
-
-fn toggle_rows(
-    plugin_id: &str,
-    label: &str,
-    enabled: bool,
-    description: Option<String>,
-) -> Vec<SurfaceSettingItem> {
-    vec![SurfaceSettingItem {
-        value: Some(if enabled { "On" } else { "Off" }.into()),
-        description,
-        interaction: Some(SurfaceSettingInteraction::Choice {
-            choices: on_off(),
-            selected: if enabled { "true" } else { "false" }.into(),
-        }),
-        ..item(toggle_setting_id(plugin_id), label)
-    }]
-}
-
-fn untrusted_words(publisher: &PluginPublisher) -> Option<String> {
-    match publisher.state {
-        PluginPublisherState::Bound | PluginPublisherState::Trusted => None,
-        PluginPublisherState::New => Some(format!(
-            "Publisher {} is not trusted yet.",
-            publisher.namespace
-        )),
-        PluginPublisherState::KeyChanged => Some(format!(
-            "The publisher key for {} changed.",
-            publisher.namespace
-        )),
-        PluginPublisherState::Unsigned => {
-            Some("Not signed. Korri cannot confirm who made it.".into())
-        }
     }
 }
 
-fn release_rows(
+fn release_row(
     target: ReleaseTarget,
     label: &str,
     facts: &PluginFacts,
-    several: bool,
     description: Option<String>,
-) -> Vec<SurfaceSettingItem> {
+) -> SurfaceSettingItem {
     if let Some(review) = review_for(facts, &target) {
-        return review_rows(
-            release_row_id(&target),
-            label,
-            review,
-            several.then(|| format!("Version {}", target.release_version)),
-        );
+        return SurfaceSettingItem {
+            value: Some("Install".into()),
+            description: review_description(&review.report).or(description),
+            interaction: Some(action(install_action_id(&target), None, None)),
+            ..item(release_row_id(&target), label)
+        };
     }
-    vec![SurfaceSettingItem {
-        value: Some(if several {
-            format!("Install {}", target.release_version)
-        } else {
-            "Install".into()
-        }),
+    SurfaceSettingItem {
+        value: Some("Get".into()),
         description,
         interaction: Some(action(inspect_action_id(&target), None, None)),
         ..item(release_row_id(&target), label)
-    }]
+    }
 }
 
 fn catalog_rows(
     url: &str,
     catalog: Option<&CatalogView>,
     installs: &[PluginRepositoryInstall],
-    titles: &BTreeMap<String, String>,
+    title_of: &dyn Fn(&str) -> String,
     facts: &PluginFacts,
 ) -> Vec<SurfaceSettingItem> {
     let from_here: Vec<&PluginRepositoryInstall> = installs
         .iter()
         .filter(|install| install.source_url == url)
         .collect();
-    let title_of = |id: &str| titles.get(id).cloned().unwrap_or_else(|| id.to_owned());
     let installed_rows = || -> Vec<SurfaceSettingItem> {
         from_here
             .iter()
-            .flat_map(|install| {
-                toggle_rows(&install.id, &title_of(&install.id), install.enabled, None)
-            })
+            .map(|install| installed_row(install, &title_of(&install.id), None, None))
             .collect()
     };
     let status_id = format!("{}:status", repository_row_id(url));
@@ -807,93 +493,52 @@ fn catalog_rows(
         }
         Some(CatalogView::Ready(entries)) => entries,
     };
-    let mut order: Vec<String> = Vec::new();
-    let mut releases: BTreeMap<String, Vec<&PluginCatalogEntry>> = BTreeMap::new();
-    for entry in entries {
-        if !releases.contains_key(&entry.plugin_id) {
-            order.push(entry.plugin_id.clone());
-        }
-        releases
-            .entry(entry.plugin_id.clone())
-            .or_default()
-            .push(entry);
-    }
     let mut rows = Vec::new();
-    for plugin_id in &order {
-        let entries = &releases[plugin_id];
-        let first = entries[0];
-        let label = first
+    for entry in entries {
+        let label = entry
             .title
             .clone()
-            .or_else(|| titles.get(plugin_id).cloned())
-            .unwrap_or_else(|| plugin_id.clone());
-        let install = from_here
+            .unwrap_or_else(|| title_of(&entry.plugin_id));
+        if let Some(install) = from_here
             .iter()
-            .find(|candidate| &candidate.id == plugin_id);
-        let installed_entry = entries.iter().find(|entry| entry.installed.is_some());
-        if install.is_some() || installed_entry.is_some() {
-            let enabled = install.map_or(
-                installed_entry.and_then(|entry| entry.installed)
-                    == Some(PluginInstalledState::Enabled),
-                |install| install.enabled,
-            );
-            rows.extend(toggle_rows(
-                plugin_id,
+            .find(|install| install.id == entry.plugin_id)
+        {
+            rows.push(installed_row(
+                install,
                 &label,
-                enabled,
-                first.description.clone(),
+                Some(entry),
+                entry.description.clone(),
             ));
             continue;
         }
-        // Install inspects first; trust, when the publisher needs it, comes after.
-        let untrusted = untrusted_words(&first.publisher);
-        let several = entries.len() > 1;
-        for (index, entry) in entries.iter().enumerate() {
-            let about = if several {
-                Some("Pick the version to install.".to_owned())
-            } else {
-                first.description.clone()
-            };
-            let description = if index == 0 {
-                match &untrusted {
-                    None => about,
-                    Some(untrusted) if several => {
-                        Some(format!("{untrusted} {}", about.unwrap_or_default()))
-                    }
-                    Some(untrusted) => Some(untrusted.clone()),
-                }
-            } else {
-                None
-            };
-            rows.extend(release_rows(
-                ReleaseTarget {
-                    source_url: url.into(),
-                    plugin_id: plugin_id.clone(),
-                    release_version: entry.release_version.clone(),
-                },
-                &label,
-                facts,
-                several,
-                description,
-            ));
+        if entry.installed {
+            // Installed from another source or as an image's own folder.
+            rows.push(SurfaceSettingItem {
+                value: Some("Installed".into()),
+                description: entry.description.clone(),
+                ..item(installed_row_id(&entry.plugin_id), label)
+            });
+            continue;
         }
+        rows.push(release_row(
+            ReleaseTarget {
+                source_url: url.into(),
+                plugin_id: entry.plugin_id.clone(),
+                release_version: entry.release_version.clone(),
+            },
+            &label,
+            facts,
+            entry.description.clone(),
+        ));
     }
-    // An install the catalog no longer lists still turns on and off.
+    // An install the source no longer lists still shows.
     for install in &from_here {
-        if !releases.contains_key(&install.id) {
-            rows.extend(toggle_rows(
-                &install.id,
-                &title_of(&install.id),
-                install.enabled,
-                None,
-            ));
+        if !entries.iter().any(|entry| entry.plugin_id == install.id) {
+            rows.push(installed_row(install, &title_of(&install.id), None, None));
         }
     }
     if rows.is_empty() {
-        rows.push(item(
-            format!("{}:status", repository_row_id(url)),
-            "No plugins for this device",
-        ));
+        rows.push(item(status_id, "No plugins for this device"));
     }
     rows
 }
@@ -902,79 +547,7 @@ fn catalog_status(catalog: Option<&CatalogView>) -> String {
     match catalog {
         None | Some(CatalogView::Checking) => "Checking…".into(),
         Some(CatalogView::Unreachable(_)) => "Can't reach it".into(),
-        Some(CatalogView::Ready(entries)) => {
-            let mut ids: Vec<&str> = entries
-                .iter()
-                .map(|entry| entry.plugin_id.as_str())
-                .collect();
-            ids.sort();
-            ids.dedup();
-            count(ids.len(), "plugin")
-        }
-    }
-}
-
-fn publisher_row(
-    entry: &PluginPublisherEntry,
-    title_of: &dyn Fn(&str) -> String,
-) -> SurfaceSettingItem {
-    let installed = if entry.installed.is_empty() {
-        "No plugins installed from it.".to_owned()
-    } else {
-        format!(
-            "{} installed from it.",
-            count(entry.installed.len(), "plugin")
-        )
-    };
-    if entry.state == PluginPublisherState::Bound {
-        return SurfaceSettingItem {
-            value: Some(publisher_state_label(PluginPublisherState::Bound).into()),
-            description: Some(format!(
-                "This device's configuration trusts it. Key {}. {installed}",
-                entry.fingerprint
-            )),
-            ..item(publisher_row_id(&entry.namespace), entry.namespace.clone())
-        };
-    }
-    let names: Vec<String> = entry.installed.iter().map(|id| title_of(id)).collect();
-    let message = if names.is_empty() {
-        vec![
-            format!("This device stops trusting {}.", entry.namespace),
-            format!(
-                "To install from {} again, you check and trust its key again.",
-                entry.namespace
-            ),
-        ]
-    } else {
-        vec![
-            format!(
-                "Plugins from {} stop starting on this device: {}.",
-                entry.namespace,
-                names.join(", ")
-            ),
-            "You can still turn them off and remove them.".into(),
-            format!(
-                "To use them again, you check and trust the key of {} again.",
-                entry.namespace
-            ),
-        ]
-    };
-    SurfaceSettingItem {
-        value: Some("Revoke".into()),
-        description: Some(format!(
-            "Trusted on this device. Key {}. {installed}",
-            entry.fingerprint
-        )),
-        interaction: Some(action(
-            revoke_action_id(&entry.namespace),
-            Some(true),
-            Some((
-                format!("Revoke {}?", entry.namespace),
-                message.join("\n"),
-                "Revoke".into(),
-            )),
-        )),
-        ..item(publisher_row_id(&entry.namespace), entry.namespace.clone())
+        Some(CatalogView::Ready(entries)) => count(entries.len(), "plugin"),
     }
 }
 
@@ -982,57 +555,20 @@ pub const PLUGINS_GROUP: &str = "Plugins";
 pub const OFFICIAL_GROUP: &str = "Official plugins";
 pub const REMOVED_GROUP: &str = "Installed from removed repositories";
 pub const OTHER_GROUP: &str = "Other installed plugins";
-pub const PUBLISHERS_GROUP: &str = "Publishers";
-
-fn publishers_group(
-    facts: &PluginFacts,
-    title_of: &dyn Fn(&str) -> String,
-) -> Option<SurfaceSettingGroup> {
-    let items = match &facts.publishers {
-        Read::Loading => return None,
-        Read::Failed(message) => vec![SurfaceSettingItem {
-            description: Some(message.clone()),
-            ..item(PUBLISHERS_STATUS_ROW, "Can't read the publishers")
-        }],
-        Read::Ready(value) if value.entries.is_empty() => vec![SurfaceSettingItem {
-            description: Some(
-                "Korri asks you to trust a publisher when you install its first plugin.".into(),
-            ),
-            ..item(PUBLISHERS_STATUS_ROW, "No trusted publishers")
-        }],
-        Read::Ready(value) => value
-            .entries
-            .iter()
-            .map(|entry| publisher_row(entry, title_of))
-            .collect(),
-    };
-    Some(SurfaceSettingGroup {
-        title: PUBLISHERS_GROUP.into(),
-        items,
-    })
-}
 
 /// Settings groups for plugins: Plugins, Official plugins, each added
-/// repository, removed repositories' installs, other installs, Publishers.
+/// repository, removed repositories' installs and other installs.
 /// `installed` is `SettingsSnapshot.plugins`: titles. A plugin's credentials
 /// are set with `korri plugins credential set` (ADR 0117), not here.
 pub fn plugin_setting_groups(
     facts: &PluginFacts,
     installed: Option<&[PluginSetting]>,
 ) -> Vec<SurfaceSettingGroup> {
-    plugin_groups(facts, installed)
-}
-
-fn plugin_groups(
-    facts: &PluginFacts,
-    installed: Option<&[PluginSetting]>,
-) -> Vec<SurfaceSettingGroup> {
-    let titles: BTreeMap<String, String> = installed
+    let mut known: BTreeMap<String, String> = installed
         .unwrap_or(&[])
         .iter()
         .map(|plugin| (plugin.id.clone(), plugin.title.clone()))
         .collect();
-    let mut known = titles.clone();
     if let Read::Ready(value) = &facts.repositories {
         for plugin in &value.other_installs {
             if let Some(title) = plugin.title.as_ref().filter(|title| !title.is_empty()) {
@@ -1050,7 +586,6 @@ fn plugin_groups(
         }
     }
     let title_of = |id: &str| known.get(id).cloned().unwrap_or_else(|| id.to_owned());
-    let publishers = publishers_group(facts, &title_of);
     let add_row = SurfaceSettingItem {
         description: Some("Type the https:// address the plugin maker gave you.".into()),
         interaction: Some(SurfaceSettingInteraction::Text {
@@ -1064,7 +599,7 @@ fn plugin_groups(
         Read::Ready(value) => value,
         other => {
             // The official row keeps its place and says where the list stands.
-            let hub = SurfaceSettingGroup {
+            return vec![SurfaceSettingGroup {
                 title: PLUGINS_GROUP.into(),
                 items: vec![
                     SurfaceSettingItem {
@@ -1084,8 +619,7 @@ fn plugin_groups(
                     },
                     add_row,
                 ],
-            };
-            return std::iter::once(hub).chain(publishers).collect();
+            }];
         }
     };
     let mut hub_items = vec![match &value.official {
@@ -1116,7 +650,7 @@ fn plugin_groups(
                 official,
                 facts.catalogs.get(official),
                 &value.repository_installs,
-                &titles,
+                &title_of,
                 facts,
             ),
         });
@@ -1130,14 +664,14 @@ fn plugin_groups(
         let name = repository_name(url);
         let message = match from_here {
             0 => format!("Korri stops showing plugins from {name}. You can add it again later."),
-            1 => format!("Korri stops showing plugins from {name}. The plugin you installed from it stays, and still turns on and off under \"{REMOVED_GROUP}\"."),
-            n => format!("Korri stops showing plugins from {name}. The {n} plugins you installed from it stay, and still turn on and off under \"{REMOVED_GROUP}\"."),
+            1 => format!("Korri stops showing plugins from {name}. The plugin you installed from it stays, under \"{REMOVED_GROUP}\"."),
+            n => format!("Korri stops showing plugins from {name}. The {n} plugins you installed from it stay, under \"{REMOVED_GROUP}\"."),
         };
         let mut items = catalog_rows(
             url,
             facts.catalogs.get(url),
             &value.repository_installs,
-            &titles,
+            &title_of,
             facts,
         );
         items.push(SurfaceSettingItem {
@@ -1151,28 +685,23 @@ fn plugin_groups(
         groups.push(SurfaceSettingGroup { title: name, items });
     }
     let configured = configured_repositories(value);
-    let removed: Vec<&PluginRepositoryInstall> = value
+    let removed: Vec<SurfaceSettingItem> = value
         .repository_installs
         .iter()
         .filter(|install| !configured.contains(&install.source_url))
+        .map(|install| {
+            installed_row(
+                install,
+                &title_of(&install.id),
+                None,
+                Some(format!("From {}", repository_name(&install.source_url))),
+            )
+        })
         .collect();
     if !removed.is_empty() {
         groups.push(SurfaceSettingGroup {
             title: REMOVED_GROUP.into(),
-            items: removed
-                .iter()
-                .flat_map(|install| {
-                    toggle_rows(
-                        &install.id,
-                        &titles
-                            .get(&install.id)
-                            .cloned()
-                            .unwrap_or_else(|| install.id.clone()),
-                        install.enabled,
-                        Some(format!("From {}", repository_name(&install.source_url))),
-                    )
-                })
-                .collect(),
+            items: removed,
         });
     }
     if !value.other_installs.is_empty() {
@@ -1181,18 +710,16 @@ fn plugin_groups(
             items: value
                 .other_installs
                 .iter()
-                .flat_map(|plugin| {
-                    toggle_rows(
-                        &plugin.id,
+                .map(|plugin| SurfaceSettingItem {
+                    value: Some("Installed".into()),
+                    ..item(
+                        installed_row_id(&plugin.id),
                         plugin.title.as_deref().unwrap_or(&plugin.id),
-                        plugin.enabled,
-                        None,
                     )
                 })
                 .collect(),
         });
     }
-    groups.extend(publishers);
     groups
 }
 
@@ -1320,7 +847,7 @@ impl PluginsController {
         });
     }
 
-    /// Read repositories, the publishers, then every configured catalog.
+    /// Read the repositories, then every configured catalog.
     pub async fn refresh(&self) {
         let seq = {
             let mut seq = self.read_seq.lock().expect("plugins poisoned");
@@ -1346,17 +873,6 @@ impl PluginsController {
         let Some(repositories) = repositories else {
             return;
         };
-        let publishers = ask!(
-            self.korrid,
-            Route,
-            PluginPublishers,
-            PluginPublishersRequest {},
-            PluginPublishersOutcome
-        );
-        if !current() {
-            return;
-        }
-        self.update(|facts| with_publishers(facts, publishers));
         let urls = configured_repositories(&repositories);
         self.update(|facts| checking_catalogs(facts, &urls));
         // One at a time: korrid serves plugin requests in turn.
@@ -1463,19 +979,6 @@ impl PluginsController {
         }
     }
 
-    async fn set_enabled(korrid: &Korrid, id: String, enabled: bool) -> Result<(), RpcFailure> {
-        match ask!(
-            korrid,
-            Route,
-            PluginSetEnabled,
-            PluginSetEnabledRequest { id, enabled },
-            PluginChangeOutcome
-        ) {
-            PluginChangeOutcome::Ok(_) => Ok(()),
-            PluginChangeOutcome::Err(failure) => Err(failure),
-        }
-    }
-
     fn inspect(self: &Arc<Self>, target: ReleaseTarget) {
         // korrid downloads and verifies the release before it reports.
         let row = row_id_for_release(&(self.host.facts)(), &target);
@@ -1493,18 +996,15 @@ impl PluginsController {
         );
     }
 
-    /// Install the inspected release, then turn it on.
+    /// Install the inspected release. Its folder is on once it is installed.
     fn install(self: &Arc<Self>, target: ReleaseTarget) {
         let facts = (self.host.facts)();
-        // Nothing was inspected for this release: its publishers are unknown.
+        // Nothing was inspected for this release: nobody saw what it brings.
         let Some(review) = review_for(&facts, &target).cloned() else {
             return;
         };
-        let installed = Arc::new(Mutex::new(false));
-        let flag = Arc::clone(&installed);
         let korrid = self.korrid.clone();
         let this = Arc::clone(self);
-        let plugin_id = review.target.plugin_id.clone();
         self.locked(
             row_id_for_release(&facts, &target),
             Box::pin(async move {
@@ -1519,106 +1019,11 @@ impl PluginsController {
                     },
                     PluginChangeOutcome
                 ) {
-                    PluginChangeOutcome::Err(failure) => return Err(failure),
-                    PluginChangeOutcome::Ok(_) => {}
-                }
-                *flag.lock().expect("flag poisoned") = true;
-                this.update(|facts| without_report(facts, &target));
-                Self::set_enabled(&korrid, review.target.plugin_id.clone(), true).await
-            }),
-            Box::new(|this, ()| {
-                Box::pin(async move {
-                    this.idle();
-                    (this.host.changed)();
-                })
-            }),
-            Some(Box::new(move |this, failure| {
-                if !*installed.lock().expect("flag poisoned") {
-                    return false;
-                }
-                // Installed, but not switched: the plugin's own row says why.
-                this.problem(&toggle_setting_id(&plugin_id), &failure.message);
-                (this.host.changed)();
-                true
-            })),
-        );
-    }
-
-    /// Trust one publisher the kept report named, with exactly the key it
-    /// reported, then check the release again.
-    fn trust(self: &Arc<Self>, target: ReleaseTarget, namespace: String) {
-        let facts = (self.host.facts)();
-        let Some(review) = review_for(&facts, &target) else {
-            return;
-        };
-        // Only a key the person was shown can be trusted.
-        let Some(public_key) = publishers_to_trust(&review.report)
-            .into_iter()
-            .find(|candidate| candidate.namespace == namespace)
-            .and_then(|publisher| publisher.public_key)
-        else {
-            return;
-        };
-        let row = row_id_for_release(&facts, &target);
-        let trusted = Arc::new(Mutex::new(false));
-        let flag = Arc::clone(&trusted);
-        let korrid = self.korrid.clone();
-        let checked = target.clone();
-        let dropped = target.clone();
-        let refused_row = row.clone();
-        self.locked(
-            row,
-            Box::pin(async move {
-                match ask!(
-                    korrid,
-                    Route,
-                    PluginTrustPublisher,
-                    PluginTrustPublisherRequest {
-                        namespace,
-                        public_key
-                    },
-                    PluginChangeOutcome
-                ) {
-                    PluginChangeOutcome::Err(failure) => return Err(failure),
-                    PluginChangeOutcome::Ok(_) => {}
-                }
-                *flag.lock().expect("flag poisoned") = true;
-                Self::inspect_now(korrid, target).await
-            }),
-            Box::new(move |this, report| {
-                Box::pin(async move {
-                    this.update(|facts| with_review(facts, &checked, report));
-                    this.idle();
-                    this.refresh().await;
-                })
-            }),
-            Some(Box::new(move |this, failure| {
-                if !*trusted.lock().expect("flag poisoned") {
-                    return false;
-                }
-                this.update(|facts| without_report(facts, &dropped));
-                this.problem(&refused_row, &failure.message);
-                let again = Arc::clone(&this);
-                tokio::spawn(async move { again.refresh().await });
-                true
-            })),
-        );
-    }
-
-    fn revoke(self: &Arc<Self>, namespace: String) {
-        let korrid = self.korrid.clone();
-        self.locked(
-            publisher_row_id(&namespace),
-            Box::pin(async move {
-                match ask!(
-                    korrid,
-                    Route,
-                    PluginRevokePublisher,
-                    PluginRevokePublisherRequest { namespace },
-                    PluginChangeOutcome
-                ) {
-                    PluginChangeOutcome::Ok(_) => Ok(()),
                     PluginChangeOutcome::Err(failure) => Err(failure),
+                    PluginChangeOutcome::Ok(_) => {
+                        this.update(|facts| without_report(facts, &target));
+                        Ok(())
+                    }
                 }
             }),
             Box::new(|this, ()| {
@@ -1631,11 +1036,26 @@ impl PluginsController {
         );
     }
 
-    fn toggle(self: &Arc<Self>, plugin_id: String, enabled: bool) {
+    /// The release the source offers now, from the folder's own source.
+    fn update_to(self: &Arc<Self>, target: ReleaseTarget) {
         let korrid = self.korrid.clone();
         self.locked(
-            toggle_setting_id(&plugin_id),
-            Box::pin(async move { Self::set_enabled(&korrid, plugin_id, enabled).await }),
+            installed_row_id(&target.plugin_id),
+            Box::pin(async move {
+                match ask!(
+                    korrid,
+                    Route,
+                    PluginUpdate,
+                    PluginUpdateRequest {
+                        plugin_id: target.plugin_id,
+                        release_version: target.release_version,
+                    },
+                    PluginChangeOutcome
+                ) {
+                    PluginChangeOutcome::Ok(_) => Ok(()),
+                    PluginChangeOutcome::Err(failure) => Err(failure),
+                }
+            }),
             Box::new(|this, ()| {
                 Box::pin(async move {
                     this.idle();
@@ -1655,8 +1075,7 @@ impl PluginsController {
                     PluginAction::Remove(url) => self.remove_repository(url),
                     PluginAction::Inspect(target) => self.inspect(target),
                     PluginAction::Install(target) => self.install(target),
-                    PluginAction::Trust(target, namespace) => self.trust(target, namespace),
-                    PluginAction::Revoke(namespace) => self.revoke(namespace),
+                    PluginAction::Update(target) => self.update_to(target),
                 }
                 true
             }
@@ -1668,24 +1087,21 @@ impl PluginsController {
         if !is_plugin_setting_id(setting_id) {
             return false;
         }
-        // A plugin row with a value it never offered: nothing to do.
-        match plugin_change_from(setting_id, value) {
-            None => {}
-            Some(PluginChange::AddRepository(url)) => self.add_repository(&url),
-            Some(PluginChange::Toggle(plugin_id, enabled)) => self.toggle(plugin_id, enabled),
+        if let Some(PluginChange::AddRepository(url)) = plugin_change_from(setting_id, value) {
+            self.add_repository(&url);
         }
         true
     }
 }
 
 /// The release of `plugin_id` to install: the newest version any configured
-/// repository offers from a trusted publisher.
+/// repository offers.
 pub fn newest_release(facts: &PluginFacts, plugin_id: &str) -> Option<ReleaseTarget> {
     let mut offers: Vec<ReleaseTarget> = Vec::new();
     for (source_url, catalog) in &facts.catalogs {
         if let CatalogView::Ready(entries) = catalog {
             for entry in entries {
-                if entry.plugin_id == plugin_id && is_trusted_publisher(&entry.publisher) {
+                if entry.plugin_id == plugin_id {
                     offers.push(ReleaseTarget {
                         source_url: source_url.clone(),
                         plugin_id: plugin_id.into(),

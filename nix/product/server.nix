@@ -264,7 +264,6 @@ in
 
     services.korri.pluginHost = {
       enable = true;
-      publishers = constants.publishers;
       # Every device lists the official plugin source in Settings (ADR 0107,
       # plugin sources).
       officialCatalogUrl = constants.officialPluginSource;

@@ -9,7 +9,7 @@ in
   korri-product-module-settings = checkFor "settings";
   korri-product-module-units = checkFor "units";
   korri-product-module-native = checkFor "native";
-  korri-product-module-publishers = checkFor "publishers";
+  korri-product-module-plugins = checkFor "plugins";
   korri-product-module-compositor = checkFor "compositor";
   korri-product-module-devices = checkFor "devices";
 }

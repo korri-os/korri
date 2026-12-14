@@ -121,15 +121,6 @@ impl SurfaceHostPermission {
             | RpcRequest::PluginInspect(_)
             | RpcRequest::PluginInstall(_)
             | RpcRequest::PluginUpdate(_)
-            | RpcRequest::PluginPublishers(_)
-            | RpcRequest::PluginTrustPublisher(_)
-            | RpcRequest::PluginRevokePublisher(_)
-            | RpcRequest::PluginArchiveBegin(_)
-            | RpcRequest::PluginArchiveChunk(_)
-            | RpcRequest::PluginArchiveFinish(_)
-            | RpcRequest::PluginArchiveInspect(_)
-            | RpcRequest::PluginArchiveInstall(_)
-            | RpcRequest::PluginSetEnabled(_)
             | RpcRequest::SessionViewerDisplay(_)
             | RpcRequest::SessionViewerResize(_)
             | RpcRequest::DisplaySwap(_)
@@ -539,11 +530,10 @@ mod tests {
                 serde_json::from_value(json!({"_tag":tag,"payload":{}})).unwrap();
             assert_eq!(read_only.authorize(&headers, &request), Ok(()));
         }
-        let admin_write =
-            RpcRequest::PluginSetEnabled(crate::plugin_admin::PluginSetEnabledRequest {
-                id: "@korri:steamgriddb".into(),
-                enabled: true,
-            });
+        let admin_write = RpcRequest::PluginUpdate(crate::plugin_admin::PluginUpdateRequest {
+            plugin_id: "@korri:steamgriddb".into(),
+            release_version: "build-1".into(),
+        });
         assert_eq!(
             local.authorize(&headers, &admin_write),
             Err(StatusCode::FORBIDDEN)

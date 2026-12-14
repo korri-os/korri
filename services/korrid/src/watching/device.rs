@@ -69,9 +69,7 @@ pub(crate) fn after_rpc(response: &crate::RpcResponse) {
         response,
         LibraryFoldersRescan(LibraryFoldersSnapshotOutcome::Ok(_))
             | PluginInstall(PluginChangeOutcome::Ok(_))
-            | PluginArchiveInstall(PluginChangeOutcome::Ok(_))
             | PluginUpdate(PluginChangeOutcome::Ok(_))
-            | PluginSetEnabled(PluginChangeOutcome::Ok(_))
     ) {
         if let Some(session) = current() {
             session.registry_changed();

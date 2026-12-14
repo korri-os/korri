@@ -1,1 +1,0 @@
-../../../../../plugins/ppsspp/plugin.ts

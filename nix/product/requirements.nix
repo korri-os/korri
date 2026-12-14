@@ -30,12 +30,6 @@ let
     # ADR 0107, plugin sources: the official source's index. Each publish
     # of korri-os/plugins is a release; "latest" names the newest.
     officialPluginSource = "https://github.com/korri-os/plugins/releases/latest/download/catalog.json";
-    publishers = {
-      "@korri" = {
-        publicKey = "korri-plugins-1:qlK5Mgb3dYhF76WC4jGhrvL+CHsU93De7GpBFtrXb98=";
-        cacheUrl = "https://korri-os.github.io/plugins/";
-      };
-    };
   };
   setting = name: path: expected: { inherit name path expected; };
   # The expected value is the device's own choice at expectedAt. expected
@@ -262,16 +256,15 @@ in
       "address"
     ] constants.korridAddress "127.0.0.1:39218")
     (setting "plugin host enabled" [ "services" "korri" "pluginHost" "enable" ] true)
-    (settingWithTestValue "official plugin publisher binding"
+    (settingWithTestValue "official plugin source"
       [
         "services"
         "korri"
         "pluginHost"
-        "publishers"
-        "@korri"
+        "officialCatalogUrl"
       ]
-      constants.publishers."@korri"
-      (constants.publishers."@korri" // { cacheUrl = "https://invalid.example/"; })
+      constants.officialPluginSource
+      "https://invalid.example/catalog.json"
     )
   ];
 }

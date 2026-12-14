@@ -9,32 +9,14 @@ use super::{
 use crate::{
     folders,
     plugin_admin::{
-        PluginCatalog, PluginCatalogEntry, PluginInspection, PluginInstalledState,
-        PluginOtherInstall, PluginPorts, PluginPublisher, PluginPublisherState,
+        PluginCatalog, PluginCatalogEntry, PluginInspection, PluginOtherInstall, PluginPorts,
         PluginRefusal as Refusal, PluginRepositoryInstall,
     },
-    plugin_folder,
-    provenance::current_platform,
-    sources,
+    plugin_folder, sources,
+    sources::current_platform,
 };
 use std::path::Path;
 use url::Url;
-
-/// A source's records carry no signature (ADR 0107, plugin sources): every
-/// publisher is shown as unsigned until the security pass.
-fn unsigned(plugin_id: &str) -> PluginPublisher {
-    PluginPublisher {
-        namespace: plugin_id
-            .split_once(':')
-            .map_or(plugin_id, |(namespace, _)| namespace)
-            .to_owned(),
-        state: PluginPublisherState::Unsigned,
-        fingerprint: None,
-        previous_fingerprint: None,
-        disclosure: None,
-        public_key: None,
-    }
-}
 
 /// Whether every program of `record` has a build for `system`. A record
 /// without one cannot be installed here, so this device does not offer it.
@@ -68,10 +50,7 @@ impl Host {
                 title: record.title.clone(),
                 description: record.description.clone(),
                 release_version: record.release_version.clone(),
-                installed: self
-                    .folder_supplies(&record.plugin_id)
-                    .then_some(PluginInstalledState::Enabled),
-                publisher: unsigned(&record.plugin_id),
+                installed: self.folder_supplies(&record.plugin_id),
             })
             .collect();
         Ok(PluginCatalog { entries })
@@ -111,13 +90,11 @@ impl Host {
                 .unwrap_or_default()
         };
         Ok(PluginInspection {
-            publisher: unsigned(id),
             id: id.to_owned(),
             title: declared["title"]
                 .as_str()
                 .map(str::to_owned)
                 .or_else(|| record.title.clone()),
-            warning: String::new(),
             ports: PluginPorts {
                 allowed_tcp_ports: numbers("allowedTCPPorts"),
                 allowed_udp_ports: numbers("allowedUDPPorts"),
@@ -131,7 +108,6 @@ impl Host {
                         .collect()
                 })
                 .unwrap_or_default(),
-            brings: Vec::new(),
         })
     }
 
@@ -196,24 +172,14 @@ impl Host {
                     id,
                     source_url: record.source_url,
                     release_version: record.release_version,
-                    enabled: true,
-                    // korrid reads a folder's account itself (account_sign_ins.rs).
-                    account: None,
                 }),
                 None => installs.others.push(PluginOtherInstall {
                     title: self.folder_title(&name),
                     id,
-                    enabled: true,
-                    account: None,
                 }),
             }
         }
         Ok(installs)
-    }
-
-    /// Whether `id` names an installed plugin folder.
-    pub fn folder_installed(&self, id: &str) -> bool {
-        self.folder_supplies(id)
     }
 
     fn folder_title(&self, name: &str) -> Option<String> {
@@ -279,7 +245,5 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("now build-1"));
-        assert_eq!(unsigned("@a:b").namespace, "@a");
-        assert_eq!(unsigned("@a:b").state, PluginPublisherState::Unsigned);
     }
 }

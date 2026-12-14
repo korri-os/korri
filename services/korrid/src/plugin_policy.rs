@@ -1,7 +1,7 @@
 //! Enablement policy for device-local plugins.
 //!
-//! Every plugin reaches korrid the same way: installed as a package and read
-//! from the installation record. korrid compiles no plugin source into itself,
+//! Every plugin reaches korrid the same way: a plugin folder (ADR 0107),
+//! read from `/var/lib/korri-plugins` or, in development, `/run/korrid-dev`. korrid compiles no plugin source into itself,
 //! so no publisher holds a registration route a stranger cannot use.
 
 use crate::plugin::{installed_admission as admission, PluginError, PluginRegistry};
@@ -21,15 +21,12 @@ impl RegistrySource {
     }
 }
 
-/// The installed plugins that load, the product plugin folders (ADR 0107,
-/// `dev_plugins::PRODUCT_DIRECTORY`), plus the dev plugins. A plugin korrid
-/// cannot admit is left out with a journal line, with every plugin that
-/// depends on it (`plugin_installed_admission.rs`). The enabled-packages
-/// snapshot is the plugin host's authority over what is installed: when
-/// korrid cannot trust or read it, no plugin loads.
+/// The product plugin folders (ADR 0107, `dev_plugins::PRODUCT_DIRECTORY`)
+/// plus the dev plugins. A plugin korrid cannot admit is left out with a
+/// journal line, with every plugin that depends on it
+/// (`plugin_installed_admission.rs`).
 pub fn installed_registry() -> Result<PluginRegistry, PluginError> {
     let (registry, left_out) = registry_from(
-        crate::plugin_installation::read(),
         crate::dev_plugins::product_packages(),
         crate::dev_plugins::packages(),
     )?;
@@ -37,51 +34,18 @@ pub fn installed_registry() -> Result<PluginRegistry, PluginError> {
     Ok(registry)
 }
 
-/// The plugin host's enabled packages and the product plugin folders, a
-/// folder winning an id (ADR 0107, ADR 0117): what a reader of one plugin's
-/// own files, such as the viewer, uses.
-pub fn installed_packages() -> Result<Vec<crate::plugin_installation::EnabledPackage>, String> {
-    let host = crate::plugin_installation::read()?;
-    Ok(with_folders(host, crate::dev_plugins::product_packages()).0)
+/// The product plugin folders: what a reader of one plugin's own files,
+/// such as the viewer, uses.
+pub fn installed_packages() -> Vec<crate::plugin_installation::EnabledPackage> {
+    crate::dev_plugins::product_packages()
 }
 
 pub(crate) fn registry_from(
-    snapshot: Result<Vec<crate::plugin_installation::EnabledPackage>, String>,
     folders: Vec<crate::plugin_installation::EnabledPackage>,
     dev: Vec<crate::plugin_installation::EnabledPackage>,
 ) -> Result<(PluginRegistry, Vec<String>), PluginError> {
     let folder_ids = folders.iter().map(|p| p.id.clone()).collect();
-    let (installed, mut lines) = with_folders(snapshot.map_err(PluginError::Evaluation)?, folders);
-    let (registry, more) = with_folder_sources(installed, dev, &folder_ids)?;
-    lines.extend(more);
-    Ok((registry, lines))
-}
-
-/// The plugin host's packages and the product plugin folders as one
-/// installed list. A plugin id in both is a clash that the folder wins: the
-/// host's copy is left out with its reason, and the folder's copy is then
-/// admitted, or left out, on its own like any installed plugin (#680).
-fn with_folders(
-    host: Vec<crate::plugin_installation::EnabledPackage>,
-    folders: Vec<crate::plugin_installation::EnabledPackage>,
-) -> (Vec<crate::plugin_installation::EnabledPackage>, Vec<String>) {
-    let mut lines = Vec::new();
-    let mut installed: Vec<_> = host
-        .into_iter()
-        .filter(|package| {
-            let moved = folders.iter().any(|folder| folder.id == package.id);
-            if moved {
-                lines.push(format!(
-                    "korrid plugins: {} left out: {} supplies it",
-                    package.id,
-                    crate::dev_plugins::PRODUCT_DIRECTORY
-                ));
-            }
-            !moved
-        })
-        .collect();
-    installed.extend(folders);
-    (installed, lines)
+    with_folder_sources(folders, dev, &folder_ids)
 }
 
 /// The registry, and one journal line per plugin left out.
@@ -249,53 +213,6 @@ mod tests {
     }
 
     #[test]
-    fn a_plugin_folder_wins_over_the_hosts_copy_of_the_same_id() {
-        let root = root();
-        let host = vec![
-            package(
-                root.path(),
-                "@korri:game",
-                "export const name = 'game'; export const title = 'Host'",
-            ),
-            package(root.path(), "@korri:ssh", "export const name = 'ssh'"),
-        ];
-        let folder_root = root.path().join("folders");
-        let folder = package(
-            &folder_root,
-            "@korri:game",
-            "export const name = 'game'; export const title = 'Folder'",
-        );
-        let snapshot = Ok(host);
-        let (registry, lines) = super::registry_from(snapshot, vec![folder], vec![]).unwrap();
-        assert_eq!(registry.enabled_plugin_ids(), ["@korri:game", "@korri:ssh"]);
-        assert_eq!(registry.plugin("@korri:game").unwrap().title(), "Folder");
-        assert_eq!(
-            registry
-                .installed_package("@korri:game/x")
-                .unwrap()
-                .package
-                .parent()
-                .unwrap(),
-            folder_root
-        );
-        assert_eq!(
-            lines,
-            ["korrid plugins: @korri:game left out: /var/lib/korri-plugins supplies it"]
-        );
-        // A folder that fails admission is left out alone; the host's copy
-        // stays out, since the folder holds the id.
-        let host = vec![package(
-            root.path(),
-            "@korri:game",
-            "export const name = 'game'",
-        )];
-        let broken = package(&folder_root, "@korri:game", "export const name = 'wrong'");
-        let (registry, lines) = super::registry_from(Ok(host), vec![broken], vec![]).unwrap();
-        assert!(registry.enabled_plugin_ids().is_empty());
-        assert_eq!(lines.len(), 2, "{lines:?}");
-    }
-
-    #[test]
     fn a_plugin_that_fails_admission_is_left_out_and_the_others_load() {
         let root = root();
         let broken = package(root.path(), "@korri:broken", "export const name = 'wrong'");
@@ -380,35 +297,5 @@ mod tests {
         reversed.reverse();
         let (_, reversed_lines) = super::with_dev_plugins(reversed, vec![]).unwrap();
         assert_eq!(reversed_lines, lines);
-    }
-
-    #[test]
-    fn an_untrusted_or_broken_snapshot_still_loads_no_plugin() {
-        use std::os::unix::fs::PermissionsExt;
-        let root = root();
-        let ssh = package(root.path(), "@korri:ssh", "export const name = 'ssh'");
-        let snapshot = root.path().join("enabled-packages.json");
-        std::fs::write(&snapshot, serde_json::to_vec(&[&ssh]).unwrap()).unwrap();
-        let owner = unsafe { libc::geteuid() };
-        let read = || crate::plugin_installation::read_owned(&snapshot, owner, root.path());
-        let dev = || {
-            vec![package(
-                root.path(),
-                "@dev:other",
-                "export const name = 'other'",
-            )]
-        };
-        let (registry, _) = super::registry_from(read(), vec![], dev()).unwrap();
-        assert_eq!(registry.enabled_plugin_ids(), ["@dev:other", "@korri:ssh"]);
-        // A snapshot others can write is no authority: no plugin, dev ones too.
-        std::fs::set_permissions(&snapshot, std::fs::Permissions::from_mode(0o666)).unwrap();
-        assert!(super::registry_from(read(), vec![], dev()).is_err());
-        // One id twice is a snapshot the host did not write.
-        std::fs::set_permissions(&snapshot, std::fs::Permissions::from_mode(0o644)).unwrap();
-        std::fs::write(&snapshot, serde_json::to_vec(&[&ssh, &ssh]).unwrap()).unwrap();
-        assert!(matches!(
-            super::registry_from(read(), vec![], dev()),
-            Err(crate::plugin::PluginError::DuplicatePluginId(_))
-        ));
     }
 }

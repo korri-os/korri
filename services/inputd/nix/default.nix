@@ -8,7 +8,8 @@
   korridLinuxDeviceModule,
   korriLinuxHostModule,
   korridPackage,
-  sunshinePlugin,
+  # The Sunshine plugin folder's program (korri-os/plugins, ADR 0107).
+  sunshineProgram,
 }:
 
 let
@@ -107,11 +108,11 @@ in
           grep '^patch=' "$gate" > actual-patch-manifest
           cmp actual-patch-manifest ${sunshinePatchFixture}
 
-          # Exercise the exact resolver against the actual selected package, not
-          # a producer recipe. The installed provenance determines wrapper mode.
-          manifest=${sunshinePlugin}/manifest.json
-          sunshine_package="$(jq -er '.packages.sunshine' "$manifest")"
-          declared="$(jq -er '.files.sunshine' "$manifest")"
+          # Exercise the exact resolver against the actual Sunshine the
+          # folder's program names, not a producer recipe. The installed
+          # provenance determines wrapper mode.
+          declared="$(readlink ${sunshineProgram}/bin/sunshine)"
+          sunshine_package="''${declared%/bin/sunshine}"
           test "$declared" = "$sunshine_package/bin/sunshine"
           test -f "$declared"
           provenance="$sunshine_package/share/korri/sunshine-korri/provenance"
@@ -196,7 +197,7 @@ in
         module = korriLinuxHostModule;
         inherit
           pkgs
-          sunshinePlugin
+          sunshineProgram
           inputdPackage
           inputplumberKorri
           korridPackage
@@ -207,7 +208,7 @@ in
       module = korriLinuxHostModule;
       inherit
         pkgs
-        sunshinePlugin
+        sunshineProgram
         inputdPackage
         inputplumberKorri
         korridPackage

@@ -9,8 +9,6 @@
 let
   folders = import ./image-folders.nix { inherit pkgs korri device; };
 in
-# ADR 0107 (plugin sources): no image selects a catalog package.
-assert (import ./plugin-selection.nix { plugins = { }; }).${device} == [ ];
 {
   # Owner decision 2026-10-18: every launch runs inside Gamescope by default
   # (ADR 0008). Only where the image seeds the Gamescope plugin folder,

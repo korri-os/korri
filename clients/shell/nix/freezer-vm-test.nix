@@ -143,11 +143,8 @@ pkgs.testers.runNixOSTest {
           "d /run/korrid-cli 0755 root root -"
           "f /run/korrid-cli/cli.sock 0600 root root -"
           "d /var/lib/freezer-stream 0700 root root -"
-          # The production settings reader creates its existing empty files;
-          # the report is plugin_installation::encode([]), not a plugin bypass.
+          # The production settings reader creates its existing empty files.
           "d /var/lib/korri 0750 korrid korrid -"
-          "d /run/korri-plugin-host 0755 root root -"
-          "f /run/korri-plugin-host/enabled-packages.json 0644 root root - []"
           "d /run/korri-compositor 0700 root root -"
           "d /run/korri-certificate-control 0700 root root -"
           "d /run/user/1000 0700 gameplay users -"
