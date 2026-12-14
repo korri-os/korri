@@ -6,6 +6,15 @@ compositor appears as an ordinary window. With WLR_WL_FULLSCREEN=1 every
 output window calls xdg_toplevel.set_fullscreen before it first maps (and
 again after it is re-enabled). Without the variable nothing changes.
 
+The parent's first configure arrives while the output is still disabled,
+and upstream drops its size: the enabling commit maps a buffer of the old
+mode (1280x720) and acks the fullscreen configure. Denial (0.7.1) treats
+that as a client that rejected its size and re-sends the size with the
+fullscreen state cleared, so its status bar stays over the window. With
+WLR_WL_FULLSCREEN=1 the backend keeps that size: until a buffer of it is
+committed, the viewport shows each buffer at the configured size, and an
+idle callback after the enabling commit asks the compositor for that mode.
+
 ---
 --- a/backend/wayland/output.c
 +++ b/backend/wayland/output.c
@@ -17,7 +26,67 @@ again after it is re-enabled). Without the variable nothing changes.
  #include "render/pixel_format.h"
  #include "types/wlr_output.h"
  
-@@ -794,6 +795,11 @@
+@@ -93,6 +94,21 @@
+ 		width = scale_to_logical(buffer_width, output->scale120);
+ 		height = scale_to_logical(buffer_height, output->scale120);
+ 	}
++	if (output->initial_width > 0 && output->initial_height > 0) {
++		int32_t logical_width = width > 0 ? width : buffer_width;
++		int32_t logical_height = height > 0 ? height : buffer_height;
++		if (logical_width == output->initial_width &&
++				logical_height == output->initial_height) {
++			// The compositor now renders at the configured size.
++			output->initial_width = output->initial_height = 0;
++		} else {
++			// An older mode: show it at the configured size. A parent that
++			// sees another size answers with a configure that drops the
++			// fullscreen state (Denial).
++			width = output->initial_width;
++			height = output->initial_height;
++		}
++	}
+ 	if (width == output->viewport_width && height == output->viewport_height) {
+ 		return;
+ 	}
+@@ -101,6 +117,33 @@
+ 	output->viewport_height = height;
+ }
+ 
++// Ask the compositor for the mode of the configure that arrived before the
++// output was enabled. It runs after the enabling commit, outside it.
++static void initial_mode_handle_idle(void *data) {
++	struct wlr_wl_output *output = data;
++	output->initial_mode_idle = NULL;
++	if (!output->wlr_output.enabled ||
++			output->initial_width <= 0 || output->initial_height <= 0) {
++		return;
++	}
++
++	struct wlr_output_state state;
++	wlr_output_state_init(&state);
++	wlr_output_state_set_custom_mode(&state,
++		scale_to_buffer(output->initial_width, output->scale120),
++		scale_to_buffer(output->initial_height, output->scale120), 0);
++	wlr_output_send_request_state(&output->wlr_output, &state);
++	wlr_output_state_finish(&state);
++}
++
++static void clear_initial_mode(struct wlr_wl_output *output) {
++	output->initial_width = output->initial_height = 0;
++	if (output->initial_mode_idle != NULL) {
++		wl_event_source_remove(output->initial_mode_idle);
++		output->initial_mode_idle = NULL;
++	}
++}
++
+ static void surface_frame_callback(void *data, struct wl_callback *cb,
+ 		uint32_t time) {
+ 	struct wlr_wl_output *output = data;
+@@ -791,9 +834,15 @@
+ 		output->configured = false;
+ 		output->has_configure_serial = false;
+ 		output->requested_width = output->requested_height = 0;
++		clear_initial_mode(output);
  	} else if (output->own_surface && pending_enabled && !output->initialized) {
  		xdg_toplevel_set_title(output->xdg_toplevel, output->title);
  		xdg_toplevel_set_app_id(output->xdg_toplevel, output->app_id);
@@ -29,6 +98,72 @@ again after it is re-enabled). Without the variable nothing changes.
  		wl_surface_commit(output->surface);
  		output->initialized = true;
  
+@@ -816,6 +865,13 @@
+ 		if (!output->configured) {
+ 			return false;
+ 		}
++
++		// The configure usually names another size than the mode this
++		// commit renders at; the compositor can only follow it later.
++		if (output->initial_width > 0 && output->initial_mode_idle == NULL) {
++			output->initial_mode_idle = wl_event_loop_add_idle(wl->event_loop,
++				initial_mode_handle_idle, output);
++		}
+ 	}
+ 
+ 	struct wlr_wl_buffer *buffer = NULL;
+@@ -1024,6 +1080,8 @@
+ 		wl_callback_destroy(output->unmap_callback);
+ 	}
+ 
++	clear_initial_mode(output);
++
+ 	if (output->drm_syncobj_surface_v1) {
+ 		wp_linux_drm_syncobj_surface_v1_destroy(output->drm_syncobj_surface_v1);
+ 	}
+@@ -1092,6 +1150,8 @@
+ 
+ 	int32_t req_width = output->wlr_output.width;
+ 	int32_t req_height = output->wlr_output.height;
++	int32_t logical_width = output->requested_width;
++	int32_t logical_height = output->requested_height;
+ 	if (output->requested_width > 0) {
+ 		req_width = scale_to_buffer(output->requested_width, output->scale120);
+ 		output->requested_width = 0;
+@@ -1112,9 +1172,19 @@
+ 	if (!output->wlr_output.enabled) {
+ 		// We're waiting for a configure event after an initial commit to enable
+ 		// the output. Do not notify the compositor about the requested state.
++		// With WLR_WL_FULLSCREEN, keep the size for the enabling commit: the
++		// first buffer the parent sees must have it.
++		if (logical_width > 0 && logical_height > 0 &&
++				env_parse_bool("WLR_WL_FULLSCREEN")) {
++			output->initial_width = logical_width;
++			output->initial_height = logical_height;
++		}
+ 		return;
+ 	}
+ 
++	// A later configure replaces the one from before the output was enabled.
++	clear_initial_mode(output);
++
+ 	struct wlr_output_state state;
+ 	wlr_output_state_init(&state);
+ 	wlr_output_state_set_custom_mode(&state, req_width, req_height, 0);
+@@ -1159,9 +1229,11 @@
+ 		return;
+ 	}
+ 	struct wlr_output *wlr_output = &output->wlr_output;
+-	int32_t width = scale_to_buffer(
++	int32_t width = scale_to_buffer(output->initial_width > 0 ?
++		output->initial_width :
+ 		scale_to_logical(wlr_output->width, output->scale120), scale120);
+-	int32_t height = scale_to_buffer(
++	int32_t height = scale_to_buffer(output->initial_height > 0 ?
++		output->initial_height :
+ 		scale_to_logical(wlr_output->height, output->scale120), scale120);
+ 	wlr_log(WLR_DEBUG, "%s: parent scale %.3f", wlr_output->name, scale120 / 120.0);
+ 	output->scale120 = scale120;
 --- a/docs/env_vars.md
 +++ b/docs/env_vars.md
 @@ -43,6 +43,8 @@
@@ -40,3 +175,19 @@ again after it is re-enabled). Without the variable nothing changes.
  
  ## X11 backend
  
+--- a/include/backend/wayland.h
++++ b/include/backend/wayland.h
+@@ -123,6 +123,13 @@
+ 	// 0 if not requested
+ 	int32_t requested_width, requested_height;
+ 
++	// WLR_WL_FULLSCREEN: the logical size of the configure that arrived
++	// before the output was enabled. Until a buffer of this size is
++	// committed, the viewport shows each buffer at this size, so the parent
++	// never sees the window at another size. 0 when none is pending.
++	int32_t initial_width, initial_height;
++	struct wl_event_source *initial_mode_idle;
++
+ 	uint32_t configure_serial;
+ 	bool has_configure_serial;
+ 	bool configured;
