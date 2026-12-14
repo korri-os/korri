@@ -102,19 +102,29 @@ in
     # /proc/locks has the serial-getty@ttyGS0 systemd-executor holding the
     # /dev/console lock, with its stack in n_tty_write.
     # agetty sets up the line itself, so the reset is not needed.
-    # The drop-in keeps the packaged agetty and autologin. A switch must not
-    # restart the instance: on a running system the stuck executor can be
-    # the lock holder. The setting takes effect at the next boot.
+    # A switch must not restart the instance: on a running system the stuck
+    # executor can be the lock holder. The setting takes effect at the next
+    # boot.
+    # NixOS writes this drop-in as serial-getty@ttyGS0.service.d/overrides.conf,
+    # the same file name as its template drop-in that sets the packaged agetty
+    # and autologin. systemd then reads only the instance's file, and the
+    # upstream ExecStart=/usr/bin/agetty fails (tabs6, 2026-12-14). So the
+    # instance repeats the template's ExecStart (serial-getty-check.nix).
     systemd.services."serial-getty@ttyGS0" = {
       overrideStrategy = "asDropin";
       restartIfChanged = false;
       serviceConfig.TTYReset = false;
+      serviceConfig.ExecStart = config.systemd.services."serial-getty@".serviceConfig.ExecStart;
     };
 
     assertions = [
       {
         assertion = lib.hasInfix "TTYReset=false" config.systemd.units."serial-getty@ttyGS0.service".text;
         message = "serial-getty@ttyGS0 must set TTYReset=false: a reset blocks on an unconnected gadget tty while systemd holds the /dev/console lock, which hangs PID 1 at shutdown.";
+      }
+      {
+        assertion = lib.hasInfix "/bin/agetty " config.systemd.units."serial-getty@ttyGS0.service".text;
+        message = "serial-getty@ttyGS0's drop-in hides the template's overrides.conf, so it must carry the packaged agetty ExecStart itself.";
       }
     ];
 

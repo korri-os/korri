@@ -318,6 +318,10 @@
               dataPackage = self.packages.${system}.tabs6-inputplumber-data;
             };
             korri-product-usb-gadget = import ./nix/product/usb-gadget-check.nix { inherit pkgs; };
+            korri-product-serial-getty = import ./nix/product/serial-getty-check.nix {
+              inherit pkgs;
+              systems = { inherit (self.nixosConfigurations) tabs6 thor; };
+            };
             korri-product-udev-coldplug = import ./nix/product/udev-coldplug-check.nix { inherit pkgs; };
             korri-product-usb-gadget-vm = import ./nix/product/usb-gadget-vm-test.nix { inherit pkgs; };
             tabs6 = tabs6.moduleCheck pkgs;
