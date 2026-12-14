@@ -86,10 +86,23 @@ let
       }
     ];
   };
+  # A nested host names the wayland backend's output and gives it the
+  # parent's scale (ADR 0124: 2.5 on asama).
   nested = evaluate {
     services.korriLinuxHost.compositor = {
       backend = "wayland";
       parentSocket = "/run/user/1001/wayland-1";
+      mainDisplay = "WL-1";
+      displays = lib.mkForce [
+        {
+          name = "WL-1";
+          mode = "1920x1080@60Hz";
+          scale = 2.5;
+          x = 0;
+          y = 0;
+          touch = null;
+        }
+      ];
     };
   };
   missingLandlock = evaluate {
@@ -248,6 +261,7 @@ assert !(nestedCompositor.environment ? KORRI_COMPOSITOR_OUTPUT_HEIGHT);
 assert lib.hasInfix ''workspace "korri:game:active" output WL-1'' (swayText nested);
 assert !(lib.hasInfix "HEADLESS-1" (swayText nested));
 assert !(lib.hasInfix " mode " (swayText nested));
+assert lib.hasInfix "output WL-1 scale 2.5" (swayText nested);
 assert !nested.config.services.seatd.enable;
 assert nestedCompositor.serviceConfig.Restart == "always";
 assert nestedCompositor.startLimitIntervalSec == 0;
@@ -492,7 +506,7 @@ pkgs.runCommand "korri-linux-host-module-check"
       shellcheck ${
         lib.concatStringsSep " " (
           map toString (
-            (lib.take 2 nestedCompositor.serviceConfig.ExecStartPost)
+            (map (lib.removePrefix "-") (lib.take 2 nestedCompositor.serviceConfig.ExecStartPost))
             ++ [
               (builtins.elemAt nestedCompositor.serviceConfig.ExecStartPre 2)
               readiness.publishXwaylandDisplay
@@ -501,7 +515,7 @@ pkgs.runCommand "korri-linux-host-module-check"
           )
         )
       }
-      python3 - ${builtins.elemAt nestedCompositor.serviceConfig.ExecStartPost 1} <<'PY'
+      python3 - ${builtins.elemAt nestedCompositor.serviceConfig.ExecStartPost 2} <<'PY'
     import json, re, subprocess, sys
     # Exercise the shipped readiness predicate with the spike's real size.
     script = open(sys.argv[1]).read()
