@@ -1,6 +1,11 @@
 //! The host owns filter/korri-plugins in both IP families. Ports use the
 //! existing NixOS firewall option names; native programs never receive a
 //! firewall command contribution. The host lock serializes reconciliation.
+//!
+//! Every command names Korri's chain or Korri's INPUT jump. iptables-nft
+//! parses each rule it lists, and it cannot parse rules that other programs
+//! write with native nftables (Tailscale's `ts-input` and `ts-forward`), so
+//! the host never lists the whole `filter` table.
 use crate::{process, unit::unit_name};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -109,25 +114,36 @@ impl Firewall {
     }
 
     fn prepare(&self, tool: &Path) -> Result<(), String> {
-        // Query the filter table first: unavailable IPv6/backend is an error,
-        // not an excuse to leave only one family protected.
-        checked(tool, &["-S", "INPUT"])?;
+        // An unavailable IPv6/backend fails `-N`: it is an error, not an
+        // excuse to leave only one family protected.
         if !run(tool, &["-S", CHAIN])?.success {
             checked(tool, &["-N", CHAIN])?;
         }
         // Our jump must be first even if a firewall reload moved it. Delete
         // every old copy so repeated restore never accumulates INPUT rules.
-        while run(tool, &["-C", "INPUT", "-j", CHAIN])?.success {
-            checked(tool, &["-D", "INPUT", "-j", CHAIN])?;
+        loop {
+            let output = run(tool, &["-D", "INPUT", "-j", CHAIN])?;
+            if output.success {
+                continue;
+            }
+            if is_no_match(&output.stderr) {
+                break;
+            }
+            return Err(format!(
+                "{} failed: {}{}",
+                tool.display(),
+                output.stdout,
+                output.stderr
+            ));
         }
         checked(tool, &["-I", "INPUT", "1", "-j", CHAIN])?;
         Ok(())
     }
 
     fn remove_from(&self, tool: &Path, id: &str) -> Result<(), String> {
-        let rules = match checked(tool, &["-S"]) {
+        let rules = match checked(tool, &["-S", CHAIN]) {
             Ok(rules) => rules,
-            Err(error) if is_unsupported(&error) => return Ok(()),
+            Err(error) if is_unsupported(&error) || is_no_chain(&error) => return Ok(()),
             Err(error) => return Err(error),
         };
         let marker = unit_name(id);
@@ -165,6 +181,16 @@ fn checked(tool: &Path, args: &[&str]) -> Result<String, String> {
     )
 }
 
+/// `-D` found no rule like ours: iptables reports a bad rule.
+fn is_no_match(error: &str) -> bool {
+    error.contains("Bad rule (does a matching rule exist in that chain?)")
+}
+
+/// Korri's chain does not exist, so it holds no rule to remove.
+fn is_no_chain(error: &str) -> bool {
+    error.contains("No chain/target/match by that name")
+}
+
 fn is_unsupported(error: &str) -> bool {
     error.contains("Protocol not supported")
         || error.contains("Failed to initialize nft")
@@ -174,6 +200,123 @@ fn is_unsupported(error: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    /// A real helper with iptables-nft's command contract on a host whose
+    /// `filter` table also holds native nftables rules it cannot parse
+    /// (Tailscale's `ts-forward` mark rule). Any command outside Korri's own
+    /// chain and INPUT jump meets the foreign rules and fails like 1.8.13.
+    const FOREIGN_RULES: &str = r#"#!/bin/sh
+d=${0%/*}
+printf '%s\n' "$*" >> "$d/log"
+[ "$1 $2" = "-w 10" ] && shift 2
+foreign() {
+    echo 'Error: meta sreg is not an immediate' >&2
+    echo 'iptables v1.8.13 (nf_tables): Parsing nftables rule failed' >&2
+    exit 3
+}
+case "$*" in
+"-S korri-plugins")
+    [ -e "$d/chain" ] || { echo 'iptables: No chain/target/match by that name.' >&2; exit 1; }
+    echo '-N korri-plugins'
+    while IFS= read -r line; do printf '%s\n' "$line"; done < "$d/chain" ;;
+"-N korri-plugins") : > "$d/chain" ;;
+"-D INPUT -j korri-plugins")
+    [ -s "$d/jump" ] || { echo 'iptables: Bad rule (does a matching rule exist in that chain?).' >&2; exit 1; }
+    : > "$d/jump" ;;
+"-I INPUT 1 -j korri-plugins") echo jump > "$d/jump" ;;
+"-A korri-plugins "*)
+    # iptables -S prints the comment in quotes.
+    line=; previous=
+    for word in "$@"; do
+        [ "$previous" = --comment ] && word="\"$word\""
+        line="$line${line:+ }$word"
+        previous=$word
+    done
+    printf '%s\n' "$line" >> "$d/chain" ;;
+"-D korri-plugins "*)
+    out=; i=0
+    while IFS= read -r line; do
+        i=$((i + 1))
+        [ "$i" -eq "$3" ] || out="$out$line
+"
+    done < "$d/chain"
+    printf '%s' "$out" > "$d/chain" ;;
+*) foreign ;;
+esac
+"#;
+
+    fn family(root: &Path, name: &str) -> PathBuf {
+        let directory = root.join(name);
+        fs::create_dir(&directory).unwrap();
+        let tool = directory.join("iptables");
+        fs::write(&tool, FOREIGN_RULES).unwrap();
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+        tool
+    }
+
+    fn read(tool: &Path, file: &str) -> String {
+        fs::read_to_string(tool.with_file_name(file)).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_plugin_without_ports_lists_only_korri_chain() {
+        let root = tempfile::tempdir().unwrap();
+        let firewall = Firewall {
+            ipv4: family(root.path(), "ipv4"),
+            ipv6: family(root.path(), "ipv6"),
+        };
+        firewall.apply("@korri:viewer", &Ports::default()).unwrap();
+        firewall.remove("@korri:native").unwrap();
+        for tool in [&firewall.ipv4, &firewall.ipv6] {
+            // Nothing to open: no chain, no jump, no whole-table listing.
+            assert_eq!(read(tool, "log"), "-w 10 -S korri-plugins\n".repeat(2));
+            assert!(!tool.with_file_name("chain").exists());
+        }
+    }
+
+    #[test]
+    fn foreign_native_rules_do_not_break_korri_chain() {
+        let root = tempfile::tempdir().unwrap();
+        let firewall = Firewall {
+            ipv4: family(root.path(), "ipv4"),
+            ipv6: family(root.path(), "ipv6"),
+        };
+        let ports = |tcp: Vec<u16>, udp: Vec<u16>| Ports {
+            allowed_tcp_ports: tcp,
+            allowed_udp_ports: udp,
+        };
+        firewall
+            .apply("@korri:ssh", &ports(vec![2222], vec![]))
+            .unwrap();
+        firewall
+            .apply("@korri:sunshine", &ports(vec![47984], vec![47998]))
+            .unwrap();
+        // A restore replaces only this plugin's rules and keeps one jump.
+        firewall
+            .apply("@korri:sunshine", &ports(vec![47989], vec![]))
+            .unwrap();
+        let ssh = unit_name("@korri:ssh");
+        let sunshine = unit_name("@korri:sunshine");
+        for tool in [&firewall.ipv4, &firewall.ipv6] {
+            assert_eq!(read(tool, "jump"), "jump\n");
+            assert_eq!(
+                read(tool, "chain"),
+                format!(
+                    "-A korri-plugins -p tcp --dport 2222 -m comment --comment \"{ssh}\" -j ACCEPT\n\
+                     -A korri-plugins -p tcp --dport 47989 -m comment --comment \"{sunshine}\" -j ACCEPT\n"
+                )
+            );
+        }
+        firewall.remove("@korri:sunshine").unwrap();
+        firewall.remove("@korri:ssh").unwrap();
+        for tool in [&firewall.ipv4, &firewall.ipv6] {
+            assert_eq!(read(tool, "chain"), "");
+            assert!(read(tool, "log")
+                .lines()
+                .all(|line| line.contains("korri-plugins")));
+        }
+    }
     #[test]
     fn ports_use_nixos_protocol_lists_without_ranges_or_permission_dsl() {
         let ports: Ports =
