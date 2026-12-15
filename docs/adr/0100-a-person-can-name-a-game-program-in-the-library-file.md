@@ -374,3 +374,40 @@ The entries on aka and the AYN Thor that relied on the default argument got
 migration (2026-12-11), so their launch plans stayed the same. Skate 3 on
 the Thor named its ISO only in `env`; it now gets no argument, which is the
 intended change.
+
+## Owner decision, 2026-12-15: two release programs for one game
+
+Owner: Super Mario 64 is one game with two native programs for its one ROM.
+Ghostship is the default. Render96ex is a separate choice, and its saves must
+not touch Ghostship's.
+
+- **Shared content.** A game's releases may share a content hash when each
+  names its own different program. Every other repeat of a release identity
+  in the library is still refused: across games, with a release that names
+  no program, with the same program twice, and for provider identities.
+- **Routes.** Each release program is a route of its own, named by its
+  catalog release `id`; its runner stays `@korri:native/program`. A launch
+  may name the release (`releaseId`). A named release that cannot run is
+  unavailable; korrid never starts another release instead. A streamed or
+  forwarded launch refuses a release choice.
+- **Who owns the game's folders.** The first release, in catalog order,
+  that names a program owns `saves/<game>` and `caches/<game>` and the
+  game's save history. Play and a remembered runner start only that
+  release. When it cannot run here, Play reports the game unavailable; a
+  later release program is never promoted to the default.
+- **A later release program's folders.** Every later release program uses
+  `saves/.releases/<game>/<release>` and `caches/.releases/<game>/<release>`
+  (each segment `encodeURIComponent`-encoded). Its save locations, `paths`,
+  tokens, sandbox layer and cache all resolve there. They stay on this
+  device: its launch runs no save check, fills nothing from the game's save
+  history, records nothing in it, and save detection never runs for it.
+  Choosing it is Launch once only, as a remembered runner starts the first.
+  The parent agent chose local-only saves for this slice; syncing them is a
+  later decision.
+- **Reordering.** The owner rule reads the catalog order, so korrid guards
+  it with the device's own folders: when the release program that now comes
+  first has a `saves/.releases/<game>/<release>` folder, it ran as a later
+  one, and the order changed. korrid refuses every release program of that
+  game until the order is restored, so the game's saves never move silently.
+  A new release program written before the first one that has never run
+  here is not detected; add new release programs after the first.
