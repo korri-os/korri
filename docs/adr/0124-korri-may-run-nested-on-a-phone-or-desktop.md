@@ -57,9 +57,36 @@ nested output a proper window of the parent. Each patch applies on its own.
 - `sway-nested-close-exit.patch`: when the parent closes the last nested
   window, Sway exits with status 0 and `Restart=always` starts a new
   compositor after `RestartSec` (30 s). Closing the window is a restart of
-  Korri: games and the shell in it end. Recreating the output in place
+  Korri's compositor: games and the shell in it end; korrid stays (see
+  below). Recreating the output in place
   would keep them, but the window could then never be closed, and a lost
   parent connection would still need the exit path.
+
+## Closing the window ends Sway, never korrid (2026-12-15)
+
+On 2026-12-15 Simon closed Korri's window on `asama`; korrid stopped with
+the compositor 16 s later (it had `BindsTo=` the compositor) and cut a
+Steam account job. On a nested host korrid now outlives its compositor:
+
+- korrid has no `BindsTo=`, `Requires=` or ordering on
+  `korri-compositor.service`, and its CLI and control sockets are ordinary
+  sockets. Downloads, Steam jobs, save sync, peers and the CLI go on while
+  the window is closed.
+- korrid meets the next compositor: Sway IPC reconnects when the socket
+  changes, the Wayland socket reaches korrid through a hard link in the
+  bound directory `korri-wayland.d` of the runtime directory, and korrid
+  reads Sway's DISPLAY at each launch (`KORRID_COMPOSITOR_DISPLAY_FILE`).
+- The ready compositor starts `korri-shell.service`; a korrid restart
+  does not open the window.
+- A game needs the display. A prefix drop-in binds `korri-game-*.service`
+  to the compositor: closing the window while a game runs stops the game
+  unit cleanly and the session ends as an exit. Freezing it instead is not
+  possible: its X and Wayland connections end with Sway. Starting a game
+  starts the compositor first.
+
+Dedicated devices are unchanged: their compositor never ends by itself,
+and korrid stays bound to it. `checks.<system>.korri-nested-lifecycle-vm`
+closes the window of a real nested Sway and proves all of this.
 
 The output mode is now the parent's physical size, so the host sets the
 nested display's `scale` to the parent's real factor. On `asama` (Denial,

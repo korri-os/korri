@@ -210,6 +210,16 @@ in
           korriBundle
           ;
       }).seatVmTest;
+    korri-nested-lifecycle-vm = import ./nested-lifecycle-vm-test.nix {
+      module = korriLinuxHostModule;
+      inherit
+        pkgs
+        inputdPackage
+        inputplumberKorri
+        korridPackage
+        korriBundle
+        ;
+    };
     korri-linux-host-module = import ./korri-linux-host-module-check.nix {
       module = korriLinuxHostModule;
       inherit

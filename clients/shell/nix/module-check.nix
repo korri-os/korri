@@ -79,7 +79,9 @@ assert !(builtins.elem "korri-compositor.service" nested.wantedBy);
 # starts the shell, and a korrid restart never opens Korri's window.
 assert !(builtins.elem "korrid.service" nested.wantedBy);
 assert builtins.elem credentialService nested.wantedBy;
-assert lib.hasSuffix "systemctl --no-block start korri-shell.service" (lib.last nestedCompositorPost);
+assert lib.hasSuffix "systemctl --no-block start korri-shell.service" (
+  lib.last nestedCompositorPost
+);
 assert lib.hasPrefix "+" (lib.last nestedCompositorPost);
 assert !(enabled.systemd.services.korri-compositor.serviceConfig ? ExecStartPost);
 assert builtins.elem "korri-compositor.service" nested.requires;

@@ -140,7 +140,9 @@ let
   # compositor (ADR 0124).
   gameDropIns =
     system:
-    lib.filter (package: (package.name or "") == "10-korri-compositor.conf") system.config.systemd.packages;
+    lib.filter (
+      package: (package.name or "") == "10-korri-compositor.conf"
+    ) system.config.systemd.packages;
   missingParent = evaluate { services.korriLinuxHost.compositor.backend = "wayland"; };
   unsafeParentPaths =
     map
@@ -294,7 +296,8 @@ assert !(builtins.elem "korrid.service" nestedCompositor.before);
 assert builtins.elem "user-runtime-dir@1000.service" nestedKorrid.wants;
 # korrid reaches each new compositor's Wayland socket through a bound
 # directory, never a bound socket file that a restart leaves stale.
-assert nestedKorrid.environment.KORRID_COMPOSITOR_WAYLAND_SOCKET
+assert
+  nestedKorrid.environment.KORRID_COMPOSITOR_WAYLAND_SOCKET
   == "/run/user/1000/korri-wayland.d/socket";
 assert nestedKorrid.serviceConfig.BindReadOnlyPaths == [ "-/run/user/1000/korri-wayland.d" ];
 assert lib.any (
@@ -318,7 +321,8 @@ assert lib.hasSuffix "systemctl --no-block start korrid.service" (
 );
 # korrid reads Sway's DISPLAY at each launch: a restarted compositor may
 # choose another one.
-assert nestedKorrid.environment.KORRID_COMPOSITOR_DISPLAY_FILE == "/run/korri-compositor/xwayland.env";
+assert
+  nestedKorrid.environment.KORRID_COMPOSITOR_DISPLAY_FILE == "/run/korri-compositor/xwayland.env";
 assert korrid.environment.KORRID_COMPOSITOR_DISPLAY_FILE == "/run/korri-compositor/xwayland.env";
 assert
   !(lib.any (lib.hasPrefix "KORRI_COMPOSITOR_DISPLAY:") (korrid.serviceConfig.LoadCredential or [ ]));
