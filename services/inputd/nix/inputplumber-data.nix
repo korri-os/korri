@@ -152,6 +152,19 @@ let
   # supported composite, not a filter on the physical controller's name.
   resolvedProfile = "korri-60-xbox_one_gamepad.yaml";
   shortcutMappings = ./inputplumber-korri-dbus-shortcuts.yaml;
+  # Korri's own composites and capability maps for pads that upstream 0.75.2
+  # does not describe (Razer Kishi V2). They already carry the selected
+  # profiles' policy (auto_manage, persist, xb360/mouse/keyboard), so the
+  # upstream transform never touches them; they are added after it.
+  korriDevicesSource = ./inputplumber-korri-devices;
+  korriDevices =
+    inputplumber:
+    import ../../../nix/base/inputplumber-data.nix {
+      inherit pkgs inputplumber;
+      name = "inputplumber-korri-devices";
+      src = korriDevicesSource;
+      deviceCheck = ./inputplumber-korri-devices.check.py;
+    };
 
   transformSelectedProfiles =
     { inputplumberRoot }:
@@ -303,6 +316,7 @@ let
         passthru = {
           upstream = inputplumberRuntime.upstream;
           inherit selectedDeviceProfiles resolvedProfile additionalDataPackages;
+          korriDevices = korriDevices inputplumberRuntime;
         };
         meta = inputplumberRuntime.meta // {
           description = "Pinned InputPlumber with Korri's resolved input data root";
@@ -335,6 +349,17 @@ let
         '') additionalDataPackages}
 
         ${transformSelectedProfiles { inputplumberRoot = "$inputplumber_root"; }}
+        korri_devices="${korriDevices inputplumberRuntime}/share/inputplumber"
+        for directory in devices capability_maps; do
+          for file in "$korri_devices/$directory"/*.yaml; do
+            destination="$inputplumber_root/$directory/$(basename "$file")"
+            test ! -e "$destination" || {
+              echo "Korri InputPlumber data collides with upstream $directory/$(basename "$file")" >&2
+              exit 1
+            }
+            cp "$file" "$destination"
+          done
+        done
         test ! -e "$inputplumber_root/devices/00-korri-ignore-virtual.yaml"
         cp ${./inputplumber-ignore-virtual.yaml} "$inputplumber_root/devices/00-korri-ignore-virtual.yaml"
       '';
@@ -348,5 +373,6 @@ in
     externalDeviceProfiles
     deferredDeviceProfiles
     resolvedProfile
+    korriDevicesSource
     ;
 }

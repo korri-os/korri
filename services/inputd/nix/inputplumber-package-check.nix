@@ -131,6 +131,9 @@ pkgs.runCommand "inputplumber-korri-package-check"
           pkgs.lib.concatMapStringsSep "|" (profile: profile.file) data.selectedDeviceProfiles
         }|00-korri-ignore-virtual.yaml|59-korri-deferred-gamepads.yaml) continue ;;
       esac
+      if test -e "${data.korriDevicesSource}/devices/$(basename "$device")"; then
+        continue
+      fi
       cmp "${inputplumberRuntime}/share/inputplumber/devices/$(basename "$device")" "$device" || {
         echo "unselected device profile $device must remain unchanged" >&2
         exit 1
@@ -138,6 +141,13 @@ pkgs.runCommand "inputplumber-korri-package-check"
     done
 
     cmp ${./inputplumber-ignore-virtual.yaml} "$inputplumber_root/devices/00-korri-ignore-virtual.yaml"
+    # Korri's own composites and maps ship unchanged beside the upstream data.
+    for directory in devices capability_maps; do
+      for file in "${data.korriDevicesSource}/$directory"/*.yaml; do
+        test ! -e "${inputplumberRuntime}/share/inputplumber/$directory/$(basename "$file")"
+        cmp "$file" "$inputplumber_root/$directory/$(basename "$file")"
+      done
+    done
     deferred="$inputplumber_root/devices/59-korri-deferred-gamepads.yaml"
     test "$(yq eval '.options.auto_manage' "$deferred")" = true
     test "$(yq eval '[.source_devices[] | select(.ignore != true)] | length' "$deferred")" = 0
@@ -153,7 +163,7 @@ pkgs.runCommand "inputplumber-korri-package-check"
     test "$(yq eval '[.source_devices[].evdev.handler | select(. == "event*")] | length' "$inputplumber_root/devices/10-ignore_unsupported.yaml")" = 0
     test "$(yq eval '[.source_devices[].evdev.handler | select(. == "event*")] | length' "$inputplumber_root/devices/69-ignore_generic.yaml")" = 1
     printf '%s\n' 00-korri-ignore-virtual.yaml 10-ignore_unsupported.yaml \
-      59-korri-deferred-gamepads.yaml 60-xbox_360_gamepad.yaml \
+      59-korri-deferred-gamepads.yaml 60-razer_kishi_v2.yaml 60-xbox_360_gamepad.yaml \
       65-generic_gamepad.yaml 69-ignore_generic.yaml > expected-order
     sort expected-order > actual-order
     cmp expected-order actual-order

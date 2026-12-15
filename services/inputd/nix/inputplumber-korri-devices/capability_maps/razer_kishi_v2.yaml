@@ -1,0 +1,68 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ShadowBlip/InputPlumber/main/rootfs/usr/share/inputplumber/schema/capability_map_v2.json
+# Razer Kishi V2 (USB 1532:0712), gamepad interface 1.0 under hid-generic.
+#
+# hid-generic reports the right stick as ABS_Z/ABS_RZ and the analog triggers
+# as ABS_BRAKE (left) / ABS_GAS (right), all 0..255. InputPlumber's built-in
+# evdev translation reads ABS_Z/ABS_RZ as triggers and drops ABS_GAS/ABS_BRAKE,
+# so this map names the four analog axes explicitly. Both sticks are listed
+# because a stick mapping needs its X and Y source together.
+#
+# Events not listed here (buttons, BTN_TL2/BTN_TR2, ABS_HAT0X/Y) fall through
+# to InputPlumber's built-in evdev translation, which handles them correctly.
+version: 2
+kind: CapabilityMap
+name: Razer Kishi V2
+id: razer_kishi_v2
+
+mapping:
+  - name: Left Stick
+    source_events:
+      - evdev:
+          event_type: ABS
+          event_code: ABS_X
+          value_type: joystick_x
+      - evdev:
+          event_type: ABS
+          event_code: ABS_Y
+          value_type: joystick_y
+    target_event:
+      gamepad:
+        axis:
+          name: LeftStick
+
+  - name: Right Stick
+    source_events:
+      - evdev:
+          event_type: ABS
+          event_code: ABS_Z
+          value_type: joystick_x
+      - evdev:
+          event_type: ABS
+          event_code: ABS_RZ
+          value_type: joystick_y
+    target_event:
+      gamepad:
+        axis:
+          name: RightStick
+
+  - name: Left Trigger
+    source_events:
+      - evdev:
+          event_type: ABS
+          event_code: ABS_BRAKE
+          value_type: trigger
+    target_event:
+      gamepad:
+        trigger:
+          name: LeftTrigger
+
+  - name: Right Trigger
+    source_events:
+      - evdev:
+          event_type: ABS
+          event_code: ABS_GAS
+          value_type: trigger
+    target_event:
+      gamepad:
+        trigger:
+          name: RightTrigger

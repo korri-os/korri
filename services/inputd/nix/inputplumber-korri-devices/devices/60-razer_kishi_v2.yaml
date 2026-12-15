@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ShadowBlip/InputPlumber/main/rootfs/usr/share/inputplumber/schema/composite_device_v1.json
+# Razer Kishi V2 (USB 1532:0712). Sorts before 65-generic_gamepad.yaml, so this
+# config claims the Kishi's joystick node and applies the razer_kishi_v2
+# capability map (right stick on ABS_Z/ABS_RZ, triggers on ABS_BRAKE/ABS_GAS).
+version: 1
+kind: CompositeDevice
+name: Razer Kishi V2
+matches: []
+maximum_sources: 1
+source_devices:
+  # Only the gamepad interface (1.0) has ID_INPUT_JOYSTICK=1. The consumer
+  # control and the other interface nodes of the same USB device stay out.
+  - group: gamepad
+    udev:
+      attributes:
+        - name: id/vendor
+          value: "1532"
+        - name: id/product
+          value: "0712"
+      properties:
+        - name: ID_INPUT_JOYSTICK
+          value: "1"
+      sys_name: "event*"
+      subsystem: input
+    capability_map_id: razer_kishi_v2
+target_devices:
+  - xb360
+  - mouse
+  - keyboard
+options:
+  auto_manage: true
+  persist: true
