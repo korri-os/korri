@@ -90,3 +90,26 @@ fn every_other_repeat_of_content_is_refused() {
         );
     }
 }
+
+/// Only a content hash may be shared: one provider reference is one game's
+/// one release, even between two release programs.
+#[test]
+fn a_provider_identity_is_never_shared() {
+    let release = |id: &str, program: &str| {
+        format!(
+            "      - id: {id}\n        system: n64\n        identity: {{kind: provider, value: '@korri:shop/sm64'}}\n        program: '{program}'\n"
+        )
+    };
+    let error = decode(&[(
+        "super-mario-64",
+        vec![
+            release("shop-ghostship", "/opt/ghostship/Ghostship"),
+            release("shop-render96ex", "/opt/render96ex/Render96ex"),
+        ],
+    )])
+    .unwrap_err();
+    assert!(
+        error.contains("release identity must be unique in the library"),
+        "{error}"
+    );
+}

@@ -34,10 +34,37 @@ pub(crate) fn validate_release_key(value: &str) -> Result<(), String> {
     )
 }
 
+/// Each content identity and the game that holds it, with the program of
+/// each release that names it (None: a release with no program).
+type Identities<'a> = BTreeMap<&'a str, (&'a str, Vec<Option<&'a str>>)>;
+
+/// A release's content identity is unique in the library. Owner, 2026-12-15
+/// (ADR 0100): one game's releases may share a content hash when each names
+/// its own program (Super Mario 64: Ghostship and Render96ex).
+fn claim_identity<'a>(
+    identities: &mut Identities<'a>,
+    game_id: &'a str,
+    release: &'a super::library::LibraryReleasePayload,
+    identity: &'a LibraryIdentity,
+) -> Result<(), &'static str> {
+    let program = release.program.as_ref().map(|p| p.0.as_str());
+    let (game, programs) = identities
+        .entry(identity.value())
+        .or_insert_with(|| (game_id, Vec::new()));
+    let shares = programs.is_empty()
+        || (matches!(identity, LibraryIdentity::Hash { .. })
+            && *game == game_id
+            && program.is_some()
+            && programs.iter().all(|other| other.is_some() && *other != program));
+    if !shares {
+        return Err("release identity must be unique in the library, except between releases of one game that each name their own program for one content hash");
+    }
+    programs.push(program);
+    Ok(())
+}
+
 pub(super) fn validate(snapshot: &ConfigSnapshot) -> Result<(), ConfigSchemaError> {
-    // A content identity and the game that holds it, with the program of
-    // each release that names it (None: a release with no program).
-    let mut identities: BTreeMap<&str, (&str, Vec<Option<&str>>)> = BTreeMap::new();
+    let mut identities = Identities::new();
     for (id, item) in &snapshot.library {
         let path = format!("catalog/library.yaml.library[{id}]");
         if !valid_local_id(id) {
@@ -63,26 +90,8 @@ pub(super) fn validate(snapshot: &ConfigSnapshot) -> Result<(), ConfigSchemaErro
             if let Some(identity) = &release.identity {
                 validate_release_key(identity.value())
                     .map_err(|message| invalid(&path, &message))?;
-                // Owner, 2026-12-15: one game's releases may share content
-                // when each names its own program (Super Mario 64: Ghostship
-                // and Render96ex). Any other repeat is refused.
-                let program = release.program.as_ref().map(|p| p.0.as_str());
-                let (game, programs) = identities
-                    .entry(identity.value())
-                    .or_insert_with(|| (id.as_str(), Vec::new()));
-                let shares = programs.is_empty()
-                    || (*game == id.as_str()
-                        && program.is_some()
-                        && programs
-                            .iter()
-                            .all(|other| other.is_some() && *other != program));
-                if !shares {
-                    return Err(invalid(
-                        &path,
-                        "release identity must be unique in the library, except between releases of one game that each name their own program",
-                    ));
-                }
-                programs.push(program);
+                claim_identity(&mut identities, id, release, identity)
+                    .map_err(|message| invalid(&path, message))?;
                 match identity {
                     LibraryIdentity::Hash { value }
                         if !value.starts_with("sha256:") && !value.starts_with("sha1:") =>
