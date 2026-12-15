@@ -6,6 +6,7 @@
 #
 # Usage: nix run .#korri-plugin-dev -- <plugin-folder> [--install NAMESPACE]
 #          [--host HOST] [--port PORT] [--system SYSTEM]
+#          [--override-input INPUT FLAKE-REF]...
 #        nix run .#korri-plugin-dev -- --rollback NAME [PROGRAM...] [--host HOST] [--port PORT]
 #
 # Without --install, the folder goes to /run/korrid-dev/plugins/<name> as
@@ -15,6 +16,9 @@
 # recorded beside it: it survives a reboot, and a plugin host package with
 # the same id is left out while the folder is there. Running the command
 # again updates it to the latest build of each program.
+# --override-input INPUT FLAKE-REF (repeatable) goes to each nix build, as
+# `nix build --override-input` does: for example the Steam plugin's private
+# engine map, `--override-input steam-engine-map path:<folder>`.
 # --rollback NAME puts back the previous build of each named program (all
 # programs that have one when none is named) of /var/lib/korri-plugins/NAME;
 # the build it replaces becomes the previous one, so a second rollback undoes
@@ -34,7 +38,10 @@
 #    repository's latest GitHub release, pick its file for the device's
 #    architecture, download and hash it here, and build the script that runs
 #    it with nixpkgs' appimage-run. Zao's nix.conf sends builds to aka, fuji
-#    or yari (max-jobs = 0); nothing compiles on the device.
+#    or yari (max-jobs = 0); nothing compiles on the device. A nix build that
+#    holds nix-support/korri-plugin-dev-refuse is refused, with that file's
+#    text: the build says it must not go on a device (the Steam program built
+#    from its empty public engine map, for example).
 # 3. Sign, with the key thor-dev-switch uses (KORRI_CACHE_SECRET_KEY, default
 #    ~/.config/korri/cache-key.secret), only closure paths that the device
 #    lacks and that have no signature of that key.
@@ -58,9 +65,10 @@ folder=''
 namespace=''
 rollback=''
 rollback_programs=()
+override_inputs=()
 
 usage() {
-  sed -n '7,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '7,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while (($#)); do
@@ -70,6 +78,9 @@ while (($#)); do
     --system) system="${2:?--system needs a value}"; shift 2 ;;
     --install) namespace="${2:?--install needs a namespace}"; shift 2 ;;
     --rollback) rollback="${2:?--rollback needs a plugin name}"; shift 2 ;;
+    --override-input)
+      [[ $# -ge 3 && -n "$2" && -n "$3" ]] || { echo "korri-plugin-dev: --override-input needs INPUT FLAKE-REF" >&2; exit 2; }
+      override_inputs+=(--override-input "$2" "$3"); shift 3 ;;
     -h | --help) usage; exit 0 ;;
     -*) echo "korri-plugin-dev: unknown argument: $1" >&2; usage >&2; exit 2 ;;
     *)
@@ -80,7 +91,7 @@ while (($#)); do
 done
 [[ "$port" =~ ^[0-9]+$ ]] || { echo "korri-plugin-dev: --port needs a number" >&2; exit 2; }
 if [[ -n "$rollback" ]]; then
-  [[ -z "$folder" && -z "$namespace" ]] || { echo "korri-plugin-dev: --rollback takes a plugin name only" >&2; exit 2; }
+  [[ -z "$folder" && -z "$namespace" && ${#override_inputs[@]} -eq 0 ]] || { echo "korri-plugin-dev: --rollback takes a plugin name only" >&2; exit 2; }
   [[ "$rollback" =~ ^[a-z0-9][a-z0-9._-]{0,63}$ ]] || { echo "korri-plugin-dev: bad plugin name: $rollback" >&2; exit 2; }
 else
   [[ -n "$folder" ]] || { usage >&2; exit 2; }
@@ -287,9 +298,14 @@ resolve_nix() {
   flake=$(jq -r --arg p "$program" '.programs[$p].nix.flake' <<<"$declaration")
   # A relative flake reference is relative to the plugin folder.
   # The `out` output when there are several (a package with `man` as well).
-  out=$(cd "$folder" && nix build --no-link --json --system "$system" "$flake" |
+  out=$(cd "$folder" && nix build --no-link --json --system "$system" "${override_inputs[@]}" "$flake" |
     jq -r '.[0].outputs | .out // first(.[])')
   [[ "$out" == /nix/store/* ]] || fail "program $program: unexpected build result: $out"
+  # A build that must not go on a device says why in this file.
+  if [[ -e "$out/nix-support/korri-plugin-dev-refuse" ]]; then
+    sed 's/^/    /' "$out/nix-support/korri-plugin-dev-refuse" >&2
+    fail "program $program: $out refuses a device install (above)"
+  fi
   # Every declared path must be in the build: korrid maps each one.
   while IFS= read -r relative; do
     [[ -e "$out/$relative" ]] || fail "program $program: $out/$relative does not exist"

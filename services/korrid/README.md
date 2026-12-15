@@ -126,7 +126,11 @@ prints the time of each step:
    device can run, for `--system` (default: the device's `uname -m` plus
    `-linux`). Zao's `nix.conf` sends every build to aka, fuji or yari.
    - `nix`: it builds `programs.<p>.nix.flake`. A relative flake reference
-     is relative to the plugin folder.
+     is relative to the plugin folder. Each `--override-input INPUT
+     FLAKE-REF` goes to that build (the Steam plugin's private engine map:
+     `--override-input steam-engine-map path:<folder>`). A build that holds
+     `nix-support/korri-plugin-dev-refuse` is refused with that file's text,
+     before anything is copied to the device.
    - `appimage`: it reads the latest release of the GitHub repository, picks
      the release file for the device's architecture, downloads it on this
      machine with `nix store prefetch-file`, checks that it is an ELF file
