@@ -1616,6 +1616,10 @@ pub enum RpcRequest {
     SavesRestore(saves::types::SavePickRequest),
     #[serde(rename = "app.saves.check")]
     SavesCheck(saves::types::SaveCheckRequest),
+    /// ADR 0083: the Steam Cloud question a launch here waits at. CLI only.
+    #[typeshare(skip)]
+    #[serde(rename = "app.saves.cloud")]
+    SavesCloud(steam_engine::cloud_answer::SavesCloudRequest),
 
     #[serde(rename = "system.onboarding.restart")]
     OnboardingRestart(onboarding::OnboardingRestartRequest),
@@ -1856,6 +1860,9 @@ pub enum RpcResponse {
     SavesRestore(saves::types::SaveHistoryOutcome),
     #[serde(rename = "app.saves.check")]
     SavesCheck(saves::types::SaveCheckOutcome),
+    #[typeshare(skip)]
+    #[serde(rename = "app.saves.cloud")]
+    SavesCloud(steam_engine::cloud_answer::SavesCloudOutcome),
 
     #[serde(rename = "system.onboarding.restart")]
     OnboardingRestart(onboarding::OnboardingStatusOutcome),
@@ -3042,6 +3049,7 @@ async fn dispatch(
             })
         }
         RpcRequest::LudusaviLocations(request) => ludusavi::respond(state, request).await,
+        RpcRequest::SavesCloud(request) => steam_engine::cloud_answer::respond(&request),
         RpcRequest::LibraryPaths(request) => library_paths::respond(state, request).await,
         RpcRequest::LibraryProgram(request) => library_program::respond(state, request).await,
         RpcRequest::SavesChoose(request) => {

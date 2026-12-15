@@ -242,6 +242,7 @@ pub fn policy_for(request: &RpcRequest) -> PeerPolicy {
         | RpcRequest::SavesChoose(_)
         | RpcRequest::SavesRestore(_)
         | RpcRequest::SavesCheck(_)
+        | RpcRequest::SavesCloud(_)
         | RpcRequest::LudusaviLocations(_)
         | RpcRequest::LibraryPaths(_)
         | RpcRequest::LibraryProgram(_) => PeerPolicy::LocalOnly,

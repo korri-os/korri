@@ -800,12 +800,12 @@ fn replace_folder(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::steam_engine::host::{process_units::ProcessHostUnits, tests::script_host};
 
     const PERSON: &str = "f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9";
-    const LAUNCH: &str = "0123456789abcdef0123456789abcdef";
+    pub(crate) const LAUNCH: &str = "0123456789abcdef0123456789abcdef";
 
     /// The host's export: a plain tar.
     fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
@@ -1093,7 +1093,7 @@ done"#,
         assert_eq!(sessions.take_refusal(LAUNCH), None);
     }
 
-    fn silent_sessions(temp: &Path, body: &str) -> (Sessions, HostPlan) {
+    pub(crate) fn silent_sessions(temp: &Path, body: &str) -> (Sessions, HostPlan) {
         let launches = temp.join("launches");
         let sessions = Sessions::new(
             Arc::new(ProcessHostUnits::new(&launches)),

@@ -130,6 +130,8 @@ impl SurfaceHostPermission {
             // ADR 0121: surfaces do not call the AI interface yet.
             RpcRequest::AiAsk(_) => false,
             RpcRequest::SaveDetection(_) => false,
+            // The CLI's answer to a Steam Cloud question; the surface answers on screen.
+            RpcRequest::SavesCloud(_) => false,
         };
         match self {
             Self::Full => true,

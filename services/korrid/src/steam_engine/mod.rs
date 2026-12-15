@@ -14,6 +14,7 @@
 //! controls. Nothing is per game.
 pub mod account;
 pub mod availability;
+pub mod cloud_answer;
 pub mod folder;
 pub mod hold;
 pub mod host;

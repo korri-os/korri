@@ -4622,6 +4622,9 @@ mod tests {
     mod local_saves {
         include!("local_saves_session_tests.rs");
     }
+    mod first_frame {
+        include!("first_frame_tests.rs");
+    }
 
     #[test]
     fn exact_end_of_blocked_record_completes_only_after_absence_is_proven() {

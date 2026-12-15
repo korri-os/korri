@@ -33,7 +33,7 @@ impl Module for Saves {
                     .arg(Arg::new("snapshot").value_name("SNAPSHOT_ID")),
             );
         }
-        crate::save_proposals::commands(command)
+        crate::saves_cloud::command(crate::save_proposals::commands(command))
     }
     fn run(&self, args: &ArgMatches, context: &Context) -> Result<Output, CliError> {
         if context.device.is_some() {
@@ -45,6 +45,7 @@ impl Module for Saves {
             Some((name, args)) if crate::save_proposals::COMMANDS.contains(&name) => {
                 crate::save_proposals::request(name, args)?
             }
+            Some((crate::saves_cloud::COMMAND, args)) => crate::saves_cloud::request(args),
             Some(("status", _)) => RpcRequest::SavesStatus(SaveStatusRequest {}),
             Some(("history", args)) => RpcRequest::SavesHistory(SaveGameRequest {
                 game_id: settings_input::required(args, "game", "Exact game ID")?,
@@ -76,7 +77,7 @@ impl Module for Saves {
             }
             _ => {
                 return Err(CliError::usage(
-                    "Choose saves status, history, restore, choose, proposals, accept, reject or no-saves.",
+                    "Choose saves status, history, restore, choose, cloud, proposals, accept, reject or no-saves.",
                 ))
             }
         };
@@ -109,6 +110,7 @@ impl Module for Saves {
             | RpcResponse::SavesRestore(SaveHistoryOutcome::Ok(history))
             | RpcResponse::SavesChoose(SaveHistoryOutcome::Ok(history)) => describe(history),
             _ => crate::save_proposals::human(&response)
+                .or_else(|| crate::saves_cloud::human(&response))
                 .unwrap_or_else(|| output::unknown("Saves", &response)),
         };
         Ok(Output::one(response, human))

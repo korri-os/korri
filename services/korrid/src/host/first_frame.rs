@@ -8,6 +8,21 @@ mod watching_window;
 const LIMIT: Duration = Duration::from_secs(30);
 const EXIT_CHECK: Duration = Duration::from_millis(50);
 
+/// ADR 0083: the Steam engine runner holds this launch at its Steam Cloud
+/// question (another device's save has not finished uploading). The game has
+/// no window while it asks. Without this, the first-frame time limit ended
+/// the launch's Busy after 30 s: the surface's Play anyway and Retry went
+/// away, and focus and input went to a game with no window.
+fn asks_the_person(launch_id: &str) -> bool {
+    #[cfg(test)]
+    if let Some(asking) = tests_asking::get() {
+        return asking.as_deref() == Some(launch_id);
+    }
+    crate::steam_engine::started_sessions()
+        .and_then(crate::steam_engine::sessions::Sessions::cloud_question)
+        .is_some_and(|question| question.launch_id == launch_id)
+}
+
 impl HostSessionControl {
     pub(crate) fn spawn_first_frame_watch(&self) {
         use super::super::compositor_focus::CompositorEvent;
@@ -148,6 +163,9 @@ impl HostSessionControl {
                 Err(reason) => eprintln!("korrid: FirstFrameEventRejected {{ launch_id: {launch_id}, reason: {reason} }}"),
             }
         }
+        if waiting && asks_the_person(&launch_id) {
+            self.restart_first_frame_wait(&launch_id, now);
+        }
         let expired = self.initial_handoff.lock().expect("handoff mutex poisoned").as_ref()
             .is_some_and(|(exact, phase)| exact == &launch_id && matches!(phase, FirstFrameHandoff::Waiting { since } if now.saturating_duration_since(*since) >= LIMIT));
         if waiting && expired {
@@ -157,6 +175,17 @@ impl HostSessionControl {
                 eprintln!(
                     "korrid: FirstFrameAudioFailed {{ launch_id: {launch_id}, reason: {reason} }}"
                 );
+            }
+        }
+    }
+
+    /// The launch waits for the person, not for its window: its 30 s start
+    /// again from now, so they run only after the answer.
+    fn restart_first_frame_wait(&self, launch_id: &str, now: Instant) {
+        let mut handoff = self.initial_handoff.lock().expect("handoff mutex poisoned");
+        if let Some((exact, FirstFrameHandoff::Waiting { since })) = handoff.as_mut() {
+            if exact == launch_id {
+                *since = now;
             }
         }
     }
@@ -241,5 +270,18 @@ impl HostSessionControl {
             .expect("placement mutex poisoned") =
             Some(AppliedDisplayPlacement::Game(launch_id.into()));
         Ok(())
+    }
+}
+
+/// The launch a test says the Steam engine asks about, on this thread.
+#[cfg(test)]
+pub(super) mod tests_asking {
+    use std::cell::RefCell;
+    thread_local!(static ASKING: RefCell<Option<Option<String>>> = const { RefCell::new(None) });
+    pub fn set(launch_id: Option<&str>) {
+        ASKING.with(|asking| *asking.borrow_mut() = Some(launch_id.map(Into::into)));
+    }
+    pub(super) fn get() -> Option<Option<String>> {
+        ASKING.with(|asking| asking.borrow().clone())
     }
 }

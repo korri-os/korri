@@ -152,6 +152,13 @@ runner started the game anyway, without a word.
   asks. Retry asks Steam again. Play anyway starts with what Steam Cloud
   holds now, through the engine's own "ignore pending" request. Cancel or
   Back ends the launch, and no game runs.
+- The launch waits with no time limit while it asks. The game has no
+  window then, so the 30 s first-frame limit starts again only after the
+  answer (2026-12-15: on asama the limit ended the launch's Busy after
+  22 s, the question went away and input went to a game with no window).
+- `korri saves cloud` on the device shows the question, and
+  `korri saves cloud play-anyway|retry` answers it, for a launch started
+  over SSH with no one at the screen.
 - The engine host reports the pending operation with its kind and, when
   Steam gives one, the other device's name. The engine keeps these facts
   only in an object that the host cannot read. So the host reads the two

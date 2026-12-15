@@ -20,6 +20,7 @@ pub mod recovery_qr;
 mod recovery_terminal;
 mod save_proposals;
 pub mod saves;
+mod saves_cloud;
 mod settings_input;
 pub mod setup;
 pub mod status;
