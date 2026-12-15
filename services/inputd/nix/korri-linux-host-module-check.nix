@@ -550,6 +550,10 @@ pkgs.runCommand "korri-linux-host-module-check"
         assert 'TAG-="uaccess"' in rule
         assert '/bin/chgrp 1000 $env{DEVNAME}' in rule
         assert '/bin/chmod 0660 $env{DEVNAME}' in rule
+        # logind's uaccess ACL from 73-seat-late must be gone before the mode
+        # change, or chmod changes only the mask and group::--- stays.
+        acl = rule.index('/bin/setfacl -b $env{DEVNAME}')
+        assert acl < rule.index('/bin/chgrp ') < rule.index('/bin/chmod ')
     assert set(re.findall(r'Korri Seat P([^"\n]+)', '\n'.join(rules))) == {str(n) for n in range(1, 256)}
     PY
       touch "$out"

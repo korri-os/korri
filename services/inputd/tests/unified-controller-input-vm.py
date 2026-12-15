@@ -272,6 +272,8 @@ class KernelSeats:
             before = node.lstat()
             assert stat.S_ISCHR(before.st_mode)
             assert (before.st_uid, before.st_gid, stat.S_IMODE(before.st_mode)) == (0, 1000, 0o660)
+            # No ACL may survive the seat rule: with one, 0660 is only the mask.
+            assert "system.posix_acl_access" not in os.listxattr(node), node
             fd = os.open(node, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
             self.fds[slot] = fd
             after = os.fstat(fd)

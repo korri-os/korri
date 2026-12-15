@@ -67,6 +67,16 @@ pkgs.testers.runNixOSTest {
         inherit pkgs;
         eventGid = 1000;
       })
+      # Stand in for logind's uaccess builtin (73-seat-late.rules) on a host
+      # with a logged-in desktop user: an ACL entry for that user, queued
+      # before the seat rule's own RUN while the node is still 0600.
+      (pkgs.writeTextFile {
+        name = "korri-test-desktop-acl";
+        destination = "/lib/udev/rules.d/73-z-korri-test-desktop-acl.rules";
+        text = ''
+          ACTION=="add|change", SUBSYSTEM=="input", KERNEL=="event*|js*", ATTRS{phys}=="korri/input-seat/p*", RUN+="${pkgs.acl}/bin/setfacl -m u:unrelated:rw $env{DEVNAME}"
+        '';
+      })
     ];
     # Deliberately not wantedBy: both the driver guard and ExecStartPre must
     # pass before this prebuilt binary can make any uinput calls.
