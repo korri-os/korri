@@ -431,17 +431,7 @@ fn play_library_one_launch_overrides_use_runner_schema_and_never_write_settings(
     use saves::types::*;
     let routes = RpcResponse::GameRoutes(GameRoutesOutcome::Ok(GameRoutes {
         game_id: "game".into(),
-        routes: vec![GameRoute {
-            runner_id: "@test/runner".into(),
-            family_id: None,
-            system_id: "sys".into(),
-            runner_build: "build".into(),
-            program: "program".into(),
-            release_id: None,
-            local_saves: false,
-            unavailable: None,
-            warnings: vec![],
-        }],
+        routes: vec![test_route()],
         selection: GameRouteSelection::Selected("@test/runner".into()),
         game_runner: None,
         system_runners: Default::default(),
@@ -525,17 +515,7 @@ fn play_keep_saves_shared_values_only_after_success_and_chains_revisions() {
         });
         let routes = RpcResponse::GameRoutes(GameRoutesOutcome::Ok(GameRoutes {
             game_id: "game".into(),
-            routes: vec![GameRoute {
-                runner_id: "@test/runner".into(),
-                family_id: None,
-                system_id: "sys".into(),
-                runner_build: "build".into(),
-                program: "program".into(),
-                release_id: None,
-                local_saves: false,
-                unavailable: None,
-                warnings: vec![],
-            }],
+            routes: vec![test_route()],
             selection: GameRouteSelection::Selected("@test/runner".into()),
             game_runner: None,
             system_runners: Default::default(),
@@ -919,17 +899,7 @@ fn route_response() -> RpcResponse {
     use game_routes::*;
     RpcResponse::GameRoutes(GameRoutesOutcome::Ok(GameRoutes {
         game_id: "game".into(),
-        routes: vec![GameRoute {
-            runner_id: "@test/runner".into(),
-            family_id: None,
-            system_id: "sys".into(),
-            runner_build: "build".into(),
-            program: "program".into(),
-            release_id: None,
-            local_saves: false,
-            unavailable: None,
-            warnings: vec![],
-        }],
+        routes: vec![test_route()],
         selection: GameRouteSelection::Selected("@test/runner".into()),
         game_runner: None,
         system_runners: Default::default(),
@@ -2021,4 +1991,19 @@ fn play_library_game_locations_show_each_resolution() {
     assert_eq!(output.status.code(), Some(1));
     let human = String::from_utf8_lossy(&output.stdout);
     assert!(human.contains("Ludusavi manifest"), "{human}");
+}
+
+/// The one route these tests' game has.
+fn test_route() -> game_routes::GameRoute {
+    game_routes::GameRoute {
+        runner_id: "@test/runner".into(),
+        family_id: None,
+        system_id: "sys".into(),
+        runner_build: "build".into(),
+        program: "program".into(),
+        release_id: None,
+        local_saves: false,
+        unavailable: None,
+        warnings: vec![],
+    }
 }
