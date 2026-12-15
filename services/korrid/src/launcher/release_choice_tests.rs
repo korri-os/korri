@@ -11,7 +11,6 @@ use std::path::Path;
 
 const FIRST: &str = "usa-ghostship-74828c5";
 const LATER: &str = "usa-render96ex-f6e9e1b";
-const PLAIN: &str = "usa-cartridge";
 
 /// A release program that records which program ran, in the folders its
 /// release hands it.
@@ -34,8 +33,7 @@ fn release(id: &str, program: &Path, flag: &str) -> String {
     )
 }
 
-/// The game with Ghostship first, Render96ex second, and a release with no
-/// program, all for the same content.
+/// The game with Ghostship first and Render96ex second, for the same content.
 fn two_programs() -> Fixture {
     let fixture = Fixture::new("", "");
     let root = fixture.root.path();
@@ -45,7 +43,7 @@ fn two_programs() -> Fixture {
     fs::write(
         root.join("catalog/library.yaml"),
         format!(
-            "library:\n  {GAME}:\n    title: Super Mario 64\n    releases:\n{}{}      - id: {PLAIN}\n        system: gba\n        identity: {{kind: hash, value: '{RELEASE}'}}\n",
+            "library:\n  {GAME}:\n    title: Super Mario 64\n    releases:\n{}{}",
             release(FIRST, &first, "--ghostship"),
             release(LATER, &later, "--render96ex"),
         ),
@@ -188,7 +186,8 @@ fn a_chosen_later_release_runs_its_own_program_in_its_own_folders() {
     assert_eq!(marker(&account.join("caches").join(GAME).join("shaders")), "ghostship");
 }
 
-/// A chosen release that is gone or names no program is unavailable. The
+/// A chosen release that is gone, or a release choice with another runner,
+/// is unavailable. The
 /// launch never starts the first release program instead.
 #[test]
 fn a_stale_release_choice_is_unavailable_not_the_first_program() {
@@ -196,7 +195,6 @@ fn a_stale_release_choice_is_unavailable_not_the_first_program() {
     let snapshot = fixture.snapshot();
     for (runner, release) in [
         (Some(PROGRAM_RUNNER), "usa-removed"),
-        (Some(PROGRAM_RUNNER), PLAIN),
         (None, "usa-removed"),
         (Some("@korri:mgba/mgba"), LATER),
     ] {

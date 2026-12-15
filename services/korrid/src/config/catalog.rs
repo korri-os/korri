@@ -1,5 +1,5 @@
 //! Library and device reference validation. No superseded catalog schema is read.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{invalid, library::LibraryIdentity, ConfigSchemaError, ConfigSnapshot, Location};
 
@@ -35,7 +35,9 @@ pub(crate) fn validate_release_key(value: &str) -> Result<(), String> {
 }
 
 pub(super) fn validate(snapshot: &ConfigSnapshot) -> Result<(), ConfigSchemaError> {
-    let mut identities = BTreeSet::new();
+    // A content identity and the game that holds it, with the program of
+    // each release that names it (None: a release with no program).
+    let mut identities: BTreeMap<&str, (&str, Vec<Option<&str>>)> = BTreeMap::new();
     for (id, item) in &snapshot.library {
         let path = format!("catalog/library.yaml.library[{id}]");
         if !valid_local_id(id) {
@@ -61,12 +63,24 @@ pub(super) fn validate(snapshot: &ConfigSnapshot) -> Result<(), ConfigSchemaErro
             if let Some(identity) = &release.identity {
                 validate_release_key(identity.value())
                     .map_err(|message| invalid(&path, &message))?;
-                if !identities.insert(identity.value()) {
+                // Owner, 2026-12-15: one game's releases may share content
+                // when each names its own program (Super Mario 64: Ghostship
+                // and Render96ex). Any other repeat is refused.
+                let program = release.program.as_ref().map(|p| p.0.as_str());
+                let (game, programs) = identities
+                    .entry(identity.value())
+                    .or_insert_with(|| (id.as_str(), Vec::new()));
+                let shares = programs.is_empty()
+                    || (*game == id.as_str()
+                        && program.is_some()
+                        && programs.iter().all(|other| other.is_some() && *other != program));
+                if !shares {
                     return Err(invalid(
                         &path,
-                        "release identity must be unique in the library",
+                        "release identity must be unique in the library, except between releases of one game that each name their own program",
                     ));
                 }
+                programs.push(program);
                 match identity {
                     LibraryIdentity::Hash { value }
                         if !value.starts_with("sha256:") && !value.starts_with("sha1:") =>
@@ -198,3 +212,7 @@ impl<'de> serde::Deserialize<'de> for ReleaseKey {
         Ok(Self(value))
     }
 }
+
+#[cfg(test)]
+#[path = "catalog_tests.rs"]
+mod tests;
