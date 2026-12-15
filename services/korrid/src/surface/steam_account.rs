@@ -90,6 +90,39 @@ const JOB_END_WAIT: Duration = Duration::from_secs(45);
 const PRESENCE_POLL: Duration = Duration::from_secs(2);
 /// The engine package (48 MB) and Proton download before a first sign-in.
 const PACKAGE_LIMIT: Duration = Duration::from_secs(30 * 60);
+/// A status job that ended before it answered says nothing about the
+/// sign-in (at boot the engine host can fail). korrid asks again after
+/// this, doubling each time up to `CHECK_RETRY_MAX`.
+const CHECK_RETRY_FIRST: Duration = Duration::from_secs(5);
+const CHECK_RETRY_MAX: Duration = Duration::from_secs(5 * 60);
+/// Unanswered checks shown as "Checking" before the entry says that Korri
+/// could not check.
+const QUIET_CHECKS: u32 = 3;
+
+/// When korrid asks a job host again after a status job got no answer.
+#[derive(Clone, Copy, Debug)]
+struct CheckRetry {
+    first: Duration,
+    max: Duration,
+}
+
+impl Default for CheckRetry {
+    fn default() -> Self {
+        Self {
+            first: CHECK_RETRY_FIRST,
+            max: CHECK_RETRY_MAX,
+        }
+    }
+}
+
+impl CheckRetry {
+    /// The wait after `failures` unanswered checks (1 or more).
+    fn after(self, failures: u32) -> Duration {
+        self.first
+            .saturating_mul(1 << failures.saturating_sub(1).min(16))
+            .min(self.max)
+    }
+}
 
 struct Pending {
     proceed: Step,
@@ -103,6 +136,8 @@ struct Inner {
     /// Set while a job host runs; storing true stops it.
     job: Option<Arc<AtomicBool>>,
     pending: Option<Pending>,
+    /// Each refresh's number; an older refresh's retries stop.
+    check: u64,
 }
 
 pub struct SteamAccount {
@@ -110,6 +145,7 @@ pub struct SteamAccount {
     access: Option<Arc<dyn SteamEngineAccess>>,
     inner: Mutex<Inner>,
     notify: Notify,
+    retry: CheckRetry,
 }
 
 impl SteamAccount {
@@ -119,7 +155,14 @@ impl SteamAccount {
             korrid,
             inner: Mutex::new(Inner::default()),
             notify,
+            retry: CheckRetry::default(),
         })
+    }
+
+    #[cfg(test)]
+    fn with_retry(mut self: Arc<Self>, first: Duration, max: Duration) -> Arc<Self> {
+        Arc::get_mut(&mut self).expect("not shared yet").retry = CheckRetry { first, max };
+        self
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
@@ -152,29 +195,81 @@ impl SteamAccount {
     }
 
     /// Read the facts and, when the runner can run, ask a job host who is
-    /// signed in. Called at start and when plugins change.
+    /// signed in. Called at start, when plugins change and on Check again.
+    /// A check that gets no answer is asked again with backoff; it never
+    /// turns into a sign-in prompt (see `check`).
     pub fn refresh(self: &Arc<Self>) -> bool {
         let Some(access) = self.access.clone() else {
             return true;
         };
-        if self.lock().job.is_some() {
-            return false;
-        }
+        let check = {
+            let mut inner = self.lock();
+            if inner.job.is_some() {
+                return false;
+            }
+            inner.check += 1;
+            inner.check
+        };
         let this = Arc::clone(self);
-        tokio::task::spawn_blocking(move || match access.facts() {
-            SteamFacts::Absent => this.set(None),
-            SteamFacts::Unavailable(reason) => this.set(Some(Account::Problem {
+        tokio::spawn(async move { this.check(access, check).await });
+        true
+    }
+
+    /// One refresh: status jobs until one answers, the facts change, or a
+    /// newer refresh or a sign-in takes over.
+    async fn check(self: Arc<Self>, access: Arc<dyn SteamEngineAccess>, check: u64) {
+        let mut failures = 0;
+        loop {
+            let (this, access) = (Arc::clone(&self), Arc::clone(&access));
+            let answered = tokio::task::spawn_blocking(move || this.check_once(access.as_ref()))
+                .await
+                .unwrap_or(true);
+            if answered {
+                return;
+            }
+            failures += 1;
+            let wait = self.retry.after(failures);
+            eprintln!(
+                "korrid steam account: no answer from the status check ({failures}); asking again in {} s",
+                wait.as_secs_f32()
+            );
+            if failures >= QUIET_CHECKS {
+                let mut inner = self.lock();
+                if inner.check == check && matches!(inner.account, Some(Account::Checking)) {
+                    inner.account = Some(Account::Unknown);
+                    drop(inner);
+                    (self.notify)();
+                }
+            }
+            tokio::time::sleep(wait).await;
+            let inner = self.lock();
+            if inner.check != check || !inner.account.as_ref().is_some_and(Account::unanswered) {
+                return;
+            }
+        }
+    }
+
+    /// Read the facts and run one status job. False only when the job ended
+    /// before it said who is signed in.
+    fn check_once(self: &Arc<Self>, access: &dyn SteamEngineAccess) -> bool {
+        match access.facts() {
+            SteamFacts::Absent => self.set(None),
+            SteamFacts::Unavailable(reason) => self.set(Some(Account::Problem {
                 problem: account::Problem::Unavailable(reason),
             })),
             SteamFacts::Ready { plan, runner } => {
-                if this.lock().account.is_none() {
-                    this.set(Some(Account::Checking));
+                if self.lock().account.is_none() {
+                    self.set(Some(Account::Checking));
                 }
-                this.run(plan, runner, None, STATUS_LIMIT, |account| {
-                    !matches!(account, Account::Checking)
+                self.run(plan, runner, None, STATUS_LIMIT, |account| {
+                    !account.unanswered()
                 });
+                let inner = self.lock();
+                // Another job (a sign-in) owns the account now.
+                return inner.job.is_some()
+                    || !inner.account.as_ref().is_some_and(Account::unanswered);
             }
-        });
+        }
         true
     }
 
@@ -299,9 +394,9 @@ impl SteamAccount {
             let next = match (&outcome, cancelled) {
                 (_, true) => Account::SignedOut,
                 (Err(()), false) if !done(&current) => match current {
-                    // A status job that never answered: nobody is known to
-                    // be signed in, and Sign in stays on offer.
-                    Account::Checking => Account::SignedOut,
+                    // A status job that never answered says nothing about
+                    // the sign-in: still unknown, and `check` asks again.
+                    Account::Checking | Account::Unknown => current,
                     other => Account::Problem {
                         problem: account::Problem::SignIn {
                             for_game: other.for_game().map(str::to_owned),
@@ -470,6 +565,7 @@ impl SteamAccount {
                     Some(
                         Account::SignedOut
                             | Account::Checking
+                            | Account::Unknown
                             | Account::Problem {
                                 problem: account::Problem::SignIn { .. }
                             }
@@ -510,6 +606,14 @@ impl SteamAccount {
                 }
             }
             account::SIGN_OUT => self.sign_out(),
+            account::CHECK => {
+                if self.lock().account == Some(Account::Unknown) {
+                    self.set(Some(Account::Checking));
+                }
+                if !self.refresh() {
+                    eprintln!("korrid steam account: check not started: a job host still runs");
+                }
+            }
             account::USE_CLIENT => {
                 let Some(access) = self.access.clone() else {
                     return true;

@@ -13,6 +13,9 @@ pub const SIGN_IN: &str = "steam-account:sign-in";
 pub const CANCEL: &str = "steam-account:cancel";
 pub const SIGN_OUT: &str = "steam-account:sign-out";
 pub const RETRY: &str = "steam-account:retry";
+/// Ask a job host again who is signed in, after the status check got no
+/// answer.
+pub const CHECK: &str = "steam-account:check";
 /// Only when Steam refused the pinned engine: install and select the client
 /// runner as a temporary fallback.
 pub const USE_CLIENT: &str = "steam-account:use-client-runner";
@@ -25,6 +28,10 @@ const NOT_FAILED: [&str; 2] = ["in_progress", "already_signed_in"];
 pub enum Account {
     /// The status job has not answered yet.
     Checking,
+    /// Several status jobs ended before they answered (the engine host
+    /// failed, not Steam). Nobody is known to be signed in or out; korrid
+    /// keeps asking.
+    Unknown,
     SignedOut,
     /// A QR session is starting; no code yet.
     Starting {
@@ -72,6 +79,12 @@ impl Account {
 
     pub fn signed_in(&self) -> bool {
         matches!(self, Self::SignedIn { .. })
+    }
+
+    /// No status job has answered yet: the sign-in is neither known to be
+    /// there nor known to be missing.
+    pub fn unanswered(&self) -> bool {
+        matches!(self, Self::Checking | Self::Unknown)
     }
 
     /// The next state after one host event. Events that do not concern the
@@ -126,6 +139,13 @@ impl Account {
                 kicker: "Checking your Steam sign-in".into(),
                 for_game: None,
                 actions: vec![],
+            },
+            // Not a sign-in prompt: the saved login may well be fine.
+            Self::Unknown => SurfaceAccountState::Problem {
+                kicker: "Korri could not check your Steam sign-in".into(),
+                reason: "The Steam engine on this device did not answer. Korri keeps trying."
+                    .into(),
+                actions: vec![action(CHECK, "Check again")],
             },
             Self::SignedOut => SurfaceAccountState::SignedOut {
                 kicker: None,
@@ -297,6 +317,22 @@ mod tests {
                 reason: "in_progress".into()
             }),
             code
+        );
+    }
+
+    #[test]
+    fn an_unanswered_check_offers_a_new_check_and_never_a_sign_in() {
+        let SurfaceAccountState::Problem { kicker, .. } = Account::Unknown.surface().unwrap()
+        else {
+            panic!("an unknown sign-in is no sign-in prompt")
+        };
+        assert!(kicker.contains("could not check"), "{kicker}");
+        assert_eq!(ids(&Account::Unknown.surface().unwrap()), [CHECK]);
+        assert!(Account::Unknown.unanswered() && Account::Checking.unanswered());
+        // A late answer still decides it.
+        assert_eq!(
+            Account::Unknown.apply(&Event::SignedOut { reason: None }),
+            Account::SignedOut
         );
     }
 

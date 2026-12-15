@@ -249,3 +249,100 @@ async fn a_game_on_the_client_runner_never_waits() {
         Some(SurfaceAccountState::SignedOut { .. })
     ));
 }
+
+/// A host that ends before it answers its first `fail` runs (the engine host
+/// failing at boot), then signs in from the saved login.
+fn flaky_host(temp: &std::path::Path, fail: u32) -> String {
+    let count = temp.join("runs");
+    format!(
+        r#"n=$(cat '{count}' 2>/dev/null || echo 0)
+echo $((n + 1)) > '{count}'
+[ "$n" -lt {fail} ] && exit 0
+echo '{{"event":"signed_in","account_name":"korri_player"}}'
+exec 3<>"$fifo"
+while read -r line <&3; do
+  case "$line" in
+    shutdown) exit 0 ;;
+  esac
+done"#,
+        count = count.display()
+    )
+}
+
+fn runs(temp: &std::path::Path) -> u32 {
+    std::fs::read_to_string(temp.join("runs"))
+        .map(|text| text.trim().parse().unwrap())
+        .unwrap_or(0)
+}
+
+/// The 2026-12-15 asama boot: the job host ended before it answered. That
+/// says nothing about the saved login, so no sign-in prompt shows; korrid
+/// asks again and the next answer decides.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_status_job_that_never_answered_is_asked_again_not_signed_out() {
+    let temp = tempfile::tempdir().unwrap();
+    let account = account(temp.path(), &flaky_host(temp.path(), 2), true)
+        .with_retry(Duration::from_millis(50), Duration::from_millis(200));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    account.refresh();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let state = account.state();
+        if let Some(state) = &state {
+            seen.lock().unwrap().push(state.clone());
+        }
+        if matches!(state, Some(SurfaceAccountState::SignedIn { .. })) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "{state:?}");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(
+        runs(temp.path()),
+        3,
+        "two unanswered checks, then one answer"
+    );
+    assert!(
+        !seen
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|state| matches!(state, SurfaceAccountState::SignedOut { .. })),
+        "an unanswered check never offers a sign-in"
+    );
+}
+
+/// After several unanswered checks the entry says Korri could not check,
+/// offers Check again (never Sign in), and keeps asking by itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn repeated_unanswered_checks_show_unknown_and_keep_asking() {
+    let temp = tempfile::tempdir().unwrap();
+    let account = account(temp.path(), &flaky_host(temp.path(), 4), true)
+        .with_retry(Duration::from_millis(50), Duration::from_millis(100));
+    account.refresh();
+    until(&account, |state| {
+        matches!(state, Some(SurfaceAccountState::Problem { actions, .. })
+            if actions.iter().map(|a| a.id.as_str()).eq([account::CHECK]))
+    })
+    .await;
+    until(&account, |state| {
+        matches!(state, Some(SurfaceAccountState::SignedIn { .. }))
+    })
+    .await;
+    assert_eq!(runs(temp.path()), 5);
+}
+
+/// Check again starts a new status job at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn check_again_asks_a_job_host_now() {
+    let temp = tempfile::tempdir().unwrap();
+    let account = account(temp.path(), &flaky_host(temp.path(), 0), true)
+        .with_retry(Duration::from_secs(600), Duration::from_secs(600));
+    account.set(Some(Account::Unknown));
+    assert!(account.act(account::CHECK));
+    until(&account, |state| {
+        matches!(state, Some(SurfaceAccountState::SignedIn { .. }))
+    })
+    .await;
+    assert_eq!(runs(temp.path()), 1);
+}
