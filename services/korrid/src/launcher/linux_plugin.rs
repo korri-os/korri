@@ -447,37 +447,17 @@ fn inspect_route(
         composition.pending_warnings = runner_check.untranslated_warnings;
     }
     let account_root = crate::saves::account_root(root, person).map_err(error)?;
-    let program = Path::new(&native.program);
-    // A later release program of the game has folders of its own, and its
-    // saves stay out of the game's save history.
-    let scope = match (release, snapshot.library.get(&route.playable_id)) {
-        (Some(release), Some(game)) => ReleaseScope::of(game, &release.id.0),
-        _ => ReleaseScope::Game,
-    };
-    composition.local_saves = matches!(scope, ReleaseScope::Release(_));
-    composition.catalog_release_id = release.map(|release| release.id.0.clone());
-    let layout = crate::config::release_paths::Layout::for_release(
+    let (layout, save_locations, paths) = release_layout(
+        snapshot,
+        route,
+        release,
         &account_root,
-        &route.playable_id,
-        &scope,
-        program,
+        Path::new(&native.program),
         game_file,
-    );
+        &mut composition,
+    )
+    .map_err(error)?;
     let save_root = layout.saves.clone();
-    // ADR 0100: a release program's folders, each named from its base and
-    // checked on this device, symlinks included.
-    let (save_locations, paths) = match release {
-        Some(release) => {
-            let (locations, paths) = release
-                .paths
-                .clone()
-                .unwrap_or_default()
-                .resolve(&layout)
-                .map_err(error)?;
-            (locations, Some(paths))
-        }
-        None => (Vec::new(), None),
-    };
     // A save location is a whole folder. Settings often are one file (ICO's
     // config.toml); `config` names a folder until the save store syncs files.
     if let Some(file) = save_locations.iter().find(|l| Path::new(&l.path).is_file()) {
@@ -640,6 +620,48 @@ pub(crate) fn route_content(
             )),
         },
     )
+}
+
+/// ADR 0100: the folders of a launch, and of a release program the save
+/// locations and folders its `paths` name. A later release program of the
+/// game has folders of its own, and its saves stay out of the game's save
+/// history (2026-12-15 amendment).
+fn release_layout(
+    snapshot: &ConfigSnapshot,
+    route: &ResolvedRoute,
+    release: Option<&crate::config::library::LibraryReleasePayload>,
+    account_root: &Path,
+    program: &Path,
+    game_file: Option<GameFile>,
+    composition: &mut LaunchComposition,
+) -> Result<
+    (
+        crate::config::release_paths::Layout,
+        Vec<crate::saves::types::SaveLocation>,
+        Option<crate::config::release_paths::ProgramPaths>,
+    ),
+    String,
+> {
+    let scope = match (release, snapshot.library.get(&route.playable_id)) {
+        (Some(release), Some(game)) => {
+            ReleaseScope::for_launch(game, &route.playable_id, &release.id.0, account_root)?
+        }
+        _ => ReleaseScope::Game,
+    };
+    composition.local_saves = matches!(scope, ReleaseScope::Release(_));
+    composition.catalog_release_id = release.map(|release| release.id.0.clone());
+    let layout = crate::config::release_paths::Layout::for_release(
+        account_root,
+        &route.playable_id,
+        &scope,
+        program,
+        game_file,
+    );
+    let Some(release) = release else {
+        return Ok((layout, Vec::new(), None));
+    };
+    let (locations, paths) = release.paths.clone().unwrap_or_default().resolve(&layout)?;
+    Ok((layout, locations, Some(paths)))
 }
 
 /// ADR 0100: a launch through `@korri:native/program` replaces the tokens in

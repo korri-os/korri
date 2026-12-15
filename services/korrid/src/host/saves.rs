@@ -216,6 +216,11 @@ impl HostRuntime {
             &self.launch_person()?,
         )
         .map_err(crate::game_routes::launch_failure)?;
+        // A later release program's saves stay on this device: they have no
+        // declaration in the game's save history (ADR 0100).
+        if crate::launcher::plugin_launch::local_saves(&launch.command) {
+            return Ok(None);
+        }
         let command = crate::launcher::plugin_launch::prepare_command(&launch.command)
             .map_err(|reason| declaration_diagnostic(&launch.command, reason.into()))?;
         crate::launcher::plugin_launch::declared_saves(&command)

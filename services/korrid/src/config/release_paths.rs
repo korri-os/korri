@@ -179,20 +179,57 @@ pub enum ReleaseScope {
     Release(String),
 }
 
+/// The release that owns the game's own folders: the first release, in
+/// catalog order, that names a program (ADR 0100, 2026-12-15 amendment).
+fn root_owner(game: &super::library::LibraryItemPayload) -> Option<&str> {
+    game.releases
+        .iter()
+        .find(|release| release.program.is_some())
+        .map(|release| release.id.0.as_str())
+}
+
+/// The folder of `base` (`saves`, `caches`) that a later release program
+/// of `game_id` uses.
+fn release_folder(account: &Path, base: &str, game_id: &str, release_id: &str) -> PathBuf {
+    account
+        .join(base)
+        .join(RELEASES_FOLDER)
+        .join(path_segment(game_id))
+        .join(path_segment(release_id))
+}
+
 impl ReleaseScope {
     /// The scope of the catalog release `release_id` of `game`: the first
     /// release that names a program is the game's.
     pub fn of(game: &super::library::LibraryItemPayload, release_id: &str) -> Self {
-        let first = game
-            .releases
-            .iter()
-            .find(|release| release.program.is_some())
-            .map(|release| release.id.0.as_str());
-        if first.is_none_or(|first| first == release_id) {
+        if root_owner(game).is_none_or(|owner| owner == release_id) {
             Self::Game
         } else {
             Self::Release(release_id.to_owned())
         }
+    }
+
+    /// As `of`, for a launch for the account at `account`. A release
+    /// program that has folders of its own was launched as a later one: if
+    /// it now comes first, the release order changed, and the game's saves
+    /// would move to it. korrid refuses every release program of the game
+    /// until the order is restored.
+    pub fn for_launch(
+        game: &super::library::LibraryItemPayload,
+        game_id: &str,
+        release_id: &str,
+        account: &Path,
+    ) -> Result<Self, String> {
+        if let Some(owner) = root_owner(game) {
+            let own = release_folder(account, "saves", game_id, owner);
+            if own.exists() {
+                return Err(format!(
+                    "release {owner} comes first among {game_id}'s release programs, but it has saves of its own in {}. The game's saves belong to the release program that came first: restore the release order in catalog/library.yaml",
+                    own.display()
+                ));
+            }
+        }
+        Ok(Self::of(game, release_id))
     }
 }
 
@@ -247,20 +284,11 @@ impl Layout {
         let layout = Self::new(account, game_id, program, content);
         match scope {
             ReleaseScope::Game => layout,
-            ReleaseScope::Release(release_id) => {
-                let scoped = |base: &str| {
-                    account
-                        .join(base)
-                        .join(RELEASES_FOLDER)
-                        .join(path_segment(game_id))
-                        .join(path_segment(release_id))
-                };
-                Self {
-                    saves: scoped("saves"),
-                    cache: scoped("caches"),
-                    ..layout
-                }
-            }
+            ReleaseScope::Release(release_id) => Self {
+                saves: release_folder(account, "saves", game_id, release_id),
+                cache: release_folder(account, "caches", game_id, release_id),
+                ..layout
+            },
         }
     }
 

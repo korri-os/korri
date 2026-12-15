@@ -51,26 +51,6 @@ pub fn resolve_linux_release_route(
     .ok_or_else(unavailable)
 }
 
-/// One route per catalog release of `game_id` that names its own program
-/// and can run here, in catalog order.
-pub fn native_release_routes(
-    root: &Path,
-    snapshot: &ConfigSnapshot,
-    registry: &PluginRegistry,
-    game_id: &str,
-) -> Vec<ResolvedRoute> {
-    let Some(game) = snapshot.library.get(game_id) else {
-        return Vec::new();
-    };
-    game.releases
-        .iter()
-        .filter(|release| release.program.is_some())
-        .filter_map(|release| {
-            resolve_linux_release_route(root, snapshot, registry, game_id, &release.id.0).ok()
-        })
-        .collect()
-}
-
 fn linux_route_candidates_for_runner(
     root: &Path,
     snapshot: &ConfigSnapshot,
@@ -108,7 +88,18 @@ fn linux_route_candidates_for_runner(
         let system_id = release.system.as_ref().map(|s| s.0.as_str()).unwrap_or("");
         // ADR 0100: a release that names its program runs it through
         // `@korri:native/program`. korrid checks the program at launch.
-        let release_program = release.program.as_ref().map(|program| program.0.as_str());
+        // Without a release choice only the game's first release program
+        // runs it: a later one is never the default, even when the first
+        // cannot run here (owner, 2026-12-15).
+        let release_program = release
+            .program
+            .as_ref()
+            .filter(|_| {
+                chosen_release.is_some()
+                    || super::release_paths::ReleaseScope::of(game, &release.id.0)
+                        == super::release_paths::ReleaseScope::Game
+            })
+            .map(|program| program.0.as_str());
         for runner in registry.runners().values().filter(|runner| {
             let entry = release_program.is_some()
                 && runner.id == crate::config::library::PROGRAM_RUNNER
