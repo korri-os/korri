@@ -60,6 +60,21 @@ export const DETAIL_FOOT = 0.64
 export const DETAIL_FOOT_INLINE = 0.78
 /** A narrow Stage's words start at this share of its height, under the picture. */
 export const DETAIL_TOP = 0.3
+
+/**
+ * The game page's card (owner, 2026-12-15, variant "60"; src/stage-card.ts): a game with no
+ * wide picture stands its 2:3 card at the Stage's left, beside its title and Play. Home's
+ * Stage never does. The card is a picture, not a control: it yields first, whole. Every value
+ * is a guess until it is checked on the devices.
+ */
+/** The card's height: this share of the Stage's room (top pad to bottom pad). */
+export const CARD_STAGE_SHARE = 0.6
+/** The card's width: at most this share of the window's width. */
+export const CARD_WIDTH_SHARE = 0.3
+/** A card shorter than this, px, is not worth its room: no card. */
+export const CARD_LEAST = 200
+/** Beside a card the words' column keeps at least this share of the window's width, and the buttons whole. */
+export const CARD_WORDS_LEAST = 0.4
 /** Games a lobby shelf shows before "See all": the least; a wide window's shelf shows as many as stand across. */
 export const SHELF_SLOTS = 5
 

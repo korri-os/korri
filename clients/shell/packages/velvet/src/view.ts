@@ -303,7 +303,7 @@ function whole(state: State, model: Model, size: Size, part: Part) {
   // The Stage's detail: the game the detail holds, else the one home's row lights.
   const lit = state.detail === undefined && page === "home" && part.floor !== true ? litGame(state, model) : undefined
   const staged: State = lit === undefined ? state : { ...state, detail: { game: lit, at: 0 } }
-  const detail = page === "detail" ? detailView(asked, state, model, p, live, stageCinema(state, model, p), homeStage(state) ? menu : undefined, size.noHints !== true)
+  const detail = page === "detail" ? detailView(asked, state, model, p, live, stageCinema(state, model, p), homeStage(state) ? menu : undefined, size.noHints !== true, !homeStage(state))
     : page === "home" && part.floor !== true ? detailView(asked, staged, model, p, live && state.detail !== undefined, cinemaOf(p, p.stageH, true), menu) : undefined
   // The Stage names the game: no name line under the row's focused tile.
   const home = page === "home" ? homeView(asked, state, model, p, live && state.detail === undefined, false) : undefined

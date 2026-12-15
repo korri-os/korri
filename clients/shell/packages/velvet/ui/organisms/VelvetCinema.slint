@@ -10,10 +10,12 @@
 // stand on `foot` and the mark over them. Narrow: the words start at `top`,
 // under the picture, and the buttons follow them. Home's Stage on a wide window
 // stands the facts beside the buttons (`facts-x`), and the buttons on the line
-// the facts held.
+// the facts held. On the game page a game with no wide picture stands its card
+// at the left (`card-shown`), and the words beside it (`words-x`).
 
 import { Tokens } from "../tokens.slint";
-import { Marquee, Pill, Facts } from "../types.slint";
+import { Marquee, Pill, Facts, Tile } from "../types.slint";
+import { VelvetTile } from "../molecules/VelvetTile.slint";
 import { VelvetMarquee } from "../molecules/VelvetMarquee.slint";
 import { VelvetButtons } from "../molecules/VelvetButtons.slint";
 import { VelvetFacts } from "../molecules/VelvetFacts.slint";
@@ -40,11 +42,30 @@ export component VelvetCinema inherits Rectangle {
     in property <float> facts-x;
     // Home's corner needs the mark's line (src/listen-view.ts, `cornerFit`): the mark gives way.
     in property <bool> mark-shown: true;
+    // The game page's card (src/stage-card.ts): at the Stage's left, px; the words beside it
+    // from `words-x`, the facts above the hints' strip from `facts-left` (0: the pad).
+    in property <bool> card-shown;
+    in property <Tile> card;
+    in property <float> card-x;
+    in property <float> card-y;
+    in property <float> card-w;
+    in property <float> card-h;
+    in property <float> words-x;
+    in property <float> facts-left;
     property <length> u: Tokens.unit;
     property <bool> narrow: Tokens.screen.narrow;
     property <length> button: Tokens.screen.button * u;
-    property <length> box-x: Tokens.screen.pad-x * u;
-    property <length> box-w: Tokens.screen.detail-w * u;
+    property <length> box-x: (root.card-shown ? root.words-x : Tokens.screen.pad-x) * u;
+    property <length> box-w: root.card-shown ? Math.min(Tokens.screen.detail-w * u, root.width - Tokens.screen.pad-x * u - self.box-x) : Tokens.screen.detail-w * u;
+    if root.card-shown: VelvetTile {
+        x: root.card-x * root.u;
+        y: root.card-y * root.u;
+        width: root.card-w * root.u;
+        height: root.card-h * root.u;
+        tile: root.card;
+        fixed: true;
+        inert: true;
+    }
     property <length> gap: Tokens.screen.fact * u * 1.2;
     // A short Stage (on one window, over the row) never puts the buttons over the cluster's
     // line at its top: the name yields its room first, then the facts under them.
@@ -60,9 +81,11 @@ export component VelvetCinema inherits Rectangle {
     // gives the title up first (the row's tile and the facts still name the game); the buttons stay.
     mark-box := VelvetMarquee {
         x: root.box-x;
-        y: root.narrow ? root.top * root.u : Tokens.screen.pad-y * root.u * 0.5;
+        // Beside a card the mark stands under the corner's line: its column can reach under the corner.
+        property <length> from: root.card-shown ? root.top-line : Tokens.screen.pad-y * root.u * 0.5;
+        y: root.narrow ? root.top * root.u : self.from;
         width: root.box-w;
-        height: root.narrow ? Math.max(0px, root.height - root.top * root.u) : Math.max(0px, root.buttons-y - root.gap - Tokens.screen.pad-y * root.u * 0.5);
+        height: root.narrow ? Math.max(0px, root.height - root.top * root.u) : Math.max(0px, root.buttons-y - root.gap - self.from);
         visible: (root.narrow || self.block <= self.height) && root.mark-shown;
         mq: root.mark;
         foot: !root.narrow;
@@ -99,10 +122,10 @@ export component VelvetCinema inherits Rectangle {
     // A short stage gives the note the room before the facts: the note says what can be
     // done (why an install cannot happen, how far it is), the facts are a readout.
     VelvetFacts {
-        x: root.facts-x > 0 ? root.facts-x * root.u : Tokens.screen.pad-x * root.u;
+        x: root.facts-x > 0 ? root.facts-x * root.u : root.facts-left > 0 ? root.facts-left * root.u : Tokens.screen.pad-x * root.u;
         y: root.facts-x > 0 ? root.buttons-y + (buttons-row.block - self.block) / 2 : (root.lifted ? Math.min(parent.height, Tokens.screen.height * root.u) : parent.height) - Tokens.screen.pad-y * root.u - self.block;
         visible: root.facts-x > 0 || ((root.note == "" || note-words.y + note-words.preferred-height + root.gap * 0.5 <= self.y) && root.buttons-y + buttons-row.block + root.gap * 0.5 <= self.y);
-        width: root.facts-x > 0 ? parent.width - Tokens.screen.pad-x * root.u - root.facts-x * root.u : parent.width - 2 * Tokens.screen.pad-x * root.u;
+        width: root.facts-x > 0 ? parent.width - Tokens.screen.pad-x * root.u - root.facts-x * root.u : root.facts-left > 0 ? parent.width - Tokens.screen.pad-x * root.u - root.facts-left * root.u : parent.width - 2 * Tokens.screen.pad-x * root.u;
         facts: root.foot-facts;
         size: Tokens.screen.detail-fact * root.u;
     }

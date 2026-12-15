@@ -73,6 +73,7 @@ C3  Facts under the name after the dwell: Ready to resume, when it was last play
     In the row under the pick the name stands once (owner, 2026-11-20): the facts over the row, the name on the focused tile's own drawing, or on a line under a poster.
 C33 The detail's note: "Needs a 1.2 GB download before it can start", then its progress, or that it waits behind another.
 C4  The detail. One place: Play (Resume). Two or more: one button a place, "Play on <place>"; none is chosen for the person.
+    On the game page (not home's Stage) a game with no wide picture stands its card at the left, beside the title and Play (owner, 2026-12-15): its poster, square cover or no-art card, 0.6 of the Stage high; it gives way on a narrow or small window.
 C5  The detail's More, and `options`: a sheet of the game's actions; a destructive one asks first.
 C6  No answer yet: text search is out of scope for the first cut. Sort (recent, A to Z, most played) and the system filter stand in.
 C7  The curtain: the house goes dark, the kicker in caps, the game's name over it, Cancel when Korri offers it. A failure the work goes on past is Velvet's own sentence under the name, before Korri's detail (src/words/en.ts).

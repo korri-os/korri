@@ -569,6 +569,16 @@ export struct Detail {
     // Home's corner on a short line: the mark gives way to it, the Menu pill keeps its icon alone.
     mark-hidden: bool,
     menu-bare: bool,
+    // The game page's card at the Stage's left (src/stage-card.ts), px; the words' column
+    // starts at box-x (0: the pad), the lifted facts at facts-left (0: the pad).
+    card-shown: bool,
+    card: Tile,
+    card-x: float,
+    card-y: float,
+    card-w: float,
+    card-h: float,
+    box-x: float,
+    facts-left: float,
 }
 
 // The empty library, and the library that is loading or could not be read.
