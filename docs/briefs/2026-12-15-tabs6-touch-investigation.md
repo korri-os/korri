@@ -32,32 +32,26 @@ only on a clean probe (`ST id 3936 fw 0x0037 … 1600x2560`), never on events.
    - 11:59:15–12:00:45: 346 reads, all empty, IRQ 0. Simon was asked to
      touch in this window; **unconfirmed** whether he did.
 
-If test 3 had a finger on the screen, the IC does not sense touches at all,
-even right after a fresh reset and configure with the panel lit. Then the
-panel-follower draft below is not enough on its own, and the cause sits in
-how the IC scans on this kernel and panel. Candidates, not tested:
-
-- The IC never starts scanning: fw 0x0037 does not echo `0xA0` (start scan),
-  which the port also saw while touch worked, so this alone does not explain it.
-- The IC needs a panel state the native driver does not give it (Samsung
-  Y-OCTA touch is on the panel; the port ran the panel as the bootloader left
-  it). Downstream drivers tell the IC the LCD state; this driver does not.
-- A difference between the port's kernel (6.12) and 7.3 on the GPI-DMA i2c
-  path. Probe reads work, so the bus works.
+That fits a missing touch sync, not a touch driver fault: see Fix.
 
 Next test when the tablet is free (Denial): the same FIFO read with a
 confirmed finger. Then a boot where msm does not reset the panel
 (simpledrm only, as the port) would show whether the native panel is the cause.
 
-## Draft fix (WIP commit, not built, not proven)
+## Fix (built, not yet proven on glass)
 
-`nix/devices/tabs6/kernel/drivers/fts1ba90a.c` follows the panel
-(`drm_panel_follower`, the i2c-hid pattern): `panel_enabled` schedules a reset
-and configure; `panel_disabling` disables the IRQ and lifts every finger. The
-DTS gives the touchscreen `panel = <&display_panel>`. The IRQ enable state is
-tracked so enable/disable stay balanced across follower, suspend and remove.
-Costs: a touch cannot wake a dark screen; the console kernel shares the driver
-and DTS and changes too.
+The touch IC scans only after the panel gets touch sync again after display
+on. Touch sync is global parameter 127 = 0x15, labelled "TSP_HTE, TSP_VTE
+Setting" in Samsung's own on-command
+(`ianmacd/gts6lwifi`, `drivers/gpu/drm/msm/samsung/ANA38401_AMSA05RB06/dsi_panel_ANA38401_AMSA05RB06_wqxga_octa_cmd.dtsi`,
+first entry). The stock dtbo (T860XXS5DWH1) carries the same table. En Ser
+Labs reports that on the same SM-T860 the entry is inert in the on-table and
+must be re-sent about 335 ms after display on. `panel-samsung-ana38401.c`
+now re-sends it, latched with `B0 35 / B2 01` as the driver latches every
+global parameter, from delayed work 335 ms after every display on, and logs
+"touch sync sent 335 ms after display on". `tabs6-panel-tsp-sync` checks it.
+The panel-follower draft in the touch driver was dropped: the smaller change
+comes first; it returns only if a wake still leaves touch dead.
 
 ## Side finding: a touch on a dark screen takes keyboard focus from the shell
 
