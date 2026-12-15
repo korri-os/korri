@@ -149,19 +149,19 @@ if call[:2] == ["nix", "eval"]:
 
     MODULES = ("inputplumber-korri-package", "korri-input-module", "korrid-linux-device-module",
                "korri-linux-host-module", "korri-input-seat-receiver")
-    KORRID = ("korri-input-seat-core", "korri-inputd-package")
+    KORRID = ("korri-input-seat-core", "korri-inputd-package", "korri-nested-lifecycle-vm")
 
     @staticmethod
     def build(checks):
         return ["nix", "build", "--no-link", *[f".#checks.x86_64-linux.{check}" for check in checks]]
 
-    def test_default_still_runs_fast_then_all_seven_checks(self):
+    def test_default_still_runs_fast_then_all_eight_checks(self):
         result, calls = self.run_profile()
         fast, fast_calls = self.run_profile(["--fast"])
         self.assertEqual((result.returncode, fast.returncode), (0, 0), result.stderr)
         self.assertEqual(calls[:len(fast_calls)], fast_calls)
         self.assertEqual(calls[-1], self.build(self.MODULES + self.KORRID))
-        self.assertEqual(len(set(self.MODULES + self.KORRID)), 7)
+        self.assertEqual(len(set(self.MODULES + self.KORRID)), 8)
 
     def test_each_check_group_runs_only_its_nix_checks(self):
         for group, checks in (("modules", self.MODULES), ("korrid", self.KORRID)):

@@ -2,8 +2,9 @@
 #! nix-shell -i bash -p bash git nix
 set -euo pipefail
 
-# The seven module/package/VM checks fall in two groups. `korrid` needs
-# korridPackage (the bundle and the seat VM); `modules` does not. CI builds
+# The eight module/package/VM checks fall in two groups. `korrid` needs
+# korridPackage (the bundle, the seat VM and the nested lifecycle VM);
+# `modules` does not. CI builds
 # the groups on separate runners: korrid and the patched InputPlumber are each
 # a cold 10-17 minute build there, too long to share one 45-minute job.
 modules_checks=(
@@ -16,9 +17,10 @@ modules_checks=(
 korrid_checks=(
   korri-input-seat-core
   korri-inputd-package
+  korri-nested-lifecycle-vm
 )
 
-usage="usage: inputd-check [--fast | --checks modules|korrid] (default: Rust/wasm/shell checks, then all seven module/package/VM checks)"
+usage="usage: inputd-check [--fast | --checks modules|korrid] (default: Rust/wasm/shell checks, then all eight module/package/VM checks)"
 case "$#:${1:-}:${2:-}" in
   0::) profile=full ;;
   1:--fast:) profile=fast ;;

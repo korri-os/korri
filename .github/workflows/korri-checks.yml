@@ -281,8 +281,9 @@ jobs:
     if: needs.select.outputs.inputd == 'true'
     runs-on: ubuntu-24.04
     # Affected coverage is Rust/wasm/shell only (`rust`). Full mode also runs
-    # the seven module/package/VM checks in two more parallel parts: `korrid`
-    # builds korridPackage for the bundle and the seat VM, `modules` the rest.
+    # the eight module/package/VM checks in two more parallel parts: `korrid`
+    # builds korridPackage for the bundle, the seat VM and the nested
+    # lifecycle VM, `modules` the rest.
     # On one runner the cold korrid (17 min), patched InputPlumber (10 min) and
     # Sunshine (7 min) builds passed the 45-minute limit (run 49454042757).
     strategy:
