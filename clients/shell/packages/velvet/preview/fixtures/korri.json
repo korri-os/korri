@@ -281,6 +281,8 @@
   "message": "Launched with settings warnings",
   "routes": [
    {
+    "choiceId": "retroarch-mgba",
+    "label": "retroarch-mgba",
     "runnerId": "retroarch-mgba",
     "familyId": "retroarch",
     "systemId": "gba",
@@ -308,6 +310,8 @@
     ]
    },
    {
+    "choiceId": "mgba-standalone",
+    "label": "mgba-standalone",
     "runnerId": "mgba-standalone",
     "familyId": "retroarch",
     "systemId": "gba",
@@ -341,6 +345,79 @@
    {
     "id": "runner:3:dismiss",
     "label": "Done",
+    "enabled": true
+   }
+  ]
+ },
+ "runnerNative": {
+  "_tag": "Ready",
+  "gameTitle": "Super Mario 64",
+  "message": "Choose a runner on this device. Launch once does not change saved choices. A game choice overrides a system choice.",
+  "routes": [
+   {
+    "choiceId": "native:usa-ghostship-74828c5",
+    "label": "Ghostship",
+    "runnerId": "@korri:native/program",
+    "systemId": "n64",
+    "runnerBuild": "/nix/store/b7r2m-ghostship-1.0.0",
+    "program": "Ghostship",
+    "warnings": [],
+    "actions": [
+     {
+      "id": "runner:5:launch:0",
+      "label": "Launch once",
+      "enabled": true
+     },
+     {
+      "id": "runner:5:game:0",
+      "label": "Remember for this game",
+      "enabled": true
+     },
+     {
+      "id": "runner:5:system:0",
+      "label": "Remember for system n64",
+      "enabled": true
+     }
+    ]
+   },
+   {
+    "choiceId": "native:usa-render96ex-f6e9e1b",
+    "label": "Render96ex",
+    "runnerId": "@korri:native/program",
+    "systemId": "n64",
+    "runnerBuild": "/nix/store/q4d8x-render96ex-alpha-f6e9e1b",
+    "program": "Render96ex",
+    "warnings": [],
+    "actions": [
+     {
+      "id": "runner:5:launch:1",
+      "label": "Launch once",
+      "enabled": true
+     },
+     {
+      "id": "runner:5:game:1",
+      "label": "Remember for this game",
+      "enabled": true
+     },
+     {
+      "id": "runner:5:system:1",
+      "label": "Remember for system n64",
+      "enabled": true
+     }
+    ]
+   }
+  ],
+  "saved": [],
+  "warnings": [],
+  "actions": [
+   {
+    "id": "runner:5:reload",
+    "label": "Reload runners",
+    "enabled": true
+   },
+   {
+    "id": "runner:cancel",
+    "label": "Cancel",
     "enabled": true
    }
   ]

@@ -10,24 +10,33 @@ import { question, settingRows } from "./settings"
 import { NONE, type Act, type PanelSpec, type RowSpec, type State } from "./types"
 import { duration, saved } from "./phrases"
 
+/**
+ * Korri's runner choice: one row per choice Korri offers, named by Korri's
+ * label and keyed by its `choiceId` (two choices may share one runner, as two
+ * native programs for one game do). A row's actions go to Korri unchanged;
+ * Velvet never works out a route itself.
+ */
 export function runnerPanel(model: Model): PanelSpec {
   const choice = model.runnerChoice
   if (choice === undefined || choice._tag === "Closed") return { key: "korri:runner", title: "Runner", rows: [], buttons: [], back: NONE }
   const rows: RowSpec[] = []
   choice.warnings.forEach((warning, index) => rows.push(problem(`r:w:${index}`, warning)))
   if (choice._tag === "Loading" || choice._tag === "Busy") rows.push(note("r:state", choice._tag === "Loading" ? "Reading what can run this game." : "Working."))
-  for (const saved of choice.saved.filter(saved => !choice.routes.some(route => route.runnerId === saved.runnerId))) {
-    rows.push({ id: `r:saved:${saved.label}`, kind: "row", label: saved.label, value: saved.runnerId, note: "This saved choice names a runner that is not offered now.", dim: true, rests: true })
+  for (const saved of choice.saved.filter(saved => !choice.routes.some(route => route.choiceId === saved.choiceId))) {
+    rows.push({ id: `r:saved:${saved.choiceId}:${saved.label}`, kind: "row", label: saved.label, value: saved.runnerId, note: "This saved choice names a runner that is not offered now.", dim: true, rests: true })
   }
   for (const route of choice.routes) {
-    const saved = choice.saved.filter(item => item.runnerId === route.runnerId).map(item => item.label)
-    rows.push({ id: `r:${route.runnerId}`, kind: "row", label: route.runnerId, value: saved.join(", "), ...(saved.length > 0 ? { mark: "check" as const } : {}), note: `${route.program} ${route.runnerBuild}`, rests: true })
-    route.warnings.forEach((warning, index) => rows.push(problem(`r:${route.runnerId}:w:${index}`, warning)))
-    rows.push(...actionRows(`r:${route.runnerId}:`, route.actions))
+    const saved = choice.saved.filter(item => item.choiceId === route.choiceId).map(item => item.label)
+    // The build is the exact identity; the program is said again only where the label does not say it.
+    const facts = route.program === route.label ? route.runnerBuild : `${route.program} ${route.runnerBuild}`
+    rows.push({ id: `r:${route.choiceId}`, kind: "row", label: route.label, value: saved.join(", "), ...(saved.length > 0 ? { mark: "check" as const } : {}), note: facts, rests: true })
+    route.warnings.forEach((warning, index) => rows.push(problem(`r:${route.choiceId}:w:${index}`, warning)))
+    rows.push(...actionRows(`r:${route.choiceId}:`, route.actions))
   }
   if (choice.actions.length > 0) rows.push(head("r:all", "This game"), ...actionRows("r:a:", choice.actions))
-  // Back is Korri's here: it publishes its own way out as an action, and Velvet never guesses which one that is.
-  return { key: "korri:runner", title: choice.gameTitle, sub: choice.message, rows, buttons: [], back: NONE }
+  // Back runs Korri's own cancel action, the rule the launch settings follow; without one, Back waits.
+  const cancel = choice.actions.find(action => action.id.endsWith(":cancel") && action.enabled)
+  return { key: "korri:runner", title: choice.gameTitle, sub: choice.message, rows, buttons: [], back: cancel === undefined ? NONE : run(cancel.id) }
 }
 
 /**

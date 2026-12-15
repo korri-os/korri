@@ -169,6 +169,20 @@ const saveHistory = {
   actions: [{ id: "save-history:close", label: "Close", enabled: true }],
 }
 
+// One game, two native programs: one runner, two choices (Korri's choiceId and label), and the picker's other states.
+const native = korri.runnerNative
+const [ghostship, render96] = native.routes
+const cancelRunner = native.actions.find((action: { id: string }) => action.id === "runner:cancel")
+const runnerOne = { ...native, routes: [ghostship] }
+const runnerLoading = { _tag: "Loading", gameTitle: native.gameTitle, message: "Reading installed runners…", routes: [], saved: [], warnings: [], actions: [cancelRunner] }
+const runnerStale = {
+  ...native, _tag: "Stale", message: "A saved runner is unavailable for this game. The choice is still saved. Choose another runner or clear it.",
+  routes: [ghostship], saved: [{ label: "This game", runnerId: render96.runnerId, choiceId: render96.choiceId }],
+  actions: [{ id: "runner:5:clear-game", label: "Clear game choice", enabled: true }, ...native.actions],
+}
+/** The longest label a program's identifiers could give: one word with no break. */
+const runnerLong = { ...native, routes: [ghostship, { ...render96, label: "Render96ex-alpha-f6e9e1b54f43b2caeffcf71644c6165f2652948c" }] }
+
 const chooseSave = {
   _tag: "ChooseSave", gameId: "vesper", kicker: "Two saves of Vesper", detail: "This device and zao each played on their own. Choose the one to keep going from; the other stays in the history.",
   sides: [
@@ -424,6 +438,13 @@ const scenarios: Scenario[] = [
   { name: "saves-restore", models: [{ ...ready, saveHistory }], steps: ["down", "confirm"] },
   { name: "saves-empty", models: [{ ...ready, saveHistory: { ...saveHistory, entries: [] } }], steps: [] },
   { name: "runner", models: [{ ...ready, runnerChoice: korri.runnerChoice }], steps: [] },
+  { name: "runner-native", models: [{ ...ready, runnerChoice: native }], steps: [] },
+  // Render96ex's own Launch once: its row, then its first action.
+  { name: "runner-native-second", models: [{ ...ready, runnerChoice: native }], steps: ["down", "down", "down", "down", "down"] },
+  { name: "runner-one", models: [{ ...ready, runnerChoice: runnerOne }], steps: [] },
+  { name: "runner-loading", models: [{ ...ready, runnerChoice: runnerLoading }], steps: [] },
+  { name: "runner-stale", models: [{ ...ready, runnerChoice: runnerStale }], steps: [] },
+  { name: "runner-long", models: [{ ...ready, runnerChoice: runnerLong }], steps: ["down", "down", "down", "down"] },
   { name: "launch-settings", models: [{ ...ready, launchSettings: korri.launchSettings }], steps: ["down"] },
   { name: "launch-changes", models: [{ ...ready, launchSettings: korri.launchChanges }], steps: ["down", "down"] },
   { name: "launch-keep", models: [{ ...ready, launchSettings: korri.launchChanges }], steps: korri.launchChanges.groups.flatMap((group: { items: unknown[] }) => group.items).map(() => "down") },
