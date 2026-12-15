@@ -7,7 +7,7 @@ use super::production::{enabled, immutable_file, production_effects, ViewerPlugi
 use super::socket::SocketLinuxStreamViewer;
 use super::{
     CertificateProvision, LinuxStreamViewer, LinuxViewerError, LinuxViewerStatus, LocalSeats,
-    ViewerSettings, ViewerSnapshot,
+    StreamProbe, ViewerSettings, ViewerSnapshot,
 };
 use crate::launcher::plugin_launch::PluginDisplay;
 use crate::plugin_installation::EnabledPackage;
@@ -105,8 +105,9 @@ pub fn installed_viewer(
     provision: CertificateProvision,
     local_seats: LocalSeats,
     settings: ViewerSettings,
+    probe: StreamProbe,
 ) -> Arc<dyn LinuxStreamViewer> {
-    let effects = production_effects(provision, local_seats, settings);
+    let effects = production_effects(provision, local_seats, settings, probe);
     let (viewer_uid, _) = crate::host::configured_runtime_identity();
     let display = effects.clone();
     let start = effects.clone();

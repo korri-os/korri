@@ -99,6 +99,7 @@ pub(super) fn start_with_builder(
     let task = runtime.spawn(async move {
         let cache = directory.start_address_cache();
         let endpoint = match builder
+            .transport_config(transport())
             .secret_key(key)
             .alpns(vec![ALPN.to_vec()])
             .address_lookup(cache)
@@ -132,6 +133,16 @@ pub(super) fn start_with_builder(
         }
     });
     Some(ReachLifetime(Arc::new(Lifetime { task, routes })))
+}
+
+/// iroh's QUIC settings with BBRv3 instead of CUBIC (ADR 0125). CUBIC took
+/// Wi-Fi's random loss for congestion: on a 90 Mbit/s link with 1 % loss it
+/// carried 21 of 40 Mbit/s of video-like datagrams, 200 ms late, where BBRv3
+/// carried 39.8 (docs/adr/0125).
+fn transport() -> iroh::endpoint::QuicTransportConfig {
+    iroh::endpoint::QuicTransportConfig::builder()
+        .congestion_controller_factory(Arc::new(noq_proto::congestion::Bbr3Config::default()))
+        .build()
 }
 
 pub(super) fn admit(

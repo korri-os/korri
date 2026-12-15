@@ -25,6 +25,10 @@ pub type CertificateProvision = Arc<
 >;
 pub type LocalSeats =
     Arc<dyn Fn() -> BoxFuture<'static, Result<Vec<PathBuf>, LinuxViewerError>> + Send + Sync>;
+/// The start bitrate in Kbps for a stream to this Moonlight address under
+/// this ceiling, from a probe of the path (ADR 0125). None: no probe, so the
+/// stream starts at the ceiling, the plugin's bitrate.
+pub type StreamProbe = Arc<dyn Fn(String, u32) -> BoxFuture<'static, Option<u32>> + Send + Sync>;
 
 /// The removable Linux viewer (ADRs 0061 and 0099).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -54,11 +58,13 @@ pub(super) fn production_effects(
     provision: CertificateProvision,
     local_seats: LocalSeats,
     settings: ViewerSettings,
+    probe: StreamProbe,
 ) -> ProductionLinuxStreamViewer {
     ProductionLinuxStreamViewer {
         provision,
         local_seats,
         settings,
+        probe,
         x_display: Arc::new(crate::host::compositor_display),
         resolve_files: Arc::new(installed_files),
         units: Arc::new(SystemdLaunchUnitBackend::default().for_stream_viewer()),
@@ -77,6 +83,7 @@ pub(super) struct ProductionLinuxStreamViewer {
     provision: CertificateProvision,
     local_seats: LocalSeats,
     settings: ViewerSettings,
+    probe: StreamProbe,
     /// Read at each start: a nested compositor restarts while korrid runs.
     x_display: XDisplay,
     resolve_files: ResolveFiles,
@@ -494,6 +501,13 @@ fn stream_args(
     Ok(args)
 }
 
+/// The value of the last `-bitrate` in the plugin's arguments, and where it is.
+fn bitrate_arg(rendered: &[String]) -> Option<(usize, u32)> {
+    let flag = rendered.iter().rposition(|arg| arg == "-bitrate")?;
+    let value = rendered.get(flag + 1)?.parse::<u32>().ok()?;
+    (value > 0).then_some((flag + 1, value))
+}
+
 /// A loopback host is korrid's reach forward, which carries each Sunshine
 /// packet in QUIC datagram fragments. Moonlight's automatic mode caps an IPv6
 /// host's packets at 1,184 bytes, which split in two, so ask for the size that
@@ -686,13 +700,22 @@ impl ProductionLinuxStreamViewer {
         let guard = self.operation.clone().lock_owned().await;
         let this = self.clone();
         let launch_owned = launch.to_owned();
-        let (files, certificate, size) = tokio::task::spawn_blocking(move || {
+        let (files, certificate, rendered) = tokio::task::spawn_blocking(move || {
             let files = (this.resolve_files)(plugin)?;
             let cert = this.bootstrap(&files, &launch_owned)?;
-            Ok::<_, LinuxViewerError>((files, cert, this.dimensions()?))
+            let size = this.dimensions()?;
+            let rendered = (this.settings)(
+                plugin,
+                crate::launcher::plugin_launch::PluginDisplay {
+                    width: size.0 as u32,
+                    height: size.1 as u32,
+                },
+            )?;
+            Ok::<_, LinuxViewerError>((files, cert, rendered))
         })
         .await
         .map_err(error)??;
+        let rendered = self.start_bitrate(address, rendered).await;
         let uuid = sunshine_host_uuid(address).await?;
         let server_certificate = (self.provision)(uuid, certificate)
             .await?
@@ -709,13 +732,6 @@ impl ProductionLinuxStreamViewer {
         let address = address.to_owned();
         tokio::task::spawn_blocking(move || {
             let _guard = guard;
-            let rendered = (this.settings)(
-                plugin,
-                crate::launcher::plugin_launch::PluginDisplay {
-                    width: size.0 as u32,
-                    height: size.1 as u32,
-                },
-            )?;
             let mut command = stream_args(
                 &files,
                 &this.keydir,
@@ -762,6 +778,19 @@ impl ProductionLinuxStreamViewer {
         })
         .await
         .map_err(error)?
+    }
+
+    /// The plugin's bitrate is the stream's ceiling. A probe of a tunnelled
+    /// path replaces it with the start bitrate (ADR 0125); the holder raises
+    /// it toward the ceiling while the path stays clean.
+    async fn start_bitrate(&self, address: &str, mut rendered: Vec<String>) -> Vec<String> {
+        let Some((index, ceiling)) = bitrate_arg(&rendered) else {
+            return rendered;
+        };
+        if let Some(start) = (self.probe)(address.to_owned(), ceiling).await {
+            rendered[index] = start.to_string();
+        }
+        rendered
     }
 
     /// The Korri viewer's cleanup: after Stop the process ends by itself,

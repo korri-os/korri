@@ -43,6 +43,7 @@ mod saves;
 mod saves_display_tests;
 mod session_state;
 mod shared_play;
+pub(crate) mod stream_bitrate;
 mod systemd_unit;
 pub(crate) mod watching_screen;
 pub(crate) use prepare::configured_shell;

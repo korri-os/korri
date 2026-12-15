@@ -16,7 +16,10 @@ use std::{
 const HEADER: usize = 15;
 const MAX_PACKET: usize = 65_507;
 const MAX_PARTIAL: usize = 64;
-const MAX_FRAGMENT: usize = 1100;
+pub(super) const MAX_FRAGMENT: usize = 1100;
+/// The first byte of a probe's padding datagram (`probe.rs`). The receiver
+/// counts its bytes and drops it; it is no stream packet.
+pub(super) const PROBE: u8 = 3;
 /// Bytes Sunshine adds to Moonlight's packet size on each video packet
 /// (`MAX_RTP_HEADER_SIZE`: the packet is `packetsize + 16` on the wire).
 const SUNSHINE_VIDEO_HEADER: usize = 16;
@@ -79,6 +82,15 @@ impl Counters {
     }
     fn get(counter: &AtomicU64) -> u64 {
         counter.load(Ordering::Relaxed)
+    }
+    pub(super) fn sent_fragments(&self) -> u64 {
+        Self::get(&self.sent_fragments)
+    }
+    pub(super) fn received_fragments(&self) -> u64 {
+        Self::get(&self.received_fragments)
+    }
+    pub(super) fn delivered_packets(&self) -> u64 {
+        Self::get(&self.delivered_packets)
     }
 }
 

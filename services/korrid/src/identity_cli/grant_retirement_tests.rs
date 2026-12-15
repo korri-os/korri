@@ -554,6 +554,7 @@ fn grant_retirement_rejects_encoded_frame_expansion_before_any_mutation() {
         host_uuid: HOST,
         certificate: Some(&expanded_certificate),
         display: None,
+        bitrate_kbps: None,
     })
     .unwrap();
     assert!(encoded.len() > MAX_FRAME_BYTES);

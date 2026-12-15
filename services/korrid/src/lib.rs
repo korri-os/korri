@@ -6251,6 +6251,7 @@ fn router_with_capability_local_root_provision_and_grants(
             resources.authorization,
         )
         .expect("load brain peer authority");
+        host::stream_bitrate::install(&state, &resources.directory);
         federation::reach::start(&private_state_root, resources.directory, peer.iroh_router())
     });
     surface_host_router_from_state(state).layer(axum::Extension(reach))
@@ -6851,6 +6852,9 @@ fn secure_host_routers_with_federation(
         resources.authorization.clone(),
     )
     .expect("load peer replay authority");
+    resources
+        .directory
+        .set_stream_bitrate(runtime.stream_bitrate_sink());
     let reach = federation::reach::start(
         private_state_root,
         resources.directory,
@@ -7081,6 +7085,7 @@ fn start_local_server_for_platform(
                     peer_resources.authorization,
                 )
                 .expect("load embedded peer authority");
+                host::stream_bitrate::install(&app_state, &peer_resources.directory);
                 let reach = federation::reach::start(
                     Path::new(&private_state_root),
                     peer_resources.directory.clone(),

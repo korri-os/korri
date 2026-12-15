@@ -397,6 +397,7 @@ esac
     let provisioned = Arc::new(std::sync::Mutex::new(Vec::new()));
     let record = provisioned.clone();
     let units = Arc::new(ViewerUnits::default());
+    let probed = Arc::new(std::sync::Mutex::new(Vec::new()));
     let _sway_peer =
         crate::host::sway_test_peer::SwayTestPeer::start(compositor, root.path().join("sway.sock"));
     let viewer = ProductionLinuxStreamViewer {
@@ -410,8 +411,17 @@ esac
                 display.height.to_string(),
                 "-codec".into(),
                 "h264".into(),
+                "-bitrate".into(),
+                "80000".into(),
             ])
         }),
+        probe: {
+            let probed = probed.clone();
+            Arc::new(move |address, ceiling| {
+                probed.lock().unwrap().push((address, ceiling));
+                Box::pin(async { Some(30_000) })
+            })
+        },
         provision: Arc::new(move |uuid, cert| {
             let record = record.clone();
             Box::pin(async move {
@@ -505,6 +515,13 @@ esac
             .command
             .windows(2)
             .any(|args| args == ["-width", "1280"]));
+        // The plugin's bitrate is the ceiling; the probe's start replaces it (ADR 0125).
+        assert!(launches[0]
+            .command
+            .windows(2)
+            .any(|args| args == ["-bitrate", "30000"]));
+        assert!(!launches[0].command.iter().any(|arg| arg == "80000"));
+        assert_eq!(*probed.lock().unwrap(), [(address.clone(), 80_000)]);
         assert_eq!(
             launches[0].environment["KORRI_VIEWER_DISABLE_GAMEPAD_QUIT"],
             "1"
@@ -794,6 +811,7 @@ esac
         crate::host::sway_test_peer::SwayTestPeer::start(compositor, root.path().join("sway.sock"));
     let certificate = "-----BEGIN CERTIFICATE-----\nY2VydA==\n-----END CERTIFICATE-----\n";
     let viewer = ProductionLinuxStreamViewer {
+        probe: Arc::new(|_, _| Box::pin(async { None })),
         x_display: Arc::new(|| Ok(Some(":7".into()))),
         settings: Arc::new(|plugin, _| {
             // The viewer's own runner, never Moonlight's stored settings.
@@ -875,6 +893,7 @@ fn korri_viewer_cleanup_waits_for_its_unit_to_end_and_resets_a_failed_one() {
     use std::sync::atomic::Ordering::SeqCst;
     let units = Arc::new(ViewerUnits::default());
     let viewer = ProductionLinuxStreamViewer {
+        probe: Arc::new(|_, _| Box::pin(async { None })),
         x_display: Arc::new(|| Ok(None)),
         settings: Arc::new(|_, _| Ok(vec![])),
         provision: Arc::new(|_, _| Box::pin(async { Err(LinuxViewerError::new("unused")) })),
@@ -956,6 +975,7 @@ esac
             .unwrap()
             .for_stream_viewer();
         let viewer = ProductionLinuxStreamViewer {
+            probe: Arc::new(|_, _| Box::pin(async { None })),
             x_display: Arc::new(|| Ok(None)),
             settings: Arc::new(|_, _| Ok(vec![])),
             provision: Arc::new(|_, _| Box::pin(async { Err(LinuxViewerError::new("unused")) })),

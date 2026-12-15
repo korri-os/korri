@@ -12,7 +12,7 @@
 //! snapshot, background, resume or stop. stdout: one JSON object per line.
 use korrid::linux_viewer::{
     installed_viewer, render_settings, CertificateProvision, LinuxStreamViewer, LinuxViewerError,
-    LocalSeats, ViewerFirstFrame, ViewerSettings,
+    LocalSeats, StreamProbe, ViewerFirstFrame, ViewerSettings,
 };
 use std::{io::BufRead, path::PathBuf, sync::Arc};
 
@@ -52,7 +52,9 @@ fn main() {
         .enable_all()
         .build()
         .expect("tokio runtime");
-    let viewer = runtime.block_on(async { installed_viewer(provision, seats, settings) });
+    // No reach tunnel here: the stream starts at the plugin's bitrate.
+    let probe: StreamProbe = Arc::new(|_, _| Box::pin(async { None }));
+    let viewer = runtime.block_on(async { installed_viewer(provision, seats, settings, probe) });
     for line in std::io::stdin().lock().lines() {
         let line = line.expect("read a probe command");
         let Some((action, launch)) = line.trim().split_once(' ') else {

@@ -53,8 +53,7 @@ fn revoke_encoding_preserves_certificate_and_accepts_only_bounded_frames() {
 }
 
 pub(super) fn bind_seqpacket(path: &Path) -> OwnedFd {
-    let fd =
-        unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_SEQPACKET | libc::SOCK_CLOEXEC, 0) };
+    let fd = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_SEQPACKET | libc::SOCK_CLOEXEC, 0) };
     assert!(fd >= 0, "{}", io::Error::last_os_error());
     let fd = unsafe { OwnedFd::from_raw_fd(fd) };
     let bytes = path.as_os_str().as_bytes();
@@ -110,8 +109,7 @@ fn socket_adapter_round_trips_one_bounded_seqpacket() {
             )
         };
         assert!(size > 0);
-        let request: serde_json::Value =
-            serde_json::from_slice(&request[..size as usize]).unwrap();
+        let request: serde_json::Value = serde_json::from_slice(&request[..size as usize]).unwrap();
         assert_eq!(request["operation"], "provision");
         assert_eq!(request["hostUuid"], "sunshine-host");
         let response = serde_json::json!({
@@ -169,8 +167,7 @@ fn socket_adapter_availability_probe_connects_without_sending_a_frame() {
         // The probe must close without writing. A zero-length read is
         // the peer-closed signal on a SOCK_SEQPACKET socket.
         let mut byte = [0_u8; 1];
-        let received =
-            unsafe { libc::recv(accepted.as_raw_fd(), byte.as_mut_ptr().cast(), 1, 0) };
+        let received = unsafe { libc::recv(accepted.as_raw_fd(), byte.as_mut_ptr().cast(), 1, 0) };
         assert_eq!(received, 0, "probe must not send any frame");
     });
     let adapter = SocketCertificateAdapter::for_test(
@@ -468,6 +465,20 @@ fn resize_with_reply(
     timeout: Duration,
     resize_timeout: Duration,
 ) -> (serde_json::Value, Result<ViewerResize, RpcFailure>) {
+    exchange_with_reply(reply, delay, timeout, resize_timeout, |adapter| {
+        adapter.resize("sunshine-host", CLIENT_PEM, &PORTRAIT)
+    })
+}
+
+/// One operation against a real seqpacket server that answers `reply`:
+/// the request it read, and the adapter's result.
+fn exchange_with_reply<R>(
+    reply: serde_json::Value,
+    delay: Duration,
+    timeout: Duration,
+    resize_timeout: Duration,
+    call: impl FnOnce(&SocketCertificateAdapter) -> R,
+) -> (serde_json::Value, R) {
     let root = tempfile::tempdir().unwrap();
     fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
     let path = root.path().join("resize.sock");
@@ -514,8 +525,56 @@ fn resize_with_reply(
     );
     adapter.timeout = timeout;
     adapter.resize_timeout = resize_timeout;
-    let result = adapter.resize("sunshine-host", CLIENT_PEM, &PORTRAIT);
+    let result = call(&adapter);
     (server.join().unwrap(), result)
+}
+
+fn bitrate_answer(
+    reply: serde_json::Value,
+) -> (serde_json::Value, Result<BitrateChange, RpcFailure>) {
+    let wait = Duration::from_millis(500);
+    exchange_with_reply(reply, Duration::ZERO, wait, wait, |adapter| {
+        adapter.bitrate("sunshine-host", CLIENT_PEM, 40_000)
+    })
+}
+
+/// Patch 0047 (ADR 0125): patch 0020's fields with the bitrate, and each
+/// answer of the encoder read as a resize's.
+#[test]
+fn bitrate_sends_the_kbps_and_reads_the_encoders_answer() {
+    let (request, answer) =
+        bitrate_answer(serde_json::json!({"status": "ok", "encoderKbps": 31_308}));
+    assert_eq!(
+        request,
+        serde_json::json!({
+            "operation": "bitrate",
+            "hostUuid": "sunshine-host",
+            "certificate": CLIENT_PEM,
+            "bitrateKbps": 40_000,
+        })
+    );
+    assert_eq!(answer.unwrap(), BitrateChange::Applied);
+    for (code, change) in [
+        ("UnsupportedEncoder", BitrateChange::Unavailable),
+        ("StreamEnded", BitrateChange::Unavailable),
+        // A Sunshine with patch 0020 but not 0047.
+        ("UnknownOperation", BitrateChange::Unavailable),
+        ("Conflict", BitrateChange::Refused),
+        ("ApplyFailed", BitrateChange::Refused),
+        ("InvalidBounds", BitrateChange::Refused),
+    ] {
+        let reply = serde_json::json!({"status": "error", "code": code});
+        assert_eq!(bitrate_answer(reply).1.unwrap(), change, "{code}");
+    }
+    for reply in [
+        serde_json::json!({"status": "ok"}),
+        serde_json::json!({"status": "ok", "display": {"width": 720, "height": 1280}}),
+        serde_json::json!({"status": "ok", "encoderKbps": 1, "code": "Conflict"}),
+    ] {
+        assert!(bitrate_answer(reply).1.is_err());
+    }
+    // A resize never takes a bitrate answer for its own.
+    assert!(resize_answer(serde_json::json!({"status": "ok", "encoderKbps": 1})).is_err());
 }
 
 fn resize_answer(reply: serde_json::Value) -> Result<ViewerResize, RpcFailure> {
@@ -749,8 +808,7 @@ fn resize_reads_each_refusal_of_the_encoder() {
         );
     }
     let mismatch =
-        resize_answer(serde_json::json!({"status": "error", "code": "HostMismatch"}))
-            .unwrap_err();
+        resize_answer(serde_json::json!({"status": "error", "code": "HostMismatch"})).unwrap_err();
     assert_eq!(mismatch.code, "HostMismatch");
     let unknown =
         resize_answer(serde_json::json!({"status": "error", "code": "Peer"})).unwrap_err();
@@ -804,8 +862,7 @@ fn an_unavailable_adapter_refuses_a_resize_with_its_own_failure() {
 
 #[test]
 fn socket_response_requires_the_exact_operation_shape() {
-    let attest: SocketResponse =
-        serde_json::from_str(r#"{"status":"ok","matched":true}"#).unwrap();
+    let attest: SocketResponse = serde_json::from_str(r#"{"status":"ok","matched":true}"#).unwrap();
     assert!(matches!(
         attest.into_result(SocketOperation::Attest),
         Ok(SocketSuccess::Attested(true))

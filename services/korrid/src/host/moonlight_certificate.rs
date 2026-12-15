@@ -1,6 +1,6 @@
 use crate::{
-    launcher::plugin_launch::PluginDisplay, live_display::ViewerResize,
-    MoonlightCertificateProvisioned, RpcFailure,
+    federation::reach::BitrateChange, launcher::plugin_launch::PluginDisplay,
+    live_display::ViewerResize, MoonlightCertificateProvisioned, RpcFailure,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -119,6 +119,17 @@ pub trait MoonlightCertificateAdapter: Send + Sync {
         client_certificate: &str,
         display: &PluginDisplay,
     ) -> Result<ViewerResize, RpcFailure>;
+    /// Patch 0047: Sunshine changes the bitrate of the one running stream
+    /// that holds this client certificate (ADR 0125). `kbps` is the bitrate
+    /// a client asks for at launch. Ok is the encoder's own answer.
+    fn bitrate(
+        &self,
+        _host_uuid: &str,
+        _client_certificate: &str,
+        _kbps: u32,
+    ) -> Result<BitrateChange, RpcFailure> {
+        Ok(BitrateChange::Unavailable)
+    }
 }
 
 pub fn production_adapter() -> Arc<dyn MoonlightCertificateAdapter> {
@@ -350,6 +361,7 @@ impl MoonlightCertificateAdapter for SocketCertificateAdapter {
                 host_uuid,
                 certificate: None,
                 display: None,
+                bitrate_kbps: None,
             }
             .encode()?,
         )? {
@@ -371,6 +383,7 @@ impl MoonlightCertificateAdapter for SocketCertificateAdapter {
                 host_uuid,
                 certificate: Some(client_certificate),
                 display: None,
+                bitrate_kbps: None,
             }
             .encode()?,
         )? {
@@ -413,10 +426,31 @@ impl MoonlightCertificateAdapter for SocketCertificateAdapter {
             host_uuid,
             certificate: Some(client_certificate),
             display: Some(display),
+            bitrate_kbps: None,
         }
         .encode()?;
         self.exchange(&request, self.resize_timeout)?
             .into_resize(display)
+    }
+
+    fn bitrate(
+        &self,
+        host_uuid: &str,
+        client_certificate: &str,
+        kbps: u32,
+    ) -> Result<BitrateChange, RpcFailure> {
+        validate_host_uuid(host_uuid)?;
+        validate_single_pem(client_certificate)?;
+        let request = SocketRequest {
+            operation: SocketOperation::Bitrate,
+            host_uuid,
+            certificate: Some(client_certificate),
+            display: None,
+            bitrate_kbps: Some(kbps),
+        }
+        .encode()?;
+        // Patch 0047 changes the encoder as patch 0046 resizes it, in the same time.
+        self.exchange(&request, self.resize_timeout)?.into_bitrate()
     }
 }
 
@@ -433,6 +467,7 @@ pub(crate) fn encode_revoke_request(
         host_uuid,
         certificate: Some(client_certificate),
         display: None,
+        bitrate_kbps: None,
     }
     .encode()
 }
@@ -480,6 +515,7 @@ enum SocketOperation {
     Provision,
     Revoke,
     Resize,
+    Bitrate,
 }
 
 #[derive(Serialize)]
@@ -491,6 +527,8 @@ struct SocketRequest<'a> {
     certificate: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     display: Option<&'a PluginDisplay>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bitrate_kbps: Option<u32>,
 }
 
 // Keep response validation tied to the operation whose bounded bytes were encoded.
@@ -534,6 +572,8 @@ struct SocketResponse {
     code: Option<String>,
     #[serde(default)]
     display: Option<PluginDisplay>,
+    #[serde(default, rename = "encoderKbps")]
+    encoder_kbps: Option<u32>,
 }
 
 enum SocketSuccess {
@@ -551,32 +591,38 @@ impl SocketResponse {
                 if self.matched.is_none()
                     && self.changed.is_none()
                     && self.server_certificate.is_none()
-                    && self.display.is_none() =>
+                    && self.display.is_none()
+                    && self.encoder_kbps.is_none() =>
             {
                 let code = self.code.ok_or_else(protocol_failure)?;
                 Err(map_stream_error(&code))
             }
-            "ok" if self.code.is_none() && self.display.is_none() => match operation {
-                SocketOperation::Attest => {
-                    match (self.matched, self.changed, self.server_certificate) {
-                        (Some(matched), None, None) => Ok(SocketSuccess::Attested(matched)),
-                        _ => Err(protocol_failure()),
-                    }
-                }
-                SocketOperation::Provision | SocketOperation::Revoke => {
-                    match (self.matched, self.changed, self.server_certificate) {
-                        (None, Some(changed), Some(server_certificate)) => {
-                            Ok(SocketSuccess::Changed {
-                                changed,
-                                server_certificate,
-                            })
+            "ok" if self.code.is_none()
+                && self.display.is_none()
+                && self.encoder_kbps.is_none() =>
+            {
+                match operation {
+                    SocketOperation::Attest => {
+                        match (self.matched, self.changed, self.server_certificate) {
+                            (Some(matched), None, None) => Ok(SocketSuccess::Attested(matched)),
+                            _ => Err(protocol_failure()),
                         }
-                        _ => Err(protocol_failure()),
                     }
+                    SocketOperation::Provision | SocketOperation::Revoke => {
+                        match (self.matched, self.changed, self.server_certificate) {
+                            (None, Some(changed), Some(server_certificate)) => {
+                                Ok(SocketSuccess::Changed {
+                                    changed,
+                                    server_certificate,
+                                })
+                            }
+                            _ => Err(protocol_failure()),
+                        }
+                    }
+                    // A resize and a bitrate change have their own answers.
+                    SocketOperation::Resize | SocketOperation::Bitrate => Err(protocol_failure()),
                 }
-                // A resize has its own answer (into_resize).
-                SocketOperation::Resize => Err(protocol_failure()),
-            },
+            }
             _ => Err(protocol_failure()),
         }
     }
@@ -589,6 +635,9 @@ impl SocketResponse {
         if self.matched.is_some() || self.changed.is_some() || self.server_certificate.is_some() {
             return Err(protocol_failure());
         }
+        if self.encoder_kbps.is_some() {
+            return Err(protocol_failure());
+        }
         match (self.status.as_str(), self.code, self.display) {
             ("ok", None, Some(display)) if display == *asked => Ok(ViewerResize::Applied),
             ("error", Some(code), None) => match code.as_str() {
@@ -596,6 +645,31 @@ impl SocketResponse {
                 // A Sunshine with patch 0020 but not 0046 refuses the frame.
                 "InvalidFrame" | "UnknownOperation" => Ok(ViewerResize::Unavailable),
                 "Conflict" | "ApplyFailed" | "InvalidBounds" => Ok(ViewerResize::Refused),
+                _ => Err(map_stream_error(&code)),
+            },
+            _ => Err(protocol_failure()),
+        }
+    }
+}
+
+impl SocketResponse {
+    /// Patch 0047's answer: the encoder's bitrate, or patch 0044's reason, read
+    /// as a resize's (into_resize). A Sunshine without patch 0047 refuses the
+    /// frame: unavailable.
+    fn into_bitrate(self) -> Result<BitrateChange, RpcFailure> {
+        if self.matched.is_some()
+            || self.changed.is_some()
+            || self.server_certificate.is_some()
+            || self.display.is_some()
+        {
+            return Err(protocol_failure());
+        }
+        match (self.status.as_str(), self.code, self.encoder_kbps) {
+            ("ok", None, Some(_)) => Ok(BitrateChange::Applied),
+            ("error", Some(code), None) => match code.as_str() {
+                "UnsupportedEncoder" | "StreamEnded" => Ok(BitrateChange::Unavailable),
+                "InvalidFrame" | "UnknownOperation" => Ok(BitrateChange::Unavailable),
+                "Conflict" | "ApplyFailed" | "InvalidBounds" => Ok(BitrateChange::Refused),
                 _ => Err(map_stream_error(&code)),
             },
             _ => Err(protocol_failure()),

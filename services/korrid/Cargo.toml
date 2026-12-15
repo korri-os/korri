@@ -41,6 +41,9 @@ hyper = { version = "1", features = ["client", "server", "http1"] }
 http-body-util = "0.1"
 iroh = { version = "=1.4.1", default-features = false, features = ["tls-ring", "portmapper"] }
 iroh-mdns-address-lookup = "=0.6.1"
+# iroh's QUIC: its BBRv3 congestion controller for the peer connection
+# (federation/reach/endpoint.rs). The version iroh =1.4.1 uses.
+noq-proto = { version = "=1.4.0", default-features = false }
 iroh-blobs = { version = "0.105", default-features = false, features = ["fs-store"] }
 bao-tree = { version = "0.17", default-features = false }
 hyper-util = { version = "0.1", features = ["tokio", "service"] }

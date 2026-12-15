@@ -17,8 +17,8 @@ pub use socket::{
 #[path = "linux_viewer/socket_tests.rs"]
 mod socket_tests;
 pub use production::{
-    render_settings, sunshine_host_uuid, CertificateProvision, LocalSeats, ViewerPlugin,
-    ViewerSettings,
+    render_settings, sunshine_host_uuid, CertificateProvision, LocalSeats, StreamProbe,
+    ViewerPlugin, ViewerSettings,
 };
 
 use futures::future::BoxFuture;

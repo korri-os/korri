@@ -6,6 +6,10 @@ pub(crate) use binding::Binding;
 pub(crate) use datagrams::STREAM_PACKET_SIZE;
 mod endpoint;
 pub(crate) mod http;
+mod probe;
+mod rate;
+pub(crate) use probe::Probe;
+pub(crate) use rate::{BitrateChange, BitrateSink};
 mod tunnel;
 mod viewer;
 use crate::federation::FederationDirectory;
@@ -31,6 +35,8 @@ pub(crate) struct Routes {
     dialing: Arc<Mutex<BTreeMap<String, Arc<tokio::sync::Mutex<()>>>>>,
     selected: Arc<tokio::sync::Mutex<Option<Weak<Lease>>>>,
     retired: Arc<Mutex<Vec<tunnel::Forwards>>>,
+    /// The holder's way to change a running stream's bitrate (ADR 0125).
+    bitrate: Arc<std::sync::OnceLock<BitrateSink>>,
     #[cfg(test)]
     bindings: Arc<RwLock<Option<tunnel::Bindings>>>,
 }
@@ -150,8 +156,8 @@ impl Routes {
             .get(device)
             .ok_or_else(|| io::Error::other("peer connection is gone"))?
             .responses
-            .subscribe();
-        let forwards = tunnel::Forwards::open(connection.clone(), bindings, responses).await?;
+            .clone();
+        let forwards = tunnel::Forwards::open(connection.clone(), bindings, &responses).await?;
         let lease = Arc::new(Lease {
             device: device.into(),
             connection,
@@ -165,6 +171,42 @@ impl Routes {
 impl FederationDirectory {
     pub fn stream_address(&self, device: &str) -> Option<String> {
         self.reach.stream_address(device)
+    }
+    /// A holder installs its way to Sunshine once (ADR 0125). Without it,
+    /// probed streams are logged but never changed.
+    pub(crate) fn set_stream_bitrate(&self, sink: BitrateSink) {
+        let _ = self.reach.bitrate.set(sink);
+    }
+    /// Probes the selected stream's tunnel before its viewer starts (ADR
+    /// 0125). None: `address` is not the selected stream's forward (a LAN
+    /// stream), or the probe failed, as with a holder that predates it.
+    pub(crate) async fn probe_stream(&self, address: &str, ceiling_kbps: u32) -> Option<Probe> {
+        let lease = self.reach.selected.lock().await.as_ref()?.upgrade()?;
+        let lease = StreamLease(lease);
+        if lease.address().as_deref() != Some(address) {
+            return None;
+        }
+        let responses = self
+            .reach
+            .live
+            .read()
+            .ok()?
+            .get(&lease.0.device)?
+            .responses
+            .clone();
+        match probe::run(lease.connection(), &responses.link, ceiling_kbps).await {
+            Ok(probe) => {
+                eprintln!(
+                    "korrid: reach: stream probe delivered_kbps={} start_kbps={} ceiling_kbps={ceiling_kbps}",
+                    probe.delivered_kbps, probe.start_kbps
+                );
+                Some(probe)
+            }
+            Err(error) => {
+                eprintln!("korrid: reach: stream probe failed: {error}");
+                None
+            }
+        }
     }
     pub(crate) fn has_peer_connection(&self, device: &str) -> bool {
         self.reach.connection(device).is_some()

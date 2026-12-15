@@ -2,7 +2,7 @@
 //! second federation hop. Peer catalog and status always describe this holder.
 use crate::authorization::AuthorizationContext;
 use crate::linux_viewer::LinuxViewerError;
-use crate::linux_viewer::{installed_viewer, CertificateProvision, LocalSeats};
+use crate::linux_viewer::{installed_viewer, CertificateProvision, LocalSeats, StreamProbe};
 use crate::*;
 
 /// Unreserved preparation and peer selection share one admission fence.
@@ -70,9 +70,19 @@ pub(crate) fn registry(
             display,
         )
     });
+    let directory = resources.directory.clone();
+    let probe: StreamProbe = Arc::new(move |address, ceiling| {
+        let directory = directory.clone();
+        Box::pin(async move {
+            directory
+                .probe_stream(&address, ceiling)
+                .await
+                .map(|probe| probe.start_kbps)
+        })
+    });
     let selection = registry.clone();
     let viewer = host.viewer_with_local_input(
-        installed_viewer(provision, local_seats, settings),
+        installed_viewer(provision, local_seats, settings, probe),
         Arc::new(move || selection.has_selected_session()),
     );
     registry.with_linux_viewer(viewer)

@@ -1,4 +1,4 @@
-use super::{datagrams, http};
+use super::{datagrams, http, probe, rate};
 use iroh::endpoint::Connection;
 use std::{
     collections::BTreeMap,
@@ -119,8 +119,9 @@ impl Forwards {
     pub async fn open(
         connection: Connection,
         bindings: Bindings,
-        mut responses: tokio::sync::broadcast::Receiver<(u16, Vec<u8>)>,
+        replies: &Responses,
     ) -> io::Result<Self> {
+        let mut responses = replies.subscribe();
         let mut tcp = Vec::new();
         let mut udp = Vec::new();
         for (logical, port) in TCP_PORTS.into_iter().zip(bindings.tcp) {
@@ -160,6 +161,9 @@ impl Forwards {
         let clients = Arc::new(Mutex::new(BTreeMap::<u16, SocketAddr>::new()));
         // This side's requests; the connection's serve task counts replies (#601).
         let counters = Arc::new(datagrams::Counters::default());
+        if let Ok(mut forward) = replies.link.forward.lock() {
+            *forward = Some(counters.clone());
+        }
         let report = Arc::new(datagrams::Report {
             side: "viewer",
             connection: connection.clone(),
@@ -230,7 +234,24 @@ impl Forwards {
     }
 }
 
-pub(super) type Responses = tokio::sync::broadcast::Sender<(u16, Vec<u8>)>;
+/// One connection's channel of stream replies for its viewer, and the
+/// connection's rate link (`rate.rs`). Clones share both.
+#[derive(Clone)]
+pub(super) struct Responses {
+    sender: tokio::sync::broadcast::Sender<(u16, Vec<u8>)>,
+    pub link: Arc<rate::Link>,
+}
+impl Responses {
+    pub(super) fn subscribe(&self) -> tokio::sync::broadcast::Receiver<(u16, Vec<u8>)> {
+        self.sender.subscribe()
+    }
+    fn send(
+        &self,
+        packet: (u16, Vec<u8>),
+    ) -> Result<usize, tokio::sync::broadcast::error::SendError<(u16, Vec<u8>)>> {
+        self.sender.send(packet)
+    }
+}
 /// Packets the responses channel holds for a viewer that has not read them.
 /// Sunshine sends a whole video frame, up to about 160 packets, in about
 /// 0.14 ms, faster than the viewer task writes them to its local socket. A
@@ -240,7 +261,10 @@ pub(super) type Responses = tokio::sync::broadcast::Sender<(u16, Vec<u8>)>;
 pub(super) const RESPONSES: usize = 4096;
 /// Make the channel that carries one connection's stream replies to its viewer.
 pub(super) fn responses() -> Responses {
-    tokio::sync::broadcast::channel(RESPONSES).0
+    Responses {
+        sender: tokio::sync::broadcast::channel(RESPONSES).0,
+        link: Arc::default(),
+    }
 }
 /// Each side serves streams and demultiplexes UDP requests and replies exactly once.
 pub(super) async fn serve(
@@ -262,6 +286,7 @@ async fn serve_on(
     let c = connection.clone();
     let udp_targets = targets.clone();
     let udp_binding = binding.clone();
+    let link = responses.link.clone();
     tasks.spawn(async move {
         serve_udp(c, udp_targets, responses, udp_binding).await;
     });
@@ -270,6 +295,7 @@ async fn serve_on(
             result = connection.accept_bi(), if tasks.len() < 36 => {
                 let Ok((mut send,mut recv)) = result else {break};
                 let router = router.clone();let targets = targets.clone(); let binding = binding.clone();
+                let (connection, link) = (connection.clone(), link.clone());
                 tasks.spawn(async move {
                     let Ok(kind) = recv.read_u8().await else {return};
                     if kind != 0 && binding.as_ref().is_some_and(|binding| !binding.allows_streams()) { return; }
@@ -292,6 +318,7 @@ async fn serve_on(
                                 Err(_) => { let _ = send.write_all(&[0]).await; }
                             }
                         }
+                        probe::KIND => probe::serve(connection, &link, send, recv).await,
                         _ => {}
                     }
                 });
@@ -309,7 +336,7 @@ async fn serve_udp(
 ) {
     let mut tasks = JoinSet::new();
     let mut sockets = BTreeMap::new();
-    let counters = Arc::new(datagrams::Counters::default());
+    let counters = responses.link.serve.clone();
     for (port, target) in UDP_PORTS.into_iter().zip(targets.udp) {
         let Ok(socket) = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await else {
             return;
@@ -339,8 +366,28 @@ async fn serve_udp(
         connection: connection.clone(),
         counters: counters.clone(),
     };
+    let device = binding
+        .as_ref()
+        .map_or_else(Default::default, |binding| binding.device.clone());
+    let sink = binding
+        .as_ref()
+        .and_then(|binding| binding.directory.reach.bitrate.get().cloned());
+    tasks.spawn(rate::watch(
+        connection.clone(),
+        responses.link.clone(),
+        device,
+        sink,
+    ));
     let mut receiver = datagrams::Receiver::new(counters);
     while let Ok(bytes) = connection.read_datagram().await {
+        if bytes.first() == Some(&datagrams::PROBE) {
+            // Padding from a holder's probe: only its size counts.
+            responses
+                .link
+                .probe_received
+                .fetch_add(bytes.len() as u64, std::sync::atomic::Ordering::Relaxed);
+            continue;
+        }
         if binding
             .as_ref()
             .is_some_and(|binding| !binding.allows_streams())
@@ -406,7 +453,7 @@ mod tests {
                 tcp: [0; 3],
                 udp: [0; 5],
             },
-            responses.subscribe(),
+            &responses,
         )
         .await
         .unwrap();
@@ -506,7 +553,7 @@ mod tests {
                 tcp: [0; 3],
                 udp: [0; 5],
             },
-            responses.subscribe(),
+            &responses,
         )
         .await
         .unwrap();
