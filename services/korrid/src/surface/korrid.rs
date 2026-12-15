@@ -477,6 +477,7 @@ impl Korrid {
         game_id: String,
         expected_launch_id: String,
         runner_id: Option<String>,
+        release_id: Option<String>,
         launch: Option<crate::launch_settings::LaunchOverride>,
     ) -> SelectedGameLaunchOutcome {
         call!(
@@ -487,6 +488,7 @@ impl Korrid {
                 game_id,
                 expected_launch_id,
                 runner_id,
+                release_id,
                 launch,
             },
             SelectedGameLaunchOutcome
@@ -535,6 +537,7 @@ impl Korrid {
             crate::game_routes::SelectedGameLaunchRequest {
                 game_id,
                 runner_id,
+                release_id: None,
                 launch,
                 holder: host,
             },

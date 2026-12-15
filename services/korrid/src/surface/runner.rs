@@ -21,7 +21,7 @@ use super::{
     Notify,
 };
 use crate::{
-    game_routes::{GameRouteSelection, GameRoutes, SelectedGameLaunchOutcome},
+    game_routes::{GameRoute, GameRouteSelection, GameRoutes, SelectedGameLaunchOutcome},
     launch_settings::{
         LaunchLayer, LaunchPath, LaunchPlace, LaunchRunnerScope, LaunchSetRequest,
         LaunchSettingsWriteOutcome,
@@ -31,13 +31,17 @@ use crate::{
 };
 
 pub type StartFuture = Pin<Box<dyn Future<Output = Option<SessionStartResult>> + Send>>;
-type StartLaunch = Box<dyn Fn(String, Option<String>, Option<String>) -> StartFuture + Send + Sync>;
+type StartLaunch = Box<
+    dyn Fn(String, Option<String>, Option<String>, Option<String>) -> StartFuture + Send + Sync,
+>;
 
 /// The chooser's road into the shared launch lifecycle.
 pub struct RunnerLaunchIntegration {
     /// Starts in the shared Busy; the chooser owns choices, not startup. The
-    /// game, the device that runs it when that is another device, and the
-    /// chosen runner. No runner: the holder already has one selected.
+    /// game, the device that runs it when that is another device, the
+    /// chosen runner, and the catalog release whose program to start when
+    /// that is not the runner's default. No runner: the holder already has
+    /// one selected.
     pub start_launch: StartLaunch,
     pub return_session: Box<dyn Fn(ActiveSession) + Send + Sync>,
     pub reload: Box<dyn Fn() + Send + Sync>,
@@ -45,6 +49,52 @@ pub struct RunnerLaunchIntegration {
 
 fn cancel_action() -> SurfaceAction {
     SurfaceAction::new("runner:cancel", "Cancel", true)
+}
+
+/// A route's row identity, and whether it is a game's later release
+/// program, which only launches once: a remembered choice names a runner,
+/// and the runner starts the game's first release program.
+struct RouteChoice {
+    id: String,
+    alternate: bool,
+}
+
+fn route_choice(route: &GameRoute, default_release: Option<&str>) -> RouteChoice {
+    match &route.release_id {
+        Some(release_id) if default_release != Some(release_id.as_str()) => RouteChoice {
+            id: format!("{}#{release_id}", route.runner_id),
+            alternate: true,
+        },
+        _ => RouteChoice {
+            id: route.runner_id.clone(),
+            alternate: false,
+        },
+    }
+}
+
+/// A row's name. Among several release programs, each is its program's
+/// file name (or, without one, its catalog release id); otherwise the
+/// runner id names the row.
+fn route_label(route: &GameRoute, release_programs: usize) -> String {
+    match &route.release_id {
+        Some(release_id) if release_programs > 1 => std::path::Path::new(&route.program)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .filter(|name| !name.is_empty())
+            .unwrap_or(release_id)
+            .to_owned(),
+        _ => route.runner_id.clone(),
+    }
+}
+
+/// The release of the route the runner `@korri:native/program` starts when
+/// no release is named: the first such route listed.
+fn default_release(record: &GameRoutes) -> Option<&str> {
+    record
+        .routes
+        .iter()
+        .find(|route| route.runner_id == crate::config::library::PROGRAM_RUNNER)
+        .and_then(|route| route.release_id.as_deref())
 }
 
 fn warning_text(warning: &LaunchWarning) -> String {
@@ -170,6 +220,7 @@ impl RunnerChooser {
             .iter()
             .map(|runner_id| SurfaceRunnerSaved {
                 label: "This game".into(),
+                choice_id: runner_id.clone(),
                 runner_id: runner_id.clone(),
             })
             .collect();
@@ -180,6 +231,7 @@ impl RunnerChooser {
                 .iter()
                 .map(|(system_id, runner_id)| SurfaceRunnerSaved {
                     label: format!("System {system_id}"),
+                    choice_id: (*runner_id).clone(),
                     runner_id: (*runner_id).clone(),
                 }),
         );
@@ -200,25 +252,42 @@ impl RunnerChooser {
                 }
             )
         };
-        let routes = record
+        let default = default_release(&record);
+        // A streamed game's holder starts its runner's default release.
+        let streamed = self.lock().host.is_some();
+        let offered: Vec<_> = record
             .routes
             .iter()
             .enumerate()
-            .map(|(index, route)| SurfaceRunnerRoute {
+            .map(|(index, route)| (index, route, route_choice(route, default)))
+            .filter(|(_, _, choice)| !(streamed && choice.alternate))
+            .collect();
+        let release_programs = offered
+            .iter()
+            .filter(|(_, route, _)| route.release_id.is_some())
+            .count();
+        let routes = offered
+            .into_iter()
+            .map(|(index, route, choice)| SurfaceRunnerRoute {
+                choice_id: choice.id,
+                label: route_label(route, release_programs),
                 runner_id: route.runner_id.clone(),
                 family_id: route.family_id.clone(),
                 system_id: route.system_id.clone(),
                 runner_build: route.runner_build.clone(),
                 program: route.program.clone(),
                 warnings: route.warnings.iter().map(warning_text).collect(),
-                actions: vec![
-                    self.action(&format!("launch:{index}"), "Launch once"),
-                    self.action(&format!("game:{index}"), "Remember for this game"),
-                    self.action(
-                        &format!("system:{index}"),
-                        &format!("Remember for system {}", route.system_id),
-                    ),
-                ],
+                actions: std::iter::once(self.action(&format!("launch:{index}"), "Launch once"))
+                    .chain((!choice.alternate).then(|| {
+                        [
+                            self.action(&format!("game:{index}"), "Remember for this game"),
+                            self.action(
+                                &format!("system:{index}"),
+                                &format!("Remember for system {}", route.system_id),
+                            ),
+                        ]
+                    }).into_iter().flatten())
+                    .collect(),
             })
             .collect();
         let mut actions = Vec::new();
@@ -284,14 +353,21 @@ impl RunnerChooser {
         self.publish(SurfaceRunnerChoice::Conflict(content));
     }
 
-    async fn launch(self: &Arc<Self>, runner_id: Option<String>, operation: u64) {
+    async fn launch(
+        self: &Arc<Self>,
+        runner_id: Option<String>,
+        release_id: Option<String>,
+        operation: u64,
+    ) {
         let (requested, host) = {
             let inner = self.lock();
             (inner.game_id.clone(), inner.host.clone())
         };
         // Shared startup and chooser dismissal happen in one dispatch.
         self.publish(SurfaceRunnerChoice::Closed);
-        let Some(result) = (self.launches.start_launch)(requested, host, runner_id).await else {
+        let Some(result) =
+            (self.launches.start_launch)(requested, host, runner_id, release_id).await
+        else {
             return;
         };
         if !self.current(operation) {
@@ -402,7 +478,7 @@ impl RunnerChooser {
             crate::game_routes::GameRoutesOutcome::Err(_)
                 if host.is_some() && intent == Intent::Launch =>
             {
-                Box::pin(self.launch(None, operation)).await;
+                Box::pin(self.launch(None, None, operation)).await;
                 return;
             }
             crate::game_routes::GameRoutesOutcome::Err(failure) => {
@@ -420,7 +496,7 @@ impl RunnerChooser {
             // A holder with one runner selected prepares the stream as it
             // always did, at this device's shape.
             let runner_id = host.is_none().then_some(runner_id);
-            Box::pin(self.launch(runner_id, operation)).await;
+            Box::pin(self.launch(runner_id, None, operation)).await;
             return;
         }
         self.show(record);
@@ -549,7 +625,13 @@ impl RunnerChooser {
             .and_then(|index| record.routes.get(index));
         if kind == "launch" {
             if let Some(route) = route {
-                Box::pin(self.launch(Some(route.runner_id.clone()), operation)).await;
+                // Only a later release program names its release: the
+                // runner alone starts the first one.
+                let release_id = route_choice(route, default_release(&record))
+                    .alternate
+                    .then(|| route.release_id.clone())
+                    .flatten();
+                Box::pin(self.launch(Some(route.runner_id.clone()), release_id, operation)).await;
             }
             return;
         }

@@ -197,6 +197,7 @@ fn the_person_sees_the_refusal_through_the_existing_route_error() {
         &SelectedGameLaunchRequest {
             game_id: readable::GBA_ID.into(),
             runner_id: RUNNER_ID.into(),
+            release_id: None,
             launch: None,
             holder: None,
         },

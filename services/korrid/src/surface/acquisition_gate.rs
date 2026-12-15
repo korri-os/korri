@@ -31,6 +31,9 @@ pub struct AcquisitionGameRef {
     pub title: String,
     /// The runner whose artifacts to resolve, when the user chose one.
     pub runner_id: Option<String>,
+    /// The catalog release whose program to start, when the user chose a
+    /// game's later release program.
+    pub release_id: Option<String>,
 }
 
 pub type Step = Arc<dyn Fn() + Send + Sync>;

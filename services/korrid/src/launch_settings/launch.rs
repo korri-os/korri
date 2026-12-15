@@ -93,11 +93,9 @@ pub(crate) fn cells<'a>(
     let system = snapshot.systems.get(&route.system_id).map(|v| &v.place);
     let game = snapshot.library.get(&route.playable_id);
     let release = game.and_then(|g| {
-        g.releases.iter().find(|v| {
-            v.identity
-                .as_ref()
-                .is_some_and(|id| id.value() == route.release_id)
-        })
+        g.releases
+            .iter()
+            .find(|v| v.id.0 == route.catalog_release_id)
     });
     let profile = game.and_then(|g| {
         g.profile

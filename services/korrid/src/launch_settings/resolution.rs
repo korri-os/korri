@@ -115,6 +115,7 @@ pub(crate) fn context(snapshot: &ConfigSnapshot, game_id: Option<&str>) -> Resol
             .and_then(|v| v.identity.as_ref())
             .map(|v| v.value().into())
             .unwrap_or_default(),
+        catalog_release_id: release.map(|v| v.id.0.clone()).unwrap_or_default(),
         identity: None,
         provider_id: String::new(),
         system_id: release
@@ -147,6 +148,7 @@ pub(crate) fn runner_settings_context(
     let mut route = context(snapshot, game_id);
     route.runner_id = runner_id.into();
     route.release_id.clear();
+    route.catalog_release_id.clear();
     route.family_id = registry
         .runners()
         .get(runner_id)
@@ -538,11 +540,9 @@ pub fn snapshot_for_person(
     let empty = PlaceBody::default();
     let game = game_id.and_then(|id| config.library.get(id));
     let release = game.and_then(|g| {
-        g.releases.iter().find(|v| {
-            v.identity
-                .as_ref()
-                .is_some_and(|id| id.value() == route.release_id)
-        })
+        g.releases
+            .iter()
+            .find(|v| v.id.0 == route.catalog_release_id)
     });
     let layers = [
         Some((

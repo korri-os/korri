@@ -79,11 +79,17 @@ impl Module for Play {
                 }
                 GameRouteSelection::Choose => library::choose(
                     "runner",
+                    // A game's later release programs share one runner id.
                     &routes
                         .routes
                         .iter()
                         .map(|r| (r.runner_id.clone(), r.runner_id.clone()))
-                        .collect::<Vec<_>>(),
+                        .fold(Vec::new(), |mut unique, choice| {
+                            if !unique.contains(&choice) {
+                                unique.push(choice);
+                            }
+                            unique
+                        }),
                     json,
                 )?,
             }
@@ -166,6 +172,7 @@ impl Module for Play {
         let request = RpcRequest::SelectedGameLaunch(SelectedGameLaunchRequest {
             game_id,
             runner_id,
+            release_id: None,
             launch,
             holder: None,
         });

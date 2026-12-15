@@ -978,6 +978,7 @@ impl HostRuntime {
         &self,
         game_id: &str,
         runner_id: Option<&str>,
+        release_id: Option<&str>,
         launch_override: Option<crate::launch_settings::LaunchOverride>,
         viewer_display: Option<crate::launcher::plugin_launch::PluginDisplay>,
     ) -> Result<HostLaunchCommand, RpcFailure> {
@@ -994,7 +995,7 @@ impl HostRuntime {
                 catalog_started.elapsed(),
             );
             collision?;
-            if runner_id.is_some() || launch_override.is_some() {
+            if runner_id.is_some() || release_id.is_some() || launch_override.is_some() {
                 return Err(dynamic_failure(
                     "host command games do not accept installed runner choices or overrides",
                 ));
@@ -1025,10 +1026,9 @@ impl HostRuntime {
             let registry = self.route_registry()?;
             let (snapshot, _) = crate::config::settings::runner_choice_snapshot(root)
                 .map_err(crate::game_routes::settings_failure)?;
-            let route = crate::config::resolver::resolve_linux_route(
-                root, &snapshot, &registry, game_id, runner_id,
-            )
-            .map_err(|error| crate::route_diagnostic_failure(&error))?;
+            let route = crate::game_routes::resolve_choice(
+                root, &snapshot, &registry, game_id, runner_id, release_id,
+            )?;
             crate::acquisition::require_ready(root, &registry, &route)?;
             Ok::<_, RpcFailure>((registry, snapshot, route))
         })();
@@ -1173,7 +1173,7 @@ impl HostRuntime {
             // neither read a stale runner selection nor create credentials.
             launch_timeline::measure(game_id, launch_timeline::LaunchStage::UnitStart, || {
                 launcher.prepare_composed(game_id, person_public_key, || {
-                    self.prepare_launch_command(game_id, None, launch.clone(), viewer_display)
+                    self.prepare_launch_command(game_id, None, None, launch.clone(), viewer_display)
                 })
             })
         })
@@ -1686,6 +1686,7 @@ impl HostRuntime {
         let launch = self.prepare_launch_command(
             game_id,
             request.runner_id.as_deref(),
+            request.release_id.as_deref(),
             request.launch.clone(),
             None,
         );
@@ -1764,6 +1765,7 @@ impl HostRuntime {
                 let launch = runtime.prepare_launch_command(
                     game_id,
                     Some(&request.runner_id),
+                    request.release_id.as_deref(),
                     request.launch.clone(),
                     None,
                 );

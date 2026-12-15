@@ -162,6 +162,7 @@ pub(super) fn runner_route(runner: &str) -> crate::config::resolver::ResolvedRou
         playable_id: "game".into(),
         title: None,
         release_id: String::new(),
+        catalog_release_id: String::new(),
         identity: None,
         provider_id: String::new(),
         system_id: String::new(),

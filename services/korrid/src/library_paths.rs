@@ -7,7 +7,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    config::release_paths::{GameFile, Layout, ReleasePaths},
+    config::release_paths::{GameFile, Layout, ReleasePaths, ReleaseScope},
     RpcFailure, RpcResponse,
 };
 
@@ -102,7 +102,9 @@ pub fn read(
                 .identity
                 .as_ref()
                 .and_then(|identity| content(identity.value()));
-            let layout = Layout::new(account, game_id, Path::new(&program.0), content);
+            let scope = ReleaseScope::of(game, &release.id.0);
+            let layout =
+                Layout::for_release(account, game_id, &scope, Path::new(&program.0), content);
             view(&release.id.0, &program.0, &paths, &layout)
         })
         .collect();

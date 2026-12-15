@@ -256,6 +256,7 @@ fn provider_release_reaches_the_shells_selected_launch_path() {
         &SelectedGameLaunchRequest {
             game_id: "flinthook".into(),
             runner_id: RUNNER_ID.into(),
+            release_id: None,
             launch: None,
             holder: None,
         },

@@ -11,7 +11,64 @@ pub fn linux_route_candidates(
     registry: &PluginRegistry,
     game_id: &str,
 ) -> Result<Vec<ResolvedRoute>, RouteUnavailable> {
-    linux_route_candidates_for_runner(root, snapshot, registry, game_id, None)
+    linux_route_candidates_for_runner(root, snapshot, registry, game_id, None, None)
+}
+
+/// The route that starts one catalog release's own program (ADR 0100), for
+/// an explicit choice of that release. A release that cannot run here is
+/// unavailable: no other release of the game stands in for it.
+pub fn resolve_linux_release_route(
+    root: &Path,
+    snapshot: &ConfigSnapshot,
+    registry: &PluginRegistry,
+    game_id: &str,
+    release_id: &str,
+) -> Result<ResolvedRoute, RouteUnavailable> {
+    let unavailable = || RouteDiagnostic {
+        code: RouteDiagnosticCode::LocalRouteUnavailable,
+        message: format!("release {release_id} of game {game_id} names no program here"),
+        playable_id: Some(game_id.into()),
+        cause: Some(crate::FailureCause::RunnerUnavailable),
+    };
+    let names_program = snapshot.library.get(game_id).is_some_and(|game| {
+        game.releases
+            .iter()
+            .any(|release| release.id.0 == release_id && release.program.is_some())
+    });
+    if !names_program {
+        return Err(unavailable());
+    }
+    linux_route_candidates_for_runner(
+        root,
+        snapshot,
+        registry,
+        game_id,
+        Some(crate::config::library::PROGRAM_RUNNER),
+        Some(release_id),
+    )?
+    .into_iter()
+    .find(|route| route.catalog_release_id == release_id)
+    .ok_or_else(unavailable)
+}
+
+/// One route per catalog release of `game_id` that names its own program
+/// and can run here, in catalog order.
+pub fn native_release_routes(
+    root: &Path,
+    snapshot: &ConfigSnapshot,
+    registry: &PluginRegistry,
+    game_id: &str,
+) -> Vec<ResolvedRoute> {
+    let Some(game) = snapshot.library.get(game_id) else {
+        return Vec::new();
+    };
+    game.releases
+        .iter()
+        .filter(|release| release.program.is_some())
+        .filter_map(|release| {
+            resolve_linux_release_route(root, snapshot, registry, game_id, &release.id.0).ok()
+        })
+        .collect()
 }
 
 fn linux_route_candidates_for_runner(
@@ -20,6 +77,7 @@ fn linux_route_candidates_for_runner(
     registry: &PluginRegistry,
     game_id: &str,
     chosen_runner: Option<&str>,
+    chosen_release: Option<&str>,
 ) -> Result<Vec<ResolvedRoute>, RouteUnavailable> {
     use crate::FailureCause::{GameNotInLibrary, RunnerNotInstalled, StorageUnavailable};
     let failure = |message: String, cause: Option<crate::FailureCause>| RouteDiagnostic {
@@ -41,6 +99,9 @@ fn linux_route_candidates_for_runner(
     let mut candidates = Vec::new();
     let mut emitted = BTreeSet::new();
     for release in &game.releases {
+        if chosen_release.is_some_and(|id| release.id.0 != id) {
+            continue;
+        }
         let Some(key) = release.identity.as_ref().map(|i| i.value()) else {
             continue;
         };
@@ -104,6 +165,7 @@ fn linux_route_candidates_for_runner(
                 playable_id: game_id.into(),
                 title: game.title.clone(),
                 release_id: key.into(),
+                catalog_release_id: release.id.0.clone(),
                 identity: snapshot.game_identity(game_id),
                 provider_id: runner
                     .family
@@ -372,7 +434,7 @@ pub fn resolve_linux_route(
     // Explicit selection retains its missing-file diagnostic even when another
     // runner can play. Catalog discovery does not require this single route.
     let candidates =
-        linux_route_candidates_for_runner(root, snapshot, registry, game_id, chosen_runner)?;
+        linux_route_candidates_for_runner(root, snapshot, registry, game_id, chosen_runner, None)?;
     match linux_route_selection(snapshot, &candidates, chosen_runner)? {
         LinuxRouteSelection::Selected(id) => Ok(candidates
             .into_iter()

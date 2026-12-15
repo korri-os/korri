@@ -34,6 +34,11 @@ pub struct GameRoute {
     pub system_id: String,
     pub runner_build: String,
     pub program: String,
+    /// The catalog release whose own program a `@korri:native/program`
+    /// route starts (ADR 0100). One game may list several such routes, one
+    /// per release; launch one by this id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_id: Option<String>,
     pub warnings: Vec<LaunchWarning>,
 }
 
@@ -64,6 +69,10 @@ pub struct GameRoutes {
 pub struct SelectedGameLaunchRequest {
     pub game_id: String,
     pub runner_id: String,
+    /// The catalog release whose program to start, when the game has several
+    /// (`GameRoute.releaseId`). Only with `@korri:native/program`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub launch: Option<crate::launch_settings::LaunchOverride>,
     /// The label of the device that runs the game, when this device's korrid
@@ -113,9 +122,18 @@ pub fn list(
     // Only the structurally identified stale preference becomes repairable
     // Choose. The saved IDs and revisions below let the caller clear or replace
     // it explicitly; every candidate still has to pass the normal preflight.
+    // ADR 0100: a game's later release programs are routes of their own.
+    let listed: Vec<String> = candidates
+        .iter()
+        .filter(|route| route.runner_id == crate::config::library::PROGRAM_RUNNER)
+        .map(|route| route.catalog_release_id.clone())
+        .collect();
+    let alternates = resolver::native_release_routes(root, &snapshot, registry, game_id)
+        .into_iter()
+        .filter(|route| !listed.contains(&route.catalog_release_id));
     let mut routes = Vec::new();
     let mut system_runners = std::collections::HashMap::new();
-    for route in candidates {
+    for route in candidates.into_iter().chain(alternates) {
         if let Some(id) = snapshot
             .systems
             .get(&route.system_id)
@@ -135,7 +153,10 @@ pub fn list(
             .map_err(|error| {
                 unavailable(error.to_string()).with_cause(crate::FailureCause::RunnerNotInstalled)
             })?;
+        let release_id = (route.runner_id == crate::config::library::PROGRAM_RUNNER)
+            .then(|| route.catalog_release_id.clone());
         routes.push(GameRoute {
+            release_id,
             runner_id: route.runner_id,
             family_id: route.family_id,
             runner_build: package.package.display().to_string(),
@@ -173,6 +194,7 @@ pub fn selected_launch(
         registry,
         &request.game_id,
         Some(&request.runner_id),
+        request.release_id.as_deref(),
         request.launch.clone(),
         display,
         person,
@@ -187,7 +209,7 @@ pub(crate) fn default_launch(
     display: Option<PluginDisplay>,
     person: &str,
 ) -> Result<linux_plugin::LinuxLaunchSpec, RpcFailure> {
-    prepare_launch(root, registry, game_id, None, None, display, person)
+    prepare_launch(root, registry, game_id, None, None, None, display, person)
 }
 
 fn prepare_launch(
@@ -195,18 +217,45 @@ fn prepare_launch(
     registry: &PluginRegistry,
     game_id: &str,
     runner_id: Option<&str>,
+    release_id: Option<&str>,
     launch: Option<crate::launch_settings::LaunchOverride>,
     display: Option<PluginDisplay>,
     person: &str,
 ) -> Result<linux_plugin::LinuxLaunchSpec, RpcFailure> {
     let (snapshot, _) = settings::runner_choice_snapshot(root).map_err(settings_failure)?;
-    let route = resolver::resolve_linux_route(root, &snapshot, registry, game_id, runner_id)
-        .map_err(|error| crate::route_diagnostic_failure(&error))?;
+    let route = resolve_choice(root, &snapshot, registry, game_id, runner_id, release_id)?;
     crate::acquisition::require_ready(root, registry, &route)?;
     linux_plugin::launch_route(
         root, &snapshot, registry, &route, launch, display, None, person,
     )
     .map_err(launch_failure)
+}
+
+/// The route of a launch: the chosen catalog release's program, the chosen
+/// runner, or the game's selection. A chosen release that cannot run here is
+/// unavailable; the launch never falls back to another release.
+pub(crate) fn resolve_choice(
+    root: &Path,
+    snapshot: &crate::config::ConfigSnapshot,
+    registry: &PluginRegistry,
+    game_id: &str,
+    runner_id: Option<&str>,
+    release_id: Option<&str>,
+) -> Result<resolver::ResolvedRoute, RpcFailure> {
+    let route = match release_id {
+        Some(_) if runner_id.is_some_and(|id| id != crate::config::library::PROGRAM_RUNNER) => {
+            return Err(unavailable(format!(
+                "a release choice starts its own program, not runner {}",
+                runner_id.unwrap_or_default()
+            ))
+            .with_cause(crate::FailureCause::RunnerUnavailable))
+        }
+        Some(release_id) => {
+            resolver::resolve_linux_release_route(root, snapshot, registry, game_id, release_id)
+        }
+        None => resolver::resolve_linux_route(root, snapshot, registry, game_id, runner_id),
+    };
+    route.map_err(|error| crate::route_diagnostic_failure(&error))
 }
 
 pub(crate) fn settings_failure(error: settings::SettingsError) -> RpcFailure {

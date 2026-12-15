@@ -581,6 +581,7 @@ fn remote_process_selected_launch_nonce_survives_restart() {
     let request = RpcRequest::SelectedGameLaunch(game_routes::SelectedGameLaunchRequest {
         game_id: GAME.into(),
         runner_id: RUNNER.into(),
+        release_id: None,
         launch: None,
         holder: None,
     });

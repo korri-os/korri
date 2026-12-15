@@ -4,7 +4,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::{plugin::PluginRegistry, GameIdentity};
 
-pub use super::linux_routes::{linux_route_candidates, resolve_linux_route, stored_runner};
+pub use super::linux_routes::{
+    linux_route_candidates, native_release_routes, resolve_linux_release_route,
+    resolve_linux_route, stored_runner,
+};
 pub(crate) use super::linux_routes::{
     linux_route_selection, package_content_path, LinuxRouteSelection,
 };
@@ -31,7 +34,12 @@ pub struct ResolvedFileTarget {
 pub struct ResolvedRoute {
     pub playable_id: String,
     pub title: Option<String>,
+    /// The release's identity value (a content hash or provider reference).
+    /// Two catalog releases of one game may share it.
     pub release_id: String,
+    /// The catalog release `id` this route came from: the one release whose
+    /// `program`, `paths` and place this route uses.
+    pub catalog_release_id: String,
     pub identity: Option<GameIdentity>,
     pub provider_id: String,
     pub system_id: String,

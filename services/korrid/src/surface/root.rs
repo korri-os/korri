@@ -387,11 +387,12 @@ impl Root {
                     korrid.clone(),
                     notify.clone(),
                     RunnerLaunchIntegration {
-                        start_launch: Box::new(move |id, host, runner_id| {
+                        start_launch: Box::new(move |id, host, runner_id, release_id| {
                             let root = start.upgrade();
                             Box::pin(async move {
                                 let root = root?;
-                                root.start_from_chooser(id, host, runner_id).await
+                                root.start_from_chooser(id, host, runner_id, release_id)
+                                    .await
                             })
                         }),
                         return_session: Box::new(move |session| {
@@ -735,6 +736,7 @@ impl Root {
         id: String,
         host: Option<String>,
         runner_id: Option<String>,
+        release_id: Option<String>,
     ) -> Option<SessionStartResult> {
         // A launch from the chooser leaves any launch settings it was opened
         // from. Its changes are kept first, as when the editor closes. The
@@ -779,6 +781,7 @@ impl Root {
             surface_id,
             title,
             runner_id: Some(runner_id),
+            release_id,
         })
         .await
         .ok()
@@ -1441,6 +1444,7 @@ impl Root {
             surface_id: id.into(),
             title: game.title.clone(),
             runner_id: None,
+            release_id: None,
         }));
     }
 
@@ -1601,7 +1605,7 @@ impl Root {
                 }
                 let outcome = root
                     .launchables
-                    .start_catalog_launch(&game.id, game.runner_id.clone())
+                    .start_catalog_launch(&game.id, game.runner_id.clone(), game.release_id.clone())
                     .await;
                 match &outcome {
                     Some(crate::game_routes::SelectedGameLaunchOutcome::Ok(_)) => {

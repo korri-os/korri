@@ -217,6 +217,7 @@ fn each_accepted_dump_offers_the_launcher_beside_the_system_runner() {
             &SelectedGameLaunchRequest {
                 game_id: id,
                 runner_id: "@test:content/main".into(),
+                release_id: None,
                 launch: None,
                 holder: None,
             },
@@ -279,6 +280,7 @@ fn an_unlisted_hash_keeps_only_the_system_runner_and_refuses_the_content_launche
         &SelectedGameLaunchRequest {
             game_id: id,
             runner_id: "@test:content/main".into(),
+            release_id: None,
             launch: None,
             holder: None,
         },
@@ -327,6 +329,7 @@ fn a_missing_accepted_dump_keeps_its_diagnostic_when_another_release_can_play() 
         &SelectedGameLaunchRequest {
             game_id: id,
             runner_id: "@test:content/main".into(),
+            release_id: None,
             launch: None,
             holder: None,
         },
@@ -352,6 +355,7 @@ fn an_accepted_hash_with_a_missing_file_is_not_playable() {
         &SelectedGameLaunchRequest {
             game_id: id,
             runner_id: "@test:content/main".into(),
+            release_id: None,
             launch: None,
             holder: None,
         },

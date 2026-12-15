@@ -6,7 +6,7 @@ use super::{
     LaunchError,
 };
 use crate::{
-    config::{release_paths::GameFile, resolver::ResolvedRoute, storage, ConfigSnapshot},
+    config::{release_paths::{GameFile, ReleaseScope}, resolver::ResolvedRoute, storage, ConfigSnapshot},
     plugin::PluginRegistry,
 };
 use std::path::{Path, PathBuf};
@@ -444,9 +444,17 @@ fn inspect_route(
     }
     let account_root = crate::saves::account_root(root, person).map_err(error)?;
     let program = Path::new(&native.program);
-    let layout = crate::config::release_paths::Layout::new(
+    // A later release program of the game has folders of its own, and its
+    // saves stay out of the game's save history.
+    let scope = match (release, snapshot.library.get(&route.playable_id)) {
+        (Some(release), Some(game)) => ReleaseScope::of(game, &release.id.0),
+        _ => ReleaseScope::Game,
+    };
+    composition.local_saves = matches!(scope, ReleaseScope::Release(_));
+    let layout = crate::config::release_paths::Layout::for_release(
         &account_root,
         &route.playable_id,
+        &scope,
         program,
         game_file,
     );
@@ -663,17 +671,14 @@ fn release_program<'a>(
     use std::os::unix::fs::PermissionsExt;
     let release = snapshot.library.get(&route.playable_id).and_then(|game| {
         game.releases.iter().find(|release| {
-            release
-                .identity
-                .as_ref()
-                .is_some_and(|identity| identity.value() == route.release_id)
+            release.id.0 == route.catalog_release_id
                 && release.program.as_ref().is_some_and(|p| p.0 == program)
         })
     });
     let Some(release) = release else {
         return Err(format!(
             "release {} names no program for {}",
-            route.release_id, route.runner_id
+            route.catalog_release_id, route.runner_id
         ));
     };
     match std::fs::metadata(program) {

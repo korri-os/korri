@@ -2671,6 +2671,8 @@ impl HostSessionControl {
         };
         let prepared_plan = crate::launcher::plugin_launch::declared_saves(configured_command)
             .map_err(|message| failure("LocalRouteUnavailable", message))?;
+        // A later release program's saves stay on this device: no history.
+        let local_saves = crate::launcher::plugin_launch::local_saves(configured_command);
         // ADR 0057: a setting a runner or modifier skipped or rounded while
         // it prepared this launch (an engine adapter knows only then).
         if let Some((_, prepared)) = &prepared_plan {
@@ -2708,7 +2710,8 @@ impl HostSessionControl {
         // refuse before a before-hook can perform an effect. This observation
         // does not capture initial saves or publish an automatic history join;
         // the existing post-capture reconcile remains authoritative below.
-        if prepared_plan.as_ref().is_some_and(|(input, prepared)| {
+        if !local_saves
+            && prepared_plan.as_ref().is_some_and(|(input, prepared)| {
             !input
                 .netplay
                 .as_ref()
@@ -2839,6 +2842,7 @@ impl HostSessionControl {
                 .as_ref()
                 .is_some_and(crate::netplay::PluginLaunchNetplay::is_client)
                 && !prepared.plan.save_locations.is_empty()
+                && !local_saves
             {
                 use crate::saves::store::NativeSaveStore;
                 let store =
@@ -4604,6 +4608,9 @@ mod tests {
     }
     mod display_key {
         include!("display_key_session_tests.rs");
+    }
+    mod local_saves {
+        include!("local_saves_session_tests.rs");
     }
 
     #[test]

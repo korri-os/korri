@@ -399,6 +399,7 @@ impl NativeClient {
                 crate::game_routes::SelectedGameLaunchRequest {
                     game_id: game_id.into(),
                     runner_id: runner_id.into(),
+                    release_id: None,
                     launch,
                     holder: None,
                 },

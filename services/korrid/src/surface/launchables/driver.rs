@@ -1174,6 +1174,7 @@ impl Launchables {
         self: &Arc<Self>,
         game_id: &str,
         runner_id: Option<String>,
+        release_id: Option<String>,
     ) -> Option<SessionStartResult> {
         let (current, game, token) = {
             let mut inner = self.lock();
@@ -1285,6 +1286,7 @@ impl Launchables {
                 game_id.to_owned(),
                 reserved.launch_id.clone(),
                 runner_id,
+                release_id,
                 launch,
             )
             .await;
@@ -1420,7 +1422,7 @@ impl Launchables {
                 let this = Arc::clone(self);
                 let id = game.id.clone();
                 tokio::spawn(async move {
-                    this.start_catalog_launch(&id, None).await;
+                    this.start_catalog_launch(&id, None, None).await;
                 });
                 return;
             }

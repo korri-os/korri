@@ -165,6 +165,47 @@ pub struct GameFile {
     pub storage_root: Option<PathBuf>,
 }
 
+/// The folder, under the account's `saves` and `caches`, that holds the
+/// folders of a game's later release programs (`Layout::for_release`).
+const RELEASES_FOLDER: &str = ".releases";
+
+/// Whose folders a release program uses.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ReleaseScope {
+    /// The game's own folders. Its saves keep the game's save history.
+    Game,
+    /// Folders of this catalog release only. They stay on this device: no
+    /// save history reads or writes them.
+    Release(String),
+}
+
+impl ReleaseScope {
+    /// The scope of the catalog release `release_id` of `game`: the first
+    /// release that names a program is the game's.
+    pub fn of(game: &super::library::LibraryItemPayload, release_id: &str) -> Self {
+        let first = game
+            .releases
+            .iter()
+            .find(|release| release.program.is_some())
+            .map(|release| release.id.0.as_str());
+        if first.is_none_or(|first| first == release_id) {
+            Self::Game
+        } else {
+            Self::Release(release_id.to_owned())
+        }
+    }
+}
+
+/// One path segment for an id: encoded, and never `.` or `..`.
+fn path_segment(id: &str) -> String {
+    let encoded = crate::host::play_log::encode_uri_component(id);
+    if encoded.bytes().all(|byte| byte == b'.') {
+        encoded.replace('.', "%2E")
+    } else {
+        encoded
+    }
+}
+
 /// The base folders of one game for one account on this device.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Layout {
@@ -189,6 +230,37 @@ impl Layout {
             cache: account.join("caches").join(&game),
             program_dir: program.parent().unwrap_or(Path::new("/")).to_owned(),
             content,
+        }
+    }
+
+    /// The folders of one catalog release's program. The game's first
+    /// release that names a program keeps the game's own folders; every
+    /// later one gets folders of its own, so two programs for one game never
+    /// share saves, settings, a sandbox layer or a cache (owner, 2026-12-15).
+    pub fn for_release(
+        account: &Path,
+        game_id: &str,
+        scope: &ReleaseScope,
+        program: &Path,
+        content: Option<GameFile>,
+    ) -> Self {
+        let layout = Self::new(account, game_id, program, content);
+        match scope {
+            ReleaseScope::Game => layout,
+            ReleaseScope::Release(release_id) => {
+                let scoped = |base: &str| {
+                    account
+                        .join(base)
+                        .join(RELEASES_FOLDER)
+                        .join(path_segment(game_id))
+                        .join(path_segment(release_id))
+                };
+                Self {
+                    saves: scoped("saves"),
+                    cache: scoped("caches"),
+                    ..layout
+                }
+            }
         }
     }
 

@@ -78,6 +78,7 @@ fn modifiers_fold_in_the_same_order_as_every_other_kind_and_keep_absence() {
         playable_id: readable::GBA_ID.into(),
         title: None,
         release_id: readable::GBA_RELEASE.into(),
+        catalog_release_id: "gba".into(),
         identity: None,
         provider_id: "@korri:mgba".into(),
         system_id: "gba".into(),

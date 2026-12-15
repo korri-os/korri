@@ -56,6 +56,7 @@ fn family_then_system_then_runner_then_game_then_override_is_explainable() {
         playable_id: readable::GBA_ID.into(),
         title: None,
         release_id: String::new(),
+        catalog_release_id: String::new(),
         identity: None,
         provider_id: family.into(),
         system_id: "gba".into(),

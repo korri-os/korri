@@ -284,6 +284,9 @@ pub struct SessionStartRequest {
     pub expected_launch_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runner_id: Option<String>,
+    /// The catalog release whose program to start (`GameRoute.releaseId`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub launch: Option<launch_settings::LaunchOverride>,
 }

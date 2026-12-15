@@ -351,6 +351,18 @@ pub(crate) use game_facts_scan::game_facts;
 #[cfg(test)]
 use game_facts_scan::ini_structure;
 
+/// Whether a prepared or configured launch keeps its saves on this device
+/// (`LaunchComposition::local_saves`). Any other command keeps history.
+pub(crate) fn local_saves(command: &[String]) -> bool {
+    matches!(
+        command.get(1).map(String::as_str),
+        Some("plugin-prepare" | "plugin-launch")
+    ) && command
+        .get(4)
+        .and_then(|value| serde_json::from_str::<LaunchComposition>(value).ok())
+        .is_some_and(|composition| composition.local_saves)
+}
+
 /// Put the game facts into a prepared launch's composition, for its
 /// modifiers. Only a `plugin-prepare` command with modifiers takes them.
 pub(crate) fn add_game_facts(command: &mut [String], game: PluginGameFacts) -> Result<(), String> {
@@ -409,6 +421,11 @@ pub struct LaunchComposition {
     /// the program gets exactly the entry's arguments (owner, 2026-12-11).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub replace_args: bool,
+    /// A later release program's saves (`ReleaseScope::Release`): they stay
+    /// on this device. The launch neither fills them from the game's save
+    /// history nor records them in it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub local_saves: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display: Option<PluginDisplay>,
     /// ADR 0015: true only when `bubblewrap::wraps` said no for this launch.

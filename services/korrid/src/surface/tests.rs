@@ -3004,6 +3004,7 @@ mod acquisition_gate {
             surface_id: "game:steam:1".into(),
             title: "Hollow Knight".into(),
             runner_id: None,
+            release_id: None,
         }
     }
     fn gate(korrid: Korrid) -> Arc<AcquisitionGate> {
@@ -3477,10 +3478,12 @@ mod runner_chooser {
     }
 
     /// Launches as (game, runner), sessions returned to, and the holder each
-    /// launch named. A launch with no runner leaves the choice to its holder.
+    /// launch named, and the release each launch named. A launch with no
+    /// runner leaves the choice to its holder.
     struct Started(
         Arc<Mutex<Vec<(String, String)>>>,
         Arc<Mutex<Vec<String>>>,
+        Arc<Mutex<Vec<Option<String>>>>,
         Arc<Mutex<Vec<Option<String>>>>,
     );
 
@@ -3491,13 +3494,16 @@ mod runner_chooser {
         let log = Arc::clone(&started);
         let back = Arc::clone(&returned);
         let named = Arc::clone(&holders);
+        let releases = Arc::new(Mutex::new(Vec::new()));
+        let released = Arc::clone(&releases);
         let chooser = RunnerChooser::new(
             korrid,
             Arc::new(|| {}),
             RunnerLaunchIntegration {
-                start_launch: Box::new(move |id, host, runner: Option<String>| {
+                start_launch: Box::new(move |id, host, runner: Option<String>, release| {
                     log.lock().unwrap().push((id, runner.unwrap_or_default()));
                     named.lock().unwrap().push(host);
+                    released.lock().unwrap().push(release);
                     let answer = start_answer.clone();
                     Box::pin(async move { answer.map(from) })
                 }),
@@ -3507,7 +3513,7 @@ mod runner_chooser {
                 reload: Box::new(|| {}),
             },
         );
-        (chooser, Started(started, returned, holders))
+        (chooser, Started(started, returned, holders, releases))
     }
 
     async fn settle() {
@@ -3542,6 +3548,9 @@ mod runner_chooser {
             .unwrap_or_else(|| "unpublished".into());
         chooser.act(id);
     }
+
+    #[path = "../../runner_release_tests.rs"]
+    mod releases;
 
     fn sets(script: &Arc<Mutex<Script>>) -> Vec<Value> {
         script
@@ -3579,7 +3588,7 @@ mod runner_chooser {
         assert!(matches!(state, SurfaceRunnerChoice::Stale(_)));
         assert_eq!(
             serde_json::to_value(&content(&state).saved).unwrap(),
-            json!([{ "label": "This game", "runnerId": "@korri:removed/core" }])
+            json!([{ "label": "This game", "choiceId": "@korri:removed/core", "runnerId": "@korri:removed/core" }])
         );
         assert!(content(&state)
             .actions

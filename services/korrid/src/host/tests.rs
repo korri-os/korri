@@ -1255,7 +1255,7 @@ fn a_host_toml_game_runs_under_bubblewrap_unless_the_device_turns_it_off() {
     ];
     let command = |runtime: &HostRuntime| {
         runtime
-            .prepare_launch_command("neverball", None, None, None)
+            .prepare_launch_command("neverball", None, None, None, None)
             .unwrap()
             .command
     };
