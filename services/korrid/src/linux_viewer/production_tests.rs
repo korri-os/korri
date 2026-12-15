@@ -62,6 +62,41 @@ fn emit_the_installed_handheld_proof_command() {
     );
 }
 
+/// korrid's reach forward is a loopback host. Its viewer asks for packets
+/// that fit one tunnel fragment; a plugin's own packet size still wins.
+#[test]
+fn linux_viewer_argv_sizes_packets_for_the_reach_forward() {
+    let files = ViewerFiles {
+        executable: "/nix/store/viewer/bin/korri-viewer".into(),
+        mapping: "/nix/store/viewer/mapping".into(),
+        bootstrap: "/nix/store/viewer/bootstrap".into(),
+    };
+    let plugin = ["-packetsize".to_string(), "1392".to_string()];
+    for address in ["[::1]:47989", "127.0.0.1:47989"] {
+        let args =
+            stream_args(&files, Path::new("/keys"), address, &plugin, "v4l2m2m", &[]).unwrap();
+        let at = |flag: &str| args.iter().position(|v| v == flag).unwrap();
+        assert_eq!(args[at("-remote") + 1], "yes");
+        assert_eq!(args[at("-packetsize") + 1], "1056");
+        let last = args.iter().rposition(|v| v == "-packetsize").unwrap();
+        assert_eq!(
+            args[last + 1],
+            "1392",
+            "{address}: the plugin's size comes last"
+        );
+    }
+    let direct = stream_args(
+        &files,
+        Path::new("/keys"),
+        "192.0.2.1:47989",
+        &[],
+        "x11",
+        &[],
+    )
+    .unwrap();
+    assert!(!direct.iter().any(|v| v == "-remote" || v == "-packetsize"));
+}
+
 #[test]
 fn linux_viewer_argv_uses_fixed_app_and_explicit_occupied_seats() {
     let files = ViewerFiles {

@@ -17,6 +17,16 @@ const HEADER: usize = 15;
 const MAX_PACKET: usize = 65_507;
 const MAX_PARTIAL: usize = 64;
 const MAX_FRAGMENT: usize = 1100;
+/// Bytes Sunshine adds to Moonlight's packet size on each video packet
+/// (`MAX_RTP_HEADER_SIZE`: the packet is `packetsize + 16` on the wire).
+const SUNSHINE_VIDEO_HEADER: usize = 16;
+/// The largest Moonlight packet size whose Sunshine packets each fit one
+/// fragment. Moonlight rounds the size down to a multiple of 16. Moonlight's
+/// own cap for an IPv6 host such as the `::1` forward is 1,184; its packets
+/// are 1,200 bytes, so every one left as two fragments. Losing either half
+/// lost the packet, and the stream sent twice the datagrams.
+pub(crate) const STREAM_PACKET_SIZE: usize =
+    (MAX_FRAGMENT - HEADER - SUNSHINE_VIDEO_HEADER) / 16 * 16;
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 fn fragments(port: u16, id: u64, payload: &[u8], mtu: usize) -> io::Result<Vec<Vec<u8>>> {
@@ -281,6 +291,17 @@ mod tests {
         assert!(fragments(47998, 0, &vec![0; 65508], 1100).is_err());
         assert_eq!(Counters::get(&counters.delivered_packets), 1);
         assert_eq!(Counters::get(&counters.rejected_fragments), 1);
+    }
+
+    /// A Sunshine packet at `STREAM_PACKET_SIZE` is one fragment; the next
+    /// size Moonlight accepts would be two.
+    #[test]
+    fn reach_stream_packet_size_fits_one_fragment() {
+        assert_eq!(STREAM_PACKET_SIZE, 1056);
+        let packet = vec![0; STREAM_PACKET_SIZE + SUNSHINE_VIDEO_HEADER];
+        assert_eq!(fragments(47998, 0, &packet, MAX_FRAGMENT).unwrap().len(), 1);
+        let larger = vec![0; STREAM_PACKET_SIZE + 16 + SUNSHINE_VIDEO_HEADER];
+        assert_eq!(fragments(47998, 0, &larger, MAX_FRAGMENT).unwrap().len(), 2);
     }
 
     /// Sunshine's video packets are larger than one fragment. Before #601 a

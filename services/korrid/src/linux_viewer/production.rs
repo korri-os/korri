@@ -475,6 +475,7 @@ fn stream_args(
         }
     }
     let peer = server_url(address)?;
+    args.extend(reach_packet_args(&peer));
     args.extend([
         "-port".into(),
         peer.port_or_known_default().unwrap_or(47989).to_string(),
@@ -491,6 +492,29 @@ fn stream_args(
     }
     args.extend(rendered);
     Ok(args)
+}
+
+/// A loopback host is korrid's reach forward, which carries each Sunshine
+/// packet in QUIC datagram fragments. Moonlight's automatic mode caps an IPv6
+/// host's packets at 1,184 bytes, which split in two, so ask for the size that
+/// fits one fragment. `-remote yes` keeps the remote mode that automatic
+/// mode chose; automatic mode would overwrite the packet size. Plugin
+/// arguments come later and can still set either.
+fn reach_packet_args(peer: &url::Url) -> Vec<String> {
+    let loopback = match peer.host() {
+        Some(url::Host::Ipv4(address)) => address.is_loopback(),
+        Some(url::Host::Ipv6(address)) => address.is_loopback(),
+        _ => false,
+    };
+    if !loopback {
+        return Vec::new();
+    }
+    vec![
+        "-remote".into(),
+        "yes".into(),
+        "-packetsize".into(),
+        crate::federation::reach::STREAM_PACKET_SIZE.to_string(),
+    ]
 }
 
 /// The viewer's own arguments precede Moonlight's (clients/viewer/README.md).

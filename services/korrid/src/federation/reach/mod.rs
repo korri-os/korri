@@ -3,6 +3,7 @@ mod address_cache;
 mod binding;
 mod datagrams;
 pub(crate) use binding::Binding;
+pub(crate) use datagrams::STREAM_PACKET_SIZE;
 mod endpoint;
 pub(crate) mod http;
 mod tunnel;
