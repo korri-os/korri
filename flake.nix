@@ -25,7 +25,7 @@
     # ADR 0117 (image folders): the korri-os/plugins revision whose plugin
     # folders and prebuilt programs product images seed. Name pending owner
     # approval; nix/product/image-folders.nix is its one reader.
-    plugins.url = "github:korri-os/plugins/3ab3e3beec0944b16103a9bc6b9eeccca3183d64";
+    plugins.url = "github:korri-os/plugins/6d459b1cb9d7e31ef257d742e5febba903fca0c1";
   };
 
   # This flake is an index: it wires inputs and composes per-area nix
