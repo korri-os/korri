@@ -301,10 +301,11 @@ fn platform_from_path(
     if values.clone().any(|value| {
         matches!(
             value,
-            b"qcom,sm8550" | b"qcom,sm8250" | b"qcom,sm8150" | b"qcom,sdm845"
+            b"qcom,kaanapali" | b"qcom,sm8550" | b"qcom,sm8250" | b"qcom,sm8150" | b"qcom,sdm845"
         )
     }) {
-        // Qualcomm Iris/Venus: stateful V4L2 M2M decoders.
+        // Qualcomm Iris/Venus: stateful V4L2 M2M decoders. Kaanapali is
+        // SM8850 (Nubia NX809J): its kernel names the SoC, not the part number.
         "v4l2m2m"
     } else if values.any(|value| value == b"rockchip,rk3566" || value == b"allwinner,sun50i-h700") {
         // RK3566 Hantro G1 and H700 Cedrus: stateless decoders driven

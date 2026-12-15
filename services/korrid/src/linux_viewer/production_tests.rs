@@ -528,6 +528,7 @@ fn linux_viewer_reads_sysfs_device_tree_and_reports_read_failures() {
         b"qcom,sm8250\0".as_slice(),
         b"samsung,gts6lwifi\0qcom,sm8150p\0qcom,sm8150\0".as_slice(),
         b"oneplus,enchilada\0qcom,sdm845\0".as_slice(),
+        b"nubia,nx809j\0qcom,kaanapali\0".as_slice(),
     ] {
         std::fs::write(&path, compatible).unwrap();
         assert_eq!(
