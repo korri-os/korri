@@ -38,9 +38,8 @@ export function runnerPanel(model: Model): PanelSpec {
     rows.push(...actionRows(`r:${route.choiceId}:`, route.actions))
   })
   if (choice.actions.length > 0) rows.push(head("r:all", "This game"), ...actionRows("r:a:", choice.actions))
-  // Back runs Korri's own cancel action, the rule the launch settings follow; without one, Back waits.
-  const cancel = choice.actions.find(action => action.id.endsWith(":cancel") && action.enabled)
-  return { key: "korri:runner", title: choice.gameTitle, sub: choice.message, rows, buttons: [], back: cancel === undefined ? NONE : run(cancel.id) }
+  // Back is Korri's here: it publishes its own way out as an action, and Velvet never guesses which one that is.
+  return { key: "korri:runner", title: choice.gameTitle, sub: choice.message, rows, buttons: [], back: NONE }
 }
 
 /**

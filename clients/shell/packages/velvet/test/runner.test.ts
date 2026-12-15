@@ -7,7 +7,7 @@
  *  - A row's action goes to Korri unchanged, and only that row's.
  *  - A saved choice marks the row with its `choiceId`, never every row of its
  *    runner; a saved choice Korri no longer offers stands dimmed.
- *  - Back runs Korri's own cancel action and nothing else.
+ *  - Back sends nothing: Korri's way out is one of its own actions, pressed as a row.
  *  - Loading, one choice and a long label hold the page at every size.
  */
 import { describe, expect, test } from "bun:test"
@@ -44,6 +44,17 @@ describe("one game, two native programs", () => {
     const at = rowsOf(run).findIndex(row => row.focusId === `r:${render96.choiceId}`)
     expect(rowsOf(run)[at - 1]?.kind).toBe("space")
     expect(rowsOf(run).filter(row => row.kind === "space").length).toBe(1)
+  })
+  test("each choice shows the actions Korri offers it: Render96ex only Launch once", () => {
+    const run = play(scenario("runner-native"))
+    const rows = rowsOf(run)
+    const after = (id: string) => {
+      const at = rows.findIndex(row => row.focusId === `r:${id}`)
+      const end = rows.findIndex((row, index) => index > at && (row.kind === "space" || row.kind === "head"))
+      return rows.slice(at + 1, end).map(row => row.label)
+    }
+    expect(after(ghostship.choiceId)).toEqual(["Launch once", "Remember for this game", "Remember for system n64"])
+    expect(after(render96.choiceId)).toEqual(["Launch once"])
   })
   test("the picker opens on the first choice; nothing is sent before a press", () => {
     const run = play(scenario("runner-native"))
@@ -99,19 +110,16 @@ describe("saved choices", () => {
 })
 
 describe("the way out", () => {
-  test("Back runs Korri's cancel action and nothing else", () => {
-    for (const name of ["runner-native", "runner-native-second", "runner-one", "runner-loading", "runner-stale"]) {
+  test("Back sends nothing: the way out is Korri's own action, never guessed from its id", () => {
+    for (const name of ["runner", "runner-native", "runner-native-second", "runner-one", "runner-loading", "runner-stale"]) {
       const run = play(scenario(name))
-      expect([name, own(run.press("back"))]).toEqual([name, [{ _tag: "RunAction", actionId: "runner:cancel" }]])
+      expect([name, own(run.press("back"))]).toEqual([name, []])
     }
   })
-  test("after a launch's warnings Korri offers only Done: Back waits and Done is pressed", () => {
-    const run = play(scenario("runner"))
-    expect(own(run.press("back"))).toEqual([])
-  })
-  test("without a cancel action Back waits", () => {
-    const run = new Play({ ...model("runner-native"), runnerChoice: { ...native, actions: native.actions.filter((action: { id: string }) => action.id !== "runner:cancel") } })
-    expect(own(run.press("back"))).toEqual([])
+  test("Korri's Cancel row sends its own action, and only that", () => {
+    const run = new Play(model("runner-loading"))
+    expect(focused(run)?.label).toBe("Cancel")
+    expect(own(run.press("confirm"))).toEqual([{ _tag: "RunAction", actionId: "runner:cancel" }])
   })
 })
 

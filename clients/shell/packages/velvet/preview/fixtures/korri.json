@@ -393,16 +393,6 @@
       "id": "runner:5:launch:1",
       "label": "Launch once",
       "enabled": true
-     },
-     {
-      "id": "runner:5:game:1",
-      "label": "Remember for this game",
-      "enabled": true
-     },
-     {
-      "id": "runner:5:system:1",
-      "label": "Remember for system n64",
-      "enabled": true
      }
     ]
    }
