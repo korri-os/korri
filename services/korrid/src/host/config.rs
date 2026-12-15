@@ -31,18 +31,50 @@ pub struct HostConfigError {
     details: String,
 }
 
-/// PID 1 snapshots the compositor-owned publication as credential data.
-/// Parse only DISPLAY; never source arbitrary compositor-written environment.
+/// Where the compositor publishes Sway's DISPLAY (`xwayland.env` in
+/// korri-compositor-readiness.nix). Unset on a device without Korri's
+/// compositor: launches then use the device config's environment.
+const DISPLAY_FILE_ENV: &str = "KORRID_COMPOSITOR_DISPLAY_FILE";
+/// `DISPLAY=:<digits>\n` is far shorter; a longer file is not a publication.
+const DISPLAY_FILE_LIMIT: u64 = 64;
+
+/// The compositor's DISPLAY as it is now. Read at each launch, never once at
+/// start: a nested compositor ends and starts again while korrid runs (ADR
+/// 0124), and Sway may then choose another X display.
 pub(crate) fn compositor_display() -> Result<Option<String>, String> {
-    let Some(directory) = std::env::var_os("CREDENTIALS_DIRECTORY") else {
+    let Some(path) = std::env::var_os(DISPLAY_FILE_ENV) else {
         return Ok(None);
     };
-    let path = Path::new(&directory).join("KORRI_COMPOSITOR_DISPLAY");
-    match fs::read_to_string(&path) {
-        Ok(value) => parse_compositor_display(&value).map(Some),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(format!("cannot read compositor display: {error}")),
+    read_compositor_display(Path::new(&path)).map(Some)
+}
+
+/// The compositor's user writes this file. Parse only DISPLAY; never source
+/// it as an environment, never follow a link, never wait on a FIFO.
+fn read_compositor_display(path: &Path) -> Result<String, String> {
+    use std::{io::Read, os::unix::fs::OpenOptionsExt};
+    let file = match fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+    {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err("Korri's compositor is not running: it has published no display".into())
+        }
+        Err(error) => return Err(format!("cannot read compositor display: {error}")),
+    };
+    if !file
+        .metadata()
+        .map_err(|error| format!("cannot read compositor display: {error}"))?
+        .is_file()
+    {
+        return Err("invalid compositor display publication".into());
     }
+    let mut value = String::new();
+    file.take(DISPLAY_FILE_LIMIT)
+        .read_to_string(&mut value)
+        .map_err(|error| format!("cannot read compositor display: {error}"))?;
+    parse_compositor_display(&value)
 }
 
 fn parse_compositor_display(value: &str) -> Result<String, String> {
@@ -54,16 +86,27 @@ fn parse_compositor_display(value: &str) -> Result<String, String> {
     Ok(format!(":{number}"))
 }
 
-impl HostConfig {
-    /// PID 1 supplies Sway's published DISPLAY as credential data. It is a runtime fact, not a
-    /// device-config preference, and applies to games and netplay alike.
-    pub(super) fn with_compositor_display(mut self, display: Option<String>) -> Self {
-        if let Some(display) = display {
-            self.environment.insert("DISPLAY".into(), display);
-        }
-        self
-    }
+/// A launch's environment: the device config's, with the compositor's
+/// DISPLAY as it is now. It is a runtime fact, not a device-config
+/// preference, and applies to games and netplay alike.
+pub(crate) fn launch_environment(
+    configured: &BTreeMap<String, String>,
+) -> Result<BTreeMap<String, String>, String> {
+    Ok(with_display(configured, compositor_display()?))
+}
 
+fn with_display(
+    configured: &BTreeMap<String, String>,
+    display: Option<String>,
+) -> BTreeMap<String, String> {
+    let mut environment = configured.clone();
+    if let Some(display) = display {
+        environment.insert("DISPLAY".into(), display);
+    }
+    environment
+}
+
+impl HostConfig {
     pub fn read(path: &Path) -> Result<Self, HostConfigError> {
         let contents = fs::read_to_string(path).map_err(|error| HostConfigError {
             path: path.display().to_string(),
@@ -73,11 +116,6 @@ impl HostConfig {
             path: path.display().to_string(),
             details: error.to_string(),
         })?;
-        let display = compositor_display().map_err(|details| HostConfigError {
-            path: path.display().to_string(),
-            details,
-        })?;
-        let config = config.with_compositor_display(display);
         let mut game_ids = BTreeSet::new();
         if let Some(duplicate) = config
             .games
@@ -114,16 +152,40 @@ mod tests {
 
     #[test]
     fn compositor_display_replaces_the_configured_launch_display() {
-        let config = HostConfig {
-            label: "nested".into(),
-            games: Vec::new(),
-            environment: BTreeMap::from([("DISPLAY".into(), ":0".into())]),
-        }
-        .with_compositor_display(Some(":7".into()));
-        assert_eq!(
-            config.environment.get("DISPLAY").map(String::as_str),
-            Some(":7")
-        );
+        let configured = BTreeMap::from([("DISPLAY".into(), ":0".into())]);
+        let environment = with_display(&configured, Some(":7".into()));
+        assert_eq!(environment.get("DISPLAY").map(String::as_str), Some(":7"));
+        assert_eq!(with_display(&configured, None), configured);
+    }
+
+    /// A restarted compositor publishes again; each read sees the file as it
+    /// is now. A missing file means the compositor is not running.
+    #[test]
+    fn the_display_is_read_from_the_publication_as_it_is_now() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("xwayland.env");
+        let error = read_compositor_display(&path).unwrap_err();
+        assert!(error.contains("not running"), "{error}");
+        std::fs::write(&path, "DISPLAY=:0\n").unwrap();
+        assert_eq!(read_compositor_display(&path).unwrap(), ":0");
+        std::fs::write(&path, "DISPLAY=:1\n").unwrap();
+        assert_eq!(read_compositor_display(&path).unwrap(), ":1");
+        std::fs::write(&path, format!("DISPLAY=:1\n{}", "#".repeat(100))).unwrap();
+        assert!(read_compositor_display(&path).is_err());
+    }
+
+    #[test]
+    fn a_link_or_a_fifo_is_no_display_publication() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("target");
+        std::fs::write(&target, "DISPLAY=:3\n").unwrap();
+        let link = root.path().join("link");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(read_compositor_display(&link).is_err());
+        let fifo = root.path().join("fifo");
+        let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        assert!(read_compositor_display(&fifo).is_err());
     }
 
     #[test]

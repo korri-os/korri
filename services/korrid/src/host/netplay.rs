@@ -261,7 +261,10 @@ impl HostRuntime {
             game,
             Some(&self.launch_person()?),
             Ok(&launch.command),
-            &self.config.as_ref().map_err(config_failure)?.environment,
+            &super::config::launch_environment(
+                &self.config.as_ref().map_err(config_failure)?.environment,
+            )
+            .map_err(|reason| RpcFailure::new("CompositorUnavailable", reason))?,
             launch.limits.as_ref(),
             launch.warnings,
             None,

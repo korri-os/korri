@@ -125,6 +125,11 @@ in
         ProtectHome = true;
       };
     };
+    # A nested compositor starts again while korrid keeps running (ADR 0124),
+    # so korrid no longer pulls the shell in: the ready compositor does.
+    systemd.services.korri-compositor.serviceConfig.ExecStartPost = lib.mkIf nested (
+      lib.mkAfter [ "+${config.systemd.package}/bin/systemctl --no-block start ${unit}" ]
+    );
     # Both consumers restart when the producer rotates its credential.
     systemd.services.korrid = {
       environment.KORRID_SHELL_UNIT = unit;
@@ -138,13 +143,20 @@ in
     systemd.services.korri-shell = {
       description = "Korri native shell";
       # A recovered parent must pull the shell back in after a failed boot job.
-      # A nested compositor recovers korrid only after it becomes ready;
-      # korrid then pulls in this shell. A reverse compositor Wants edge
-      # would force immediate retries when the parent session is unavailable.
+      # A nested compositor starts this shell itself once it is ready
+      # (ExecStartPost above). A reverse compositor Wants edge would force
+      # immediate retries when the parent session is unavailable. Nor does a
+      # nested korrid pull it in: a korrid restart while Korri's window is
+      # closed must not open the window again.
       wantedBy = [
         "multi-user.target"
       ]
-      ++ (if nested then lib.remove "korri-compositor.service" parents else parents);
+      ++ (
+        if nested then
+          lib.subtractLists [ "korri-compositor.service" "korrid.service" ] parents
+        else
+          parents
+      );
       requires = parents;
       # Not after korrid: korrid orders after network.target, and the screen
       # never waits for the network. The shell waits for korrid's socket.

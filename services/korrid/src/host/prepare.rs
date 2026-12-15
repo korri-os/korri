@@ -164,7 +164,7 @@ impl HostLauncher {
             game_id,
             person_public_key,
             configured_command,
-            &self.environment,
+            &self.launch_environment()?,
         )
     }
 
@@ -174,8 +174,12 @@ impl HostLauncher {
         person_public_key: Option<&str>,
         compose: impl FnOnce() -> Result<super::HostLaunchCommand, RpcFailure>,
     ) -> Result<crate::game_routes::SelectedGameLaunch, RpcFailure> {
-        self.control
-            .prepare_composed(game_id, person_public_key, &self.environment, compose)
+        self.control.prepare_composed(
+            game_id,
+            person_public_key,
+            &self.launch_environment()?,
+            compose,
+        )
     }
 
     pub fn prepare_fresh_route(
@@ -191,7 +195,7 @@ impl HostLauncher {
             runner_id,
             person_public_key,
             configured_command,
-            &self.environment,
+            &self.launch_environment()?,
             options,
         )
     }
@@ -207,7 +211,7 @@ impl HostLauncher {
             reservation,
             runner_id,
             configured_command,
-            &self.environment,
+            &self.launch_environment()?,
             options,
         )
     }
@@ -222,6 +226,13 @@ impl HostLauncher {
                     format!("host game {game_id:?} is not configured"),
                 )
             })
+    }
+
+    /// The device config's environment with the compositor's DISPLAY as it
+    /// is now (`config::launch_environment`).
+    fn launch_environment(&self) -> Result<std::collections::BTreeMap<String, String>, RpcFailure> {
+        super::config::launch_environment(&self.environment)
+            .map_err(|reason| RpcFailure::new("CompositorUnavailable", reason))
     }
 
     pub fn control(&self) -> &HostSessionControl {

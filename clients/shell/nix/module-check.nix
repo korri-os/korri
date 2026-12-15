@@ -52,11 +52,13 @@ let
         startSurface = "velvet";
       };
     }).config;
-  nested =
+  nestedConfig =
     (evaluate {
       services.korri.shell.enable = true;
       systemd.services.korri-compositor.environment.WLR_BACKENDS = "wayland";
-    }).config.systemd.services.korri-shell;
+    }).config;
+  nested = nestedConfig.systemd.services.korri-shell;
+  nestedCompositorPost = nestedConfig.systemd.services.korri-compositor.serviceConfig.ExecStartPost;
   invalidNode =
     node:
     (evaluate {
@@ -73,7 +75,13 @@ let
   argv = lib.splitString " " service.serviceConfig.ExecStart;
 in
 assert !(builtins.elem "korri-compositor.service" nested.wantedBy);
-assert builtins.elem "korrid.service" nested.wantedBy;
+# A nested korrid outlives its compositor (ADR 0124): the ready compositor
+# starts the shell, and a korrid restart never opens Korri's window.
+assert !(builtins.elem "korrid.service" nested.wantedBy);
+assert builtins.elem credentialService nested.wantedBy;
+assert lib.hasSuffix "systemctl --no-block start korri-shell.service" (lib.last nestedCompositorPost);
+assert lib.hasPrefix "+" (lib.last nestedCompositorPost);
+assert !(enabled.systemd.services.korri-compositor.serviceConfig ? ExecStartPost);
 assert builtins.elem "korri-compositor.service" nested.requires;
 assert builtins.elem "korri-compositor.service" nested.partOf;
 assert builtins.all

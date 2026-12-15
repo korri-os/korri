@@ -118,6 +118,12 @@ let
   swayConfig = import ./korri-sway-config.nix {
     inherit lib pkgs cfg compositorWorkspace;
   };
+  # ADR 0124: a nested compositor ends when its window closes and starts
+  # again while korrid runs. korrid binds this directory, which holds a hard
+  # link to each new Sway's Wayland socket (korri-compositor-scripts.nix).
+  korridWaylandDirectory = "${runtimeDir}/korri-wayland.d";
+  korridWaylandSocket =
+    if nested then "${korridWaylandDirectory}/socket" else "${runtimeDir}/${waylandDisplay}";
   compositorScripts = import ./korri-compositor-scripts.nix {
     inherit
       lib
@@ -132,6 +138,7 @@ let
       readXwaylandDisplay
       ;
     korridUser = config.systemd.services.korrid.serviceConfig.User;
+    korridWaylandDirectory = if nested then korridWaylandDirectory else null;
   };
   inherit (compositorScripts)
     resolveDrmDevice
@@ -377,11 +384,11 @@ in
     );
     # Treat the compositor's publication as data, never an EnvironmentFile:
     # the runtime user must not inject arbitrary variables into korrid.
-    systemd.services.korrid.serviceConfig.LoadCredential = [
-      "KORRI_COMPOSITOR_DISPLAY:${xwaylandEnvironment}"
-    ];
-    systemd.services.korrid.environment.KORRID_COMPOSITOR_WAYLAND_SOCKET =
-      "${runtimeDir}/${waylandDisplay}";
+    # korrid reads it at each launch and parses only DISPLAY
+    # (services/korrid/src/host/config.rs): a nested compositor restarts
+    # while korrid runs, and Sway may choose another X display.
+    systemd.services.korrid.environment.KORRID_COMPOSITOR_DISPLAY_FILE = xwaylandEnvironment;
+    systemd.services.korrid.environment.KORRID_COMPOSITOR_WAYLAND_SOCKET = korridWaylandSocket;
     # ADR 0110: korrid captures a still of the paused frame with grim on the
     # compositor's published Wayland socket. This access equals korrid's Sway
     # IPC access (its SupplementaryGroups in services/korrid/nixos-module.nix;
@@ -392,31 +399,18 @@ in
       # Keep home directories and the rest of /run/user hidden: no grant on
       # the runtime directory, whose PipeWire and bus sockets are 0666. Only
       # the one published socket crosses into korrid's mount namespace, at
-      # the same path game units bind it from. korrid binds to the
-      # compositor, so a new socket always meets a new korrid.
+      # the same path game units bind it from. On a dedicated device korrid
+      # binds to the compositor, so a new socket always meets a new korrid.
+      # A nested korrid outlives its compositor: it binds the directory of
+      # the socket's hard link instead, created before korrid starts.
       ProtectHome = lib.mkForce "tmpfs";
-      BindReadOnlyPaths = [ "-${runtimeDir}/${waylandDisplay}" ];
+      BindReadOnlyPaths = [
+        (if nested then "-${korridWaylandDirectory}" else "-${korridWaylandSocket}")
+      ];
+      ExecStartPre = lib.mkIf nested [
+        "+${pkgs.coreutils}/bin/install -d -m 0750 -o ${cfg.runtimeUser} -g ${cfg.runtimeGroup} ${korridWaylandDirectory}"
+      ];
     };
-
-    # Inputd/person reconnects must not socket-activate korrid and pull a
-    # failing nested compositor past RestartSec. Open these listeners only
-    # after Sway is ready; korrid requires them and restores them on recovery.
-    # Late sockets cannot retain the default Before=sockets.target ordering:
-    # Sway itself waits for a user manager, after basic.target.
-    systemd.sockets = lib.mkIf nested (
-      lib.genAttrs [ "korrid-cli" "korrid-control" ] (_: {
-        wantedBy = lib.mkForce [ ];
-        unitConfig.DefaultDependencies = false;
-        requires = [ "sysinit.target" ];
-        bindsTo = [ "korri-compositor.service" ];
-        after = [
-          "sysinit.target"
-          "korri-compositor.service"
-        ];
-        before = [ "shutdown.target" ];
-        conflicts = [ "shutdown.target" ];
-      })
-    );
 
     systemd.services.korri-compositor = {
       description = "Korri Sway compositor";
@@ -437,7 +431,7 @@ in
         "user@${toString cfg.runtimeUid}.service"
       ]
       ++ lib.optional (cfg.compositor.backend == "drm") "seatd.service";
-      before = [ "korrid.service" ];
+      before = lib.optional (!nested) "korrid.service";
       path = [
         pkgs.dbus
         sway
@@ -627,16 +621,34 @@ in
         ReadWritePaths = [ "/run/korri-input-seat" ];
       };
     };
+    # A dedicated device's compositor never ends by itself, and korrid
+    # lives and dies with it. A nested compositor ends when its window
+    # closes (ADR 0124); korrid stays up for downloads, Steam jobs, save
+    # sync, peers and the CLI, and meets the next compositor over Sway IPC.
     systemd.services.korrid = {
-      bindsTo = lib.mkAfter [ "korri-compositor.service" ];
-      requires = lib.mkAfter [
-        "korri-compositor.service"
-        "korri-input-seat-receiver.service"
-      ];
-      after = lib.mkAfter [
-        "korri-compositor.service"
-        "korri-input-seat-receiver.service"
-      ];
+      bindsTo = lib.mkAfter (lib.optional (!nested) "korri-compositor.service");
+      requires = lib.mkAfter (
+        lib.optional (!nested) "korri-compositor.service" ++ [ "korri-input-seat-receiver.service" ]
+      );
+      # The runtime directory holds korri-wayland.d (ExecStartPre above).
+      wants = lib.optional nested "user-runtime-dir@${toString cfg.runtimeUid}.service";
+      after = lib.mkAfter (
+        lib.optional (!nested) "korri-compositor.service"
+        ++ [ "korri-input-seat-receiver.service" ]
+        ++ lib.optional nested "user-runtime-dir@${toString cfg.runtimeUid}.service"
+      );
     };
+    # A game needs the compositor's display: when a nested compositor ends,
+    # systemd stops the game's unit (korri-game-<launch>.service, and its
+    # korri-game-audio-<launch>.service) and the session ends as an exit.
+    # Starting a game unit starts the compositor first. A transient unit
+    # reads this prefix drop-in (systemd.unit(5)).
+    systemd.packages = lib.mkIf nested [
+      (pkgs.writeTextDir "lib/systemd/system/korri-game-.service.d/10-korri-compositor.conf" ''
+        [Unit]
+        BindsTo=korri-compositor.service
+        After=korri-compositor.service
+      '')
+    ];
   };
 }

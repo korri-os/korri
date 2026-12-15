@@ -135,6 +135,12 @@ let
     users.users.korri.extraGroups = [ "korri-parent-wayland" ];
   };
   nestedCompositor = nested.config.systemd.services.korri-compositor;
+  nestedKorrid = nested.config.systemd.services.korrid;
+  # korri-game-<launch>.service drop-ins: a game ends with a nested
+  # compositor (ADR 0124).
+  gameDropIns =
+    system:
+    lib.filter (package: (package.name or "") == "10-korri-compositor.conf") system.config.systemd.packages;
   missingParent = evaluate { services.korriLinuxHost.compositor.backend = "wayland"; };
   unsafeParentPaths =
     map
@@ -265,29 +271,57 @@ assert lib.hasInfix "output WL-1 scale 2.5" (swayText nested);
 assert !nested.config.services.seatd.enable;
 assert nestedCompositor.serviceConfig.Restart == "always";
 assert nestedCompositor.startLimitIntervalSec == 0;
+# A nested korrid outlives its compositor: closing Korri's window keeps
+# korrid, its CLI and its control socket up (ADR 0124).
 assert lib.all
   (
     name:
     let
       socket = nested.config.systemd.sockets.${name};
     in
-    socket.wantedBy == [ ]
-    && socket.unitConfig.DefaultDependencies == false
-    && builtins.elem "korri-compositor.service" socket.bindsTo
-    && builtins.elem "korri-compositor.service" socket.after
+    builtins.elem "sockets.target" socket.wantedBy
+    && !(builtins.elem "korri-compositor.service" socket.bindsTo)
+    && !(builtins.elem "korri-compositor.service" socket.after)
   )
   [
     "korrid-cli"
     "korrid-control"
   ];
+assert !(builtins.elem "korri-compositor.service" nestedKorrid.bindsTo);
+assert !(builtins.elem "korri-compositor.service" nestedKorrid.requires);
+assert !(builtins.elem "korri-compositor.service" nestedKorrid.after);
+assert !(builtins.elem "korrid.service" nestedCompositor.before);
+assert builtins.elem "user-runtime-dir@1000.service" nestedKorrid.wants;
+# korrid reaches each new compositor's Wayland socket through a bound
+# directory, never a bound socket file that a restart leaves stale.
+assert nestedKorrid.environment.KORRID_COMPOSITOR_WAYLAND_SOCKET
+  == "/run/user/1000/korri-wayland.d/socket";
+assert nestedKorrid.serviceConfig.BindReadOnlyPaths == [ "-/run/user/1000/korri-wayland.d" ];
+assert lib.any (
+  command: lib.hasPrefix "+" command && lib.hasSuffix " /run/user/1000/korri-wayland.d" command
+) nestedKorrid.serviceConfig.ExecStartPre;
+assert lib.any (
+  script:
+  lib.hasInfix "korri-publish-wayland-socket" (toString script)
+  && lib.hasInfix "/run/user/1000/korri-wayland.d/socket" (script.text or "")
+) nestedCompositor.serviceConfig.ExecStartPost;
+assert lib.length (gameDropIns nested) == 1;
+assert
+  (builtins.head (gameDropIns nested)).text
+  == "[Unit]\nBindsTo=korri-compositor.service\nAfter=korri-compositor.service\n";
+assert gameDropIns valid == [ ];
 assert nestedCompositor.serviceConfig.Type == "exec";
 assert nestedCompositor.serviceConfig.RestartSec == 30;
 assert !(builtins.elem "korrid.service" nestedCompositor.wants);
 assert lib.hasSuffix "systemctl --no-block start korrid.service" (
   lib.last nestedCompositor.serviceConfig.ExecStartPost
 );
-assert builtins.elem "KORRI_COMPOSITOR_DISPLAY:/run/korri-compositor/xwayland.env"
-  nested.config.systemd.services.korrid.serviceConfig.LoadCredential;
+# korrid reads Sway's DISPLAY at each launch: a restarted compositor may
+# choose another one.
+assert nestedKorrid.environment.KORRID_COMPOSITOR_DISPLAY_FILE == "/run/korri-compositor/xwayland.env";
+assert korrid.environment.KORRID_COMPOSITOR_DISPLAY_FILE == "/run/korri-compositor/xwayland.env";
+assert
+  !(lib.any (lib.hasPrefix "KORRI_COMPOSITOR_DISPLAY:") (korrid.serviceConfig.LoadCredential or [ ]));
 assert lib.any (
   script: lib.hasInfix "korri-wait-for-parent-wayland" (toString script)
 ) nestedCompositor.serviceConfig.ExecStartPre;
@@ -435,6 +469,8 @@ assert
 assert cfg.services.korridLinuxDevice.compositorControlDirectory == "/run/korri-compositor";
 assert korrid.environment.KORRID_COMPOSITOR_CONTROL_DIRECTORY == "/run/korri-compositor";
 assert korrid.environment.KORRID_COMPOSITOR_WAYLAND_SOCKET == "/run/user/1000/korri-wayland";
+assert korrid.serviceConfig.BindReadOnlyPaths == [ "-/run/user/1000/korri-wayland" ];
+assert builtins.elem "korrid.service" compositor.before;
 assert korrid.environment.KORRID_RELAYS == ''["wss://relay.example.com"]'';
 assert korrid.environment.HOSTNAME == "consumer";
 assert builtins.elem "/var/lib/korrid" korrid.serviceConfig.ReadWritePaths;

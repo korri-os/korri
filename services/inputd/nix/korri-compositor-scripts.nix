@@ -13,6 +13,10 @@
   xwaylandEnvironment,
   readXwaylandDisplay,
   korridUser,
+  # Nested hosts only (else null): a directory that holds a hard link to
+  # Sway's Wayland socket. korrid binds the directory, not the socket file,
+  # so it reaches each new compositor's socket while it keeps running.
+  korridWaylandDirectory,
 }:
 {
   resolveDrmDevice = pkgs.writeShellScript "korri-resolve-drm-device" ''
@@ -112,6 +116,10 @@
         next="$destination.next.$$"
         ${pkgs.coreutils}/bin/ln -s -- "$target" "$next"
         ${pkgs.coreutils}/bin/mv -Tf -- "$next" "$destination"
+        ${lib.optionalString (korridWaylandDirectory != null) ''
+          ${pkgs.coreutils}/bin/install -d -m 0750 ${lib.escapeShellArg korridWaylandDirectory}
+          ${pkgs.coreutils}/bin/ln -f -- "$source" ${lib.escapeShellArg "${korridWaylandDirectory}/socket"}
+        ''}
         exit 0
       fi
       attempt=$((attempt + 1))
@@ -128,6 +136,9 @@
       exit 1
     fi
     ${pkgs.coreutils}/bin/rm -f -- "$stable_wayland" "$stable_wayland".next.*
+    ${lib.optionalString (korridWaylandDirectory != null) ''
+      ${pkgs.coreutils}/bin/rm -f -- ${lib.escapeShellArg "${korridWaylandDirectory}/socket"}
+    ''}
     for socket in ${lib.escapeShellArg runtimeDir}/wayland-[0-9]*; do
       [ -e "$socket" ] || continue
       case "$socket" in

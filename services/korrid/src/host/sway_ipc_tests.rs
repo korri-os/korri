@@ -190,3 +190,50 @@ fn a_silent_compositor_cannot_block_forever() {
     assert!(exchange(&mut client, started + Duration::from_millis(30), 4, b"").is_err());
     assert!(started.elapsed() < Duration::from_secs(1));
 }
+
+/// ADR 0124: a nested compositor ends when its window closes, and the next
+/// one listens at the same path while korrid keeps running. The old event
+/// subscription fails; requests and a new subscription reach the new Sway.
+#[test]
+fn a_restarted_compositor_is_reached_again_at_the_same_path() {
+    use super::super::compositor_focus::CompositorEvent;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sway.sock");
+    let ipc = SwayIpc::new(path.clone(), Duration::from_secs(2)).unwrap();
+    let serve = |listener: UnixListener, tree: &'static [u8]| {
+        thread::spawn(move || {
+            let (mut commands, _) = listener.accept().unwrap();
+            reply(&mut commands, 4, tree);
+            let (mut events, _) = listener.accept().unwrap();
+            reply(&mut events, 2, br#"{"success":true}"#);
+            event(&mut events, OUTPUT_EVENT, br#"{"change":"unspecified"}"#);
+            // Both connections close: this Sway exits.
+        })
+    };
+
+    let first = serve(UnixListener::bind(&path).unwrap(), b"first");
+    assert_eq!(ipc.request(4, b"").unwrap(), "first");
+    let mut old = ipc.subscribe_events().unwrap();
+    assert_eq!(
+        old.next(Duration::from_secs(2)).unwrap(),
+        Some(CompositorEvent::Output)
+    );
+    first.join().unwrap();
+    // The compositor's ExecStopPost removes its socket.
+    std::fs::remove_file(&path).unwrap();
+    assert!(old.next(Duration::from_secs(1)).is_err());
+    assert!(ipc.request(4, b"").is_err(), "no compositor runs");
+
+    let second = serve(UnixListener::bind(&path).unwrap(), b"second");
+    assert!(
+        old.next(Duration::from_millis(10)).is_err(),
+        "never revived"
+    );
+    assert_eq!(ipc.request(4, b"").unwrap(), "second");
+    let mut new = ipc.subscribe_events().unwrap();
+    assert_eq!(
+        new.next(Duration::from_secs(2)).unwrap(),
+        Some(CompositorEvent::Output)
+    );
+    second.join().unwrap();
+}

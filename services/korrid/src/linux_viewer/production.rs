@@ -59,7 +59,7 @@ pub(super) fn production_effects(
         provision,
         local_seats,
         settings,
-        x_display: crate::host::compositor_display(),
+        x_display: Arc::new(crate::host::compositor_display),
         resolve_files: Arc::new(installed_files),
         units: Arc::new(SystemdLaunchUnitBackend::default().for_stream_viewer()),
         compositor: std::env::var_os("KORRID_COMPOSITOR_CONTROL_SOCKET")
@@ -77,7 +77,8 @@ pub(super) struct ProductionLinuxStreamViewer {
     provision: CertificateProvision,
     local_seats: LocalSeats,
     settings: ViewerSettings,
-    x_display: Result<Option<String>, String>,
+    /// Read at each start: a nested compositor restarts while korrid runs.
+    x_display: XDisplay,
     resolve_files: ResolveFiles,
     units: Arc<dyn LaunchUnitBackend>,
     compositor: Option<SwayCompositorControl>,
@@ -85,6 +86,9 @@ pub(super) struct ProductionLinuxStreamViewer {
     keydir: PathBuf,
     operation: Arc<tokio::sync::Mutex<()>>,
 }
+
+/// The compositor's DISPLAY as it is now (`crate::host::compositor_display`).
+pub(super) type XDisplay = Arc<dyn Fn() -> Result<Option<String>, String> + Send + Sync>;
 
 type ResolveFiles =
     Arc<dyn Fn(ViewerPlugin) -> Result<ViewerFiles, LinuxViewerError> + Send + Sync>;
@@ -709,8 +713,7 @@ impl ProductionLinuxStreamViewer {
                 ("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS".into(), "1".into()),
                 (
                     "DISPLAY".into(),
-                    this.x_display
-                        .clone()
+                    (this.x_display)()
                         .map_err(error)?
                         .ok_or_else(|| error("compositor DISPLAY is unavailable"))?,
                 ),

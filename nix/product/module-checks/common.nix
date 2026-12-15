@@ -131,7 +131,15 @@ let
       korrid = config.systemd.services.korrid;
       compositor = config.systemd.services.korri-compositor;
       runtimeDir = compositor.environment.XDG_RUNTIME_DIR;
-      socket = "${runtimeDir}/${compositor.environment.KORRI_WAYLAND_DISPLAY}";
+      # ADR 0124: a nested korrid outlives its compositor and reaches each
+      # new socket through a hard link in a bound directory.
+      nested = (compositor.environment.WLR_BACKENDS or "") == "wayland";
+      linkDirectory = "${runtimeDir}/korri-wayland.d";
+      socket =
+        if nested then
+          "${linkDirectory}/socket"
+        else
+          "${runtimeDir}/${compositor.environment.KORRI_WAYLAND_DISPLAY}";
       post = compositor.serviceConfig.ExecStartPost or [ ];
       grants = builtins.filter (lib.hasSuffix "-korri-korrid-wayland-access") (
         lib.concatMap (
@@ -160,7 +168,7 @@ let
         )
         (expectEqual "${label}: only the published socket crosses into korrid's namespace"
           korrid.serviceConfig.BindReadOnlyPaths
-          [ "-${socket}" ]
+          [ (if nested then "-${linkDirectory}" else "-${socket}") ]
         )
         (expect "${label}: korrid has no other path under /run/user" (
           lib.all (path: !(lib.hasInfix "/run/user" path)) (
@@ -176,8 +184,8 @@ let
         (expect "${label}: no tmpfiles rule touches /run/user" (
           lib.all (rule: !(lib.hasInfix "/run/user" rule)) config.systemd.tmpfiles.rules
         ))
-        (expect "${label}: korrid binds to the compositor, so a new socket meets a new korrid" (
-          builtins.elem "korri-compositor.service" korrid.bindsTo
+        (expect "${label}: korrid binds to a dedicated compositor, so a new socket meets a new korrid" (
+          nested != builtins.elem "korri-compositor.service" korrid.bindsTo
         ))
       ]
       ++ lib.optionals readScript [
