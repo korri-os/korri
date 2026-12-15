@@ -47,29 +47,7 @@ const DISCOVERY_POLL_INTERVAL: Duration = Duration::from_millis(750);
 const LOCAL_SESSION_POLL_INTERVAL: Duration = Duration::from_millis(500);
 const PEER_POLL_INTERVAL: Duration = Duration::from_millis(1000);
 
-/// updatedAt is an observation timestamp, not a catalog revision.
-fn peer_catalog_key(outcome: &PeerListOutcome) -> String {
-    match outcome {
-        PeerListOutcome::Ok(list) => serde_json::to_string(
-            &list
-                .peers
-                .iter()
-                .map(|peer| {
-                    serde_json::json!([
-                        peer.device_public_key,
-                        peer.label,
-                        peer.state,
-                        peer.last_error
-                    ])
-                })
-                .collect::<Vec<_>>(),
-        ),
-        PeerListOutcome::Err(failure) => serde_json::to_string(&serde_json::json!({
-            "_tag": "Err", "payload": failure
-        })),
-    }
-    .expect("peer key serializes")
-}
+use super::peer_key::peer_catalog_key;
 
 fn discovery_active(snapshot: Option<&LibraryFoldersSnapshot>) -> bool {
     matches!(

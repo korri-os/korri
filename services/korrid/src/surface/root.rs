@@ -53,49 +53,11 @@ fn catalog_view(entry: &Entry) -> &Entry {
     entry.catalog_entry().unwrap_or(entry)
 }
 
-/// korrid ids of every game this device can launch itself, sorted.
-fn local_game_ids_of(state: &LaunchablesState) -> Vec<String> {
-    let mut ids: Vec<String> = state
-        .entries()
-        .iter()
-        .filter_map(|entry| match catalog_view(entry) {
-            Entry::Game { game, .. } if game.source.is_local => Some(game.id.clone()),
-            _ => None,
-        })
-        .collect();
-    ids.sort();
-    ids
-}
-
-/// Surface id -> korrid id for the badges: the local games, plus a running
-/// local game whose card wraps its catalog entry. Actions keep using
-/// `local_game_ids_by_surface_id`; a running card offers only its session's.
-fn decorated_game_ids_by_surface_id(state: &LaunchablesState) -> BTreeMap<String, String> {
-    state
-        .entries()
-        .iter()
-        .filter_map(|entry| match catalog_view(entry) {
-            Entry::Game { game, .. } if game.source.is_local => {
-                Some((entry.key(), game.id.clone()))
-            }
-            _ => None,
-        })
-        .collect()
-}
-
-/// Surface id -> korrid id, for the games the download side can speak about.
-fn local_game_ids_by_surface_id(state: &LaunchablesState) -> BTreeMap<String, String> {
-    state
-        .entries()
-        .iter()
-        .filter_map(|entry| match entry {
-            Entry::Game { game, .. } if game.source.is_local => {
-                Some((entry.key(), game.id.clone()))
-            }
-            _ => None,
-        })
-        .collect()
-}
+#[path = "root_game_ids.rs"]
+mod game_ids;
+use game_ids::{
+    decorated_game_ids_by_surface_id, local_game_ids_by_surface_id, local_game_ids_of,
+};
 
 /// The launchable form of a game on this device: the catalog copy with
 /// `source.isLocal`, which alone has a launch path.
