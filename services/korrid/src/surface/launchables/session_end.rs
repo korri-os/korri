@@ -2,8 +2,59 @@
 //! says it ended.
 use super::*;
 
+/// What runs once an End reached Ready again.
+type AfterEnd = Box<dyn FnOnce() + Send + 'static>;
+
+/// The Now Playing entry of a local launch korrid reports failed.
+///
+/// korrid answers `HostLaunchFailed` only from its Failed state, after it
+/// cleared the failed unit; it keeps that answer until the next launch or
+/// an End resolves it. The surface keeps the entry and holds replacement
+/// launches until then. Without this, a dismissed failure left the library
+/// looking normal while every launch was dropped without a word (asama,
+/// 2026-12-14).
+pub(crate) fn failed_local_launch(content: &Content) -> Option<Entry> {
+    let Some(SessionStatusOutcome::Err(failure)) = &content.unavailable_session_status else {
+        return None;
+    };
+    if failure.code != "HostLaunchFailed" {
+        return None;
+    }
+    content
+        .entries
+        .iter()
+        .find(|entry| {
+            entry.is_now_playing()
+                && entry
+                    .session()
+                    .is_some_and(|session| is_local_catalog_session(session, &content.entries))
+        })
+        .cloned()
+}
+
 impl Launchables {
     pub fn end_session(self: &Arc<Self>, entry: Entry) {
+        self.end_session_then(entry, None);
+    }
+
+    /// A launch the failed local launch holds: End that exact launch first
+    /// (korrid resolves it), then `then`. korrid refuses the End while the
+    /// unit may still be live, and the End's failure notice says so.
+    pub(crate) fn end_failed_launch_then(self: &Arc<Self>, then: AfterEnd) -> bool {
+        let failed = self
+            .state()
+            .loaded()
+            .and_then(|loaded| failed_local_launch(&loaded.content));
+        match failed {
+            Some(entry) => {
+                self.end_session_then(entry, Some(then));
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn end_session_then(self: &Arc<Self>, entry: Entry, then: Option<AfterEnd>) {
         let (operation, stop_requested, launch_id) = {
             let mut inner = self.lock();
             if !inner.state.is_ready() {
@@ -49,6 +100,9 @@ impl Launchables {
                     if after.is_ready() {
                         this.publish(after);
                         this.load(false, None).await;
+                        if let Some(then) = then {
+                            then();
+                        }
                         return;
                     }
                 }

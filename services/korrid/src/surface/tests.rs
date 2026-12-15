@@ -2915,6 +2915,8 @@ async fn dismiss_acknowledges_an_unavailable_read_beside_a_local_session() {
     );
 }
 
+#[path = "failed_launch_tests.rs"]
+mod failed_launch;
 #[path = "overlay_tests.rs"]
 mod overlay;
 #[path = "release_launch_tests.rs"]

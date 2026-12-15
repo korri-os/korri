@@ -1416,6 +1416,12 @@ impl Root {
             return;
         }
         if content.unavailable_session_status.is_some() {
+            // A failed local launch is ended first, then this launch goes on.
+            let root = Arc::clone(self);
+            let id = id.to_owned();
+            let chosen = chosen.clone();
+            self.launchables
+                .end_failed_launch_then(Box::new(move || root.confirm_launch(&id, chosen)));
             return;
         }
         // Several runners: the chooser first, then the gate with its choice,

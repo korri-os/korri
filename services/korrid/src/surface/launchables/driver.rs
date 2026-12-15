@@ -1417,7 +1417,10 @@ impl Launchables {
             }
         }
         // Last-known identity permits exact Return/End, never replacement work.
+        // A failed local launch is ended first, then this launch goes on.
         if content.unavailable_session_status.is_some() && !entry.is_now_playing() {
+            let this = Arc::clone(self);
+            self.end_failed_launch_then(Box::new(move || this.confirm(entry, runner_id)));
             return;
         }
         if let Entry::Game { game, .. } = &entry {
