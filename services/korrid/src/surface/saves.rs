@@ -47,6 +47,18 @@ pub struct SaveGameRef {
     pub runner_id: Option<String>,
 }
 
+impl SaveGameRef {
+    /// The game a launch's save check is about.
+    pub fn for_launch(game: &super::acquisition_gate::AcquisitionGameRef) -> Self {
+        Self {
+            id: game.id.clone(),
+            surface_id: game.surface_id.clone(),
+            title: game.title.clone(),
+            runner_id: game.runner_id.clone(),
+        }
+    }
+}
+
 #[derive(Clone)]
 struct Flow {
     game: SaveGameRef,

@@ -236,15 +236,6 @@ fn store_for_surface(
     store
 }
 
-fn save_ref(game: &AcquisitionGameRef) -> SaveGameRef {
-    SaveGameRef {
-        id: game.id.clone(),
-        surface_id: game.surface_id.clone(),
-        title: game.title.clone(),
-        runner_id: game.runner_id.clone(),
-    }
-}
-
 /// This device's own key, as a local catalog game's source states it.
 fn local_device_keys_of(state: &LaunchablesState) -> std::collections::HashSet<String> {
     state
@@ -1494,7 +1485,7 @@ impl Root {
                 }
                 finish(&done, None)
             });
-            root.saves.launch(save_ref(&game), proceed, abandon);
+            root.saves.launch(SaveGameRef::for_launch(&game), proceed, abandon);
             (root.notify)();
         });
     }
@@ -1631,7 +1622,7 @@ impl Root {
                         let again_done = Arc::clone(&done);
                         let abandon_done = Arc::clone(&done);
                         root.saves.resolve_split(
-                            save_ref(&game),
+                            SaveGameRef::for_launch(&game),
                             Arc::new(move || {
                                 if let Some(root) = again.upgrade() {
                                     root.download_gate(again_game.clone(), Arc::clone(&again_done));
@@ -1645,7 +1636,7 @@ impl Root {
                         root.launchables.dismiss_notice();
                         let abandon_done = Arc::clone(&done);
                         root.saves.refuse_start(
-                            save_ref(&game),
+                            SaveGameRef::for_launch(&game),
                             failure,
                             Arc::new(move || finish(&abandon_done, None)),
                         );
