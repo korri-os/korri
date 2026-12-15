@@ -128,7 +128,7 @@ impl SavePeerService {
         Ok(self
             .directory
             .snapshot()
-            .map_err(|_| PeerSaveError::Unauthorized)?
+            .map_err(|e| PeerSaveError::Unauthorized(format!("federation directory: {e}")))?
             .into_iter()
             .filter(|peer| peer.membership.owner_public_key == person)
             .map(|peer| peer.device_public_key)

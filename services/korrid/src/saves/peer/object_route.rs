@@ -43,7 +43,9 @@ pub(super) async fn object_route(
             };
             match service.object(&authenticated.context, request.sha256).await {
                 Ok(file) => file,
-                Err(PeerSaveError::Unauthorized) => return StatusCode::FORBIDDEN.into_response(),
+                Err(PeerSaveError::Unauthorized(_)) => {
+                    return StatusCode::FORBIDDEN.into_response()
+                }
                 Err(PeerSaveError::Protocol) => return StatusCode::BAD_REQUEST.into_response(),
                 Err(PeerSaveError::Save(SaveError::Missing)) => {
                     return StatusCode::NOT_FOUND.into_response()

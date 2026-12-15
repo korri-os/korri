@@ -16,20 +16,31 @@ use std::{
 
 const TRANSFER_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const STALL_TIMEOUT: Duration = Duration::from_secs(60);
+/// The cause of a contact with a peer korrid has no way to reach.
+pub(super) const NO_ADDRESS: &str = "no connection and no remembered endpoint";
+
+/// The peer answered with a typed refusal: keep its code for the log.
+fn refused(failure: &crate::RpcFailure) -> PeerSaveError {
+    PeerSaveError::Network(format!("peer refused: {}", failure.code))
+}
 
 impl SavePeerService {
     fn require_peer(&self, person: &str, device: &str) -> Result<(), PeerSaveError> {
         self.require_owner(person)?;
         self.directory
             .snapshot()
-            .map_err(|_| PeerSaveError::Unauthorized)?
+            .map_err(|e| PeerSaveError::Unauthorized(format!("federation directory: {e}")))?
             .into_iter()
             .find(|peer| {
                 peer.device_public_key == device
                     && peer.membership.owner_public_key == person
                     && peer.membership.status == OwnerStatementStatus::Owned
             })
-            .ok_or(PeerSaveError::Unauthorized)?;
+            .ok_or_else(|| {
+                PeerSaveError::Unauthorized(
+                    "the federation directory holds no owned device with this key".into(),
+                )
+            })?;
         Ok(())
     }
 
@@ -73,33 +84,33 @@ impl SavePeerService {
             && !self
                 .directory
                 .snapshot()
-                .map_err(|_| PeerSaveError::Unauthorized)?
+                .map_err(|e| PeerSaveError::Unauthorized(format!("federation directory: {e}")))?
                 .iter()
                 .any(|entry| entry.device_public_key == peer && entry.remembered_endpoint.is_some())
         {
-            return Err(PeerSaveError::Network);
+            return Err(PeerSaveError::Network(NO_ADDRESS.into()));
         }
         *token = Some(
             match provenance {
                 RequestProvenance::Independent => self.directory.begin_peer_work(peer),
                 RequestProvenance::Contact => self.directory.begin_peer_work_from_contact(peer),
             }
-            .map_err(|_| PeerSaveError::Unauthorized)?,
+            .map_err(|e| PeerSaveError::Unauthorized(format!("peer work refused: {e}")))?,
         );
         let deadline = tokio::time::Instant::now() + TRANSFER_TIMEOUT;
         let connection = self
             .directory
             .reach_connection(peer)
             .await
-            .map_err(|_| PeerSaveError::Network)?;
+            .map_err(|e| PeerSaveError::Network(format!("reach connection: {e}")))?;
         let proof = self
             .directory
             .own_endpoint_event(peer)
-            .map_err(|_| PeerSaveError::Network)?;
+            .map_err(|e| PeerSaveError::Network(format!("own endpoint proof: {e}")))?;
         let encoded = self
             .credentials
             .encode_request(peer, request.clone(), unix_time())
-            .map_err(|_| PeerSaveError::Unauthorized)?;
+            .map_err(|e| PeerSaveError::Unauthorized(format!("request signing: {e}")))?;
         let result = tokio::time::timeout_at(deadline, async {
             let mut response = crate::federation::reach::http::post(
                 &connection,
@@ -109,12 +120,19 @@ impl SavePeerService {
                 Some(&proof),
             )
             .await
-            .map_err(|_| PeerSaveError::Network)?;
+            .map_err(|e| PeerSaveError::Network(format!("request: {e}")))?;
             if !response.status().is_success() {
-                return Err(PeerSaveError::Network);
+                return Err(PeerSaveError::Network(format!(
+                    "peer answered HTTP {}",
+                    response.status()
+                )));
             }
             let mut body = Vec::new();
-            while let Some(chunk) = response.chunk().await.map_err(|_| PeerSaveError::Network)? {
+            while let Some(chunk) = response
+                .chunk()
+                .await
+                .map_err(|e| PeerSaveError::Network(format!("response body: {e}")))?
+            {
                 if body.len().saturating_add(chunk.len()) > MAX_PEER_EVENT_BYTES {
                     return Err(PeerSaveError::Protocol);
                 }
@@ -149,7 +167,7 @@ impl SavePeerService {
             provenance,
             |response| match response {
                 RpcResponse::SaveHeads(SaveHeadsOutcome::Ok(value)) => Ok(value),
-                RpcResponse::SaveHeads(SaveHeadsOutcome::Err(_)) => Err(PeerSaveError::Network),
+                RpcResponse::SaveHeads(SaveHeadsOutcome::Err(failure)) => Err(refused(&failure)),
                 _ => Err(PeerSaveError::Protocol),
             },
         )
@@ -170,7 +188,9 @@ impl SavePeerService {
             provenance,
             |response| match response {
                 RpcResponse::SaveRecords(SaveRecordsOutcome::Ok(value)) => Ok(value),
-                RpcResponse::SaveRecords(SaveRecordsOutcome::Err(_)) => Err(PeerSaveError::Network),
+                RpcResponse::SaveRecords(SaveRecordsOutcome::Err(failure)) => {
+                    Err(refused(&failure))
+                }
                 _ => Err(PeerSaveError::Protocol),
             },
         )
@@ -199,7 +219,7 @@ impl SavePeerService {
                     }
                     Ok(value)
                 }
-                RpcResponse::SaveInUse(SaveInUseOutcome::Err(_)) => Err(PeerSaveError::Network),
+                RpcResponse::SaveInUse(SaveInUseOutcome::Err(failure)) => Err(refused(&failure)),
                 _ => Err(PeerSaveError::Protocol),
             },
         )
@@ -266,7 +286,9 @@ impl SavePeerService {
         let metadata = std::fs::symlink_metadata(&self.private_root)
             .map_err(|e| SaveError::Storage(e.to_string()))?;
         if !metadata.is_dir() || metadata.permissions().mode() & 0o077 != 0 {
-            return Err(PeerSaveError::Unauthorized);
+            return Err(PeerSaveError::Unauthorized(
+                "the private save folder is not private".into(),
+            ));
         }
         // An anonymous private file avoids inventing a persisted partial-file
         // schema. Retries resume this descriptor; cancellation leaves no file.
@@ -284,15 +306,15 @@ impl SavePeerService {
             .directory
             .reach_connection(peer)
             .await
-            .map_err(|_| PeerSaveError::Network)?;
+            .map_err(|e| PeerSaveError::Network(format!("reach connection: {e}")))?;
         let proof = self
             .directory
             .own_endpoint_event(peer)
-            .map_err(|_| PeerSaveError::Network)?;
+            .map_err(|e| PeerSaveError::Network(format!("own endpoint proof: {e}")))?;
         loop {
             self.require_peer(person, peer)?;
             if connection.close_reason().is_some() {
-                return Err(PeerSaveError::Network);
+                return Err(PeerSaveError::Network("the connection closed".into()));
             }
             if attempt >= 6 {
                 break;
@@ -307,7 +329,7 @@ impl SavePeerService {
                     }),
                     unix_time(),
                 )
-                .map_err(|_| PeerSaveError::Unauthorized)?;
+                .map_err(|e| PeerSaveError::Unauthorized(format!("request signing: {e}")))?;
             let range = (done > 0).then(|| format!("bytes={done}-"));
             let transfer = crate::federation::reach::http::post(
                 &connection,
@@ -383,7 +405,7 @@ impl SavePeerService {
                     Ok::<_, std::io::Error>(output)
                 })
                 .await
-                .map_err(|_| PeerSaveError::Network)?
+                .map_err(|e| PeerSaveError::Network(format!("save write worker: {e}")))?
                 .map_err(|e| SaveError::Storage(e.to_string()))?;
             }
             if finished && done == file.bytes {
@@ -405,7 +427,9 @@ impl SavePeerService {
                     .await;
             }
         }
-        Err(PeerSaveError::Network)
+        Err(PeerSaveError::Network(
+            "the object transfer stalled six times".into(),
+        ))
     }
 }
 

@@ -37,6 +37,7 @@ mod private_input;
 pub(crate) mod retroarch_control;
 #[cfg(test)]
 mod route_state_tests;
+mod save_contact_log;
 mod saves;
 #[cfg(test)]
 mod saves_display_tests;

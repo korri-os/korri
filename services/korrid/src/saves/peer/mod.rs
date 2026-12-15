@@ -46,10 +46,10 @@ pub enum SaveInUseOutcome {
 pub enum PeerSaveError {
     #[error(transparent)]
     Save(#[from] SaveError),
-    #[error("save peer is not an authenticated device of this owner")]
-    Unauthorized,
-    #[error("save peer transport is unavailable")]
-    Network,
+    #[error("save peer is not an authenticated device of this owner: {0}")]
+    Unauthorized(String),
+    #[error("save peer transport is unavailable: {0}")]
+    Network(String),
     #[error("save peer returned invalid data")]
     Protocol,
     #[error("save peer check reached its deadline")]
@@ -62,10 +62,10 @@ impl PeerSaveError {
     pub fn failure(&self) -> RpcFailure {
         RpcFailure {
             code: match self {
-                Self::Unauthorized => "SavePeerUnauthorized",
+                Self::Unauthorized(_) => "SavePeerUnauthorized",
                 Self::Deadline => "SavePeerDeadline",
                 Self::Protocol => "SavePeerInvalid",
-                Self::Network => "SavePeerUnavailable",
+                Self::Network(_) => "SavePeerUnavailable",
                 Self::Save(_) => "SaveStorageUnavailable",
                 Self::PayloadUnavailable => "SavePayloadUnavailable",
             }
@@ -128,13 +128,15 @@ impl SavePeerService {
         match self
             .credentials
             .identity_snapshot()
-            .map_err(|_| PeerSaveError::Unauthorized)?
+            .map_err(|e| PeerSaveError::Unauthorized(format!("identity: {e}")))?
             .state()
         {
             IdentityState::Owned {
                 owner_public_key, ..
             } => Ok(owner_public_key.clone()),
-            _ => Err(PeerSaveError::Unauthorized),
+            _ => Err(PeerSaveError::Unauthorized(
+                "this device has no owner".into(),
+            )),
         }
     }
 
@@ -142,7 +144,9 @@ impl SavePeerService {
         if self.owner()? == person {
             Ok(())
         } else {
-            Err(PeerSaveError::Unauthorized)
+            Err(PeerSaveError::Unauthorized(
+                "the person is not this device's owner".into(),
+            ))
         }
     }
 
@@ -153,7 +157,9 @@ impl SavePeerService {
             ..
         }) = context
         else {
-            return Err(PeerSaveError::Unauthorized);
+            return Err(PeerSaveError::Unauthorized(
+                "the caller is not a device of an owner".into(),
+            ));
         };
         self.require_owner(owner_public_key)?;
         Ok((owner_public_key.clone(), device_public_key.clone()))
@@ -185,7 +191,7 @@ impl SavePeerService {
         let device = self
             .credentials
             .public_key()
-            .map_err(|_| PeerSaveError::Unauthorized)?;
+            .map_err(|e| PeerSaveError::Unauthorized(format!("device key: {e}")))?;
         Ok(match (self.in_use)(&person, game)? {
             Some(since) => SaveInUse::Active(SaveInUseActive {
                 device,

@@ -916,6 +916,27 @@ impl HostRuntime {
         service.on_contact(device).await
     }
 
+    /// One save contact; a failure is written as `ContactLog` decides.
+    async fn save_contact_logged(
+        &self,
+        service: &SavePeerService,
+        directory: &crate::federation::FederationDirectory,
+        log: &mut super::save_contact_log::ContactLog,
+        device: &str,
+    ) {
+        let Err(error) = self.save_contact(service, device).await else {
+            return log.succeeded(device);
+        };
+        let name = directory.snapshot().ok().and_then(|peers| {
+            let peer = peers.into_iter().find(|p| p.device_public_key == device)?;
+            peer.remembered_endpoint?.label
+        });
+        let now = std::time::Instant::now();
+        if let Some(line) = log.failed(now, device, name.as_deref(), &error) {
+            eprintln!("{line}");
+        }
+    }
+
     /// Capture and publication hold the same transition guard. A journal that
     /// survived a crash also pins captured bytes until completion is replayed.
     fn prune_saves(&self, game: &str) -> Result<bool, RpcFailure> {
@@ -952,14 +973,19 @@ impl HostRuntime {
         let host = self.clone();
         tokio::spawn(async move {
             let mut pending_prunes = std::collections::BTreeSet::new();
+            let mut log = super::save_contact_log::ContactLog::default();
             let mut pending_baseline = !host.baseline_saves().await.unwrap_or(false);
             let mut prune_tick = tokio::time::interval(std::time::Duration::from_secs(1));
             prune_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             if let Ok(peers) = directory.snapshot() {
                 for contact in peers {
-                    if let Err(error) = host.save_contact(&peer, &contact.device_public_key).await {
-                        eprintln!("korrid save contact: {}", error.failure().code);
-                    }
+                    host.save_contact_logged(
+                        &peer,
+                        &directory,
+                        &mut log,
+                        &contact.device_public_key,
+                    )
+                    .await;
                 }
             }
             loop {
@@ -971,7 +997,7 @@ impl HostRuntime {
                     _=prune_tick.tick(), if pending_baseline || !pending_prunes.is_empty()=> {
                         if pending_baseline && host.baseline_saves().await.unwrap_or(false) {
                             pending_baseline=false;
-                            if let Ok(peers)=directory.snapshot(){for contact in peers {let _=host.save_contact(&peer,&contact.device_public_key).await;}}
+                            if let Ok(peers)=directory.snapshot(){for contact in peers {host.save_contact_logged(&peer,&directory,&mut log,&contact.device_public_key).await;}}
                         }
                         let pruning=host.clone();let games:Vec<_>=pending_prunes.iter().cloned().collect();
                         let completed=tokio::task::spawn_blocking(move|| {
@@ -981,7 +1007,7 @@ impl HostRuntime {
                         }).await;
                         if let Ok(completed)=completed {for game in completed {pending_prunes.remove(&game);}}
                     },
-                    contact=contacts.recv()=>match contact {Ok(device)=> {if let Err(error)=host.save_contact(&peer,&device).await {eprintln!("korrid save contact: {}",error.failure().code);}},Err(tokio::sync::broadcast::error::RecvError::Lagged(_))=>{if let Ok(peers)=directory.snapshot(){for contact in peers {let _=host.save_contact(&peer,&contact.device_public_key).await;}}},Err(_)=>break},
+                    contact=contacts.recv()=>match contact {Ok(device)=>host.save_contact_logged(&peer,&directory,&mut log,&device).await,Err(tokio::sync::broadcast::error::RecvError::Lagged(_))=>{if let Ok(peers)=directory.snapshot(){for contact in peers {host.save_contact_logged(&peer,&directory,&mut log,&contact.device_public_key).await;}}},Err(_)=>break},
                 }
             }
         });

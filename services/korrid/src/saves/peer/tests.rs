@@ -464,7 +464,7 @@ async fn regression_contact_sync_does_not_reschedule_after_records_failure() {
 
     // Independent work queues the first Ready contact, then records fail.
     let results = a.service.after_snapshot(&record.game_id).await.unwrap();
-    assert!(matches!(results[0].1, Err(PeerSaveError::Network)));
+    assert!(matches!(results[0].1, Err(PeerSaveError::Network(_))));
     assert!(matches!(
         a.service.directory.snapshot().unwrap()[0].state,
         PeerState::Failed { .. }
@@ -477,7 +477,7 @@ async fn regression_contact_sync_does_not_reschedule_after_records_failure() {
                 processed += 1;
                 assert!(matches!(
                     a.service.on_contact(&device).await,
-                    Err(PeerSaveError::Network)
+                    Err(PeerSaveError::Network(_))
                 ));
             }
             Err(tokio::sync::broadcast::error::TryRecvError::Empty) => break,
@@ -512,7 +512,7 @@ async fn regression_signed_save_error_outcome_is_not_ready() {
         a.service
             .remote_heads(&a.owner(), &b.device(), RequestProvenance::Independent)
             .await,
-        Err(PeerSaveError::Network)
+        Err(PeerSaveError::Network(_))
     ));
     assert!(matches!(
         a.service.directory.snapshot().unwrap()[0].state,
@@ -544,7 +544,7 @@ async fn save_request_without_a_binding_does_not_claim_a_connection_failed() {
         a.service
             .remote_heads(&a.owner(), &b.device(), RequestProvenance::Independent)
             .await,
-        Err(PeerSaveError::Network)
+        Err(PeerSaveError::Network(_))
     ));
     assert_eq!(directory.snapshot().unwrap()[0].state, before);
     directory
@@ -566,7 +566,7 @@ async fn save_request_without_directory_row_leaves_directory_unchanged() {
         a.service
             .remote_heads(&a.owner(), &b.device(), RequestProvenance::Independent)
             .await,
-        Err(PeerSaveError::Unauthorized)
+        Err(PeerSaveError::Unauthorized(_))
     ));
     assert!(a.service.directory.snapshot().unwrap().is_empty());
 }
@@ -598,7 +598,7 @@ async fn closed_iroh_connection_marks_previously_ready_peer_failed() {
         a.service
             .remote_heads(&a.owner(), &b.device(), RequestProvenance::Independent)
             .await,
-        Err(PeerSaveError::Network)
+        Err(PeerSaveError::Network(_))
     ));
     assert!(matches!(
         directory.snapshot().unwrap()[0].state,
@@ -633,7 +633,7 @@ async fn failed_save_request_marks_peer_failed_without_contact() {
         a.service
             .remote_heads(&a.owner(), &b.device(), RequestProvenance::Independent)
             .await,
-        Err(PeerSaveError::Network)
+        Err(PeerSaveError::Network(_))
     ));
     assert!(matches!(
         a.service.directory.snapshot().unwrap()[0].state,
@@ -1324,7 +1324,7 @@ async fn metadata_mutation_is_not_sent_again_after_ambiguous_delivery() {
             RequestProvenance::Independent,
         )
         .await;
-    assert!(matches!(result, Err(PeerSaveError::Network)));
+    assert!(matches!(result, Err(PeerSaveError::Network(_))));
     assert_eq!(behaviour.rpc_count.load(Ordering::SeqCst), 1);
 }
 
