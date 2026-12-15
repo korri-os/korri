@@ -41,9 +41,15 @@ def verify(source: Path) -> None:
             block(driver, r"^#define ana38401_short\(.*?while \(0\)", "short macro"),
             block(driver, r"^#define ana38401_long\(.*?while \(0\)", "long macro"),
             block(driver, r"^static const u8 ana38401_gamma_neutral\[\] = \{.*?\};", "gamma"),
+            block(driver, r"^static const struct \{\n\tu16 aor;.*?\};", "levels"),
+            function(driver, "ana38401_set_level"),
             function(driver, "ana38401_tsp_sync"),
             function(driver, "ana38401_on_sequence"),
-            function(driver, "ana38401_tsp_sync_work"),
+            block(
+                driver,
+                r"^static unsigned int tsp_sync_delay_ms.*?^static void ana38401_tsp_sync_work\(.*?\n\}",
+                "touch sync parameters and work",
+            ),
             function(driver, "ana38401_enable"),
             function(driver, "ana38401_disable"),
         ]
@@ -84,7 +90,12 @@ struct device { int unused; };
 struct drm_panel { int unused; };
 struct regulator;
 struct gpio_desc;
-struct backlight_device;
+#define module_param(name, type, perm)
+#define BIT(n) (1UL << (n))
+#define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
+struct backlight_props { int brightness; };
+struct backlight_device { struct backlight_props props; };
+static int backlight_get_brightness(struct backlight_device *bl) { return bl->props.brightness; }
 struct mipi_dsi_msg { u8 channel; u8 type; u16 flags; const void *tx_buf; size_t tx_len; };
 struct mipi_dsi_host;
 struct mipi_dsi_host_ops {
@@ -104,17 +115,18 @@ struct mipi_dsi_multi_context { struct mipi_dsi_device *dsi; int accum_err; };
 /* Every message the panel was sent: type, then payload, one line each. */
 static char sent[64][64];
 static int nsent;
+static struct mipi_dsi_host host0, host1;
 static ssize_t transfer(struct mipi_dsi_host *host, const struct mipi_dsi_msg *msg)
 {
 	const u8 *b = msg->tx_buf;
-	int n = snprintf(sent[nsent], sizeof(sent[0]), "%02x:", msg->type);
+	int n = snprintf(sent[nsent], sizeof(sent[0]), "%d %02x:", host == &host1, msg->type);
 	for (size_t i = 0; i < msg->tx_len && i < 4; i++)
 		n += snprintf(sent[nsent] + n, sizeof(sent[0]) - n, " %02x", b[i]);
 	nsent++;
 	return msg->tx_len;
 }
 static const struct mipi_dsi_host_ops ops = { .transfer = transfer };
-static struct mipi_dsi_host host = { .ops = &ops };
+static struct mipi_dsi_host host0 = { .ops = &ops }, host1 = { .ops = &ops };
 struct ana38401;
 static void ana38401_log_status(struct ana38401 *ctx, const char *when) { (void)ctx; (void)when; }
 """
@@ -134,31 +146,63 @@ static void expect(int from, const char *const *want, int count)
 
 int main(void)
 {
-	static const char *const sync[] = { "15: b0 7f", "39: b2 15", "15: b0 35", "39: b2 01" };
-	static const char *const on[] = { "05: 29 00" };
-	struct mipi_dsi_device dsi = { .host = &host };
+	static const char *const pair[] = { "0 15: b0 7f", "0 39: b2 15" };
+	static const char *const latch[] = { "0 15: b0 35", "0 39: b2 01" };
+	static const char *const both[] = { "0 15: b0 7f", "0 39: b2 15", "1 15: b0 7f", "1 39: b2 15" };
+	static const char *const on[] = { "0 05: 29 00" };
+	struct mipi_dsi_device dsi0 = { .host = &host0 }, dsi1 = { .host = &host1 };
+	struct backlight_device bl = { .props = { .brightness = 12 } };
 	struct ana38401 ctx = { 0 };
-	struct mipi_dsi_multi_context dsi_ctx = { .dsi = &dsi };
+	struct mipi_dsi_multi_context dsi_ctx = { .dsi = &dsi0 };
 
-	ctx.dsi[0] = &dsi;
+	ctx.dsi[0] = &dsi0;
+	ctx.dsi[1] = &dsi1;
+	ctx.backlight = &bl;
 
 	/* The vendor on-command still starts with the touch sync. */
 	ana38401_on_sequence(&dsi_ctx);
-	expect(0, sync, 2);
-	nsent = 0;
+	expect(0, pair, 2);
 
-	/* Display on schedules the touch sync ANA38401_TSP_SYNC_DELAY_MS later. */
+	/* Display on schedules the touch sync tsp_sync_delay_ms (335) later. */
+	nsent = 0;
 	ctx.on = true;
 	assert(ana38401_enable(&ctx.panel) == 0);
 	expect(0, on, 1);
 	assert(nsent == 1);
 	assert(ctx.tsp_sync_work.pending && ctx.tsp_sync_work.delay == 335);
 
-	/* Then the work sends it again, latched. */
-	ctx.tsp_sync_work.pending = false;
+	/* By default the work sends the pair alone, on DSI0: no latch, which
+	 * changed the colours. */
+	nsent = 0;
 	ana38401_tsp_sync_work(&ctx.tsp_sync_work.work);
-	expect(1, sync, 4);
-	assert(nsent == 5);
+	expect(0, pair, 2);
+	assert(nsent == 2);
+
+	/* tsp_sync_latch adds the gamma-update latch after the pair. */
+	nsent = 0;
+	tsp_sync_latch = true;
+	ana38401_tsp_sync_work(&ctx.tsp_sync_work.work);
+	expect(0, pair, 2);
+	expect(2, latch, 2);
+	assert(nsent == 4);
+	tsp_sync_latch = false;
+
+	/* tsp_sync_brightness sends the current level after it, ending latched. */
+	nsent = 0;
+	tsp_sync_brightness = true;
+	ana38401_tsp_sync_work(&ctx.tsp_sync_work.work);
+	expect(0, pair, 2);
+	assert(nsent > 4);
+	expect(nsent - 2, latch, 2);
+	tsp_sync_brightness = false;
+
+	/* tsp_sync_links 3 sends the pair on both links. */
+	nsent = 0;
+	tsp_sync_links = 3;
+	ana38401_tsp_sync_work(&ctx.tsp_sync_work.work);
+	expect(0, both, 4);
+	assert(nsent == 4);
+	tsp_sync_links = 1;
 
 	/* Display off before it ran: nothing goes out late. */
 	assert(ana38401_enable(&ctx.panel) == 0);
@@ -167,15 +211,19 @@ int main(void)
 
 	/* A work that runs on a panel already off sends nothing. */
 	ctx.on = false;
-	int before = nsent;
+	nsent = 0;
 	ana38401_tsp_sync_work(&ctx.tsp_sync_work.work);
-	assert(nsent == before);
+	assert(nsent == 0);
 
-	/* Every display on (wake) schedules it again. */
+	/* Every display on (wake) schedules it again; delay 0 turns it off. */
 	ctx.on = true;
 	assert(ana38401_enable(&ctx.panel) == 0);
 	assert(ctx.tsp_sync_work.pending);
-	puts("PASS: touch sync in the on-command, again after every display on, never after off");
+	ctx.tsp_sync_work.pending = false;
+	tsp_sync_delay_ms = 0;
+	assert(ana38401_enable(&ctx.panel) == 0);
+	assert(!ctx.tsp_sync_work.pending);
+	puts("PASS: touch sync in the on-command, then the pair alone after every display on; latch, brightness and links on request");
 	return 0;
 }
 """

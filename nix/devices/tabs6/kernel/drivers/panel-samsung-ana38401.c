@@ -92,7 +92,7 @@ struct ana38401 {
 	ktime_t sleep_out_time;
 	/* Bring-up diagnostics: a status read once frames have flowed. */
 	struct delayed_work status_work;
-	/* Touch sync again after display on (ANA38401_TSP_SYNC_DELAY_MS). */
+	/* Touch sync again after display on (tsp_sync_delay_ms). */
 	struct delayed_work tsp_sync_work;
 };
 
@@ -277,23 +277,58 @@ static void ana38401_status_work(struct work_struct *work)
 	mutex_unlock(&ctx->lock);
 }
 
-/* Touch sync again, latched as every other global parameter write here. */
+/*
+ * The touch sync resend, tunable at run time while its final form is measured
+ * on the tablet (/sys/module/panel_samsung_ana38401/parameters/, applied at
+ * the next display on):
+ *   tsp_sync_delay_ms   delay after display on; 0 turns the resend off
+ *   tsp_sync_links      DSI links to send it on: bit 0 DSI0, bit 1 DSI1
+ *   tsp_sync_latch      follow it with the gamma-update latch (B0 35 / B2 01).
+ *                       Latched, the colours change a moment after display on
+ *                       (Simon, 2026-12-15), so it is off by default.
+ *   tsp_sync_brightness then send the current level again (AOR, ELVSS, gamma
+ *                       and their latch), as a brightness change does
+ */
+static unsigned int tsp_sync_delay_ms = ANA38401_TSP_SYNC_DELAY_MS;
+module_param(tsp_sync_delay_ms, uint, 0644);
+static unsigned int tsp_sync_links = 1;
+module_param(tsp_sync_links, uint, 0644);
+static bool tsp_sync_latch;
+module_param(tsp_sync_latch, bool, 0644);
+static bool tsp_sync_brightness;
+module_param(tsp_sync_brightness, bool, 0644);
+
 static void ana38401_tsp_sync_work(struct work_struct *work)
 {
 	struct ana38401 *ctx = container_of(to_delayed_work(work),
 					    struct ana38401, tsp_sync_work);
-	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi[0] };
+	int err = 0;
+	int link;
 
 	mutex_lock(&ctx->lock);
-	if (ctx->on) {
+	if (!ctx->on)
+		goto out;
+	for (link = 0; link < 2; link++) {
+		struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi[link] };
+
+		if (!(tsp_sync_links & BIT(link)))
+			continue;
 		ana38401_tsp_sync(&dsi_ctx);
-		ana38401_short(&dsi_ctx, 0xb0, 0x35);
-		ana38401_long(&dsi_ctx, 0xb2, 0x01);
-		if (!dsi_ctx.accum_err)
-			dev_info(&ctx->dsi[0]->dev,
-				 "touch sync sent %d ms after display on\n",
-				 ANA38401_TSP_SYNC_DELAY_MS);
+		if (tsp_sync_latch) {
+			ana38401_short(&dsi_ctx, 0xb0, 0x35);
+			ana38401_long(&dsi_ctx, 0xb2, 0x01);
+		}
+		if (tsp_sync_brightness && link == 0 && ctx->backlight)
+			ana38401_set_level(&dsi_ctx,
+					   backlight_get_brightness(ctx->backlight));
+		err = err ?: dsi_ctx.accum_err;
 	}
+	if (!err)
+		dev_info(&ctx->dsi[0]->dev,
+			 "touch sync sent %u ms after display on (links %u, latch %d, brightness %d)\n",
+			 tsp_sync_delay_ms, tsp_sync_links, tsp_sync_latch,
+			 tsp_sync_brightness);
+out:
 	mutex_unlock(&ctx->lock);
 }
 
@@ -454,8 +489,9 @@ static int ana38401_enable(struct drm_panel *panel)
 	ana38401_log_status(ctx, "after display on");
 	mutex_unlock(&ctx->lock);
 
-	schedule_delayed_work(&ctx->tsp_sync_work,
-			      msecs_to_jiffies(ANA38401_TSP_SYNC_DELAY_MS));
+	if (tsp_sync_delay_ms)
+		schedule_delayed_work(&ctx->tsp_sync_work,
+				      msecs_to_jiffies(tsp_sync_delay_ms));
 	schedule_delayed_work(&ctx->status_work, msecs_to_jiffies(1000));
 
 	return dsi_ctx.accum_err;
