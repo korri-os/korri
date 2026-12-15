@@ -591,7 +591,7 @@ async fn the_route_reaches_the_download_by_hash_and_passes_it_as_content_path() 
         input.save_root,
         account
             .join("saves")
-            .join(crate::host::play_log::encode_uri_component(&game_id))
+            .join(crate::uri_component::encode(&game_id))
             .display()
             .to_string()
     );

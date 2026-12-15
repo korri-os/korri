@@ -1328,7 +1328,7 @@ fn safe_relative(path: &Path) -> Result<(), MigrationError> {
     Ok(())
 }
 fn log_path(private: &Path, user: &str, game: &str) -> PathBuf {
-    use crate::host::play_log::encode_uri_component;
+    use crate::uri_component::encode as encode_uri_component;
     private
         .join("play-log")
         .join(encode_uri_component(user))

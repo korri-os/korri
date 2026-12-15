@@ -803,7 +803,7 @@ impl HostRuntime {
                         }
                         let root = account
                             .join("saves")
-                            .join(super::play_log::encode_uri_component(game));
+                            .join(crate::uri_component::encode(game));
                         if !crate::saves::presence::has_files(&root)? {
                             return Ok(());
                         }

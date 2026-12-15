@@ -224,7 +224,7 @@ fn launch_scopes_account_and_save_root_to_person_and_game() {
         input.save_root,
         std::path::Path::new(&input.account_root)
             .join("saves")
-            .join(crate::host::play_log::encode_uri_component(
+            .join(crate::uri_component::encode(
                 &game.route.playable_id
             ))
             .display()

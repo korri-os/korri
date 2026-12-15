@@ -81,7 +81,7 @@ pub fn account_root(root: &std::path::Path, person: &str) -> Result<std::path::P
     }
     Ok(root
         .join("users")
-        .join(crate::host::play_log::encode_uri_component(person)))
+        .join(crate::uri_component::encode(person)))
 }
 
 /// The one-time local side of first sync. Migrated files must enter history

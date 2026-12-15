@@ -107,7 +107,7 @@ pub(super) fn is_stage_name(name: &str) -> bool {
     name.starts_with(".save-") && name.ends_with(".tmp")
 }
 fn codec(s: &str) -> String {
-    crate::host::play_log::encode_uri_component(s)
+    crate::uri_component::encode(s)
 }
 fn key(s: &str) -> Result<String, SaveError> {
     let encoded = codec(s);

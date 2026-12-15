@@ -27,6 +27,7 @@
 //! create-new temporaries, file sync, rename, directory sync, and rejection
 //! of symlinks, special files, and oversized documents.
 
+use crate::uri_component;
 use crate::PlayStats;
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
@@ -102,12 +103,12 @@ impl PlayLogStore {
     }
 
     fn user_directory(&self, key: &PlayHistoryKey) -> PathBuf {
-        self.root.join(encode_uri_component(&key.user_id))
+        self.root.join(uri_component::encode(&key.user_id))
     }
 
     fn path_for(&self, key: &PlayHistoryKey) -> PathBuf {
         self.user_directory(key)
-            .join(format!("{}.json", encode_uri_component(&key.game_id)))
+            .join(format!("{}.json", uri_component::encode(&key.game_id)))
     }
 
     /// Loads the log for one `(person, game)`. A missing or malformed
@@ -310,7 +311,7 @@ impl PlayLogStore {
     }
 
     fn person_directory(&self, user_id: &str) -> PathBuf {
-        self.root.join(encode_uri_component(user_id))
+        self.root.join(uri_component::encode(user_id))
     }
 }
 
@@ -344,7 +345,7 @@ fn read_person_records(
         };
         validate_history_key(&key)?;
         if !valid_log(&log, &key)
-            || file_name != format!("{}.json", encode_uri_component(&log.game_id))
+            || file_name != format!("{}.json", uri_component::encode(&log.game_id))
         {
             return Err(PlayLogError::Storage);
         }
@@ -556,7 +557,7 @@ pub(super) fn validate_entry(entry: &PlayEntry) -> Result<(), PlayLogError> {
 }
 
 fn validate_person_id(user_id: &str) -> Result<(), PlayLogError> {
-    let encoded = encode_uri_component(user_id);
+    let encoded = uri_component::encode(user_id);
     if user_id.is_empty() || encoded == "." || encoded == ".." || encoded.len() > NAME_MAX {
         return Err(PlayLogError::Storage);
     }
@@ -565,7 +566,7 @@ fn validate_person_id(user_id: &str) -> Result<(), PlayLogError> {
 
 fn validate_history_key(key: &PlayHistoryKey) -> Result<(), PlayLogError> {
     validate_person_id(&key.user_id)?;
-    if key.game_id.is_empty() || encode_uri_component(&key.game_id).len() + ".json".len() > NAME_MAX
+    if key.game_id.is_empty() || uri_component::encode(&key.game_id).len() + ".json".len() > NAME_MAX
     {
         return Err(PlayLogError::Storage);
     }
@@ -602,31 +603,6 @@ fn serialize_with_retention(
             protected_index -= 1;
         }
     }
-}
-
-/// Exact `encodeURIComponent` semantics: `A-Z a-z 0-9 - _ . ! ~ * ' ( )`
-/// pass through; every other byte of the UTF-8 encoding is `%XX` with
-/// uppercase hexadecimal digits.
-pub fn encode_uri_component(value: &str) -> String {
-    let mut encoded = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        match byte {
-            b'A'..=b'Z'
-            | b'a'..=b'z'
-            | b'0'..=b'9'
-            | b'-'
-            | b'_'
-            | b'.'
-            | b'!'
-            | b'~'
-            | b'*'
-            | b'\''
-            | b'('
-            | b')' => encoded.push(byte as char),
-            _ => encoded.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    encoded
 }
 
 fn existing_private_directory(path: &Path) -> Result<bool, PlayLogError> {
@@ -805,7 +781,7 @@ mod tests {
             .unwrap()
             .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
-        assert_eq!(names, [encode_uri_component(NEW_PERSON)]);
+        assert_eq!(names, [uri_component::encode(NEW_PERSON)]);
 
         store.transfer_person_records(PERSON, NEW_PERSON).unwrap();
         assert!(!old_directory.exists());
@@ -894,7 +870,7 @@ mod tests {
             .unwrap()
             .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
-        assert_eq!(names, [encode_uri_component(NEW_PERSON)]);
+        assert_eq!(names, [uri_component::encode(NEW_PERSON)]);
     }
 
     #[test]
@@ -1152,12 +1128,12 @@ mod tests {
 
     #[test]
     fn path_codec_matches_encode_uri_component() {
-        assert_eq!(encode_uri_component("abc-_.!~*'()"), "abc-_.!~*'()");
-        assert_eq!(encode_uri_component("steam/1029210"), "steam%2F1029210");
-        assert_eq!(encode_uri_component("a b&c=d"), "a%20b%26c%3Dd");
-        assert_eq!(encode_uri_component("../x"), "..%2Fx");
-        assert_eq!(encode_uri_component("é"), "%C3%A9");
-        assert_eq!(encode_uri_component("@korri:steam"), "%40korri%3Asteam");
+        assert_eq!(uri_component::encode("abc-_.!~*'()"), "abc-_.!~*'()");
+        assert_eq!(uri_component::encode("steam/1029210"), "steam%2F1029210");
+        assert_eq!(uri_component::encode("a b&c=d"), "a%20b%26c%3Dd");
+        assert_eq!(uri_component::encode("../x"), "..%2Fx");
+        assert_eq!(uri_component::encode("é"), "%C3%A9");
+        assert_eq!(uri_component::encode("@korri:steam"), "%40korri%3Asteam");
     }
 
     #[test]

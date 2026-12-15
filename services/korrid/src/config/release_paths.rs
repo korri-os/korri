@@ -198,7 +198,7 @@ impl ReleaseScope {
 
 /// One path segment for an id: encoded, and never `.` or `..`.
 fn path_segment(id: &str) -> String {
-    let encoded = crate::host::play_log::encode_uri_component(id);
+    let encoded = crate::uri_component::encode(id);
     if encoded.bytes().all(|byte| byte == b'.') {
         encoded.replace('.', "%2E")
     } else {
@@ -223,7 +223,7 @@ pub struct Layout {
 
 impl Layout {
     pub fn new(account: &Path, game: &str, program: &Path, content: Option<GameFile>) -> Self {
-        let game = crate::host::play_log::encode_uri_component(game);
+        let game = crate::uri_component::encode(game);
         Self {
             account: account.to_owned(),
             saves: account.join("saves").join(&game),

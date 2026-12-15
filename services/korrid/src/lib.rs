@@ -97,6 +97,7 @@ pub mod steam_engine;
 pub mod surface;
 pub mod surface_host_access;
 pub mod surface_host_input;
+pub mod uri_component;
 
 use game_routes::snapshot_diagnostic_failure;
 pub use play_log::{PlayEntry, PlayLog};
