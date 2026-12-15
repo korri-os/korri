@@ -72,6 +72,7 @@ fn a_later_release_programs_saves_stay_out_of_the_games_history() {
     let control = control_with_clock(root.path(), backend.clone(), clock.clone());
     let store = NativeSaveStore::new(root.path());
 
+    fs::create_dir_all(&first_folder).unwrap();
     // Ghostship's head.
     session(&control, &backend, &clock, &first, &first_folder, Some("ghostship"));
     let history = store.records(PERSON, GAME).unwrap();
@@ -91,7 +92,7 @@ fn a_later_release_programs_saves_stay_out_of_the_games_history() {
     assert_eq!(store.records(PERSON, GAME).unwrap(), history);
 
     // Ghostship starts from its own head, never Render96ex's save.
-    fs::remove_dir_all(&first_folder).unwrap();
+    fs::remove_file(first_folder.join("progress.sav")).unwrap();
     session(&control, &backend, &clock, &first, &first_folder, None);
     assert_eq!(read(&first_folder).as_deref(), Some("ghostship"));
     assert_eq!(read(&later_folder).as_deref(), Some("render96ex"));
