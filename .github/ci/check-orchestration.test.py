@@ -142,7 +142,7 @@ if call[:2] == ["nix", "eval"]:
             ["cargo", "test", "--manifest-path", "core/Cargo.toml", "--all-targets"],
             ["cargo", "check", "--manifest-path", "core/Cargo.toml", "--target", "wasm32-unknown-unknown"],
             ["shellcheck", "services/inputd/deploy/device-check.sh", "services/inputd/deploy/device-check-compositor.sh",
-             "services/inputd/deploy/test-device-check.sh",
+             "services/inputd/deploy/test-device-check.sh", "services/inputd/deploy/test-device-check-compositor.sh",
              "services/inputd/deploy/test-device-bitmap.sh"],
             ["test-device-bitmap.sh"], ["test-device-check.sh"],
         ])

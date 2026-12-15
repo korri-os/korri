@@ -26,10 +26,10 @@ cargo check --manifest-path core/Cargo.toml --target wasm32-unknown-unknown
 
 cd "$ROOT"
 bash -n services/inputd/deploy/device-check.sh services/inputd/deploy/device-check-compositor.sh \
-  services/inputd/deploy/test-device-check.sh \
+  services/inputd/deploy/test-device-check.sh services/inputd/deploy/test-device-check-compositor.sh \
   services/inputd/deploy/test-device-bitmap.sh
 shellcheck services/inputd/deploy/device-check.sh services/inputd/deploy/device-check-compositor.sh \
-  services/inputd/deploy/test-device-check.sh \
+  services/inputd/deploy/test-device-check.sh services/inputd/deploy/test-device-check-compositor.sh \
   services/inputd/deploy/test-device-bitmap.sh
 services/inputd/deploy/test-device-bitmap.sh
 services/inputd/deploy/test-device-check.sh
