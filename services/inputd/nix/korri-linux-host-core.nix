@@ -68,27 +68,7 @@ let
     xwaylandEnvironment
     readXwaylandDisplay
     ;
-  validationMotion = pkgs.stdenv.mkDerivation {
-    pname = "korri-validation-motion";
-    version = "0.0.0";
-    src = ../validation/x11-native-motion.c;
-    dontUnpack = true;
-    nativeBuildInputs = [ pkgs.pkg-config ];
-    buildInputs = [ pkgs.xorg.libX11 ];
-    buildPhase = ''
-      runHook preBuild
-      $CC -std=c11 -O2 -Wall -Wextra -Werror "$src" \
-        $(${pkgs.pkg-config}/bin/pkg-config --cflags --libs x11) \
-        -o korri-validation-motion
-      runHook postBuild
-    '';
-    installPhase = ''
-      runHook preInstall
-      install -Dm755 korri-validation-motion "$out/bin/korri-validation-motion"
-      runHook postInstall
-    '';
-    meta.mainProgram = "korri-validation-motion";
-  };
+  validationMotion = import ./korri-validation-motion.nix { inherit pkgs; };
   generatedDeviceConfig = pkgs.writeText "korrid-${cfg.label}-host.toml" ''
     label = "${cfg.label}"
 
@@ -331,74 +311,7 @@ in
     (import ../../korrid/nixos-module.nix { inherit korri; })
   ];
 
-  options.services.korriLinuxHost = {
-    enable = lib.mkEnableOption "the Korri Linux host substrate";
-    label = lib.mkOption {
-      type = lib.types.strMatching "^[A-Za-z0-9._-]+$";
-      default = config.networking.hostName;
-    };
-    runtimeUser = lib.mkOption { type = lib.types.str; };
-    runtimeUid = lib.mkOption { type = lib.types.ints.positive; };
-    runtimeGroup = lib.mkOption { type = lib.types.str; };
-    runtimeGid = lib.mkOption { type = lib.types.ints.positive; };
-    apiPort = lib.mkOption {
-      type = lib.types.port;
-      default = 39217;
-    };
-    firewallInterfaces = lib.mkOption {
-      type = lib.types.listOf lib.types.str;
-      default = [ ];
-    };
-    deviceConfig = lib.mkOption {
-      type = lib.types.nullOr lib.types.path;
-      default = null;
-    };
-    storageRoot = lib.mkOption {
-      type = lib.types.str;
-      default = "/var/lib/korri";
-    };
-    privateStateRoot = lib.mkOption {
-      type = lib.types.str;
-      default = "/var/lib/korrid";
-    };
-    relays = lib.mkOption { type = lib.types.listOf lib.types.str; };
-    ownerBindingFile = lib.mkOption {
-      type = lib.types.nullOr lib.types.path;
-      default = null;
-    };
-    compositor = import ./korri-linux-host-compositor-options.nix { inherit lib; };
-    serviceIdentities = {
-      inputdUid = lib.mkOption {
-        type = lib.types.ints.positive;
-        default = 977;
-      };
-      controlGid = lib.mkOption {
-        type = lib.types.ints.positive;
-        default = 977;
-      };
-      korridUid = lib.mkOption {
-        type = lib.types.ints.positive;
-        default = 976;
-      };
-      korridGid = lib.mkOption {
-        type = lib.types.ints.positive;
-        default = 976;
-      };
-      localSignerUid = lib.mkOption {
-        type = lib.types.ints.positive;
-        default = 978;
-      };
-      localSignerGid = lib.mkOption {
-        type = lib.types.ints.positive;
-        default = 978;
-      };
-    };
-    audio.enable = lib.mkEnableOption "gameplay-user PipeWire audio";
-    validation.enable = lib.mkOption {
-      type = lib.types.bool;
-      default = true;
-    };
-  };
+  options.services.korriLinuxHost = import ./korri-linux-host-options.nix { inherit config lib; };
 
   config = lib.mkIf cfg.enable {
     assertions = [

@@ -19,7 +19,7 @@ services/korrid/src/acquisition/pieces.rs 1508
 services/korrid/src/acquisition/provider_tests.rs 2300
 services/korrid/src/catalog_migrate.rs 3136
 services/korrid/src/game_assets.rs 1656
-services/korrid/src/host/mod.rs 3766
+services/korrid/src/host/mod.rs 2490
 services/korrid/src/host/moonlight_certificate.rs 1750
 services/korrid/src/host/play_log.rs 1529
 services/korrid/src/host/saves.rs 2436
