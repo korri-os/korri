@@ -5840,7 +5840,7 @@ printf '[{{"success":true}}]'
                 1,
                 "Return must use one placement/focus/power batch: {returned}"
             );
-            assert!(returned.contains("[con_id=3] fullscreen disable; [con_id=3] floating disable; [con_id=3] move container to output DSI-2; [con_id=3] fullscreen enable"), "{returned}");
+            assert!(returned.contains("[con_id=3] fullscreen disable; [con_id=3] move container to workspace current; [con_id=3] floating disable; [con_id=3] move container to output DSI-2; [con_id=3] fullscreen enable"), "{returned}");
             assert!(
                 returned.contains("[con_id=3] opacity 1; [con_id=3] focus"),
                 "{returned}"
@@ -8376,7 +8376,7 @@ printf '[{{"success":true}}]'
         compositor.commands.lock().unwrap().clear();
         compositor.focused.lock().unwrap().clear();
         let fullscreen = |node: i64| {
-            format!("[con_id={node}] move container to workspace current; [con_id={node}] floating disable; [con_id={node}] fullscreen enable")
+            format!("[con_id={node}] fullscreen disable; [con_id={node}] move container to workspace current; [con_id={node}] floating disable; [con_id={node}] fullscreen enable")
         };
 
         assert!(matches!(

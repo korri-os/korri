@@ -18,6 +18,8 @@ pub(crate) mod control;
 mod fixture_units;
 #[cfg(test)]
 mod hook_tests;
+#[cfg(test)]
+mod unhide_tests;
 mod hooks;
 mod identity;
 mod input_coordination;

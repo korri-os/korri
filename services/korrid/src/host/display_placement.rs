@@ -1,6 +1,7 @@
 //! ADR 0039: pure layout choice. Runner ids and emulator settings are opaque.
 use crate::plugin::{RunnerRecord, SystemRecord};
 use serde::{Deserialize, Serialize};
+use super::compositor_focus::unhide_commands;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -618,10 +619,7 @@ pub(crate) fn game_commands(
     let power = power_commands(displays, &placement.outputs);
     let mut commands = position_commands(displays);
     commands.extend(power.iter().filter(|command| !darkens(command)).cloned());
-    commands.push(format!(
-        "[con_id={node}] move container to workspace current"
-    ));
-    commands.push(format!("[con_id={node}] fullscreen disable"));
+    commands.extend(unhide_commands(node));
     commands.push(format!("[con_id={node}] floating disable"));
     commands.push(format!(
         "[con_id={node}] move container to output {}",
@@ -902,9 +900,10 @@ pub(crate) fn pane_window_commands(
 /// window is tiled only after the move. A floating fullscreen window falls
 /// back to its small floating size when another window takes fullscreen.
 fn pane_node_commands(node: i64, lower: &str) -> [String; 5] {
+    let [leave_fullscreen, unhide] = unhide_commands(node);
     [
-        format!("[con_id={node}] move container to workspace current"),
-        format!("[con_id={node}] fullscreen disable"),
+        leave_fullscreen,
+        unhide,
         format!("[con_id={node}] move container to output {lower}"),
         format!("[con_id={node}] floating disable"),
         format!("[con_id={node}] fullscreen enable"),
@@ -1080,10 +1079,7 @@ pub(crate) fn place_surface_timed(
         // Surfaces never span outputs. Normal fullscreen selects the main
         // output even when the previous shell presentation was a companion-display
         // overlay. Focus before the blocking unused-output power-off tail.
-        commands.extend([
-            format!("[con_id={shell}] move container to workspace current"),
-            format!("[con_id={shell}] fullscreen disable"),
-        ]);
+        commands.extend(unhide_commands(shell));
         // Release the pane's fullscreen before Stage moves into its workspace.
         commands.extend(pane_commands);
         // Tile only after the move, as for a pane window (`pane_node_commands`).
@@ -1095,9 +1091,8 @@ pub(crate) fn place_surface_timed(
         commands.push(format!("[con_id={shell}] focus"));
         commands.extend(power.iter().filter(|command| darkens(command)).cloned());
     } else {
+        commands.extend(unhide_commands(shell));
         commands.extend([
-            format!("[con_id={shell}] move container to workspace current"),
-            format!("[con_id={shell}] fullscreen disable"),
             format!("[con_id={shell}] floating enable"),
             format!(
                 "[con_id={shell}] resize set width {} px height {} px",

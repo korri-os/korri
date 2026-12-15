@@ -252,7 +252,10 @@ impl HostSessionControl {
         if displays.is_empty() {
             // Moving out of scratchpad shows the window but leaves it floating.
             // Tiling it removes scratchpad membership before fullscreen sizing.
-            compositor.command(&format!("[con_id={node}] move container to workspace current; [con_id={node}] floating disable; [con_id={node}] fullscreen enable"))?;
+            compositor.command(&format!(
+                "{}; [con_id={node}] floating disable; [con_id={node}] fullscreen enable",
+                super::super::compositor_focus::unhide_batch(node)
+            ))?;
             return compositor.focus_game(node);
         }
         let placement = self.launch_placement(launch_id, &displays)?;

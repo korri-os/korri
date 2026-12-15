@@ -476,7 +476,7 @@ fn shell_restores_only_unwatched_main_without_a_game_and_only_if_different() {
             );
             if count == 2 && restores {
                 assert!(batches.lines().nth(1).unwrap().starts_with(
-                        "output DSI-2 mode 1920x1080@60Hz; [con_id=10] move container to workspace current; [con_id=10] fullscreen disable"
+                        "output DSI-2 mode 1920x1080@60Hz; [con_id=10] fullscreen disable; [con_id=10] move container to workspace current"
                     ));
             }
         }
@@ -687,7 +687,7 @@ fn a_lower_pane_takes_its_output_back_when_another_window_gives_it_up() {
             .unwrap()
             .join("; ")
     };
-    let placed = "[con_id=11] move container to workspace current; [con_id=11] fullscreen disable; [con_id=11] move container to output DSI-1; [con_id=11] floating disable; [con_id=11] fullscreen enable";
+    let placed = "[con_id=11] fullscreen disable; [con_id=11] move container to workspace current; [con_id=11] move container to output DSI-1; [con_id=11] floating disable; [con_id=11] fullscreen enable";
     // The small window: floating, no longer fullscreen, after the
     // companion closed. A tiled pane that lost fullscreen, and a pane
     // still hidden in the scratchpad, are placed the same way.
@@ -768,7 +768,7 @@ fn catalog_places_a_lower_pane_window_under_the_main_display() {
             batches.lines().next().unwrap(),
             "output DSI-2 position 0 0; output DSI-1 position 0 480; output DSI-2 power on; output DSI-1 power on"
         );
-    assert_eq!(batches.lines().nth(1).unwrap(), "[con_id=10] move container to workspace current; [con_id=10] fullscreen disable; [con_id=11] move container to workspace current; [con_id=11] fullscreen disable; [con_id=11] move container to output DSI-1; [con_id=11] floating disable; [con_id=11] fullscreen enable; [con_id=10] move container to output DSI-2; [con_id=10] floating disable; [con_id=10] fullscreen enable; [con_id=10] focus");
+    assert_eq!(batches.lines().nth(1).unwrap(), "[con_id=10] fullscreen disable; [con_id=10] move container to workspace current; [con_id=11] fullscreen disable; [con_id=11] move container to workspace current; [con_id=11] move container to output DSI-1; [con_id=11] floating disable; [con_id=11] fullscreen enable; [con_id=10] move container to output DSI-2; [con_id=10] floating disable; [con_id=10] fullscreen enable; [con_id=10] focus");
     assert!(!batches.contains("power off"), "{batches}");
     // The pane window does not count as the shell's own window.
     assert_eq!(
@@ -803,7 +803,7 @@ fn catalog_moves_the_owned_shell_to_main_then_powers_off_unused_displays() {
         batches.lines().next().unwrap(),
         "output DSI-2 position 0 0; output DSI-1 position 0 480; output DSI-2 power on"
     );
-    assert_eq!(batches.lines().nth(1).unwrap(), "[con_id=10] move container to workspace current; [con_id=10] fullscreen disable; [con_id=10] move container to output DSI-2; [con_id=10] floating disable; [con_id=10] fullscreen enable; [con_id=10] focus; output DSI-1 power off");
+    assert_eq!(batches.lines().nth(1).unwrap(), "[con_id=10] fullscreen disable; [con_id=10] move container to workspace current; [con_id=10] move container to output DSI-2; [con_id=10] floating disable; [con_id=10] fullscreen enable; [con_id=10] focus; output DSI-1 power off");
     assert!(!batches.contains(" global"), "{batches}");
     assert!(!batches.contains("resize set"), "{batches}");
 }
@@ -912,7 +912,7 @@ fn single_display_game_placement_focuses_the_exact_window_in_the_placement_batch
     )
     .unwrap();
     assert_eq!(std::fs::read_to_string(dir.path().join("batches")).unwrap(),
-            "output DSI-2 position 0 0; output DSI-1 position 0 480; output DSI-2 power on; [con_id=20] move container to workspace current; [con_id=20] fullscreen disable; [con_id=20] floating disable; [con_id=20] move container to output DSI-2; [con_id=20] fullscreen enable; [con_id=20] opacity 1; [con_id=20] focus; output DSI-1 power off\n");
+            "output DSI-2 position 0 0; output DSI-1 position 0 480; output DSI-2 power on; [con_id=20] fullscreen disable; [con_id=20] move container to workspace current; [con_id=20] floating disable; [con_id=20] move container to output DSI-2; [con_id=20] fullscreen enable; [con_id=20] opacity 1; [con_id=20] focus; output DSI-1 power off\n");
 }
 
 #[test]
@@ -1072,8 +1072,8 @@ fn unmapped_window_waits_and_command_rejection_recovers_on_main_display() {
             "output DSI-1 position 0 480",
             "output DSI-2 power on",
             "output DSI-1 power on",
-            "[con_id=20] move container to workspace current",
             "[con_id=20] fullscreen disable",
+            "[con_id=20] move container to workspace current",
             "[con_id=20] floating disable",
             "[con_id=20] move container to output DSI-2",
             "[con_id=20] fullscreen enable global",
@@ -1082,8 +1082,8 @@ fn unmapped_window_waits_and_command_rejection_recovers_on_main_display() {
             "output DSI-2 position 0 0",
             "output DSI-1 position 0 480",
             "output DSI-2 power on",
-            "[con_id=20] move container to workspace current",
             "[con_id=20] fullscreen disable",
+            "[con_id=20] move container to workspace current",
             "[con_id=20] floating disable",
             "[con_id=20] move container to output DSI-2",
             "[con_id=20] fullscreen enable",

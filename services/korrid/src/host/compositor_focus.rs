@@ -25,6 +25,27 @@ pub(crate) trait CompositorControl: Send + Sync + std::fmt::Debug {
     }
 }
 
+/// The Sway commands that bring window `node` out of the scratchpad onto the
+/// current workspace.
+///
+/// Korri's Sway holds every new window in the scratchpad (`for_window [all]
+/// move scratchpad`). An X11 game that asks for fullscreen as it maps
+/// (RetroArch) is then fullscreen with no workspace, and Sway 1.12 crashes in
+/// `container_detach` when such a window moves to a workspace (SIGSEGV; seen
+/// on the Tab S6 with Korri nested in Denial, 2026-12-15). Leaving fullscreen
+/// first keeps the move safe. Every caller enables fullscreen again after it.
+pub(crate) fn unhide_commands(node: i64) -> [String; 2] {
+    [
+        format!("[con_id={node}] fullscreen disable"),
+        format!("[con_id={node}] move container to workspace current"),
+    ]
+}
+
+/// [`unhide_commands`] as one batch fragment.
+pub(crate) fn unhide_batch(node: i64) -> String {
+    unhide_commands(node).join("; ")
+}
+
 /// One compositor event korrid acts on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum CompositorEvent {
@@ -93,7 +114,10 @@ impl SwayCompositorControl {
     /// RG353M's screen for a stream. Focusing the shell later leaves
     /// fullscreen again, so each return to the viewer requests it anew.
     pub(crate) fn focus_fullscreen(&self, node_id: i64) -> Result<(), String> {
-        self.command(&format!("[con_id={node_id}] move container to workspace current; [con_id={node_id}] floating disable; [con_id={node_id}] fullscreen enable; [con_id={node_id}] focus"))
+        self.command(&format!(
+            "{}; [con_id={node_id}] floating disable; [con_id={node_id}] fullscreen enable; [con_id={node_id}] focus",
+            unhide_batch(node_id)
+        ))
     }
 }
 
@@ -440,7 +464,8 @@ pub(crate) fn present_shell_window(
     // A refused fullscreen leaves the two windows side by side, but input
     // still reaches the shell: report it, and let the proven focus decide.
     if let Err(reason) = control.command(&format!(
-        "[con_id={id}] move container to workspace current; [con_id={id}] floating disable; [con_id={id}] fullscreen enable"
+        "{}; [con_id={id}] floating disable; [con_id={id}] fullscreen enable",
+        unhide_batch(id)
     )) {
         eprintln!("korrid: ShellFullscreenFailed {{ node: {id}, reason: {reason} }}");
     }
@@ -516,7 +541,10 @@ fn front_launch_window(
             let node = candidate.node_id;
             // As in `present_shell_window`: only the proven focus decides.
             if fullscreen {
-                if let Err(reason) = control.command(&format!("[con_id={node}] move container to workspace current; [con_id={node}] floating disable; [con_id={node}] fullscreen enable"))
+                if let Err(reason) = control.command(&format!(
+                    "{}; [con_id={node}] floating disable; [con_id={node}] fullscreen enable",
+                    unhide_batch(node)
+                ))
                 {
                     eprintln!("korrid: GameFullscreenFailed {{ node: {node}, reason: {reason} }}");
                 }

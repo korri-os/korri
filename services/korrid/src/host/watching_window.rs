@@ -23,11 +23,8 @@ fn player_pids() -> std::collections::BTreeSet<i32> {
 /// The commands that make window `node` full screen on `main`, focused or
 /// not.
 pub(super) fn placement(node: i64, main: Option<&str>, focus: bool) -> String {
-    let mut commands = vec![
-        format!("[con_id={node}] move container to workspace current"),
-        format!("[con_id={node}] fullscreen disable"),
-        format!("[con_id={node}] floating disable"),
-    ];
+    let mut commands = super::super::super::compositor_focus::unhide_commands(node).to_vec();
+    commands.push(format!("[con_id={node}] floating disable"));
     if let Some(main) = main {
         commands.push(format!("[con_id={node}] move container to output {main}"));
     }

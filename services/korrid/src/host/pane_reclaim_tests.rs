@@ -11,7 +11,7 @@ const THOR: &str = r#"[{"name":"DSI-2","main":true,"unwatched":false,"mode":"108
 const DSI1_BACK: &str = r#"[{"name":"DSI-2","active":true},{"name":"DSI-1","active":true}]"#;
 const DSI1_GONE: &str = r#"[{"name":"DSI-2","active":true},{"name":"DSI-1","active":false}]"#;
 /// The floor pane (node 11) fullscreen and tiled on DSI-1, as placed.
-const PLACED: &str = "[con_id=11] move container to workspace current; [con_id=11] fullscreen disable; [con_id=11] move container to output DSI-1; [con_id=11] floating disable; [con_id=11] fullscreen enable";
+const PLACED: &str = "[con_id=11] fullscreen disable; [con_id=11] move container to workspace current; [con_id=11] move container to output DSI-1; [con_id=11] floating disable; [con_id=11] fullscreen enable";
 
 /// True in the child, which runs the test body. The parent runs the child
 /// with the Thor's display facts and requires that it passed.
