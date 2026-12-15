@@ -288,7 +288,8 @@ class KernelSeats:
             assert ioctl_bytes(fd, 0x07, 128).split(b"\0", 1)[0] == f"korri/input-seat/p{slot}".encode()
             assert bits(ioctl_bytes(fd, 0x21, 96)) == set(BUTTONS.values())
             assert bits(ioctl_bytes(fd, 0x23, 8)) == AXES
-            assert bits(ioctl_bytes(fd, 0x20, 8)) == {0, 1, 3}
+            # EV_SYN, EV_KEY, EV_ABS and EV_FF (rumble, cc4140247).
+            assert bits(ioctl_bytes(fd, 0x20, 8)) == {0, 1, 3, 0x15}
             for axis in AXES:
                 _, minimum, maximum, fuzz, flat, resolution = struct.unpack("6i", ioctl_bytes(fd, 0x40 + axis, 24))
                 expected = (-32768, 32767, 4096) if axis in (0, 1, 3, 4) else ((0, 255, 0) if axis in (2, 5) else (-1, 1, 0))
