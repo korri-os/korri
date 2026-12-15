@@ -5,8 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::{plugin::PluginRegistry, GameIdentity};
 
 pub use super::linux_routes::{
-    linux_route_candidates, resolve_linux_release_route,
-    resolve_linux_route, stored_runner,
+    linux_route_candidates, resolve_linux_release_route, resolve_linux_route, stored_runner,
 };
 pub(crate) use super::linux_routes::{
     linux_route_selection, package_content_path, LinuxRouteSelection,

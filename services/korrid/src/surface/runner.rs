@@ -327,8 +327,7 @@ impl RunnerChooser {
         };
         // Shared startup and chooser dismissal happen in one dispatch.
         self.publish(SurfaceRunnerChoice::Closed);
-        let Some(result) =
-            (self.launches.start_launch)(requested, host, runner_id, release).await
+        let Some(result) = (self.launches.start_launch)(requested, host, runner_id, release).await
         else {
             return;
         };

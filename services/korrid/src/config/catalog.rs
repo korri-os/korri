@@ -55,7 +55,9 @@ fn claim_identity<'a>(
         || (matches!(identity, LibraryIdentity::Hash { .. })
             && *game == game_id
             && program.is_some()
-            && programs.iter().all(|other| other.is_some() && *other != program));
+            && programs
+                .iter()
+                .all(|other| other.is_some() && *other != program));
     if !shares {
         return Err("release identity must be unique in the library, except between releases of one game that each name their own program for one content hash");
     }

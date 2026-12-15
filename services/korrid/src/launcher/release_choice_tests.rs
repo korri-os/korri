@@ -335,26 +335,49 @@ fn an_unavailable_first_release_program_is_never_replaced() {
     // Ghostship's release names no content here.
     let library = root.join("catalog/library.yaml");
     let text = fs::read_to_string(&library).unwrap();
-    let first = format!("        identity: {{kind: hash, value: '{SM64}'}}\n        program: '{}'", root.join("ghostship/Ghostship").display());
+    let first = format!(
+        "        identity: {{kind: hash, value: '{SM64}'}}\n        program: '{}'",
+        root.join("ghostship/Ghostship").display()
+    );
     assert!(text.contains(&first));
     fs::write(
         &library,
-        text.replacen(&first, &format!("        program: '{}'", root.join("ghostship/Ghostship").display()), 1),
+        text.replacen(
+            &first,
+            &format!(
+                "        program: '{}'",
+                root.join("ghostship/Ghostship").display()
+            ),
+            1,
+        ),
     )
     .unwrap();
     let snapshot = fixture.snapshot();
     assert!(resolve_linux_route(root, &snapshot, &fixture.registry, GAME, None).is_err());
-    assert!(
-        resolve_linux_route(root, &snapshot, &fixture.registry, GAME, Some(PROGRAM_RUNNER))
-            .is_err()
-    );
+    assert!(resolve_linux_route(
+        root,
+        &snapshot,
+        &fixture.registry,
+        GAME,
+        Some(PROGRAM_RUNNER)
+    )
+    .is_err());
     let list = crate::game_routes::list(root, &fixture.registry, GAME, Some(PERSON)).unwrap();
     let routes: Vec<_> = list
         .routes
         .iter()
-        .map(|route| (route.release_id.as_deref(), route.local_saves, route.unavailable.is_some()))
+        .map(|route| {
+            (
+                route.release_id.as_deref(),
+                route.local_saves,
+                route.unavailable.is_some(),
+            )
+        })
         .collect();
-    assert_eq!(routes, [(Some(FIRST), false, true), (Some(LATER), true, false)]);
+    assert_eq!(
+        routes,
+        [(Some(FIRST), false, true), (Some(LATER), true, false)]
+    );
 }
 
 /// A save declaration read for the later release program says its saves
@@ -364,11 +387,22 @@ fn a_later_release_programs_declaration_keeps_its_saves_local() {
     let fixture = two_programs();
     let snapshot = fixture.snapshot();
     let read = |release: &str| {
-        let route =
-            resolve_linux_release_route(fixture.root.path(), &snapshot, &fixture.registry, GAME, release)
-                .unwrap();
-        let spec = read_route(fixture.root.path(), &snapshot, &fixture.registry, &route, PERSON)
-            .unwrap();
+        let route = resolve_linux_release_route(
+            fixture.root.path(),
+            &snapshot,
+            &fixture.registry,
+            GAME,
+            release,
+        )
+        .unwrap();
+        let spec = read_route(
+            fixture.root.path(),
+            &snapshot,
+            &fixture.registry,
+            &route,
+            PERSON,
+        )
+        .unwrap();
         crate::launcher::plugin_launch::local_saves(&spec.command)
     };
     assert!(!read(FIRST));
@@ -386,17 +420,40 @@ fn a_release_order_that_would_move_the_games_saves_is_refused() {
         let snapshot = fixture.snapshot();
         let route =
             resolve_linux_release_route(root, &snapshot, &fixture.registry, GAME, LATER).unwrap();
-        launch_route(root, &snapshot, &fixture.registry, &route, None, None, None, PERSON)
+        launch_route(
+            root,
+            &snapshot,
+            &fixture.registry,
+            &route,
+            None,
+            None,
+            None,
+            PERSON,
+        )
     };
     let first = |fixture: &Fixture| {
         let snapshot = fixture.snapshot();
         let route =
             resolve_linux_release_route(root, &snapshot, &fixture.registry, GAME, FIRST).unwrap();
-        launch_route(root, &snapshot, &fixture.registry, &route, None, None, None, PERSON)
+        launch_route(
+            root,
+            &snapshot,
+            &fixture.registry,
+            &route,
+            None,
+            None,
+            None,
+            PERSON,
+        )
     };
     // Before Render96ex has its own folders, either order is a first launch.
     assert!(later(&fixture).is_ok());
-    run(&prepared(&fixture, &resolve_linux_release_route(root, &fixture.snapshot(), &fixture.registry, GAME, LATER).unwrap()).plan);
+    run(&prepared(
+        &fixture,
+        &resolve_linux_release_route(root, &fixture.snapshot(), &fixture.registry, GAME, LATER)
+            .unwrap(),
+    )
+    .plan);
     write_library(&fixture, &[LATER, FIRST]);
     for launch in [later(&fixture), first(&fixture)] {
         match launch {

@@ -313,9 +313,7 @@ pub fn prepare(
         account_root: account_root.display().to_string(),
         save_root: account_root
             .join("saves")
-            .join(crate::uri_component::encode(
-                &route.playable_id,
-            ))
+            .join(crate::uri_component::encode(&route.playable_id))
             .display()
             .to_string(),
         cache_root: root.join("cache").display().to_string(),

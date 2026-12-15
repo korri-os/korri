@@ -224,15 +224,17 @@ fn release_program_route(
     person: Option<&str>,
 ) -> GameRoute {
     use crate::config::{library::PROGRAM_RUNNER, release_paths::ReleaseScope};
-    let local_saves = snapshot.library.get(game_id).is_some_and(|game| {
-        ReleaseScope::of(game, &release.id.0) != ReleaseScope::Game
-    });
-    let checked = resolver::resolve_linux_release_route(root, snapshot, registry, game_id, &release.id.0)
-        .map_err(|error| crate::route_diagnostic_failure(&error).message)
-        .and_then(|route| {
-            linux_plugin::preflight_route(root, snapshot, registry, &route, person)
-                .map_err(|error| launch_failure(error).message)
-        });
+    let local_saves = snapshot
+        .library
+        .get(game_id)
+        .is_some_and(|game| ReleaseScope::of(game, &release.id.0) != ReleaseScope::Game);
+    let checked =
+        resolver::resolve_linux_release_route(root, snapshot, registry, game_id, &release.id.0)
+            .map_err(|error| crate::route_diagnostic_failure(&error).message)
+            .and_then(|route| {
+                linux_plugin::preflight_route(root, snapshot, registry, &route, person)
+                    .map_err(|error| launch_failure(error).message)
+            });
     let (warnings, unavailable) = match checked {
         Ok(warnings) => (warnings, None),
         Err(message) => (Vec::new(), Some(message)),
@@ -243,12 +245,20 @@ fn release_program_route(
             .runners()
             .get(PROGRAM_RUNNER)
             .and_then(|runner| runner.family.clone()),
-        system_id: release.system.as_ref().map(|s| s.0.clone()).unwrap_or_default(),
+        system_id: release
+            .system
+            .as_ref()
+            .map(|s| s.0.clone())
+            .unwrap_or_default(),
         runner_build: registry
             .installed_package(PROGRAM_RUNNER)
             .map(|package| package.package.display().to_string())
             .unwrap_or_default(),
-        program: release.program.as_ref().map(|p| p.0.clone()).unwrap_or_default(),
+        program: release
+            .program
+            .as_ref()
+            .map(|p| p.0.clone())
+            .unwrap_or_default(),
         release_id: Some(release.id.0.clone()),
         local_saves,
         unavailable,

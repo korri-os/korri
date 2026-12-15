@@ -43,7 +43,9 @@ impl AcquisitionGameRef {
 
     /// A later release program's launch: no save check.
     pub fn local_saves(&self) -> bool {
-        self.release.as_ref().is_some_and(|release| release.local_saves)
+        self.release
+            .as_ref()
+            .is_some_and(|release| release.local_saves)
     }
 }
 

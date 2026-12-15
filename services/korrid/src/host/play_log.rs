@@ -566,7 +566,8 @@ fn validate_person_id(user_id: &str) -> Result<(), PlayLogError> {
 
 fn validate_history_key(key: &PlayHistoryKey) -> Result<(), PlayLogError> {
     validate_person_id(&key.user_id)?;
-    if key.game_id.is_empty() || uri_component::encode(&key.game_id).len() + ".json".len() > NAME_MAX
+    if key.game_id.is_empty()
+        || uri_component::encode(&key.game_id).len() + ".json".len() > NAME_MAX
     {
         return Err(PlayLogError::Storage);
     }

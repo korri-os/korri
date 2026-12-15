@@ -3481,8 +3481,11 @@ async fn dispatch(
         }
         // The runner the person chose for a streamed game (issue #401).
         RpcRequest::SelectedGameLaunch(request)
-            if game_routes::remote_release_choice(&request, matches!(state.mode, ServerMode::Brain(_)))
-                .is_some() =>
+            if game_routes::remote_release_choice(
+                &request,
+                matches!(state.mode, ServerMode::Brain(_)),
+            )
+            .is_some() =>
         {
             RpcResponse::SelectedGameLaunch(game_routes::SelectedGameLaunchOutcome::Err(
                 game_routes::remote_release_choice(&request, true).expect("checked"),

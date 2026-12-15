@@ -603,6 +603,13 @@ export interface GameRoute {
 	 * per release; launch one by this id.
 	 */
 	releaseId?: string;
+	/**
+	 * A later release program of the game: its saves stay on this device,
+	 * outside the game's save history (ADR 0100, 2026-12-15 amendment).
+	 */
+	localSaves?: boolean;
+	/** Why this release program cannot start here. The route stays listed. */
+	unavailable?: string;
 	warnings: LaunchWarning[];
 }
 
