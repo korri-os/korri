@@ -725,7 +725,7 @@ impl Root {
         id: String,
         host: Option<String>,
         runner_id: Option<String>,
-        release_id: Option<String>,
+        release: Option<super::acquisition_gate::ReleaseChoice>,
     ) -> Option<SessionStartResult> {
         // A launch from the chooser leaves any launch settings it was opened
         // from. Its changes are kept first, as when the editor closes. The
@@ -770,7 +770,7 @@ impl Root {
             surface_id,
             title,
             runner_id: Some(runner_id),
-            release_id,
+            release,
         })
         .await
         .ok()
@@ -1433,7 +1433,7 @@ impl Root {
             surface_id: id.into(),
             title: game.title.clone(),
             runner_id: None,
-            release_id: None,
+            release: None,
         }));
     }
 
@@ -1487,7 +1487,7 @@ impl Root {
             });
             // A later release program's saves stay on this device: no save
             // check, no peer pull, as korrid neither fills nor records them.
-            if game.release_id.is_some() {
+            if game.local_saves() {
                 proceed();
             } else {
                 root.saves
@@ -1538,7 +1538,7 @@ impl Root {
         let (peers, needs_download, runner_steps) = tokio::join!(peers, needs, runner_steps);
         // A peer whose last contact failed is not in reach; the save check
         // spends at most its reach budget on it.
-        let peer_in_reach = game.release_id.is_none()
+        let peer_in_reach = !game.local_saves()
             && matches!(&peers, crate::PeerListOutcome::Ok(list)
             if list.peers.iter().any(|peer| !matches!(peer.state, crate::PeerListState::Failed)));
         LaunchPlan::with_runner_steps(
@@ -1602,7 +1602,7 @@ impl Root {
                 }
                 let outcome = root
                     .launchables
-                    .start_catalog_launch(&game.id, game.runner_id.clone(), game.release_id.clone())
+                    .start_catalog_launch(&game.id, game.runner_id.clone(), game.release_id())
                     .await;
                 match &outcome {
                     Some(crate::game_routes::SelectedGameLaunchOutcome::Ok(_)) => {

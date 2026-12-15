@@ -42,7 +42,7 @@ fn answers() -> HashMap<String, Value> {
                 { "runnerId": PROGRAM, "systemId": "n64", "runnerBuild": "/nix/store/x-native",
                   "program": "/nix/store/x-ghostship/bin/Ghostship", "releaseId": "usa-ghostship-74828c5", "warnings": [] },
                 { "runnerId": PROGRAM, "systemId": "n64", "runnerBuild": "/nix/store/x-native",
-                  "program": "/nix/store/x-render96ex/bin/Render96ex", "releaseId": RENDER96, "warnings": [] }
+                  "program": "/nix/store/x-render96ex/bin/Render96ex", "releaseId": RENDER96, "localSaves": true, "warnings": [] }
             ],
             "selection": { "_tag": "Selected", "runnerId": PROGRAM },
             "gameRunner": PROGRAM,

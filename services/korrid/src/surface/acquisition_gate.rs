@@ -31,10 +31,30 @@ pub struct AcquisitionGameRef {
     pub title: String,
     /// The runner whose artifacts to resolve, when the user chose one.
     pub runner_id: Option<String>,
-    /// The catalog release whose program to start, when the user chose a
-    /// game's later release program. Its saves stay on this device: the
+    /// The catalog release whose program to start, when the user chose one.
+    pub release: Option<ReleaseChoice>,
+}
+
+impl AcquisitionGameRef {
+    /// The chosen catalog release, if any.
+    pub fn release_id(&self) -> Option<String> {
+        self.release.as_ref().map(|release| release.id.clone())
+    }
+
+    /// A later release program's launch: no save check.
+    pub fn local_saves(&self) -> bool {
+        self.release.as_ref().is_some_and(|release| release.local_saves)
+    }
+}
+
+/// A chosen release program (ADR 0100).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReleaseChoice {
+    /// The catalog release id.
+    pub id: String,
+    /// A later release program: its saves stay on this device, so its
     /// launch runs no save check.
-    pub release_id: Option<String>,
+    pub local_saves: bool,
 }
 
 pub type Step = Arc<dyn Fn() + Send + Sync>;

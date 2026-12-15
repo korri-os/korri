@@ -3006,7 +3006,7 @@ mod acquisition_gate {
             surface_id: "game:steam:1".into(),
             title: "Hollow Knight".into(),
             runner_id: None,
-            release_id: None,
+            release: None,
         }
     }
     fn gate(korrid: Korrid) -> Arc<AcquisitionGate> {
@@ -3463,6 +3463,7 @@ mod runner_chooser {
     //! Port of `runner-chooser.test.ts`, against a scripted korrid.
     use super::acquisition_gate::{push, scripted, Script};
     use super::*;
+    use crate::surface::acquisition_gate::ReleaseChoice;
     use crate::surface::runner::{Intent, RunnerChooser, RunnerLaunchIntegration};
     use korri_surface_treaty::SurfaceRunnerChoice;
     use std::sync::Mutex;
@@ -3505,7 +3506,10 @@ mod runner_chooser {
                 start_launch: Box::new(move |id, host, runner: Option<String>, release| {
                     log.lock().unwrap().push((id, runner.unwrap_or_default()));
                     named.lock().unwrap().push(host);
-                    released.lock().unwrap().push(release);
+                    released
+                        .lock()
+                        .unwrap()
+                        .push(release.map(|release: ReleaseChoice| release.id));
                     let answer = start_answer.clone();
                     Box::pin(async move { answer.map(from) })
                 }),
