@@ -278,15 +278,20 @@ impl RunnerChooser {
                 program: route.program.clone(),
                 warnings: route.warnings.iter().map(warning_text).collect(),
                 actions: std::iter::once(self.action(&format!("launch:{index}"), "Launch once"))
-                    .chain((!choice.alternate).then(|| {
-                        [
-                            self.action(&format!("game:{index}"), "Remember for this game"),
-                            self.action(
-                                &format!("system:{index}"),
-                                &format!("Remember for system {}", route.system_id),
-                            ),
-                        ]
-                    }).into_iter().flatten())
+                    .chain(
+                        (!choice.alternate)
+                            .then(|| {
+                                [
+                                    self.action(&format!("game:{index}"), "Remember for this game"),
+                                    self.action(
+                                        &format!("system:{index}"),
+                                        &format!("Remember for system {}", route.system_id),
+                                    ),
+                                ]
+                            })
+                            .into_iter()
+                            .flatten(),
+                    )
                     .collect(),
             })
             .collect();

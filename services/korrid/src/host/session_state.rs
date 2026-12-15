@@ -2712,12 +2712,13 @@ impl HostSessionControl {
         // the existing post-capture reconcile remains authoritative below.
         if !local_saves
             && prepared_plan.as_ref().is_some_and(|(input, prepared)| {
-            !input
-                .netplay
-                .as_ref()
-                .is_some_and(crate::netplay::PluginLaunchNetplay::is_client)
-                && !prepared.plan.save_locations.is_empty()
-        }) {
+                !input
+                    .netplay
+                    .as_ref()
+                    .is_some_and(crate::netplay::PluginLaunchNetplay::is_client)
+                    && !prepared.plan.save_locations.is_empty()
+            })
+        {
             let person = person_public_key.ok_or_else(|| {
                 failure(
                     "SaveIdentityUnavailable",

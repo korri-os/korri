@@ -6,7 +6,11 @@ use super::{
     LaunchError,
 };
 use crate::{
-    config::{release_paths::{GameFile, ReleaseScope}, resolver::ResolvedRoute, storage, ConfigSnapshot},
+    config::{
+        release_paths::{GameFile, ReleaseScope},
+        resolver::ResolvedRoute,
+        storage, ConfigSnapshot,
+    },
     plugin::PluginRegistry,
 };
 use std::path::{Path, PathBuf};

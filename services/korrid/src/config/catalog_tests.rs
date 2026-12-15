@@ -17,7 +17,9 @@ fn release(id: &str, program: Option<&str>) -> String {
 fn library(games: &[(&str, Vec<String>)]) -> String {
     let mut text = "library:\n".to_owned();
     for (game, releases) in games {
-        text.push_str(&format!("  {game}:\n    title: Super Mario 64\n    releases:\n"));
+        text.push_str(&format!(
+            "  {game}:\n    title: Super Mario 64\n    releases:\n"
+        ));
         for release in releases {
             text.push_str(release);
         }
@@ -74,7 +76,10 @@ fn every_other_repeat_of_content_is_refused() {
             ("super-mario-64", vec![ghostship()]),
             (
                 "super-mario-64-render96",
-                vec![release("usa-render96ex-f6e9e1b", Some("/opt/render96ex/Render96ex"))],
+                vec![release(
+                    "usa-render96ex-f6e9e1b",
+                    Some("/opt/render96ex/Render96ex"),
+                )],
             ),
         ],
     ] {

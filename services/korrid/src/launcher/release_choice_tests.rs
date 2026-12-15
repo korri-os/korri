@@ -37,7 +37,10 @@ fn release(id: &str, program: &Path, flag: &str) -> String {
 fn two_programs() -> Fixture {
     let fixture = Fixture::new("", "");
     let root = fixture.root.path();
-    let (first, later) = (root.join("ghostship/Ghostship"), root.join("render96ex/sm64"));
+    let (first, later) = (
+        root.join("ghostship/Ghostship"),
+        root.join("render96ex/sm64"),
+    );
     write_program(&first, "ghostship");
     write_program(&later, "render96ex");
     fs::write(
@@ -116,20 +119,40 @@ fn play_starts_the_first_release_program_in_the_games_folders() {
     assert_eq!(PathBuf::from(&launch.input.save_root), saves);
     assert_eq!(
         launch.input.program,
-        fixture.root.path().join("ghostship/Ghostship").display().to_string()
+        fixture
+            .root
+            .path()
+            .join("ghostship/Ghostship")
+            .display()
+            .to_string()
     );
-    assert!(!launch.composition.local_saves, "the game's history keeps it");
-    assert_eq!(launch.plan.env["SHIP_HOME"], saves.join("ship").display().to_string());
-    assert_eq!(launch.plan.env["XDG_CACHE_HOME"], cache.display().to_string());
+    assert!(
+        !launch.composition.local_saves,
+        "the game's history keeps it"
+    );
+    assert_eq!(
+        launch.plan.env["SHIP_HOME"],
+        saves.join("ship").display().to_string()
+    );
+    assert_eq!(
+        launch.plan.env["XDG_CACHE_HOME"],
+        cache.display().to_string()
+    );
     assert_eq!(
         launch.plan.args,
-        [saves.join("save").display().to_string(), "--ghostship".into()]
+        [
+            saves.join("save").display().to_string(),
+            "--ghostship".into()
+        ]
     );
     assert_eq!(
         locations(&launch.input),
         [("save".into(), SaveKind::Save, saves.join("save"))]
     );
-    assert_eq!(launch.input.paths.unwrap().cache, cache.display().to_string());
+    assert_eq!(
+        launch.input.paths.unwrap().cache,
+        cache.display().to_string()
+    );
     run(&launch.plan);
     assert_eq!(marker(&saves.join("ship")), "ghostship");
     assert_eq!(marker(&saves.join("save")), "ghostship");
@@ -155,18 +178,36 @@ fn a_chosen_later_release_runs_its_own_program_in_its_own_folders() {
     let launch = prepared(&fixture, &route);
     let account = PathBuf::from(&launch.input.account_root);
     let saves = account.join("saves/.releases").join(GAME).join(LATER);
-    let cache = account.join("caches/.releases").join(GAME).join(LATER).join("shaders");
+    let cache = account
+        .join("caches/.releases")
+        .join(GAME)
+        .join(LATER)
+        .join("shaders");
     assert_eq!(PathBuf::from(&launch.input.save_root), saves);
     assert_eq!(
         launch.input.program,
-        fixture.root.path().join("render96ex/sm64").display().to_string()
+        fixture
+            .root
+            .path()
+            .join("render96ex/sm64")
+            .display()
+            .to_string()
     );
     assert!(launch.composition.local_saves, "no save history");
-    assert_eq!(launch.plan.env["SHIP_HOME"], saves.join("ship").display().to_string());
-    assert_eq!(launch.plan.env["XDG_CACHE_HOME"], cache.display().to_string());
+    assert_eq!(
+        launch.plan.env["SHIP_HOME"],
+        saves.join("ship").display().to_string()
+    );
+    assert_eq!(
+        launch.plan.env["XDG_CACHE_HOME"],
+        cache.display().to_string()
+    );
     assert_eq!(
         launch.plan.args,
-        [saves.join("save").display().to_string(), "--render96ex".into()]
+        [
+            saves.join("save").display().to_string(),
+            "--render96ex".into()
+        ]
     );
     assert_eq!(
         locations(&launch.input),
@@ -183,7 +224,10 @@ fn a_chosen_later_release_runs_its_own_program_in_its_own_folders() {
     assert_eq!(marker(&saves.join("ship")), "render96ex");
     assert_eq!(marker(&saves.join("save")), "render96ex");
     assert_eq!(marker(&cache), "render96ex");
-    assert_eq!(marker(&account.join("caches").join(GAME).join("shaders")), "ghostship");
+    assert_eq!(
+        marker(&account.join("caches").join(GAME).join("shaders")),
+        "ghostship"
+    );
 }
 
 /// A chosen release that is gone, or a release choice with another runner,
@@ -258,10 +302,19 @@ fn the_game_lists_one_route_per_release_program() {
         .iter()
         .map(|route| (route.runner_id.as_str(), route.release_id.as_deref()))
         .collect();
-    assert!(routes.contains(&(PROGRAM_RUNNER, Some(FIRST))), "{routes:?}");
-    assert!(routes.contains(&(PROGRAM_RUNNER, Some(LATER))), "{routes:?}");
+    assert!(
+        routes.contains(&(PROGRAM_RUNNER, Some(FIRST))),
+        "{routes:?}"
+    );
+    assert!(
+        routes.contains(&(PROGRAM_RUNNER, Some(LATER))),
+        "{routes:?}"
+    );
     assert_eq!(
-        routes.iter().filter(|(_, release)| release.is_some()).count(),
+        routes
+            .iter()
+            .filter(|(_, release)| release.is_some())
+            .count(),
         2
     );
     assert!(routes

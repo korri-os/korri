@@ -73,7 +73,9 @@ pub(super) fn validate(snapshot: &ConfigSnapshot) -> Result<(), ConfigSchemaErro
                 let shares = programs.is_empty()
                     || (*game == id.as_str()
                         && program.is_some()
-                        && programs.iter().all(|other| other.is_some() && *other != program));
+                        && programs
+                            .iter()
+                            .all(|other| other.is_some() && *other != program));
                 if !shares {
                     return Err(invalid(
                         &path,
