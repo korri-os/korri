@@ -114,6 +114,14 @@ supported by Xlib/libxcb and x11rb. libxcb stops rather than falling back after
 an abstract-connect EPERM, so the transport must be selected explicitly. IP networking is unchanged, including netplay. DRM and headless hosts
 do not use this wrapper and acquire no new kernel requirement.
 
+**Amended 2026-12-15:** a sandbox that a runner starts inside the game unit
+can parse DISPLAY itself. nixpkgs' buildFHSEnv and Valve's pressure-vessel
+read only `:N`. Given `unix:/tmp/.X11-unix/XN`, each mounts an empty
+`/tmp/.X11-unix`, and the game finds no X server (asama, 2026-12-14: Hades
+through the Steam engine runner showed no window). Such a runner gives its
+sandboxes `DISPLAY=:N`, so each shares `XN` at the same path, and gives the
+game the path spelling back inside them (korri-os/plugins `steam/engine/session.sh`).
+
 The parent Wayland ACL belongs to `korri-parent-wayland`, a supplementary group
 of the compositor service only, never of the runtime account. Hosts grant this
 group directory traverse and socket read/write. Games and plugins must not
