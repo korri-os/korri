@@ -278,14 +278,15 @@ static void ana38401_status_work(struct work_struct *work)
 }
 
 /*
- * The touch sync resend, tunable at run time while its final form is measured
- * on the tablet (/sys/module/panel_samsung_ana38401/parameters/, applied at
- * the next display on):
+ * The touch sync resend, tunable at run time (/sys/module/panel_samsung_ana38401/
+ * parameters/, applied at the next display on). The defaults are the form
+ * measured on the tablet (Simon, 2026-12-15): the pair, the latch and the
+ * current level, on DSI0, 335 ms after display on. Touch then reported
+ * (183 IRQs in 9 s) and the colours stayed right. The pair alone left touch
+ * dead; the latch alone changed the colours a moment after display on.
  *   tsp_sync_delay_ms   delay after display on; 0 turns the resend off
  *   tsp_sync_links      DSI links to send it on: bit 0 DSI0, bit 1 DSI1
- *   tsp_sync_latch      follow it with the gamma-update latch (B0 35 / B2 01).
- *                       Latched, the colours change a moment after display on
- *                       (Simon, 2026-12-15), so it is off by default.
+ *   tsp_sync_latch      follow it with the gamma-update latch (B0 35 / B2 01)
  *   tsp_sync_brightness then send the current level again (AOR, ELVSS, gamma
  *                       and their latch), as a brightness change does
  */
@@ -293,9 +294,9 @@ static unsigned int tsp_sync_delay_ms = ANA38401_TSP_SYNC_DELAY_MS;
 module_param(tsp_sync_delay_ms, uint, 0644);
 static unsigned int tsp_sync_links = 1;
 module_param(tsp_sync_links, uint, 0644);
-static bool tsp_sync_latch;
+static bool tsp_sync_latch = true;
 module_param(tsp_sync_latch, bool, 0644);
-static bool tsp_sync_brightness;
+static bool tsp_sync_brightness = true;
 module_param(tsp_sync_brightness, bool, 0644);
 
 static void ana38401_tsp_sync_work(struct work_struct *work)

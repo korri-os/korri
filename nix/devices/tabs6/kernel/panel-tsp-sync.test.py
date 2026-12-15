@@ -171,30 +171,31 @@ int main(void)
 	assert(nsent == 1);
 	assert(ctx.tsp_sync_work.pending && ctx.tsp_sync_work.delay == 335);
 
-	/* By default the work sends the pair alone, on DSI0: no latch, which
-	 * changed the colours. */
+	/* By default the work sends, on DSI0, the pair, the gamma-update latch,
+	 * then the current level, ending latched: the form that made touch
+	 * report with the colours right (2026-12-15). */
+	assert(tsp_sync_latch && tsp_sync_brightness && tsp_sync_links == 1);
 	nsent = 0;
 	ana38401_tsp_sync_work(&ctx.tsp_sync_work.work);
 	expect(0, pair, 2);
-	assert(nsent == 2);
+	expect(2, latch, 2);
+	assert(nsent > 6);
+	expect(nsent - 2, latch, 2);
 
-	/* tsp_sync_latch adds the gamma-update latch after the pair. */
+	/* Without tsp_sync_brightness: the pair and the latch. */
 	nsent = 0;
-	tsp_sync_latch = true;
+	tsp_sync_brightness = false;
 	ana38401_tsp_sync_work(&ctx.tsp_sync_work.work);
 	expect(0, pair, 2);
 	expect(2, latch, 2);
 	assert(nsent == 4);
-	tsp_sync_latch = false;
 
-	/* tsp_sync_brightness sends the current level after it, ending latched. */
+	/* Without tsp_sync_latch as well: the pair alone. */
 	nsent = 0;
-	tsp_sync_brightness = true;
+	tsp_sync_latch = false;
 	ana38401_tsp_sync_work(&ctx.tsp_sync_work.work);
 	expect(0, pair, 2);
-	assert(nsent > 4);
-	expect(nsent - 2, latch, 2);
-	tsp_sync_brightness = false;
+	assert(nsent == 2);
 
 	/* tsp_sync_links 3 sends the pair on both links. */
 	nsent = 0;
@@ -223,7 +224,7 @@ int main(void)
 	tsp_sync_delay_ms = 0;
 	assert(ana38401_enable(&ctx.panel) == 0);
 	assert(!ctx.tsp_sync_work.pending);
-	puts("PASS: touch sync in the on-command, then the pair alone after every display on; latch, brightness and links on request");
+	puts("PASS: touch sync in the on-command, then the pair, latch and level after every display on; each part and the links by parameter");
 	return 0;
 }
 """
