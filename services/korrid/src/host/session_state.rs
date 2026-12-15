@@ -2673,8 +2673,7 @@ impl HostSessionControl {
         };
         let prepared_plan = crate::launcher::plugin_launch::declared_saves(configured_command)
             .map_err(|message| failure("LocalRouteUnavailable", message))?;
-        // A later release program's saves stay on this device: no history.
-        let local_saves = crate::launcher::plugin_launch::local_saves(configured_command);
+        let local_saves = composition.as_ref().is_some_and(|c| c.local_saves);
         // ADR 0057: a setting a runner or modifier skipped or rounded while
         // it prepared this launch (an engine adapter knows only then).
         if let Some((_, prepared)) = &prepared_plan {
@@ -2712,14 +2711,9 @@ impl HostSessionControl {
         // refuse before a before-hook can perform an effect. This observation
         // does not capture initial saves or publish an automatic history join;
         // the existing post-capture reconcile remains authoritative below.
-        if !local_saves
-            && prepared_plan.as_ref().is_some_and(|(input, prepared)| {
-                !input
-                    .netplay
-                    .as_ref()
-                    .is_some_and(crate::netplay::PluginLaunchNetplay::is_client)
-                    && !prepared.plan.save_locations.is_empty()
-            })
+        if prepared_plan
+            .as_ref()
+            .is_some_and(|(input, prepared)| keeps_history(input, prepared, local_saves))
         {
             let person = person_public_key.ok_or_else(|| {
                 failure(
@@ -2840,13 +2834,7 @@ impl HostSessionControl {
             }
             crate::saves::access::prepare_account(root, person)
                 .map_err(|error| failure("SavesUnavailable", error.to_string()))?;
-            if !input
-                .netplay
-                .as_ref()
-                .is_some_and(crate::netplay::PluginLaunchNetplay::is_client)
-                && !prepared.plan.save_locations.is_empty()
-                && !local_saves
-            {
+            if keeps_history(&input, &prepared, local_saves) {
                 use crate::saves::store::NativeSaveStore;
                 let store =
                     NativeSaveStore::new(self.identity_root.parent().expect("private state root"));
@@ -2940,12 +2928,13 @@ impl HostSessionControl {
             {
                 *runner_id = Some(input.runner_id);
                 *release_id = prepared.release_id;
-                let composition: crate::launcher::plugin_launch::LaunchComposition =
-                    serde_json::from_str(&configured_command[4])
-                        .map_err(|_| failure("NoNetplayRoute", "Invalid launch composition."))?;
-                *catalog_release_id = composition.catalog_release_id;
+                let composition = composition
+                    .as_ref()
+                    .ok_or_else(|| failure("NoNetplayRoute", "Invalid launch composition."))?;
+                *catalog_release_id = composition.catalog_release_id.clone();
                 *netplay_config = composition
                     .netplay_config_source
+                    .as_ref()
                     .map(|path| path.display().to_string());
             }
         }
@@ -4603,6 +4592,22 @@ fn recovery_blocked_failure() -> RpcFailure {
         "HostRecoveryBlocked",
         "host recovery identity is missing, tampered, or ambiguous; run korri end to resolve an ended exact unit; preserve live or unverified game units",
     )
+}
+
+/// Whether a launch's saves are filled from and recorded in the game's save
+/// history: not for a netplay guest, a launch with no save location, or a
+/// later release program, whose saves stay on this device (ADR 0100).
+fn keeps_history(
+    input: &crate::launcher::plugin_launch::PluginLaunchInput,
+    prepared: &crate::launcher::plugin_launch::PreparedLaunch,
+    local_saves: bool,
+) -> bool {
+    !local_saves
+        && !input
+            .netplay
+            .as_ref()
+            .is_some_and(crate::netplay::PluginLaunchNetplay::is_client)
+        && !prepared.plan.save_locations.is_empty()
 }
 
 #[cfg(test)]

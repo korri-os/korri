@@ -85,8 +85,6 @@ fn a_later_release_programs_saves_stay_out_of_the_games_history() {
         &later_root,
         true,
     );
-    assert!(crate::launcher::plugin_launch::local_saves(&later));
-    assert!(!crate::launcher::plugin_launch::local_saves(&first));
     let backend = Arc::new(DeterministicBackend::default());
     let clock = TestClock::at(1_700_000_000);
     let control = control_with_clock(root.path(), backend.clone(), clock.clone());
