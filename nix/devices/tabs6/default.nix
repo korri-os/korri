@@ -164,6 +164,10 @@ in
       pkgs = hostPkgs;
       source = korriKernel.src;
     };
+    tabs6-panel-tsp-sync = import ./kernel/panel-tsp-sync-check.nix {
+      pkgs = hostPkgs;
+      source = korriKernel.src;
+    };
   };
   moduleCheck =
     pkgs:

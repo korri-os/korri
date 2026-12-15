@@ -68,6 +68,15 @@
 #define ANA38401_DISPLAY_ON_DELAY_MS	220
 /* display_off_tx_cmds: wait byte 0x64 after 0x28. */
 #define ANA38401_DISPLAY_OFF_MS		100
+/*
+ * Touch sync (global parameter 127, "TSP_HTE, TSP_VTE Setting" in the vendor
+ * on-command) sent with the on-sequence, before display on, does not take:
+ * the on-cell touch controller (fts1ba90a) then never scans and reports no
+ * touch at all. Sent again this long after display on, it does (En Ser Labs,
+ * mainline 6.17 on the same SM-T860: about 335 ms). The bootloader's own
+ * panel init leaves it working, which is why simpledrm-only kernels had touch.
+ */
+#define ANA38401_TSP_SYNC_DELAY_MS	335
 
 struct ana38401 {
 	struct drm_panel panel;
@@ -83,6 +92,8 @@ struct ana38401 {
 	ktime_t sleep_out_time;
 	/* Bring-up diagnostics: a status read once frames have flowed. */
 	struct delayed_work status_work;
+	/* Touch sync again after display on (ANA38401_TSP_SYNC_DELAY_MS). */
+	struct delayed_work tsp_sync_work;
 };
 
 static inline struct ana38401 *to_ana38401(struct drm_panel *panel)
@@ -170,11 +181,21 @@ static const struct {
  */
 #define ANA38401_DEFAULT_LEVEL	12
 
-/* Vendor qcom,mdss-dsi-on-command, in order. */
-static void ana38401_on_sequence(struct mipi_dsi_multi_context *ctx)
+/*
+ * Touch sync: global parameter 127 = 0x15, "TSP_HTE, TSP_VTE Setting"
+ * (vendor dsi_panel_ANA38401_AMSA05RB06_wqxga_octa_cmd.dtsi, first entry of
+ * the on-command).
+ */
+static void ana38401_tsp_sync(struct mipi_dsi_multi_context *ctx)
 {
 	ana38401_short(ctx, 0xb0, 0x7f);
 	ana38401_long(ctx, 0xb2, 0x15);
+}
+
+/* Vendor qcom,mdss-dsi-on-command, in order. */
+static void ana38401_on_sequence(struct mipi_dsi_multi_context *ctx)
+{
+	ana38401_tsp_sync(ctx);
 	ana38401_short(ctx, 0xb0, 0xbc);
 	ana38401_long(ctx, 0xb2, 0x04);
 	ana38401_tx(ctx, MIPI_DSI_DCS_LONG_WRITE, ana38401_gamma_neutral,
@@ -253,6 +274,26 @@ static void ana38401_status_work(struct work_struct *work)
 	mutex_lock(&ctx->lock);
 	if (ctx->on)
 		ana38401_log_status(ctx, "after 1 s of frames");
+	mutex_unlock(&ctx->lock);
+}
+
+/* Touch sync again, latched as every other global parameter write here. */
+static void ana38401_tsp_sync_work(struct work_struct *work)
+{
+	struct ana38401 *ctx = container_of(to_delayed_work(work),
+					    struct ana38401, tsp_sync_work);
+	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi[0] };
+
+	mutex_lock(&ctx->lock);
+	if (ctx->on) {
+		ana38401_tsp_sync(&dsi_ctx);
+		ana38401_short(&dsi_ctx, 0xb0, 0x35);
+		ana38401_long(&dsi_ctx, 0xb2, 0x01);
+		if (!dsi_ctx.accum_err)
+			dev_info(&ctx->dsi[0]->dev,
+				 "touch sync sent %d ms after display on\n",
+				 ANA38401_TSP_SYNC_DELAY_MS);
+	}
 	mutex_unlock(&ctx->lock);
 }
 
@@ -413,6 +454,8 @@ static int ana38401_enable(struct drm_panel *panel)
 	ana38401_log_status(ctx, "after display on");
 	mutex_unlock(&ctx->lock);
 
+	schedule_delayed_work(&ctx->tsp_sync_work,
+			      msecs_to_jiffies(ANA38401_TSP_SYNC_DELAY_MS));
 	schedule_delayed_work(&ctx->status_work, msecs_to_jiffies(1000));
 
 	return dsi_ctx.accum_err;
@@ -423,6 +466,7 @@ static int ana38401_disable(struct drm_panel *panel)
 	struct ana38401 *ctx = to_ana38401(panel);
 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi[0] };
 
+	cancel_delayed_work_sync(&ctx->tsp_sync_work);
 	cancel_delayed_work_sync(&ctx->status_work);
 
 	mutex_lock(&ctx->lock);
@@ -533,6 +577,11 @@ static int ana38401_probe(struct mipi_dsi_device *dsi)
 
 	ret = devm_delayed_work_autocancel(dev, &ctx->status_work,
 					   ana38401_status_work);
+	if (ret)
+		return ret;
+
+	ret = devm_delayed_work_autocancel(dev, &ctx->tsp_sync_work,
+					   ana38401_tsp_sync_work);
 	if (ret)
 		return ret;
 
