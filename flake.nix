@@ -326,6 +326,9 @@
               korrid = self.packages.${system}.korrid;
               module = nixosModules.korrid-linux-device;
             };
+            korri-steam-engine-pids-vm = import ./services/korrid/steam-engine-pids-vm-test.nix {
+              inherit pkgs;
+            };
             korri-boot-splash = import ./brand/plymouth/module-check.nix {
               inherit pkgs nixpkgs;
             };

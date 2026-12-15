@@ -177,3 +177,57 @@ trusted-plugin exception use the parser's privilege data, including quoted
 ExecCondition=+ commands. The parent socket path accepts only the documented
 safe ASCII path characters; systemd percent specifiers and escapes are rejected
 so preflight and Sway cannot name different sockets.
+
+### The Steam engine host sees the game it serves (2026-12-15)
+
+**Decision.** korrid starts the Steam engine host unit (ADR 0083) without
+`PrivatePIDs`, on nested and dedicated devices alike. The nested host keeps
+its Landlock wrapper and `InaccessiblePaths=/run/user`. The game unit keeps
+its own PID namespace everywhere.
+
+**Why.** Commit 949218640 gave the nested host `PrivatePIDs=yes`. The host
+and the game unit were then in two sibling PID namespaces. The engine probes
+each game process with `kill(pid, 0)`, and the host translates the game's
+pids through the game unit's `cgroup.procs`. From a sibling namespace that
+file lists every game process as `0`. The probe got ESRCH, the engine
+dropped the game and closed its pipe, and the game stopped with `pipes.cpp
+(900) fatal stalled cross-thread pipe (pipe is disconnected)` (asama, Hades
+and Dead Cells, 2026-12-14). Plugins 58d4c1a answered "alive" for a pid it
+could not see; a real signal to such a pid still went to the process of the
+host's namespace with that number. That workaround is removed.
+
+A private PID namespace was a second fence, not the one that matters here.
+It came from the game unit (1f349b3e6): a same-uid process must not reach
+masked paths through another process's `/proc/PID/root`, `fd` or `environ`.
+On a nested device the host runs under `korri-nested-sandbox`, and
+Landlock refuses every ptrace-mode access, these `/proc` entries included,
+from a Landlock domain to a process outside it. The compositor, which holds
+the parent's Wayland socket, is outside every domain.
+
+**Not chosen.**
+
+| Option | Why not |
+|---|---|
+| Host and game in one PID namespace | systemd cannot join another unit's PID namespace; nsenter wrappers would end the host with the game's PID 1, before the exit sync |
+| pidfds from the game unit or korrid | `pidfd_send_signal` refuses a target outside the caller's namespace and its descendants, so real signals still need a relay |
+| korrid relays probes and signals | a root daemon acts on pids for plugin code on each engine probe; more protocol for the same result |
+
+**Cost.** A nested host can now list every process of the device, read
+their world-readable `/proc` files (`status`, `cmdline`) and send signals to
+processes of the runtime account: the compositor, Xwayland, the shell and
+game units. A signal can end Korri's window; it cannot reach the parent's
+socket or the parent's user. A dedicated host had all of this before. On a
+dedicated device the host has no Landlock domain, so it can still read
+`/proc/PID/environ` and `/proc/PID/root` of the compositor (the check below
+shows it); this was so before this decision and is not changed by it.
+
+The engine host's `kill` hook answers ESRCH for a pid the session
+translated before and no longer translates, so a late signal for a gone game
+process never reaches another process with that number.
+
+`checks.<system>.korri-steam-engine-pids-vm` proves it: a fake host and
+game in units shaped as korrid starts them, dedicated and nested (real
+`korri-nested-sandbox`), translate, probe with `kill(pid, 0)`, deliver
+SIGUSR1 to the game's child and see ESRCH after the game ends. The nested
+host gets EACCES for a same-uid process's `environ` and `root`. The old
+layout shows `cgroup.procs` as `0`.

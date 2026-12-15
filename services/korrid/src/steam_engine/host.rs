@@ -522,7 +522,10 @@ pub fn unit_arguments(
         if !wrapper.starts_with("/nix/store") {
             return Err("nested sandbox must be an immutable executable".into());
         }
-        arguments.push("--property=PrivatePIDs=yes".into());
+        // No PrivatePIDs, as on a dedicated device (ADR 0124, 2026-12-15):
+        // the host must see the game unit's processes, whose PID namespace
+        // is a child of systemd's. Landlock's ptrace rule, not a PID
+        // namespace, keeps the host out of the compositor's /proc entries.
         arguments.push("--property=InaccessiblePaths=/run/user".into());
     }
     arguments.push("--".into());
@@ -797,9 +800,44 @@ pub(crate) mod tests {
             let start = args.iter().position(|s| s == "--").unwrap() + 1;
             assert_eq!(args[start], wrapper.display().to_string());
             assert_eq!(args[start + 1], plan().host_program.display().to_string());
-            assert!(args.contains(&"--property=PrivatePIDs=yes".into()));
             assert!(args.contains(&"--property=InaccessiblePaths=/run/user".into()));
             assert!(!args.iter().any(|s| s.contains("PrivateNetwork")));
+        }
+    }
+
+    #[test]
+    fn nested_and_dedicated_hosts_share_the_pid_view_of_the_game() {
+        // ADR 0124, 2026-12-15: a host in its own PID namespace cannot see
+        // the game unit's processes (asama: 'pipe is disconnected'). The
+        // nested host differs from the dedicated one only by its Landlock
+        // wrapper and the parent's runtime directory.
+        let wrapper = Path::new("/nix/store/static-sandbox/bin/korri-nested-sandbox");
+        for mode in [
+            Mode::Job { id: "a".repeat(32) },
+            Mode::Session {
+                launch_id: "b".repeat(32),
+            },
+        ] {
+            let args = |sandbox| {
+                unit_arguments(
+                    &plan(),
+                    &mode,
+                    &identity(),
+                    Path::new("/run/korrid/launches"),
+                    &["/var/lib/korrid".into()],
+                    sandbox,
+                )
+                .unwrap()
+            };
+            let (dedicated, mut nested) = (args(None), args(Some(wrapper)));
+            for args in [&dedicated, &nested] {
+                assert!(!args.iter().any(|s| s.contains("PrivatePIDs")), "{args:?}");
+                assert!(!args.iter().any(|s| s.contains("PrivateUsers")), "{args:?}");
+            }
+            nested.retain(|s| {
+                s != &wrapper.display().to_string() && s != "--property=InaccessiblePaths=/run/user"
+            });
+            assert_eq!(nested, dedicated);
         }
     }
 
