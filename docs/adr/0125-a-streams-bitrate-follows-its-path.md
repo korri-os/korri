@@ -60,10 +60,15 @@ sees one keyframe. A new bitrate takes the same path.
    ceiling, and replaces the plugin's `-bitrate`. The holder keeps the
    ceiling and the start as the plan of that connection's next stream.
 4. **The holder changes the bitrate while the stream runs.** Every 2 s it
-   reads the connection's datagram counters. Loss above 2 % (send-buffer
-   drops and QUIC's lost packets, as a share of the datagrams handed to
-   QUIC) lowers the bitrate to the lower of 3/4 of it and 85 % of what the
-   path carried. Five clean ticks (loss at most 0.5 %) raise it by 15 %, up
+   reads the connection's datagram counters. Congestion above 2 % lowers the
+   bitrate. Congestion is the send buffer's drops plus QUIC's lost packets
+   beyond 5 %, as a share of the datagrams handed to QUIC. The first test
+   stream (2026-12-15) counted all QUIC loss. asama's Wi-Fi lost 1 to 3 %
+   at every bitrate with no send-buffer drops, and that controller lowered
+   59 Mbit/s to 8 in 100 s. The loss under 5 % is the link's own, and
+   Moonlight's FEC is there for it. A lowered bitrate is the lower of 3/4
+   of the current one and 85 % of what the path carried. Five clean ticks
+   (congestion at most 0.5 %) raise it by 15 %, up
    to the ceiling. A change holds for two ticks before it is judged.
    korrid asks Sunshine on the certificate-control socket (patch 0047,
    `{"operation":"bitrate",...,"bitrateKbps":N}`); Sunshine converts N as

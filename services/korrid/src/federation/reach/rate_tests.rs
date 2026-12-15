@@ -76,6 +76,28 @@ fn a_refused_change_keeps_the_bitrate_and_waits() {
     assert_eq!(c.next(&tick(18_000, 1_800, 60_000)), Some(51_000));
 }
 
+/// asama on 2026-12-15: QUIC lost 2 to 3 % with no send-buffer drops, and
+/// the first controller lowered 59 Mbit/s to 8 in 100 s. That loss is the
+/// Wi-Fi's own; only QUIC loss beyond `LINK_LOSS` is congestion.
+#[test]
+fn the_links_own_loss_neither_lowers_nor_blocks_a_raise() {
+    let mut c = running(80_000, 40_000);
+    let wifi = |handed: u64, lost: u64| Tick {
+        quic_lost: lost,
+        ..tick(handed, 0, 40_000)
+    };
+    for _ in 1..RAISE_AFTER {
+        assert_eq!(c.next(&wifi(10_000, 300)), None);
+    }
+    assert_eq!(c.next(&wifi(10_000, 300)), Some(46_000));
+    c.answered(46_000, BitrateChange::Applied);
+    for _ in 0..HOLD {
+        c.next(&wifi(10_000, 300));
+    }
+    // Loss far beyond the link's own is congestion.
+    assert_eq!(c.next(&wifi(10_000, 1_500)), Some(34_000));
+}
+
 #[test]
 fn quiet_or_moderate_ticks_change_nothing() {
     let mut c = running(80_000, 40_000);
@@ -134,7 +156,8 @@ fn a_tick_counts_queue_drops_from_the_datagrams_that_never_left() {
     assert_eq!((padded.handed, padded.queue_drops), (10_000, 1_900));
     assert_eq!(tick.quic_lost, 50);
     assert_eq!(tick.delivered_kbps, 8_000);
-    assert!((tick.loss() - 0.155).abs() < 1e-9);
+    // 50 QUIC losses of 10,000 are the link's own; the drops are congestion.
+    assert!((tick.loss() - 0.15).abs() < 1e-9);
 }
 
 /// The viewer's probe crosses a real iroh connection: the holder pads at

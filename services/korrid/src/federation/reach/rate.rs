@@ -23,8 +23,13 @@ pub(super) const TICK: Duration = Duration::from_secs(2);
 pub(super) const FLOOR_KBPS: u32 = 2_000;
 /// QUIC's outgoing datagram buffer: iroh's default, 1 MiB.
 const SEND_BUFFER: usize = 1 << 20;
-/// Loss above this share of a tick's datagrams lowers the bitrate.
+/// Congestion above this share of a tick's datagrams lowers the bitrate.
 const HIGH_LOSS: f64 = 0.02;
+/// QUIC's lost packets up to this share are the link's own loss, not
+/// congestion: asama's 5 GHz Wi-Fi lost 1 to 3 % at every bitrate from 59
+/// down to 8 Mbit/s with no send-buffer drops (2026-12-15), and a lower
+/// bitrate did not reduce it. Moonlight's FEC is for that loss.
+const LINK_LOSS: f64 = 0.05;
 /// Loss at or below this share counts as a clean tick.
 const LOW_LOSS: f64 = 0.005;
 /// Clean ticks before the bitrate rises: 10 s.
@@ -151,8 +156,12 @@ impl Tick {
             delivered_kbps: (carried as f64 * 8.0 / 1000.0 / seconds.max(0.001)) as u32,
         }
     }
+    /// The share of the tick's datagrams lost to congestion: the send
+    /// buffer's drops, and QUIC's losses beyond the link's own (`LINK_LOSS`).
     fn loss(&self) -> f64 {
-        (self.queue_drops + self.quic_lost) as f64 / self.handed.max(1) as f64
+        let handed = self.handed.max(1) as f64;
+        let beyond_link = (self.quic_lost as f64 - handed * LINK_LOSS).max(0.0);
+        (self.queue_drops as f64 + beyond_link) / handed
     }
 }
 
