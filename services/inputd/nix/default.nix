@@ -103,6 +103,8 @@ in
           test -x ${inputdPackage}/bin/korri-device-gate
           test "$(sha256sum ${inputdPackage}/bin/korri-device-gate | cut -d' ' -f1)" = \
             "$(sha256sum ${../deploy/device-check.sh} | cut -d' ' -f1)"
+          test "$(sha256sum ${inputdPackage}/bin/device-check-compositor.sh | cut -d' ' -f1)" = \
+            "$(sha256sum ${../deploy/device-check-compositor.sh} | cut -d' ' -f1)"
           gate=${inputdPackage}/bin/korri-device-gate
           grep '^EXPECTED_SUNSHINE_' "$gate" > actual-sunshine-approval
           cmp actual-sunshine-approval ${sunshineApprovalFixture}

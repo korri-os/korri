@@ -12,7 +12,7 @@ clients/viewer/src/network_core/nightjar.rs 1554
 contracts/surface/src/lib.rs 2100
 nix/stream-cadence/cli.py 2548
 nix/tasks.nix 861
-services/inputd/deploy/device-check.sh 2754
+services/inputd/deploy/device-check.sh 2463
 services/inputd/deploy/test-device-check.sh 3235
 services/korrid/src/acquisition/artwork_tests.rs 1601
 services/korrid/src/acquisition/pieces.rs 1508

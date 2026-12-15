@@ -23,7 +23,8 @@ let
       ]
       || ((inCrate || inTreaty) && craneLib.filterCargoSources path type)
       || lib.hasPrefix "services/inputd/tests/fixtures/" relative
-      || relative == "services/inputd/deploy/device-check.sh";
+      || relative == "services/inputd/deploy/device-check.sh"
+      || relative == "services/inputd/deploy/device-check-compositor.sh";
   };
   # evdev 0.13.2 encodes UI_SET_PHYS with sizeof(char) instead of
   # sizeof(char*). The kernel rejects that ioctl with EINVAL, so both
@@ -70,6 +71,9 @@ craneLib.buildPackage (
       # Keep this byte-for-byte identical to the repository gate. The rollout
       # verifies the candidate closure helper against the local source digest.
       install -Dm0555 "$src/services/inputd/deploy/device-check.sh" "$out/bin/korri-device-gate"
+      # The gate sources its compositor checks from its own folder.
+      install -Dm0444 "$src/services/inputd/deploy/device-check-compositor.sh" \
+        "$out/bin/device-check-compositor.sh"
     '';
     doCheck = false;
   }

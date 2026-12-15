@@ -130,6 +130,11 @@ case "$(basename "$0")" in
       printf '%s  %s\n' "$digest" "${*: -1}"
       exit 0
     fi
+    if [[ "${1:-}" == sha256sum && "${*: -1}" == */sw/bin/device-check-compositor.sh ]]; then
+      digest="$(sha256sum "${HARNESS_GATE_SOURCE%/*}/device-check-compositor.sh" | awk '{print $1}')"
+      printf '%s  %s\n' "$digest" "${*: -1}"
+      exit 0
+    fi
     if [[ "${1:-}" == cat && "${2:-}" == /etc/machine-id ]]; then
       printf '%s\n' "${HARNESS_MACHINE_ID:-0123456789abcdef0123456789abcdef}"
       exit 0
@@ -646,10 +651,13 @@ esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GATE="$HERE/device-check.sh"
-grep -F "EXPECTED_SUNSHINE_PATCH_SET_SHA256='05bf1fc0ce67f14fb1090fcf4ff5ec4226811db0a8869a70f75bb12a5bcfb110'" "$GATE" >/dev/null
-grep -F 'patch=0020-add-korrid-certificate-control.patch sha256=8e97eb5c8cf30a5b80b6a13aa88102de4ff443103875873ae4eb8f483ccfe059' "$GATE" >/dev/null
-grep -F 'patch=0021-add-v4l2m2m-encoder.patch sha256=64e51b7085e2678d2abb04aafb5d9a4c8d961a2f2b6ced7c7636f85ec67a66b3' "$GATE" >/dev/null
-grep -F 'patches=16' "$GATE" >/dev/null
+GATE_COMPOSITOR="$HERE/device-check-compositor.sh"
+# Source-text checks read the gate and the compositor checks it sources.
+GATE_SOURCES=("$GATE" "$GATE_COMPOSITOR")
+grep -F "EXPECTED_SUNSHINE_PATCH_SET_SHA256='05bf1fc0ce67f14fb1090fcf4ff5ec4226811db0a8869a70f75bb12a5bcfb110'" "${GATE_SOURCES[@]}" >/dev/null
+grep -F 'patch=0020-add-korrid-certificate-control.patch sha256=8e97eb5c8cf30a5b80b6a13aa88102de4ff443103875873ae4eb8f483ccfe059' "${GATE_SOURCES[@]}" >/dev/null
+grep -F 'patch=0021-add-v4l2m2m-encoder.patch sha256=64e51b7085e2678d2abb04aafb5d9a4c8d961a2f2b6ced7c7636f85ec67a66b3' "${GATE_SOURCES[@]}" >/dev/null
+grep -F 'patches=16' "${GATE_SOURCES[@]}" >/dev/null
 KORRI_LEDGER_PROOF_HELPER="${KORRI_LEDGER_PROOF_HELPER:-${CARGO_TARGET_DIR:-$HERE/../target}/debug/korri-ledger-proof}"
 export KORRI_LEDGER_PROOF_HELPER
 [[ -x "$KORRI_LEDGER_PROOF_HELPER" ]] || {
@@ -697,7 +705,7 @@ source_gate_function() {
     $0 == signature { capture = 1 }
     capture { print }
     capture && /^}/ { exit }
-  ' "$GATE")
+  ' "${GATE_SOURCES[@]}")
 }
 
 source_gate_function remote_assert_pid_namespace_hides_compositor
@@ -923,38 +931,38 @@ confirm="CONFIRM-$(printf '%s' "$MACHINE_ID|$HOSTNAME|$CANDIDATE" | sha256sum | 
 # env/bash shebang and bounded holder command.
 # This is a literal source-level regression check.
 # shellcheck disable=SC2016
-grep -F -- '--setenv="PATH=$candidate/sw/bin"' "$GATE" >/dev/null
-grep -Fx 'UNHEALTHY_OBSERVE_SECONDS=60' "$GATE" >/dev/null
+grep -F -- '--setenv="PATH=$candidate/sw/bin"' "${GATE_SOURCES[@]}" >/dev/null
+grep -Fx 'UNHEALTHY_OBSERVE_SECONDS=60' "${GATE_SOURCES[@]}" >/dev/null
 # shellcheck disable=SC2016 # Literal production source invariants.
-grep -F 'expected="$(readlink -f -- "$wrapper_link"' "$GATE" >/dev/null
+grep -F 'expected="$(readlink -f -- "$wrapper_link"' "${GATE_SOURCES[@]}" >/dev/null
 # shellcheck disable=SC2016 # Literal production source invariants.
-grep -F 'package_root="${declared%/bin/sunshine}"' "$GATE" >/dev/null
+grep -F 'package_root="${declared%/bin/sunshine}"' "${GATE_SOURCES[@]}" >/dev/null
 # The process executable is a resolved regular file and may use Sunshine's
 # versioned target name. The declared unit path remains bin/sunshine.
 # shellcheck disable=SC2016 # Literal rejected production source.
-if grep -F '[[ "$running" == /nix/store/*/bin/sunshine ]]' "$GATE" >/dev/null; then
+if grep -F '[[ "$running" == /nix/store/*/bin/sunshine ]]' "${GATE_SOURCES[@]}" >/dev/null; then
   exit 1
 fi
 # shellcheck disable=SC2016 # Literal production source invariant.
-grep -F 'remote_resolve_sunshine_executable "$running" "$declared"' "$GATE" >/dev/null
-grep -F "grep -F 'SUNSHINE_STRICT_ENCODER=1'" "$GATE" >/dev/null
+grep -F 'remote_resolve_sunshine_executable "$running" "$declared"' "${GATE_SOURCES[@]}" >/dev/null
+grep -F "grep -F 'SUNSHINE_STRICT_ENCODER=1'" "${GATE_SOURCES[@]}" >/dev/null
 # shellcheck disable=SC2016 # Literal production journal filter.
-grep -F '_SYSTEMD_INVOCATION_ID="$invocation"' "$GATE" >/dev/null
-grep -F "first_h264=\"\$(grep -F 'Creating encoder [h264_'" "$GATE" >/dev/null
-grep -F "! grep -F 'Creating encoder [h264_vaapi]'" "$GATE" >/dev/null
-grep -F "! grep -F 'Unsupported screencopy SHM format:'" "$GATE" >/dev/null
-grep -F "! grep -F 'Frame capture failed'" "$GATE" >/dev/null
-grep -F "! grep -F \"Couldn't scale frame:\"" "$GATE" >/dev/null
+grep -F '_SYSTEMD_INVOCATION_ID="$invocation"' "${GATE_SOURCES[@]}" >/dev/null
+grep -F "first_h264=\"\$(grep -F 'Creating encoder [h264_'" "${GATE_SOURCES[@]}" >/dev/null
+grep -F "! grep -F 'Creating encoder [h264_vaapi]'" "${GATE_SOURCES[@]}" >/dev/null
+grep -F "! grep -F 'Unsupported screencopy SHM format:'" "${GATE_SOURCES[@]}" >/dev/null
+grep -F "! grep -F 'Frame capture failed'" "${GATE_SOURCES[@]}" >/dev/null
+grep -F "! grep -F \"Couldn't scale frame:\"" "${GATE_SOURCES[@]}" >/dev/null
 [[ "$(grep -Fc 'run_remote_attempt nvenc-stream-gate' "$GATE")" -eq 3 ]]
-grep -F 'PREDICATE_SYSTEM_UNITS=(korrid.service sunshine.service x11-headless.service korri-compositor.service)' "$GATE" >/dev/null
-grep -F 'remote_wait_unit korri-compositor.service' "$GATE" >/dev/null
+grep -F 'PREDICATE_SYSTEM_UNITS=(korrid.service sunshine.service x11-headless.service korri-compositor.service)' "${GATE_SOURCES[@]}" >/dev/null
+grep -F 'remote_wait_unit korri-compositor.service' "${GATE_SOURCES[@]}" >/dev/null
 # shellcheck disable=SC2016 # Literal production source invariant.
-grep -F 'remote_compositor_gate "$runtime_user"' "$GATE" >/dev/null
+grep -F 'remote_compositor_gate "$runtime_user"' "${GATE_SOURCES[@]}" >/dev/null
 COMPOSITOR_MODE_SOURCE="$(awk '
   /^remote_parse_compositor_mode\(\) \{/ { found=1 }
   found { print }
   found && /^}$/ { exit }
-' "$GATE")"
+' "$GATE_COMPOSITOR")"
 [[ "$COMPOSITOR_MODE_SOURCE" == remote_parse_compositor_mode* ]]
 run_compositor_mode_parser() (
   eval "$COMPOSITOR_MODE_SOURCE"
@@ -968,7 +976,7 @@ HIGH_REFRESH_PERFORMANCE_SOURCE="$(awk '
   /^remote_high_refresh_performance_gate\(\) \{/ { found=1 }
   found { print }
   found && /^}$/ { exit }
-' "$GATE")"
+' "$GATE_COMPOSITOR")"
 [[ "$HIGH_REFRESH_PERFORMANCE_SOURCE" == remote_high_refresh_performance_gate* ]]
 performance_root="$TMP/performance-gate"
 mkdir -p "$performance_root/sys/firmware/acpi" "$performance_root/sys/devices/system/cpu/intel_pstate"
@@ -998,43 +1006,43 @@ printf '40\n' >"$performance_root/sys/devices/system/cpu/intel_pstate/min_perf_p
 printf '61\n' >"$performance_root/sys/devices/system/cpu/intel_pstate/max_perf_pct"
 assert_fails_with 'maximum Intel pstate bound is not 60' run_high_refresh_performance_gate active 120000 "$performance_root"
 # shellcheck disable=SC2016 # Literal production source invariant.
-grep -F 'run_remote_attempt compositor-game-gate "$RUNTIME_USER"' "$GATE" >/dev/null
+grep -F 'run_remote_attempt compositor-game-gate "$RUNTIME_USER"' "${GATE_SOURCES[@]}" >/dev/null
 grep -F -- '--property=PrivatePIDs=yes' "$HERE/../../korrid/src/host/systemd_unit.rs" >/dev/null
 # The selected display feeds the production socket bind, never a fixed X0.
 # shellcheck disable=SC2016
 grep -F -- 'read_only_binds = format!("/tmp/.X11-unix/X{number}");' "$HERE/../../korrid/src/host/systemd_unit.rs" >/dev/null
 # shellcheck disable=SC2016 # Literal production source invariant.
-grep -F 'remote_assert_pid_namespace_hides_compositor Sunshine "$sunshine_pid" "$sway_pid"' "$GATE" >/dev/null
+grep -F 'remote_assert_pid_namespace_hides_compositor Sunshine "$sunshine_pid" "$sway_pid"' "${GATE_SOURCES[@]}" >/dev/null
 # shellcheck disable=SC2016 # Literal production source invariant.
-grep -F '[[ "$jq_helper" == /nix/store/*/bin/jq && -x "$jq_helper" ]]' "$GATE" >/dev/null
+grep -F '[[ "$jq_helper" == /nix/store/*/bin/jq && -x "$jq_helper" ]]' "${GATE_SOURCES[@]}" >/dev/null
 # shellcheck disable=SC2016 # Literal production source invariant.
-grep -F 'mapfile -t wrapped_targets < <(grep -oE' "$GATE" >/dev/null
+grep -F 'mapfile -t wrapped_targets < <(grep -oE' "${GATE_SOURCES[@]}" >/dev/null
 # shellcheck disable=SC2016 # Literal production source invariant.
-grep -F 'declared_real="$(readlink -f -- "$declared_link"' "$GATE" >/dev/null
+grep -F 'declared_real="$(readlink -f -- "$declared_link"' "${GATE_SOURCES[@]}" >/dev/null
 # shellcheck disable=SC2016 # Literal production source invariant.
-grep -F '[[ "$running" == "$running_target" ]]' "$GATE" >/dev/null
+grep -F '[[ "$running" == "$running_target" ]]' "${GATE_SOURCES[@]}" >/dev/null
 # shellcheck disable=SC2016 # Literal production source invariant.
-grep -F '[[ "$control_metadata" == "$uid:$gid:700" ]]' "$GATE" >/dev/null
-grep -F 'live game unit can access an unapproved X11 socket' "$GATE" >/dev/null
-if grep -F -- '--fork' "$GATE" >/dev/null; then
+grep -F '[[ "$control_metadata" == "$uid:$gid:700" ]]' "${GATE_SOURCES[@]}" >/dev/null
+grep -F 'live game unit can access an unapproved X11 socket' "${GATE_SOURCES[@]}" >/dev/null
+if grep -F -- '--fork' "${GATE_SOURCES[@]}" >/dev/null; then
   printf 'device gate must use the util-linux default PID namespace fork behavior\n' >&2
   exit 1
 fi
 # shellcheck disable=SC2016 # Literal production source invariant.
-grep -F '"$subject PID namespace exposes the compositor process"' "$GATE" >/dev/null
+grep -F '"$subject PID namespace exposes the compositor process"' "${GATE_SOURCES[@]}" >/dev/null
 # shellcheck disable=SC2016 # Literal production source invariant.
-grep -F '"$subject can reach compositor control through procfs"' "$GATE" >/dev/null
-grep -F 'system-korri-compositor=active' "$GATE" >/dev/null
+grep -F '"$subject can reach compositor control through procfs"' "${GATE_SOURCES[@]}" >/dev/null
+grep -F 'system-korri-compositor=active' "${GATE_SOURCES[@]}" >/dev/null
 # Candidate and rollback activation must select the bundle declared by that
 # generation. A NixOS switch does not replace an existing selector by itself.
 # shellcheck disable=SC2016 # Literal production source invariants.
 [[ "$(grep -Fc 'remote_switch_generation_bundle "$candidate"' "$GATE")" -eq 2 ]]
 # shellcheck disable=SC2016 # Literal production source invariants.
-grep -F 'if remote_generation_has_bundle_selector "$rollback"; then' "$GATE" >/dev/null
+grep -F 'if remote_generation_has_bundle_selector "$rollback"; then' "${GATE_SOURCES[@]}" >/dev/null
 # shellcheck disable=SC2016 # Literal production source invariant.
-grep -F 'remote_switch_generation_bundle "$rollback"' "$GATE" >/dev/null
-grep -F 'systemctl stop korri-bundle-selector.service' "$GATE" >/dev/null
-grep -F 'for unit in sunshine.service korrid.service korri-compositor.service korri-inputd.service inputplumber.service' "$GATE" >/dev/null
+grep -F 'remote_switch_generation_bundle "$rollback"' "${GATE_SOURCES[@]}" >/dev/null
+grep -F 'systemctl stop korri-bundle-selector.service' "${GATE_SOURCES[@]}" >/dev/null
+grep -F 'for unit in sunshine.service korrid.service korri-compositor.service korri-inputd.service inputplumber.service' "${GATE_SOURCES[@]}" >/dev/null
 RESTORE_SOURCE="$(awk '
   /^remote_restore\(\) \{/ { found=1 }
   found { print }
@@ -1409,8 +1417,8 @@ assert_fails run_user_unit_enabled_check query-failure
 # Candidate deployment must not restart the runtime user manager or mutate
 # declarative system-unit enablement. Only targeted user daemon reloads and
 # targeted Korri service start/stop operations are allowed.
-if grep -F 'remote_restart_user_manager' "$GATE" >/dev/null \
-  || grep -E 'systemctl (start|stop) "user@' "$GATE" >/dev/null; then
+if grep -F 'remote_restart_user_manager' "${GATE_SOURCES[@]}" >/dev/null \
+  || grep -E 'systemctl (start|stop) "user@' "${GATE_SOURCES[@]}" >/dev/null; then
   printf 'device gate can stop or restart the complete runtime user manager\n' >&2
   exit 1
 fi
@@ -1489,7 +1497,7 @@ grep -Fx -- '--system call org.freedesktop.DBus /org/freedesktop/DBus org.freede
 assert_fails run_dbus_owner_check malformed
 assert_fails run_dbus_owner_check query-failure
 assert_fails run_dbus_owner_check owned invalid-name
-if grep -F 'get-name-owner' "$GATE" >/dev/null; then
+if grep -F 'get-name-owner' "${GATE_SOURCES[@]}" >/dev/null; then
   printf 'device gate uses a busctl command that systemd 259 does not provide\n' >&2
   exit 1
 fi
@@ -1700,9 +1708,9 @@ user_stop_line="$(grep -n '^user stop korrid.service$' <<<"$authority_quiesce_lo
 [[ "$socket_stop_line" -lt "$service_stop_line" && "$service_stop_line" -lt "$user_stop_line" ]]
 
 # shellcheck disable=SC2016 # Literal production source invariants.
-grep -F 'systemctl stop "$KORRID_CONTROL_SOCKET_UNIT"' "$GATE" >/dev/null
+grep -F 'systemctl stop "$KORRID_CONTROL_SOCKET_UNIT"' "${GATE_SOURCES[@]}" >/dev/null
 # shellcheck disable=SC2016
-grep -F 'systemctl is-active --quiet "$KORRID_CONTROL_SOCKET_UNIT"' "$GATE" >/dev/null
+grep -F 'systemctl is-active --quiet "$KORRID_CONTROL_SOCKET_UNIT"' "${GATE_SOURCES[@]}" >/dev/null
 
 for authority_cut_function in remote_activate_test remote_restore remote_inject_health_failure remote_persistent_switch; do
   authority_cut_source="$(awk -v function_name="$authority_cut_function" '
@@ -1714,7 +1722,7 @@ for authority_cut_function in remote_activate_test remote_restore remote_inject_
   grep -F 'remote_quiesce_for_private_state_cut "$runtime_user"' <<<"$authority_cut_source" | grep -F '|| return $?' >/dev/null
 done
 # shellcheck disable=SC2016 # Literal production source invariant.
-grep -F 'rollback-gates) remote_rollback_gates "${1:?}"' "$GATE" >/dev/null
+grep -F 'rollback-gates) remote_rollback_gates "${1:?}"' "${GATE_SOURCES[@]}" >/dev/null
 # Execute both real rollback-reboot call sites with only the public runtime
 # user initialized. A removed variable must fail here, not on a device.
 run_rollback_gate_call() (

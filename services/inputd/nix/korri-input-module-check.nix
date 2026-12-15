@@ -374,6 +374,8 @@ pkgs.runCommand "korri-input-module-check" { } ''
   test -x "$candidate_gate"
   test "$(sha256sum "$candidate_gate" | cut -d' ' -f1)" = \
     "$(sha256sum ${../deploy/device-check.sh} | cut -d' ' -f1)"
+  test "$(sha256sum "''${candidate_gate%/*}/device-check-compositor.sh" | cut -d' ' -f1)" = \
+    "$(sha256sum ${../deploy/device-check-compositor.sh} | cut -d' ' -f1)"
   policy_package="${
     lib.findFirst (path: lib.hasInfix "korri-inputplumber-dbus-policy" path) "" dbusPackages
   }"
