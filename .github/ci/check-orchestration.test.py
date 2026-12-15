@@ -147,21 +147,33 @@ if call[:2] == ["nix", "eval"]:
             ["test-device-bitmap.sh"], ["test-device-check.sh"],
         ])
 
+    MODULES = ("inputplumber-korri-package", "korri-input-module", "korrid-linux-device-module",
+               "korri-linux-host-module", "korri-input-seat-receiver")
+    KORRID = ("korri-input-seat-core", "korri-inputd-package")
+
+    @staticmethod
+    def build(checks):
+        return ["nix", "build", "--no-link", *[f".#checks.x86_64-linux.{check}" for check in checks]]
+
     def test_default_still_runs_fast_then_all_seven_checks(self):
         result, calls = self.run_profile()
         fast, fast_calls = self.run_profile(["--fast"])
         self.assertEqual((result.returncode, fast.returncode), (0, 0), result.stderr)
         self.assertEqual(calls[:len(fast_calls)], fast_calls)
-        self.assertEqual(calls[-1], ["nix", "build", "--no-link", *[
-            f".#checks.x86_64-linux.{check}" for check in (
-                "inputplumber-korri-package", "korri-input-module", "korrid-linux-device-module",
-                "korri-linux-host-module", "korri-input-seat-core",
-                "korri-input-seat-receiver", "korri-inputd-package",
-            )
-        ]])
+        self.assertEqual(calls[-1], self.build(self.MODULES + self.KORRID))
+        self.assertEqual(len(set(self.MODULES + self.KORRID)), 7)
+
+    def test_each_check_group_runs_only_its_nix_checks(self):
+        for group, checks in (("modules", self.MODULES), ("korrid", self.KORRID)):
+            with self.subTest(group=group):
+                result, calls = self.run_profile(["--checks", group])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(calls[-1], self.build(checks))
+                self.assertFalse(any(call[0] in {"cargo", "shellcheck"} for call in calls))
 
     def test_invalid_profile_fails_before_any_checks(self):
-        for args in (["--typo"], ["--fast", "--fast"]):
+        for args in (["--typo"], ["--fast", "--fast"], ["--checks"], ["--checks", "all"],
+                     ["--checks", "korrid", "--fast"]):
             with self.subTest(args=args):
                 result, calls = self.run_profile(args)
                 self.assertEqual(result.returncode, 2)
@@ -207,18 +219,31 @@ class WorkflowContractTest(unittest.TestCase):
         install = next(
             index for index, step in enumerate(steps) if step["name"] == "Install Nix"
         )
-        run = next(
-            index
+        runs = {
+            step.get("run"): index
             for index, step in enumerate(steps)
-            if step.get("run") == "nix run .#inputd-check"
-        )
+            if step.get("run", "").startswith("nix run .#inputd-check")
+        }
+        parts = {
+            "nix run .#inputd-check -- --fast": "rust",
+            "nix run .#inputd-check -- --checks modules": "modules",
+            "nix run .#inputd-check -- --checks korrid": "korrid",
+        }
+        self.assertEqual(set(runs), set(parts))
+        for command, part in parts.items():
+            self.assertLess(install, runs[command])
+            self.assertEqual(steps[runs[command]]["if"], f"matrix.part == '{part}'")
         self.assertLess(kvm, install)
-        self.assertLess(install, run)
-        full = "fromJSON(needs.select.outputs.plan).mode == 'full'"
-        self.assertEqual(steps[kvm]["if"], full)
-        self.assertEqual(steps[run]["if"], full)
-        fast = next(step for step in steps if step.get("run") == "nix run .#inputd-check -- --fast")
-        self.assertEqual(fast["if"], "fromJSON(needs.select.outputs.plan).mode != 'full'")
+        # Only the seat VM needs KVM; it is in the korrid part.
+        self.assertEqual(steps[kvm]["if"], "matrix.part == 'korrid'")
+        # Affected runs only the Rust part; full mode adds both check parts.
+        matrix = checks["jobs"]["inputd"]["strategy"]["matrix"]["part"]
+        self.assertEqual(
+            matrix,
+            "${{ fromJSON(needs.select.outputs.plan).mode == 'full' && "
+            "fromJSON('[\"rust\", \"modules\", \"korrid\"]') || fromJSON('[\"rust\"]') }}",
+        )
+        self.assertFalse(checks["jobs"]["inputd"]["strategy"]["fail-fast"])
         self.assertIn("sudo udevadm control --reload-rules", steps[kvm]["run"])
         self.assertIn(
             "sudo udevadm trigger --settle --name-match=kvm", steps[kvm]["run"]

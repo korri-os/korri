@@ -2,14 +2,50 @@
 #! nix-shell -i bash -p bash git nix
 set -euo pipefail
 
-case "$#:${1:-}" in
-  0:) profile=full ;;
-  1:--fast) profile=fast ;;
-  *) echo "usage: inputd-check [--fast] (default: complete module/package/VM checks)" >&2; exit 2 ;;
+# The seven module/package/VM checks fall in two groups. `korrid` needs
+# korridPackage (the bundle and the seat VM); `modules` does not. CI builds
+# the groups on separate runners: korrid and the patched InputPlumber are each
+# a cold 10-17 minute build there, too long to share one 45-minute job.
+modules_checks=(
+  inputplumber-korri-package
+  korri-input-module
+  korrid-linux-device-module
+  korri-linux-host-module
+  korri-input-seat-receiver
+)
+korrid_checks=(
+  korri-input-seat-core
+  korri-inputd-package
+)
+
+usage="usage: inputd-check [--fast | --checks modules|korrid] (default: Rust/wasm/shell checks, then all seven module/package/VM checks)"
+case "$#:${1:-}:${2:-}" in
+  0::) profile=full ;;
+  1:--fast:) profile=fast ;;
+  2:--checks:modules) profile=modules ;;
+  2:--checks:korrid) profile=korrid ;;
+  *) echo "$usage" >&2; exit 2 ;;
 esac
 
 ROOT="${KORRI_ROOT:-$(git rev-parse --show-toplevel)}"
 export CARGO_TARGET_DIR="$ROOT/.cache/inputd-target"
+
+# Module and VM evaluation reads the Sunshine plugin folder's program from the
+# pinned korri-os/plugins input.
+build_checks() {
+  local system check
+  local -a targets=()
+  system="$(nix eval --raw --impure --expr builtins.currentSystem)"
+  for check in "$@"; do
+    targets+=(".#checks.$system.$check")
+  done
+  (cd "$ROOT" && nix build --no-link "${targets[@]}")
+}
+
+case "$profile" in
+  modules) build_checks "${modules_checks[@]}"; exit ;;
+  korrid) build_checks "${korrid_checks[@]}"; exit ;;
+esac
 
 cd "$ROOT/services/inputd"
 cargo fmt --check
@@ -39,13 +75,4 @@ if [[ "$profile" == fast ]]; then
   exit 0
 fi
 
-# Module and VM evaluation reads the Sunshine plugin folder's program from the
-# pinned korri-os/plugins input.
-nix build --no-link \
-  .#checks."$(nix eval --raw --impure --expr builtins.currentSystem)".inputplumber-korri-package \
-  .#checks."$(nix eval --raw --impure --expr builtins.currentSystem)".korri-input-module \
-  .#checks."$(nix eval --raw --impure --expr builtins.currentSystem)".korrid-linux-device-module \
-  .#checks."$(nix eval --raw --impure --expr builtins.currentSystem)".korri-linux-host-module \
-  .#checks."$(nix eval --raw --impure --expr builtins.currentSystem)".korri-input-seat-core \
-  .#checks."$(nix eval --raw --impure --expr builtins.currentSystem)".korri-input-seat-receiver \
-  .#checks."$(nix eval --raw --impure --expr builtins.currentSystem)".korri-inputd-package
+build_checks "${modules_checks[@]}" "${korrid_checks[@]}"

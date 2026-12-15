@@ -117,7 +117,7 @@ consumers. New documentation is unknown until reviewed, not silently skipped.
 | `parity` | `cli-parity-check` / existing Python producer guard, without Nix setup or Rust compilation in the hosted job. Standalone `cli-check` also retains its original parity guard. |
 | `cli` | Existing `cli-check`: parity, fmt, clippy, real-process tests. The CLI carries no source commit; a system records it in `system.configurationRevision`. |
 | `korrid` | `korrid-host-check`: pinned fixture hashes, script setup, all Rust tests, config review, dev binaries, socket-activated signer and real surface host RPC smoke. No individual Rust-test selection, except that three tests with a sub-second budget run after the suite, one at a time (`timing_tests` in `services/korrid/check-in-shell.sh`). |
-| `inputd` | Affected/probe: `inputd-check -- --fast` retains all Rust/core, wasm, portability and deployment-shell checks. Explicit full/scheduled/`ci-full`: default `inputd-check` also retains all seven module/package/VM gates. |
+| `inputd` | Affected/probe: `inputd-check -- --fast` retains all Rust/core, wasm, portability and deployment-shell checks. Explicit full/scheduled/`ci-full`: three parallel matrix parts, `rust` (`--fast`), `modules` (`--checks modules`: five checks that need no korrid build) and `korrid` (`--checks korrid`: the seat VM and the package check, which need korridPackage). Together they run all seven module/package/VM gates. |
 | `limitsd` | Existing `limitsd-check`: fmt, clippy, real filesystem/socket tests. |
 | `velvet` | `velvet-check`, its surface package check app, then `velvet-shell-check`: the shell's tests that load Velvet. Affected/probe: `-- --fast` runs `shell` and `velvet_first_model` (25-minute step limit). Explicit full/scheduled/`ci-full`: it also runs `velvet_package` (50-minute step limit). The `pico` and `zone` lanes went with their packages (#666). |
 | `product` | `product-check`: the six `korri-product-module-*` checks and `korri-product`, one `nix build` each. Evaluation only; nothing is deployed. |
@@ -133,9 +133,15 @@ builds. The acceptance snapshot remains confined to its own job.
 The retained korrid and treaty lanes keep the original **30-minute** host
 deadline; formatting is limited to 10 minutes. No test timeout is raised. The
 additional CLI, surface, limits and cache lanes have 30-minute budgets. The new
-Inputd lane retains a 45-minute budget for complete runs. Its new module/package/VM
-coverage dominated the same-source full comparison: 1838 seconds versus 702 seconds
-for the old checks, with a 1782-second Inputd job. Ordinary PR/affected runs now
+Inputd lane retains a 45-minute budget for complete runs, per matrix part. Its new
+module/package/VM coverage dominated the same-source full comparison: 1838 seconds
+versus 702 seconds for the old checks, with a 1782-second Inputd job. By
+2026-12-15 one job no longer fit: run 49454042757 timed each step on one hosted
+runner, cold. The Rust part took 281 s and evaluation 259 s. The builds took
+1044 s for korrid, 118 s for inputd, 628 s for the patched InputPlumber and
+564 s for the seat VM, most of it Sunshine with CUDA from the plugins input.
+The checks now run as parts on separate runners, so no part builds all of them
+in turn. The limit is not raised. Ordinary PR/affected runs now
 exclude only that new heavy coverage, as the user requested. Complete runs still
 include every assertion. These full-mode measurements describe the added
 coverage cost, not the affected PR profile.
