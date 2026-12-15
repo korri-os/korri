@@ -25,14 +25,18 @@ export function runnerPanel(model: Model): PanelSpec {
   for (const saved of choice.saved.filter(saved => !choice.routes.some(route => route.choiceId === saved.choiceId))) {
     rows.push({ id: `r:saved:${saved.choiceId}:${saved.label}`, kind: "row", label: saved.label, value: saved.runnerId, note: "This saved choice names a runner that is not offered now.", dim: true, rests: true })
   }
-  for (const route of choice.routes) {
+  choice.routes.forEach((route, index) => {
     const saved = choice.saved.filter(item => item.choiceId === route.choiceId).map(item => item.label)
     // The build is the exact identity; the program is said again only where the label does not say it.
     const facts = route.program === route.label ? route.runnerBuild : `${route.program} ${route.runnerBuild}`
+    // A gap before each choice after the first: a choice reads as the head of its own actions,
+    // and which Launch once is whose stays plain. (Its build stays the focused row's note, which
+    // wraps: a row's second line stands whole or not at all, and a store path seldom fits.)
+    if (index > 0) rows.push({ id: `r:${route.choiceId}:apart`, kind: "space", label: "" })
     rows.push({ id: `r:${route.choiceId}`, kind: "row", label: route.label, value: saved.join(", "), ...(saved.length > 0 ? { mark: "check" as const } : {}), note: facts, rests: true })
     route.warnings.forEach((warning, index) => rows.push(problem(`r:${route.choiceId}:w:${index}`, warning)))
     rows.push(...actionRows(`r:${route.choiceId}:`, route.actions))
-  }
+  })
   if (choice.actions.length > 0) rows.push(head("r:all", "This game"), ...actionRows("r:a:", choice.actions))
   // Back runs Korri's own cancel action, the rule the launch settings follow; without one, Back waits.
   const cancel = choice.actions.find(action => action.id.endsWith(":cancel") && action.enabled)

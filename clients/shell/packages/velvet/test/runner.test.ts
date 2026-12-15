@@ -32,9 +32,18 @@ describe("one game, two native programs", () => {
     const ids = rowsOf(run).map(row => row.focusId).filter(id => id !== "")
     expect(new Set(ids).size).toBe(ids.length)
   })
-  test("the note is the build; the program is not said twice", () => {
+  test("a choice's note is its build; the program is not said twice", () => {
     const run = play(scenario("runner-native"))
     expect(rowsOf(run).find(row => row.focusId === `r:${render96.choiceId}`)?.note).toBe(render96.runnerBuild)
+    const plugin = play(scenario("runner"))
+    const route = model("runner").runnerChoice.routes[0]
+    expect(rowsOf(plugin).find(row => row.focusId === `r:${route.choiceId}`)?.note).toBe(`${route.program} ${route.runnerBuild}`)
+  })
+  test("a gap stands between one choice's actions and the next choice", () => {
+    const run = play(scenario("runner-native"))
+    const at = rowsOf(run).findIndex(row => row.focusId === `r:${render96.choiceId}`)
+    expect(rowsOf(run)[at - 1]?.kind).toBe("space")
+    expect(rowsOf(run).filter(row => row.kind === "space").length).toBe(1)
   })
   test("the picker opens on the first choice; nothing is sent before a press", () => {
     const run = play(scenario("runner-native"))
