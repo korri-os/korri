@@ -3549,8 +3549,9 @@ mod runner_chooser {
         chooser.act(id);
     }
 
-    #[path = "../../runner_release_tests.rs"]
-    mod releases;
+    mod releases {
+        include!("runner_release_tests.rs");
+    }
 
     fn sets(script: &Arc<Mutex<Script>>) -> Vec<Value> {
         script

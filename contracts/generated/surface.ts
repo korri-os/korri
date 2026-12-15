@@ -1189,6 +1189,15 @@ export interface SurfaceQrCode {
  * Build identities are exact package paths, never inferred version labels.
  */
 export interface SurfaceRunnerRoute {
+	/**
+	 * Unique among this chooser's routes and stable across reads: the row's
+	 * identity. A runner's own id, or for a game's later release program
+	 * that runner's id and the release's.
+	 */
+	choiceId: string;
+	/** What the row is called. The host chooses it. */
+	label: string;
+	/** The runner that starts the route. Two routes may share it. */
 	runnerId: string;
 	familyId?: string;
 	systemId: string;
@@ -1200,6 +1209,12 @@ export interface SurfaceRunnerRoute {
 
 export interface SurfaceRunnerSaved {
 	label: string;
+	/**
+	 * The route this saved choice starts, when one is offered
+	 * (`SurfaceRunnerRoute.choiceId`). A saved runner no route offers keeps
+	 * its runner id here.
+	 */
+	choiceId: string;
 	runnerId: string;
 }
 

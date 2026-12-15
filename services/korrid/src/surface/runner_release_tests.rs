@@ -1,5 +1,5 @@
-//! A game with two release programs: one row per program, each with its own
-//! identity, and Launch once starts exactly the chosen one.
+// A game with two release programs: one row per program, each with its own
+// identity, and Launch once starts exactly the chosen one.
 use super::*;
 
 const PROGRAM: &str = "@korri:native/program";

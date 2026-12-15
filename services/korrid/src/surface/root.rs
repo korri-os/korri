@@ -391,8 +391,7 @@ impl Root {
                             let root = start.upgrade();
                             Box::pin(async move {
                                 let root = root?;
-                                root.start_from_chooser(id, host, runner_id, release_id)
-                                    .await
+                                root.start_from_chooser(id, host, runner_id, release_id).await
                             })
                         }),
                         return_session: Box::new(move |session| {

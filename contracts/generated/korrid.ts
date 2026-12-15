@@ -597,6 +597,12 @@ export interface GameRoute {
 	systemId: string;
 	runnerBuild: string;
 	program: string;
+	/**
+	 * The catalog release whose own program a `@korri:native/program`
+	 * route starts (ADR 0100). One game may list several such routes, one
+	 * per release; launch one by this id.
+	 */
+	releaseId?: string;
 	warnings: LaunchWarning[];
 }
 
@@ -2236,6 +2242,11 @@ export interface SelectedGameLaunch {
 export interface SelectedGameLaunchRequest {
 	gameId: string;
 	runnerId: string;
+	/**
+	 * The catalog release whose program to start, when the game has several
+	 * (`GameRoute.releaseId`). Only with `@korri:native/program`.
+	 */
+	releaseId?: string;
 	launch?: LaunchOverride;
 	/**
 	 * The label of the device that runs the game, when this device's korrid
@@ -2401,6 +2412,8 @@ export interface SessionStartRequest {
 	gameId: string;
 	expectedLaunchId: string;
 	runnerId?: string;
+	/** The catalog release whose program to start (`GameRoute.releaseId`). */
+	releaseId?: string;
 	launch?: LaunchOverride;
 }
 
