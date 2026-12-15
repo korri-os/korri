@@ -79,6 +79,8 @@ describe("the named windows", () => {
       // The words start right of the card, with a gap.
       expect(d.boxX, key).toBeGreaterThan(d.cardX + d.cardW)
       expect(d.card.shown, key).toBe(true)
+      // A picture, never a focus target (the shell refuses a `focused` without a focusRegion).
+      expect("focused" in d.card, key).toBe(false)
     }
   })
 

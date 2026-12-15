@@ -130,7 +130,9 @@ export function cardOf(p: Plan, stage: Cinema, buttonsW: number, wanted: boolean
 export function stageCard(asked: Pictures, game: Game, p: Plan, size: CardSize, words: Words): StageCard {
   const { top, bottom } = roomOf(p)
   const y = Math.round(Math.max(top, Math.min(bottom - size.h, (words.top + words.foot) / 2 - size.h / 2)))
-  const tile: TileView = { ...gameCard(asked, game, size.h), shown: true, focusId: "", focused: false }
+  // A picture, never a focus target: no `focused` (the shell's focus plan, contract 8.4).
+  const { focused: _focused, focusRegion: _region, ...art } = gameCard(asked, game, size.h)
+  const tile: TileView = { ...art, shown: true, focusId: "" }
   return { shown: true, tile, x: p.padX, y, ...size }
 }
 
