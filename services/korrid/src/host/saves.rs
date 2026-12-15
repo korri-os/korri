@@ -842,33 +842,6 @@ impl HostRuntime {
                 let device = host.save_device()?;
                 let account = crate::saves::account_root(root, &person)
                     .map_err(|reason| failure(SaveError::Invalid(reason)))?;
-                fn has_files(path: &Path) -> Result<bool, SaveDiagnostic> {
-                    let metadata = match std::fs::symlink_metadata(path) {
-                        Ok(value) => value,
-                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                            return Ok(false)
-                        }
-                        Err(error) => return Err(SaveError::Storage(error.to_string()).into()),
-                    };
-                    if metadata.file_type().is_symlink() {
-                        return Err(SaveError::Invalid("symlink in save root".into()).into());
-                    }
-                    if metadata.is_file() {
-                        return Ok(true);
-                    }
-                    if !metadata.is_dir() {
-                        return Err(SaveError::Invalid("special file in save root".into()).into());
-                    }
-                    for entry in
-                        std::fs::read_dir(path).map_err(|e| SaveError::Storage(e.to_string()))?
-                    {
-                        if has_files(&entry.map_err(|e| SaveError::Storage(e.to_string()))?.path())?
-                        {
-                            return Ok(true);
-                        }
-                    }
-                    Ok(false)
-                }
                 for game in snapshot.library.keys() {
                     let captured = (|| -> Result<(), SaveDiagnostic> {
                         if store
@@ -882,7 +855,7 @@ impl HostRuntime {
                         let root = account
                             .join("saves")
                             .join(super::play_log::encode_uri_component(game));
-                        if !has_files(&root)? {
+                        if !crate::saves::presence::has_files(&root)? {
                             return Ok(());
                         }
                         if let Some((input, prepared)) = host.save_declaration(game, None)? {

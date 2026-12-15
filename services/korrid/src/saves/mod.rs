@@ -5,6 +5,7 @@ pub(crate) mod carry;
 mod history;
 pub mod layer;
 pub mod peer;
+pub mod presence;
 pub mod record;
 pub mod runtime_access;
 pub mod store;
