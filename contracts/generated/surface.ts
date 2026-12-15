@@ -1191,8 +1191,8 @@ export interface SurfaceQrCode {
 export interface SurfaceRunnerRoute {
 	/**
 	 * Unique among this chooser's routes and stable across reads: the row's
-	 * identity. A runner's own id, or for a game's later release program
-	 * that runner's id and the release's.
+	 * identity. A runner's own id, or, when a game has several release
+	 * programs, that runner's id and each one's catalog release.
 	 */
 	choiceId: string;
 	/** What the row is called. The host chooses it. */

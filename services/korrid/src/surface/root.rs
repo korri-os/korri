@@ -55,9 +55,7 @@ fn catalog_view(entry: &Entry) -> &Entry {
 
 #[path = "root_game_ids.rs"]
 mod game_ids;
-use game_ids::{
-    decorated_game_ids_by_surface_id, local_game_ids_by_surface_id, local_game_ids_of,
-};
+use game_ids::{decorated_game_ids_by_surface_id, local_game_ids_by_surface_id, local_game_ids_of};
 
 /// The launchable form of a game on this device: the catalog copy with
 /// `source.isLocal`, which alone has a launch path.

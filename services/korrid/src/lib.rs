@@ -119,7 +119,8 @@ pub fn android_local_sessions() -> Option<&'static Arc<android_local::AndroidLoc
 
 mod android_dispatch;
 use android_dispatch::{
-    android_selected_launch, android_launch, android_session_status, android_end, android_freeze, android_thaw,
+    android_end, android_freeze, android_launch, android_selected_launch, android_session_status,
+    android_thaw,
 };
 
 fn installed_routes_unsupported() -> RpcFailure {

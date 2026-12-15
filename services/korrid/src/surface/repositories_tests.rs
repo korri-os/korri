@@ -3,9 +3,7 @@
 use super::acquisition_gate::{push, scripted};
 use super::*;
 use crate::surface::plugins::*;
-use korri_surface_treaty::{
-    SurfaceSettingGroup, SurfaceSettingInteraction, SurfaceSettingsStatus,
-};
+use korri_surface_treaty::{SurfaceSettingGroup, SurfaceSettingInteraction, SurfaceSettingsStatus};
 use std::sync::Mutex;
 
 const OFFICIAL: &str = "https://plugins.korri.dev/";

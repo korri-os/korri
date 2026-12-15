@@ -18,7 +18,9 @@ pub(super) fn local_game_ids_of(state: &LaunchablesState) -> Vec<String> {
 /// Surface id -> korrid id for the badges: the local games, plus a running
 /// local game whose card wraps its catalog entry. Actions keep using
 /// `local_game_ids_by_surface_id`; a running card offers only its session's.
-pub(super) fn decorated_game_ids_by_surface_id(state: &LaunchablesState) -> BTreeMap<String, String> {
+pub(super) fn decorated_game_ids_by_surface_id(
+    state: &LaunchablesState,
+) -> BTreeMap<String, String> {
     state
         .entries()
         .iter()
