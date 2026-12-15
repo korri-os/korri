@@ -36,7 +36,7 @@ reference port, [Bentlybro/gts6l-mainline-linux](https://github.com/Bentlybro/gt
 | `system/` | `nix/system/` | `tabs6.console.enable` gates the console's own session, lifeline and network; `kernel.nix` loses the placeholder kernel |
 | `usb-role/` | port `tools/usb-role` | new NixOS module, test |
 | `bluetooth/` | — | new: `tabs6-bt-pair` |
-| `hardware.nix`, `module-check.nix` | — | product facts and gates |
+| `board.nix`, `hardware.nix`, `module-check.nix` | — | product facts and gates: `board.nix` is the board under the Korri product (also exported as `nixosModules.tabs6-board` for a host that runs Korri nested), `hardware.nix` the dedicated session |
 
 The rejected boot-image recipe and superseded installer remain archived, not
 active Korri build paths. Recovery uses the accepted v2 boot archive and Mu

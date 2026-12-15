@@ -161,7 +161,7 @@ and the aligned raw buffer layout that upstream Iris reports.
 | `venus_mem` at 0x97800000, 5 MB | same file | the free gap from the modem's end to IPA. The stock 0x96e00000 is inside the 160 MB modem span; the console's 0x9f800000 is outside TZ's firmware zone (port SENSORS.md) |
 | Firmware `qcom/sm8150/gts6l/venus.mdt` + `b00`..`b04` | `../firmware`, from `apnhlos` | stock T860XXS5DWH1, VIDEO.IR.1.2-00065-PROD-4 |
 | `SM_VIDEOCC_8150=y`, `VIDEO_QCOM_IRIS=m`, venus off | `config/korri.config` | |
-| `options qcom_iris allow_fw_boot=1` | `../hardware.nix` | the port's driver boots the firmware on first open only with it |
+| `options qcom_iris allow_fw_boot=1` | `../board.nix` | the port's driver boots the firmware on first open only with it |
 
 `/dev/video0` is the decoder (H.264, HEVC, VP9), `/dev/video1` the encoder
 (NV12 to H.264 or HEVC). Like upstream Iris, the encoder's raw format has the

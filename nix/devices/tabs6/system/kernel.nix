@@ -1,6 +1,6 @@
 # The console kernel: ../kernel built without the product fragment, the one
 # proven on the tablet. default.nix cross-builds it on x86_64 and passes it in.
-# The Korri product replaces it with the product kernel (../hardware.nix).
+# The Korri product replaces it with the product kernel (../board.nix).
 #
 # In the tabs6 repository this file also carried a nixpkgs placeholder kernel
 # for builds without nix/kernel. Here the kernel always exists, so the

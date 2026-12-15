@@ -3,7 +3,7 @@
 # Moved from the tabs6 repository (nix/system, commit 97c2734). On its own this
 # is the tabs6 Linux console: sway + foot + tmux, the RNDIS/ACM lifeline,
 # iwd Wi-Fi. tabs6.console.enable turns the console's own session, lifeline
-# and network stack off, so the Korri product (../hardware.nix) can supply
+# and network stack off, so the Korri product (../board.nix) can supply
 # its own; the board support (kernel, boot, firmware, modem, audio, charge)
 # stays in both.
 { config, lib, ... }:

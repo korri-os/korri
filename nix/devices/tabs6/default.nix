@@ -60,6 +60,12 @@ let
     };
     modules = [ ./system/configuration.nix ];
   };
+  # The board for a host with the Korri product module: the console's board
+  # support with the console session off, plus ./board.nix.
+  board = import ./board.nix {
+    inherit korri;
+    tabs6KorriKernel = korriKernel;
+  };
   configuration = consoleConfiguration.extendModules {
     modules = [
       (import ../../product/nixos-module.nix { inherit korri; })
@@ -67,8 +73,20 @@ let
         inherit korri;
         device = "tabs6";
       })
+      board
       ./hardware.nix
     ];
+  };
+  # The same board for another flake's host (nixosModules.tabs6-board): a
+  # system that imports Korri's product module (or korri-product as a guest,
+  # ADR 0124) and brings its own session. It must be built from Korri's
+  # nixpkgs, as the product is.
+  boardModule = {
+    imports = [
+      ./system/configuration.nix
+      board
+    ];
+    _module.args.tabs6Kernel = consoleKernel;
   };
 
   images =
@@ -105,6 +123,7 @@ let
 in
 {
   inherit
+    boardModule
     configuration
     consoleConfiguration
     consoleKernel

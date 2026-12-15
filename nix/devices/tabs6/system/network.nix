@@ -7,7 +7,7 @@
 # The modem chain, the efs address, iwd's settings, resolved and the firewall
 # serve both systems. Standalone iwd, networkd on wlan0 and Tailscale are the
 # console's (tabs6.console.enable); the Korri product drives iwd through
-# NetworkManager instead (../hardware.nix).
+# NetworkManager instead (../board.nix).
 {
   config,
   lib,

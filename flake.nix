@@ -67,6 +67,9 @@
         korri-linux-host = import ./services/inputd/nix/korri-linux-host.nix { korri = self; };
         korri-shell = import ./clients/shell/nix/nixos-module.nix { korri = self; };
         korri-plugin-host = import ./services/korrid/plugin-host/nixos-module.nix { korri = self; };
+        # Galaxy Tab S6 board support for a host that brings its own session
+        # (nix/devices/tabs6/board.nix).
+        tabs6-board = tabs6.boardModule;
       };
     in
     {
