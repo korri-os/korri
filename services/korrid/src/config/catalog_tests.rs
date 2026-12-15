@@ -3,7 +3,7 @@
 use crate::config::decode_config_documents;
 
 /// Super Mario 64 (USA), the ROM both Ghostship and Render96ex read.
-const SM64: &str = "sha256:17ce077343c6133f8c9f2d6d9a4ab62c8cd2aa57c40aea1f490b4c8bb21d91";
+const SM64: &str = "sha256:17ce077343c6133f8c9f2d6d6d9a4ab62c8cd2aa57c40aea1f490b4c8bb21d91";
 
 fn release(id: &str, program: Option<&str>) -> String {
     let program = program
