@@ -1485,7 +1485,14 @@ impl Root {
                 }
                 finish(&done, None)
             });
-            root.saves.launch(SaveGameRef::for_launch(&game), proceed, abandon);
+            // A later release program's saves stay on this device: no save
+            // check, no peer pull, as korrid neither fills nor records them.
+            if game.release_id.is_some() {
+                proceed();
+            } else {
+                root.saves
+                    .launch(SaveGameRef::for_launch(&game), proceed, abandon);
+            }
             (root.notify)();
         });
     }
@@ -1531,7 +1538,8 @@ impl Root {
         let (peers, needs_download, runner_steps) = tokio::join!(peers, needs, runner_steps);
         // A peer whose last contact failed is not in reach; the save check
         // spends at most its reach budget on it.
-        let peer_in_reach = matches!(&peers, crate::PeerListOutcome::Ok(list)
+        let peer_in_reach = game.release_id.is_none()
+            && matches!(&peers, crate::PeerListOutcome::Ok(list)
             if list.peers.iter().any(|peer| !matches!(peer.state, crate::PeerListState::Failed)));
         LaunchPlan::with_runner_steps(
             &game.id,

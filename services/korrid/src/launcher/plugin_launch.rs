@@ -426,6 +426,9 @@ pub struct LaunchComposition {
     /// history nor records them in it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub local_saves: bool,
+    /// The catalog release whose own program this launch starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalog_release_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display: Option<PluginDisplay>,
     /// ADR 0015: true only when `bubblewrap::wraps` said no for this launch.

@@ -62,6 +62,14 @@ pub(super) enum ActiveSession {
         save_base: Option<String>,
         #[serde(rename = "releaseId", default, skip_serializing_if = "Option::is_none")]
         release_id: Option<String>,
+        /// The catalog release whose own program runs (ADR 0100). One
+        /// game's releases may share `releaseId`, the content.
+        #[serde(
+            rename = "catalogReleaseId",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        catalog_release_id: Option<String>,
         #[serde(rename = "runnerId", default, skip_serializing_if = "Option::is_none")]
         runner_id: Option<String>,
         #[serde(
@@ -119,6 +127,7 @@ impl ActiveSession {
             started_at,
             save_base: None,
             release_id: None,
+            catalog_release_id: None,
             runner_id: None,
             save_locations: None,
             after_hooks: None,

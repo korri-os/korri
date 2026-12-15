@@ -2917,6 +2917,8 @@ async fn dismiss_acknowledges_an_unavailable_read_beside_a_local_session() {
 
 #[path = "overlay_tests.rs"]
 mod overlay;
+#[path = "release_launch_tests.rs"]
+mod release_launch;
 
 mod acquisition_gate {
     //! Port of `acquisition-gate.test.ts`.

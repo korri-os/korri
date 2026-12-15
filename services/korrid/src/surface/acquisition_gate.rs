@@ -32,7 +32,8 @@ pub struct AcquisitionGameRef {
     /// The runner whose artifacts to resolve, when the user chose one.
     pub runner_id: Option<String>,
     /// The catalog release whose program to start, when the user chose a
-    /// game's later release program.
+    /// game's later release program. Its saves stay on this device: the
+    /// launch runs no save check.
     pub release_id: Option<String>,
 }
 

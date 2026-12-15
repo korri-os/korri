@@ -325,6 +325,37 @@ fn only_a_release_program_without_a_save_location_or_mark_needs_a_run() {
     assert!(run::needed(&library, "absent", None).is_err());
 }
 
+/// Super Mario 64: Ghostship and Render96ex read one ROM. A session names
+/// its release program by its catalog id; the shared content names neither,
+/// and Render96ex's saves stay on this device, so it never needs a run.
+#[test]
+fn a_session_names_its_release_program_by_catalog_id_not_by_shared_content() {
+    const SM64: &str = "sha256:17ce077343c6133f8c9f2d6d6d9a4ab62c8cd2aa57c40aea1f490b4c8bb21d91";
+    let library = crate::config::decode_config_documents(
+        "{}\n",
+        &format!(
+            "library:\n  super-mario-64:\n    title: Super Mario 64\n    releases:\n    - id: usa-ghostship-74828c5\n      identity: {{kind: hash, value: '{SM64}'}}\n      program: /var/lib/korri/programs/ghostship/Ghostship\n    - id: usa-render96ex-f6e9e1b\n      identity: {{kind: hash, value: '{SM64}'}}\n      program: /var/lib/korri/programs/render96ex/Render96ex\n"
+        ),
+    )
+    .unwrap();
+    let needed = |release: Option<&str>| {
+        run::needed(&library, "super-mario-64", release).map(|release| release.id.0.clone())
+    };
+    assert_eq!(
+        needed(Some("usa-ghostship-74828c5")),
+        Ok("usa-ghostship-74828c5".into())
+    );
+    assert_eq!(
+        needed(Some("usa-render96ex-f6e9e1b")),
+        Err("a later release program's saves stay on this device")
+    );
+    assert_eq!(
+        needed(Some(SM64)),
+        Err("the session's release names no program")
+    );
+    assert!(needed(None).is_err());
+}
+
 fn release(yaml: &str) -> serde_yaml::Mapping {
     serde_yaml::from_str(yaml).unwrap()
 }

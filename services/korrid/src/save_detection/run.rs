@@ -96,19 +96,32 @@ pub(crate) fn needed<'a>(
         .filter(|release| release.program.is_some())
         .collect();
     let chosen = match release {
-        // A session names its release by the release's identity value
-        // (`sha256:…`, a provider reference); the library by its id.
-        Some(key) => programs.iter().find(|release| {
-            release.id.0 == key
-                || release
-                    .identity
-                    .as_ref()
-                    .is_some_and(|identity| identity.value() == key)
-        }),
+        // A session names a release program by its catalog id. A content
+        // identity names it only while one release program has it: one
+        // game's release programs may share their content.
+        Some(key) => programs
+            .iter()
+            .find(|release| release.id.0 == key)
+            .or_else(|| {
+                let mut holders = programs.iter().filter(|release| {
+                    release
+                        .identity
+                        .as_ref()
+                        .is_some_and(|identity| identity.value() == key)
+                });
+                holders.next().filter(|_| holders.next().is_none())
+            }),
         None if programs.len() == 1 => programs.first(),
         None => None,
     }
     .ok_or("the session's release names no program")?;
+    // A later release program's saves stay on this device: Korri records
+    // no save location for it.
+    if crate::config::release_paths::ReleaseScope::of(game, &chosen.id.0)
+        != crate::config::release_paths::ReleaseScope::Game
+    {
+        return Err("a later release program's saves stay on this device");
+    }
     if let Some(paths) = &chosen.paths {
         if paths.save.is_some() || paths.states.is_some() || paths.screenshots.is_some() {
             return Err("the release names a save location");

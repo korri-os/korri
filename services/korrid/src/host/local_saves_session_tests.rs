@@ -9,7 +9,13 @@ const GAME: &str = "super-mario-64";
 
 /// A configured launch of `program` with one save location `save` under
 /// `save_root`. `local` marks a later release program.
-fn command(root: &Path, program: &str, save_root: &Path, local: bool) -> Vec<String> {
+fn command(
+    root: &Path,
+    program: &str,
+    release: &str,
+    save_root: &Path,
+    local: bool,
+) -> Vec<String> {
     let folder = save_root.join("save");
     let input = serde_json::json!({"runnerId":"@korri:native/program","program":program,
         "accountRoot":root.join("users").join(PERSON),"saveRoot":save_root,"cacheRoot":root,
@@ -22,7 +28,7 @@ fn command(root: &Path, program: &str, save_root: &Path, local: bool) -> Vec<Str
         "plugin-launch".into(),
         "unused-source".into(),
         input.to_string(),
-        serde_json::json!({"modifiers":[],"localSaves":local}).to_string(),
+        serde_json::json!({"modifiers":[],"localSaves":local,"catalogReleaseId":release}).to_string(),
         handoff.to_string(),
     ]
 }
@@ -65,25 +71,49 @@ fn a_later_release_programs_saves_stay_out_of_the_games_history() {
         .join(GAME)
         .join("usa-render96ex-f6e9e1b");
     let (first_folder, later_folder) = (first_root.join("save"), later_root.join("save"));
-    let first = command(root.path(), "/opt/ghostship/Ghostship", &first_root, false);
-    let later = command(root.path(), "/opt/render96ex/sm64", &later_root, true);
+    let first = command(
+        root.path(),
+        "/opt/ghostship/Ghostship",
+        "usa-ghostship-74828c5",
+        &first_root,
+        false,
+    );
+    let later = command(
+        root.path(),
+        "/opt/render96ex/Render96ex",
+        "usa-render96ex-f6e9e1b",
+        &later_root,
+        true,
+    );
     assert!(crate::launcher::plugin_launch::local_saves(&later));
     assert!(!crate::launcher::plugin_launch::local_saves(&first));
     let backend = Arc::new(DeterministicBackend::default());
     let clock = TestClock::at(1_700_000_000);
     let control = control_with_clock(root.path(), backend.clone(), clock.clone());
     let store = NativeSaveStore::new(root.path());
+    let (sender, mut ended) = tokio::sync::mpsc::unbounded_channel();
+    control.set_session_end_push(sender);
+    let mut ended_release = || ended.try_recv().unwrap();
 
     fs::create_dir_all(&first_folder).unwrap();
     // Ghostship's head.
     session(&control, &backend, &clock, &first, &first_folder, Some("ghostship"));
     let history = store.records(PERSON, GAME).unwrap();
     assert!(!history.is_empty());
+    // Save detection hears each release program by its catalog id.
+    assert_eq!(
+        ended_release(),
+        (GAME.to_owned(), Some("usa-ghostship-74828c5".to_owned()))
+    );
 
     // Render96ex: nothing from Ghostship's history arrives, and its own save
     // is not recorded.
     session(&control, &backend, &clock, &later, &later_folder, None);
     assert_eq!(read(&later_folder), None, "no history was materialized");
+    assert_eq!(
+        ended_release(),
+        (GAME.to_owned(), Some("usa-render96ex-f6e9e1b".to_owned()))
+    );
     session(&control, &backend, &clock, &later, &later_folder, Some("render96ex"));
     assert_eq!(store.records(PERSON, GAME).unwrap(), history);
     assert_eq!(read(&first_folder).as_deref(), Some("ghostship"));

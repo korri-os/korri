@@ -455,6 +455,7 @@ fn inspect_route(
         _ => ReleaseScope::Game,
     };
     composition.local_saves = matches!(scope, ReleaseScope::Release(_));
+    composition.catalog_release_id = release.map(|release| release.id.0.clone());
     let layout = crate::config::release_paths::Layout::for_release(
         &account_root,
         &route.playable_id,

@@ -1937,6 +1937,7 @@ impl HostSessionControl {
                 started_at,
                 save_base,
                 release_id,
+                catalog_release_id,
                 runner_id,
                 save_locations,
                 ..
@@ -1945,7 +1946,8 @@ impl HostSessionControl {
                     user_id: person.clone(),
                     game_id: game_id.clone(),
                 };
-                let ended_release = release_id.clone();
+                // Save detection names a release program by its catalog id.
+                let ended_release = catalog_release_id.or_else(|| release_id.clone());
                 let now = self.clock.now_epoch_seconds();
                 let duration_seconds = now.saturating_sub(started_at) as f64;
                 let entry = self
@@ -2932,6 +2934,7 @@ impl HostSessionControl {
                 netplay_config,
                 runner_id,
                 release_id,
+                catalog_release_id,
                 ..
             } = &mut active
             {
@@ -2940,6 +2943,7 @@ impl HostSessionControl {
                 let composition: crate::launcher::plugin_launch::LaunchComposition =
                     serde_json::from_str(&configured_command[4])
                         .map_err(|_| failure("NoNetplayRoute", "Invalid launch composition."))?;
+                *catalog_release_id = composition.catalog_release_id;
                 *netplay_config = composition
                     .netplay_config_source
                     .map(|path| path.display().to_string());
