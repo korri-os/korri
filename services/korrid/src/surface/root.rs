@@ -387,10 +387,10 @@ impl Root {
                     korrid.clone(),
                     notify.clone(),
                     RunnerLaunchIntegration {
-                        start_launch: Box::new(move |id, host, runner_id, release_id| {
+                        start_launch: Box::new(move |id, host, runner, release| {
                             let root = start.upgrade();
                             Box::pin(async move {
-                                root?.start_from_chooser(id, host, runner_id, release_id).await
+                                root?.start_from_chooser(id, host, runner, release).await
                             })
                         }),
                         return_session: Box::new(move |session| {
