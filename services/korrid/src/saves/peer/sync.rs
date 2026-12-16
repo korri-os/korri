@@ -113,6 +113,14 @@ fn held_record(
     }
 }
 
+/// What one game's pull learned about the peer, for its push.
+struct PulledGame {
+    advertised: BTreeSet<String>,
+    visited: BTreeSet<String>,
+    confirmed: BTreeSet<String>,
+    remote_complete: BTreeSet<String>,
+}
+
 // Launch checks need current-head receipts, not fresh receipts for every
 // historical snapshot. Contact/publication still gather retention receipts.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -379,156 +387,11 @@ impl SavePeerService {
             games.retain(|id| id == game);
         }
         for game in games {
-            let (person_key, game_key, device) = (person.to_owned(), game.clone(), peer.to_owned());
-            let (mut known, confirmed) = self
-                .storage(move |repository| {
-                    let records = repository
-                        .records(&person_key, &game_key)?
-                        .into_iter()
-                        .map(|record| Ok((snapshot_id(&record)?, record)))
-                        .collect::<Result<BTreeMap<_, _>, SaveError>>()?;
-                    let confirmed =
-                        repository.confirmed_snapshots(&person_key, &game_key, &device)?;
-                    Ok((records, confirmed))
-                })
+            let pulled = self
+                .pull_game(person, peer, &game, &remote, provenance, pending_head_records)
                 .await?;
-            // An advertised head whose immutable record is already local does
-            // not become a missing-record warning while its receipt is queried.
-            pending_head_records.retain(|id| !known.contains_key(id));
-            let mut pending: VecDeque<String> = remote
-                .games
-                .iter()
-                .filter(|heads| heads.game_id == game)
-                .flat_map(|heads| heads.heads.clone())
-                .collect();
-            let advertised: BTreeSet<_> = pending.iter().cloned().collect();
-            let mut visited = BTreeSet::new();
-            let mut head_records = Vec::new();
-            let mut confirmations = Vec::new();
-            let mut remote_complete = BTreeSet::new();
-            while let Some(id) = pending.pop_front() {
-                validate_hash(&id)?;
-                if !visited.insert(id.clone()) {
-                    continue;
-                }
-                // Always ask for current head receipts: matching metadata is
-                // not proof that the peer still holds the head's payload. Walk
-                // ancestors from validated local records; fetch only gaps.
-                if !advertised.contains(&id) {
-                    if let Some(record) = known.get(&id) {
-                        pending.extend(record.parents.clone());
-                        continue;
-                    }
-                }
-                let response = self
-                    .remote_records(
-                        person,
-                        peer,
-                        SaveRecordsRequest {
-                            game_id: game.clone(),
-                            ids: vec![id.clone()],
-                            records: None,
-                        },
-                        provenance,
-                    )
-                    .await?;
-                remote_complete.extend(response.confirmed.iter().cloned());
-                // Retention prunes payloads, never the ancestry metadata.
-                if response.records.len() != 1 {
-                    return Err(PeerSaveError::Protocol);
-                }
-                for record in response.records {
-                    if record.game_id != game || snapshot_id(&record)? != id {
-                        return Err(PeerSaveError::Protocol);
-                    }
-                    // The signed record is now validated, independently of
-                    // subsequent storage, ancestor or payload transfer work.
-                    pending_head_records.remove(&id);
-                    pending.extend(record.parents.clone());
-                    if !known.contains_key(&id) {
-                        self.import_record(person, peer, record.clone(), Some(&id))
-                            .await?;
-                        known.insert(id.clone(), record.clone());
-                    }
-                    if advertised.contains(&id) {
-                        head_records.push(record);
-                    }
-                }
-                confirmations.push((id, response.confirmed));
-            }
-            // Import the full ancestry before a missing head payload can fail
-            // this contact. Metadata remains useful even during transfer failure.
-            for record in head_records {
-                self.fetch_record_payload(person, peer, &record).await?;
-            }
-            for (id, confirmed) in confirmations {
-                self.confirm_response(person, peer, &game, &[id], confirmed)
-                    .await?;
-            }
-            let (person_key, game_key) = (person.to_owned(), game.clone());
-            let records = self
-                .storage(move |repository| repository.records(&person_key, &game_key))
+            self.push_game(person, peer, &game, provenance, purpose, &pulled)
                 .await?;
-            let local_heads: BTreeSet<String> = crate::saves::store::head_ids(&records)?
-                .into_iter()
-                .collect();
-            let known_incomplete = self.known_incomplete(person, peer);
-            // One record per envelope keeps large histories from exceeding the
-            // native peer envelope bound. Object bytes never enter RPC JSON.
-            for record in records {
-                let id = snapshot_id(&record)?;
-                // A record the peer lacks is always pushed, with its receipt
-                // exchange. A record it already holds is pushed only to move a
-                // head payload (see held_record).
-                if visited.contains(&id) {
-                    match held_record(
-                        purpose,
-                        &id,
-                        &advertised,
-                        &local_heads,
-                        &confirmed,
-                        &remote_complete,
-                        &known_incomplete,
-                    ) {
-                        HeldRecord::Push => {}
-                        HeldRecord::Skip => continue,
-                        HeldRecord::Read => {
-                            let response = self
-                                .remote_records(
-                                    person,
-                                    peer,
-                                    SaveRecordsRequest {
-                                        game_id: game.clone(),
-                                        ids: vec![id.clone()],
-                                        records: None,
-                                    },
-                                    provenance,
-                                )
-                                .await?;
-                            if !response.confirmed.contains(&id) {
-                                self.remember_incomplete(person, peer, &id);
-                            }
-                            self.confirm_response(person, peer, &game, &[id], response.confirmed)
-                                .await?;
-                            continue;
-                        }
-                    }
-                }
-                let response = self
-                    .remote_records(
-                        person,
-                        peer,
-                        SaveRecordsRequest {
-                            game_id: game.clone(),
-                            ids: vec![id.clone()],
-                            records: Some(vec![record]),
-                        },
-                        provenance,
-                    )
-                    .await?;
-                self.confirm_response(person, peer, &game, &[id], response.confirmed)
-                    .await?;
-            }
         }
         if let Some(remote_mark) = remote_mark {
             // Our heads can change while the contact imports the peer's
@@ -539,6 +402,197 @@ impl SavePeerService {
                 .storage(move |repository| repository.heads(&person_key))
                 .await?;
             self.remember_contact(person, peer, remote_mark, head_sets(&local));
+        }
+        Ok(())
+    }
+
+    /// Walk the peer's heads for one game: import the records this device
+    /// lacks, fetch the head payloads and record the peer's receipts.
+    async fn pull_game(
+        &self,
+        person: &str,
+        peer: &str,
+        game: &str,
+        remote: &SaveHeads,
+        provenance: RequestProvenance,
+        pending_head_records: &mut BTreeSet<String>,
+    ) -> Result<PulledGame, PeerSaveError> {
+        let game = game.to_owned();
+        let (person_key, game_key, device) = (person.to_owned(), game.clone(), peer.to_owned());
+        let (mut known, confirmed) = self
+            .storage(move |repository| {
+                let records = repository
+                    .records(&person_key, &game_key)?
+                    .into_iter()
+                    .map(|record| Ok((snapshot_id(&record)?, record)))
+                    .collect::<Result<BTreeMap<_, _>, SaveError>>()?;
+                let confirmed =
+                    repository.confirmed_snapshots(&person_key, &game_key, &device)?;
+                Ok((records, confirmed))
+            })
+            .await?;
+        // An advertised head whose immutable record is already local does
+        // not become a missing-record warning while its receipt is queried.
+        pending_head_records.retain(|id| !known.contains_key(id));
+        let mut pending: VecDeque<String> = remote
+            .games
+            .iter()
+            .filter(|heads| heads.game_id == game)
+            .flat_map(|heads| heads.heads.clone())
+            .collect();
+        let advertised: BTreeSet<_> = pending.iter().cloned().collect();
+        let mut visited = BTreeSet::new();
+        let mut head_records = Vec::new();
+        let mut confirmations = Vec::new();
+        let mut remote_complete = BTreeSet::new();
+        while let Some(id) = pending.pop_front() {
+            validate_hash(&id)?;
+            if !visited.insert(id.clone()) {
+                continue;
+            }
+            // Always ask for current head receipts: matching metadata is
+            // not proof that the peer still holds the head's payload. Walk
+            // ancestors from validated local records; fetch only gaps.
+            if !advertised.contains(&id) {
+                if let Some(record) = known.get(&id) {
+                    pending.extend(record.parents.clone());
+                    continue;
+                }
+            }
+            let response = self
+                .remote_records(
+                    person,
+                    peer,
+                    SaveRecordsRequest {
+                        game_id: game.clone(),
+                        ids: vec![id.clone()],
+                        records: None,
+                    },
+                    provenance,
+                )
+                .await?;
+            remote_complete.extend(response.confirmed.iter().cloned());
+            // Retention prunes payloads, never the ancestry metadata.
+            if response.records.len() != 1 {
+                return Err(PeerSaveError::Protocol);
+            }
+            for record in response.records {
+                if record.game_id != game || snapshot_id(&record)? != id {
+                    return Err(PeerSaveError::Protocol);
+                }
+                // The signed record is now validated, independently of
+                // subsequent storage, ancestor or payload transfer work.
+                pending_head_records.remove(&id);
+                pending.extend(record.parents.clone());
+                if !known.contains_key(&id) {
+                    self.import_record(person, peer, record.clone(), Some(&id))
+                        .await?;
+                    known.insert(id.clone(), record.clone());
+                }
+                if advertised.contains(&id) {
+                    head_records.push(record);
+                }
+            }
+            confirmations.push((id, response.confirmed));
+        }
+        // Import the full ancestry before a missing head payload can fail
+        // this contact. Metadata remains useful even during transfer failure.
+        for record in head_records {
+            self.fetch_record_payload(person, peer, &record).await?;
+        }
+        for (id, confirmed) in confirmations {
+            self.confirm_response(person, peer, &game, &[id], confirmed)
+                .await?;
+        }
+        Ok(PulledGame {
+            advertised,
+            visited,
+            confirmed,
+            remote_complete,
+        })
+    }
+
+    /// Offer the peer every record of one game it lacks, and the held records
+    /// whose payload or receipt still has to move (see held_record).
+    async fn push_game(
+        &self,
+        person: &str,
+        peer: &str,
+        game: &str,
+        provenance: RequestProvenance,
+        purpose: SyncPurpose,
+        pulled: &PulledGame,
+    ) -> Result<(), PeerSaveError> {
+        let game = game.to_owned();
+        let PulledGame {
+            advertised,
+            visited,
+            confirmed,
+            remote_complete,
+        } = pulled;
+        let (person_key, game_key) = (person.to_owned(), game.clone());
+        let records = self
+            .storage(move |repository| repository.records(&person_key, &game_key))
+            .await?;
+        let local_heads: BTreeSet<String> = crate::saves::store::head_ids(&records)?
+            .into_iter()
+            .collect();
+        let known_incomplete = self.known_incomplete(person, peer);
+        // One record per envelope keeps large histories from exceeding the
+        // native peer envelope bound. Object bytes never enter RPC JSON.
+        for record in records {
+            let id = snapshot_id(&record)?;
+            // A record the peer lacks is always pushed, with its receipt
+            // exchange. A record it already holds is pushed only to move a
+            // head payload (see held_record).
+            if visited.contains(&id) {
+                match held_record(
+                    purpose,
+                    &id,
+                    advertised,
+                    &local_heads,
+                    confirmed,
+                    remote_complete,
+                    &known_incomplete,
+                ) {
+                    HeldRecord::Push => {}
+                    HeldRecord::Skip => continue,
+                    HeldRecord::Read => {
+                        let response = self
+                            .remote_records(
+                                person,
+                                peer,
+                                SaveRecordsRequest {
+                                    game_id: game.clone(),
+                                    ids: vec![id.clone()],
+                                    records: None,
+                                },
+                                provenance,
+                            )
+                            .await?;
+                        if !response.confirmed.contains(&id) {
+                            self.remember_incomplete(person, peer, &id);
+                        }
+                        self.confirm_response(person, peer, &game, &[id], response.confirmed)
+                            .await?;
+                        continue;
+                    }
+                }
+            }
+            let response = self
+                .remote_records(
+                    person,
+                    peer,
+                    SaveRecordsRequest {
+                        game_id: game.clone(),
+                        ids: vec![id.clone()],
+                        records: Some(vec![record]),
+                    },
+                    provenance,
+                )
+                .await?;
+            self.confirm_response(person, peer, &game, &[id], response.confirmed)
+                .await?;
         }
         Ok(())
     }
