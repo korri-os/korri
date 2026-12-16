@@ -54,10 +54,22 @@ resumes it with Home or the overlay's Resume, as after any Home press.
 
 ### Battery
 
-`nx809j-sleep` already stays awake while sound plays on any user's
-PulseAudio server (`pactl list sinks short` shows `RUNNING`), so music apps
-are not affected by this decision and need no change. A frozen game sends
-no more sound.
+`nx809j-sleep` stays awake while sound plays on any user's PulseAudio
+server (`pactl list sinks short` shows `RUNNING`), so music apps are not
+affected. On `asama` Korri's games play through Simon's PipeWire: each
+launch has a muted null sink `korri-game-<launch>` and a loopback from its
+monitor to the output (`services/korrid/game-audio.sh`).
+
+A frozen game plays nothing, but it does not release the sinks. On aka's
+PipeWire (2026-12-16) a SIGSTOPped `pacat` into such a null sink, with a
+loopback to a second sink, left both sinks `RUNNING` after 12 s;
+`pactl suspend-sink` changed nothing. So the helper would keep the phone
+awake for a frozen game. mountainous' `nx809j-sleep` now ignores the sink
+of a game whose `korri-game-<launch>.service` is frozen, and a sink whose
+only streams are that game's loopbacks. Music beside a frozen game still
+counts. Korri itself does not unlink the game's audio: a new transient
+unit would need its own polkit rule, and Home's thaw would have to link it
+again.
 
 ### Dedicated devices are unchanged
 
@@ -90,6 +102,11 @@ streamed outputs on as needed. Dedicated devices keep today's behaviour.
   until the screen is on. A CLI launch on the device is refused too.
 - korrid reads two D-Bus properties and the DRM connectors once a second
   while it runs on a nested host.
+- `nx809j-sleep` now depends on Korri's game unit name, sink name and
+  loopback arguments. A change to `game-audio.sh` must change it too, or a
+  frozen game keeps the phone awake again. A game frozen by an ordinary
+  Home press on a lit screen no longer keeps the phone awake either once
+  the screen goes off.
 - If the host's session is not on seat0, or the parent never sets
   `LockedHint` and its displays never report off, nothing freezes.
 
