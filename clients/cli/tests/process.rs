@@ -143,6 +143,12 @@ async fn respond(state: RpcState, device: Option<String>, request: RpcRequest) -
                 last_error: None,
             }],
         })),
+        RpcRequest::DeviceRemove(request) => RpcResponse::DeviceRemove(
+            federation::DeviceRemoveOutcome::Ok(federation::DeviceRemoved {
+                device_public_key: request.device_public_key,
+                event_id: "55".repeat(32),
+            }),
+        ),
         RpcRequest::AttentionList(_) if state.attention_failure => {
             RpcResponse::AttentionList(AttentionOutcome::Err(RpcFailure::new(
                 "AttentionUnavailable",
@@ -272,6 +278,37 @@ fn rename_uses_selected_device_revision_and_prints_only_the_final_response() {
     assert_eq!(calls.len(), 5);
     assert_eq!(calls[3].0, Some("44".repeat(32)));
     assert_eq!(calls[4].0, Some("44".repeat(32)));
+}
+
+#[test]
+fn remove_takes_only_an_exact_key_and_sends_one_local_request() {
+    let server = RpcServer::start(false);
+    for selector in ["Other", "4444", &"44".repeat(31), &"4G".repeat(32)] {
+        let output = server.run(&["devices", "remove", selector, "--yes", "--json"]);
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "{selector}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    assert!(server.state.calls.lock().unwrap().is_empty());
+    let key = "44".repeat(32);
+    let output = server.run(&["devices", "remove", &key, "--yes", "--json"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let response: RpcResponse = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(matches!(
+        response,
+        RpcResponse::DeviceRemove(federation::DeviceRemoveOutcome::Ok(removed))
+            if removed.device_public_key == key
+    ));
+    let calls = server.state.calls.lock().unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].0, None);
 }
 
 #[test]

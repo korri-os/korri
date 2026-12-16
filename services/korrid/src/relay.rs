@@ -525,7 +525,7 @@ where
         &self.relays
     }
 
-    async fn publish_json(&self, event_json: &str) -> PublishState {
+    pub(crate) async fn publish_json(&self, event_json: &str) -> PublishState {
         let auth: Arc<dyn RelayAuthSigner> = Arc::new(DeviceAuthSigner(self.identity.clone()));
         let results = futures::future::join_all(self.relays.as_slice().iter().map(|relay| {
             let auth = auth.clone();

@@ -486,6 +486,17 @@ export interface DetailsRequest {
 	id: string;
 }
 
+export interface DeviceRemoveRequest {
+	/** The exact device key of one of this owner's other devices. */
+	devicePublicKey: string;
+}
+
+export interface DeviceRemoved {
+	devicePublicKey: string;
+	/** The id of the signed removal. */
+	eventId: string;
+}
+
 export interface DisplayIdleRequest {
 }
 
@@ -2706,6 +2717,10 @@ export type DetailsOutcome =
 	| { _tag: "Ok", payload: ProviderClaimDetails }
 	| { _tag: "Err", payload: RpcFailure };
 
+export type DeviceRemoveOutcome =
+	| { _tag: "Ok", payload: DeviceRemoved }
+	| { _tag: "Err", payload: RpcFailure };
+
 export type DisplayIdleOutcome =
 	| { _tag: "Ok", payload?: undefined }
 	| { _tag: "Err", payload: RpcFailure };
@@ -2937,6 +2952,7 @@ export type RpcRequest =
 	| { _tag: "system.identity.join.enter", payload: JoinEnterRequest }
 	| { _tag: "system.identity.join.status", payload: JoinStatusRequest }
 	| { _tag: "system.identity.join.accept", payload: JoinAcceptRequest }
+	| { _tag: "system.identity.device.remove", payload: DeviceRemoveRequest }
 	| { _tag: "system.plugins.repositories", payload: PluginRepositoriesRequest }
 	| { _tag: "system.plugins.repository.add", payload: PluginRepositoryRequest }
 	| { _tag: "system.plugins.repository.remove", payload: PluginRepositoryRequest }
@@ -3033,6 +3049,7 @@ export type RpcResponse =
 	| { _tag: "system.identity.join.enter", outcome: JoinOutcome }
 	| { _tag: "system.identity.join.status", outcome: JoinOutcome }
 	| { _tag: "system.identity.join.accept", outcome: JoinOutcome }
+	| { _tag: "system.identity.device.remove", outcome: DeviceRemoveOutcome }
 	| { _tag: "system.plugins.repositories", outcome: PluginRepositoriesOutcome }
 	| { _tag: "system.plugins.repository.add", outcome: PluginRepositoryAddOutcome }
 	| { _tag: "system.plugins.repository.remove", outcome: PluginRepositoryRemoveOutcome }

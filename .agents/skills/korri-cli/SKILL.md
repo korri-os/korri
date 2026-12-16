@@ -31,6 +31,7 @@ After exit 1 from a mutation, read every response before you act again. `play` a
 - `dataDisposition` and `trustLossConfirmed` for `identity switch`
 - recovery words: `setup finish`, `identity switch words` and `join enter` on an owned device need a person at a terminal; never type, store or log the words for them
 - `saves restore`, which overwrites the current saves
+- `devices remove DEVICE_KEY`, which ends another device's membership until the person key undoes it (ADR 0071)
 
 `identity reset` is unavailable by design. For device identity recovery, stop and ask the user.
 

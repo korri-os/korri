@@ -5,8 +5,10 @@
 //! decision. Peer transport verifies and decrypts an envelope before calling
 //! this boundary. RPC handlers receive only an authorized dispatch context.
 
+mod standing;
+
 use crate::{
-    identity::{DeviceIdentity, IdentityState, OwnerStatementStatus},
+    identity::{DeviceIdentity, IdentityState, OwnerStatementStatus, VerifiedOwnerStatement},
     RpcRequest,
 };
 use serde::{Deserialize, Serialize};
@@ -325,6 +327,8 @@ pub fn policy_for(request: &RpcRequest) -> PeerPolicy {
         | RpcRequest::JoinEnter(_)
         | RpcRequest::JoinStatus(_)
         | RpcRequest::JoinAccept(_) => PeerPolicy::LocalOnly,
+        // A removal is signed by this device for the person at it (ADR 0071).
+        RpcRequest::DeviceRemove(_) => PeerPolicy::LocalOnly,
         // ADR 0031: root plugin administration also accepts verified owner
         // devices. The root host performs every install (ADR 0107, 0117).
         RpcRequest::PluginRepositories(_)
@@ -424,6 +428,7 @@ pub fn is_security_mutation(request: &RpcRequest) -> bool {
             | RpcRequest::JoinStart(_)
             | RpcRequest::JoinEnter(_)
             | RpcRequest::JoinAccept(_)
+            | RpcRequest::DeviceRemove(_)
             | RpcRequest::PluginRepositoryAdd(_)
             | RpcRequest::PluginRepositoryRemove(_)
             | RpcRequest::PluginInspect(_)
@@ -498,9 +503,10 @@ impl AuthorizationAttempt {
         &self.context
     }
 
-    /// Whether this attempt's own candidate revocations revoke one device.
-    pub fn revokes_device(&self, owner: &str, device: &str) -> bool {
-        is_owner_device_revoked(&self.revocations, owner, device)
+    /// Whether this attempt's own candidate revocations revoke the device
+    /// of one owner statement, which may carry the person key's undo.
+    pub fn revokes_device(&self, statement: &VerifiedOwnerStatement) -> bool {
+        standing::statement_device_revoked(&self.revocations, statement)
     }
 }
 
@@ -517,6 +523,8 @@ struct Revocation {
     event_json: String,
     author: String,
     target: RevocationTarget,
+    /// Set for a removal that an owned device signed (ADR 0071).
+    device_signed: Option<standing::DeviceSigned>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -576,10 +584,45 @@ impl Authorization {
     }
 
     /// Outbound static routes lack an owner statement, but cannot override
-    /// terminal device revocations accepted by this shared authority.
+    /// terminal device revocations accepted by this shared authority. With
+    /// no statement there is no undo of a removal a device signed either.
     pub fn is_device_revoked(&self, owner: &str, device: &str) -> Result<bool, AuthorizationError> {
         let state = self.state.lock().map_err(|_| AuthorizationError::Storage)?;
-        Ok(is_owner_device_revoked(&state.revocations, owner, device))
+        Ok(standing::device_revoked(
+            &state.revocations,
+            owner,
+            device,
+            None,
+        ))
+    }
+
+    /// Whether the device of a verified owner statement is revoked. The
+    /// statement may carry the person key's undo; its vouchers are not checked.
+    pub fn is_statement_device_revoked(
+        &self,
+        statement: &VerifiedOwnerStatement,
+    ) -> Result<bool, AuthorizationError> {
+        let state = self.state.lock().map_err(|_| AuthorizationError::Storage)?;
+        Ok(standing::statement_device_revoked(
+            &state.revocations,
+            statement,
+        ))
+    }
+
+    /// Whether a verified owner statement no longer binds its device.
+    pub fn is_statement_revoked(
+        &self,
+        statement: &VerifiedOwnerStatement,
+    ) -> Result<bool, AuthorizationError> {
+        let state = self.state.lock().map_err(|_| AuthorizationError::Storage)?;
+        Ok(standing::statement_revoked(&state.revocations, statement))
+    }
+
+    /// The removals `remover` signed (ADR 0071), each as the removal event
+    /// alone, so the remover can publish them again.
+    pub fn removals_by(&self, remover: &str) -> Result<Vec<String>, AuthorizationError> {
+        let state = self.state.lock().map_err(|_| AuthorizationError::Storage)?;
+        Ok(standing::removals_by(&state.revocations, remover))
     }
 
     /// The devices that have a certificate grant, in the order of their keys.
@@ -614,6 +657,12 @@ impl Authorization {
             .iter()
             .map(|event| parse_revocation(event))
             .collect::<Result<Vec<_>, _>>()?;
+        if candidate_revocations
+            .iter()
+            .any(|revocation| standing::from_the_future(revocation, now))
+        {
+            return Err(AuthorizationError::InvalidEvidence);
+        }
         let mut revocations = self
             .state
             .lock()
@@ -968,11 +1017,7 @@ fn principal_for(
     // removal that lists the devices it keeps is a later slice; until then a
     // revoked voucher ends every chain that passes through it.
     if owner_statement.status != OwnerStatementStatus::Owned
-        || std::iter::once(sender_device_public_key)
-            .chain(owner_statement.vouchers.iter().map(String::as_str))
-            .any(|device| {
-                is_owner_device_revoked(revocations, &owner_statement.owner_public_key, device)
-            })
+        || standing::statement_revoked(revocations, &owner_statement)
     {
         return unknown();
     }
@@ -1081,6 +1126,10 @@ fn parse_person_pass(
 }
 
 fn parse_revocation(event_json: &str) -> Result<Revocation, AuthorizationError> {
+    // A removal that a device signed travels with its remover's chain.
+    if event_json.trim_start().starts_with('[') {
+        return standing::parse_removal(event_json).ok_or(AuthorizationError::InvalidEvidence);
+    }
     let event = DeviceIdentity::verify_event(event_json)
         .map_err(|_| AuthorizationError::InvalidEvidence)?;
     let target = match event.kind {
@@ -1122,13 +1171,7 @@ fn parse_revocation(event_json: &str) -> Result<Revocation, AuthorizationError> 
         event_json: event_json.into(),
         author: event.author,
         target,
-    })
-}
-
-fn is_owner_device_revoked(revocations: &[Revocation], owner: &str, device: &str) -> bool {
-    revocations.iter().any(|revocation| {
-        revocation.author == owner
-            && revocation.target == RevocationTarget::OwnerDevice(device.into())
+        device_signed: None,
     })
 }
 

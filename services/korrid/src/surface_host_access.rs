@@ -113,6 +113,8 @@ impl SurfaceHostPermission {
             | RpcRequest::JoinEnter(_)
             | RpcRequest::JoinStatus(_)
             | RpcRequest::JoinAccept(_)
+            // A removal ends another device's membership (ADR 0071).
+            | RpcRequest::DeviceRemove(_)
             // Catalog and inspect fetch over the network and import into the
             // store as root; they need the full shell permission.
             | RpcRequest::PluginRepositoryAdd(_)

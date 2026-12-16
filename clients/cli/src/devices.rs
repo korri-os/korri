@@ -12,7 +12,7 @@ pub struct Devices;
 impl Module for Devices {
     fn command(&self) -> Command {
         Command::new("devices")
-            .about("List and name verified devices of this owner")
+            .about("List, name and remove verified devices of this owner")
             .subcommand_required(true)
             .subcommand(Command::new("list").about("List owner devices, including this device"))
             .subcommand(
@@ -25,13 +25,27 @@ impl Module for Devices {
                     )
                     .arg(Arg::new("name").value_name("NAME")),
             )
+            .subcommand(
+                Command::new("remove")
+                    .about("Remove one other device of this owner; the person key can undo it")
+                    .arg(
+                        Arg::new("device-key")
+                            .required(true)
+                            .value_name("DEVICE_KEY")
+                            .help("The device's exact 64-character key from devices list"),
+                    )
+                    .after_help("This device signs the removal (ADR 0071). It takes effect here at once and reaches the other devices through the relays. A device that vouched for other devices cannot be removed yet. To undo, the person key signs a newer owner statement for the device."),
+            )
     }
 
     fn run(&self, args: &ArgMatches, context: &Context) -> Result<Output, CliError> {
         match args.subcommand() {
             Some(("list", _)) => list(context),
             Some(("rename", args)) => rename(context, args),
-            _ => Err(CliError::usage("Choose devices list or devices rename.")),
+            Some(("remove", args)) => remove(context, args),
+            _ => Err(CliError::usage(
+                "Choose devices list, devices rename or devices remove.",
+            )),
         }
     }
 }
@@ -135,6 +149,46 @@ fn rename(context: &Context, args: &ArgMatches) -> Result<Output, CliError> {
                 .unwrap_or_else(|| "unknown".into())
         ),
         _ => output::unknown("Device name", &response),
+    };
+    Ok(Output::one(response, human))
+}
+
+fn remove(context: &Context, args: &ArgMatches) -> Result<Output, CliError> {
+    if context.device.is_some() {
+        return Err(CliError::usage(
+            "This device signs the removal. Run it locally on an owned device.",
+        ));
+    }
+    let device = args
+        .get_one::<String>("device-key")
+        .expect("required argument");
+    // An exact key only: a name or a prefix could pick the wrong device.
+    if device.len() != 64
+        || !device
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        return Err(CliError::usage(
+            "Give the device's exact 64-character lowercase key from devices list.",
+        ));
+    }
+    crate::prompt::confirm(
+        &format!("Remove device {device} from this owner's devices?"),
+        context.yes,
+    )?;
+    let response = context.rpc(&RpcRequest::DeviceRemove(
+        korrid::federation::DeviceRemoveRequest {
+            device_public_key: device.clone(),
+        },
+    ))?;
+    let human = match &response {
+        RpcResponse::DeviceRemove(korrid::federation::DeviceRemoveOutcome::Ok(removed)) => {
+            format!(
+                "Removed {} (removal {}).",
+                removed.device_public_key, removed.event_id
+            )
+        }
+        _ => output::unknown("Device removal", &response),
     };
     Ok(Output::one(response, human))
 }

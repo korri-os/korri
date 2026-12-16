@@ -7,6 +7,8 @@ mod coordinator_effect_tests;
 mod coordinator_io_tests;
 #[path = "coordinator_tests.rs"]
 mod coordinator_tests;
+#[path = "removal_tests.rs"]
+mod removal_tests;
 use crate::relay::ENDPOINT_EVENT_KIND;
 use nostr::{
     event::{EventBuilder, FinalizeEvent, Kind, Tag},

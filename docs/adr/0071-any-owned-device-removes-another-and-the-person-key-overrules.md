@@ -46,3 +46,22 @@ A removal signed by the person key stays final, as today (owner decisions,
   join again.
 - Today only the person key signs a revocation, and it is final. A removal
   signed by a device is new, and the person key can undo it.
+
+## Implementation, 2026-12-16
+
+`korri devices remove DEVICE_KEY` signs a removal on the device where it
+runs (`services/korrid/src/federation/removal.rs`). The removal event has a
+vouch's tags with status "revoked": `d`, `device`, `status`, `p` (the person
+key) and `e` (the remover's own statement or vouch). Devices keep it with the
+remover's chain, as one JSON array, beside the person-signed revocations
+(`identity/authorization-revocations`). The remover publishes it again on
+every discovery pass, and other devices read it with the vouches, by `p`.
+
+A newer owner statement that the person key signed for the device overrules
+the removal; a vouch never does (`services/korrid/src/authorization/standing.rs`).
+A removal dated more than the clock skew in the future is refused.
+
+The list of the removed device's vouches that stay owned is not built: its
+tag is not decided. Until it is, a removed voucher still ends every chain
+that passes through it, and korrid refuses to remove a device that vouched
+for another known device.

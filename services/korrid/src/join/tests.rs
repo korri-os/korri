@@ -876,6 +876,42 @@ async fn the_roster_keeps_a_person_signed_statement_over_a_newer_vouch_chain() {
     assert_eq!(entry.latest.event_json, person_signed);
 }
 
+#[tokio::test]
+async fn the_roster_carries_a_removal_with_its_removers_chain() {
+    let network = Network::new();
+    let (remover, reader) = (network.device(true), network.device(true));
+    let device = Keys::generate().public_key().to_hex();
+    let person_signed = statement_at(&network.person, &device, START - 50);
+    let removal = remover.identity().remove_device(&device, START).unwrap();
+    // Relays hold the removal alone; the remover's statement is its own event.
+    for event in [
+        person_signed.clone(),
+        removal.event_json.clone(),
+        remover.identity().owner_statement_json().unwrap(),
+    ] {
+        network
+            .network
+            .inject(&network.relays.as_slice()[0], &event)
+            .unwrap();
+    }
+    let roster = CoordinatedRelays::new(
+        network.relays.clone(),
+        reader.identity(),
+        Arc::new(network.network.clone()),
+    )
+    .unwrap()
+    .read_owner_roster()
+    .await
+    .unwrap();
+    let entry = roster
+        .iter()
+        .find(|entry| entry.latest.statement.device_public_key == device)
+        .unwrap();
+    assert_eq!(entry.latest.event_json, person_signed);
+    assert_eq!(entry.removals, vec![removal.chain_json]);
+    assert!(!entry.is_owned());
+}
+
 /// NIP-06's 12-word test vector, and other words.
 const AUTOMATIC_WORDS: &str =
     "leader monkey parrot ring guide accident before fence cannon height naive bean";

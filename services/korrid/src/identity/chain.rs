@@ -2,6 +2,8 @@
 //! chain of vouches ends in a statement that the person key signed.
 use super::*;
 
+mod removal;
+
 #[derive(Clone)]
 pub(super) struct ParsedOwnerStatement {
     /// The device's own statement or vouch.

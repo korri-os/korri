@@ -2,6 +2,10 @@
 //! second writer. Callers do network work between begin_work and commit methods.
 pub mod coordinator;
 pub mod reach;
+mod removal;
+pub use removal::{
+    device_remove_outcome, DeviceRemoveOutcome, DeviceRemoveRequest, DeviceRemoved, RemoveError,
+};
 mod store;
 
 use crate::{
@@ -302,26 +306,30 @@ impl FederationDirectory {
                         .get(device)
                         .map(|peer| peer.owner_statement.clone())
                 };
-                let vouchers = match chain {
+                match chain {
+                    // The chain may carry the person key's undo of a removal.
                     Some(statement) => {
-                        DeviceIdentity::verify_owner_statement(&statement, device)
-                            .map_err(|_| FederationError::Identity)?
-                            .vouchers
+                        let statement = DeviceIdentity::verify_owner_statement(&statement, device)
+                            .map_err(|_| FederationError::Identity)?;
+                        self.authorization.is_statement_revoked(&statement)
                     }
-                    None => Vec::new(),
-                };
-                for device in std::iter::once(device).chain(vouchers.iter().map(String::as_str)) {
-                    if self
-                        .authorization
-                        .is_device_revoked(owner, device)
-                        .map_err(|_| FederationError::Identity)?
-                    {
-                        return Ok(true);
-                    }
+                    None => self.authorization.is_device_revoked(owner, device),
                 }
-                Ok(false)
+                .map_err(|_| FederationError::Identity)
             })
             .map_err(|_| FederationError::Identity)?
+    }
+
+    /// The removals this device signed (ADR 0071), each as the event alone.
+    pub(crate) fn own_removals(&self) -> Result<Vec<String>, FederationError> {
+        let device = self
+            .credentials
+            .with_identity(|identity| identity.device_public_key().map(str::to_owned))
+            .map_err(|_| FederationError::Identity)?
+            .ok_or(FederationError::Identity)?;
+        self.authorization
+            .removals_by(&device)
+            .map_err(|_| FederationError::Storage)
     }
 
     pub fn begin_work(&self) -> Result<WorkToken, FederationError> {
@@ -444,8 +452,10 @@ impl FederationDirectory {
             .map_err(|_| FederationError::Identity)?
     }
 
-    /// Pass B1's latest.event_json AND each revocation.event_json. Every source
-    /// is verified again here; bounded/empty snapshots never remove membership.
+    /// Pass B1's latest.event_json AND each revocation.event_json, and each
+    /// removal that a device signed, with its remover's chain (ADR 0071).
+    /// Every source is verified again here; bounded/empty snapshots never
+    /// remove membership.
     pub fn apply_membership(
         &self,
         token: &WorkToken,
@@ -455,6 +465,13 @@ impl FederationDirectory {
             return Err(FederationError::Bounds);
         }
         self.mutate(token, |state, identity, authorization, now| {
+            let (removals, events): (Vec<String>, Vec<String>) = events
+                .iter()
+                .cloned()
+                .partition(|event| DeviceIdentity::verify_device_removal(event).is_ok());
+            for removal in &removals {
+                verify_removal(identity, removal)?;
+            }
             let statements = events
                 .iter()
                 .map(|event| verify_membership(identity, event))
@@ -464,6 +481,7 @@ impl FederationDirectory {
                 .zip(&statements)
                 .filter(|(_, s)| s.status == OwnerStatementStatus::Revoked)
                 .map(|(e, _)| e.clone())
+                .chain(removals)
                 .collect();
             if !revocations.is_empty() {
                 // The owner signatures themselves authorize these terminal facts.
@@ -489,9 +507,12 @@ impl FederationDirectory {
                         now,
                     )
                     .map_err(|_| FederationError::Identity)?;
-                if attempt.revokes_device(owner, device)
+                let local = DeviceIdentity::verify_owner_statement(&local_statement, device)
+                    .map_err(|_| FederationError::Identity)?;
+                if local.owner_public_key != owner
+                    || attempt.revokes_device(&local)
                     || authorization
-                        .is_device_revoked(owner, device)
+                        .is_statement_device_revoked(&local)
                         .map_err(|_| FederationError::Identity)?
                 {
                     return Err(FederationError::Identity);
@@ -869,6 +890,19 @@ fn verify_membership(
         return Err(FederationError::Identity);
     }
     Ok(statement)
+}
+
+/// A removal that a device signed, for this device's person key. The
+/// removal never names this device: that batch would end this device.
+fn verify_removal(identity: &DeviceIdentity, chain: &str) -> Result<(), FederationError> {
+    let removal =
+        DeviceIdentity::verify_device_removal(chain).map_err(|_| FederationError::Identity)?;
+    if Some(removal.owner_public_key.as_str()) != owner_key(identity)
+        || Some(removal.device_public_key.as_str()) == identity.device_public_key()
+    {
+        return Err(FederationError::Identity);
+    }
+    Ok(())
 }
 
 fn endpoint_from_event(

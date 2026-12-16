@@ -1778,6 +1778,8 @@ pub enum RpcRequest {
     JoinStatus(join::JoinStatusRequest),
     #[serde(rename = "system.identity.join.accept")]
     JoinAccept(join::JoinAcceptRequest),
+    #[serde(rename = "system.identity.device.remove")]
+    DeviceRemove(federation::DeviceRemoveRequest),
     #[serde(rename = "system.plugins.repositories")]
     PluginRepositories(plugin_admin::PluginRepositoriesRequest),
     #[serde(rename = "system.plugins.repository.add")]
@@ -2015,6 +2017,8 @@ pub enum RpcResponse {
     JoinStatus(join::JoinOutcome),
     #[serde(rename = "system.identity.join.accept")]
     JoinAccept(join::JoinOutcome),
+    #[serde(rename = "system.identity.device.remove")]
+    DeviceRemove(federation::DeviceRemoveOutcome),
     #[serde(rename = "system.plugins.repositories")]
     PluginRepositories(PluginRepositoriesOutcome),
     #[serde(rename = "system.plugins.repository.add")]
@@ -4754,6 +4758,9 @@ async fn dispatch(
             Some(join) => join_outcome(join.decide(request.accept).await),
             None => join::JoinOutcome::Err(identity_unavailable()),
         }),
+        RpcRequest::DeviceRemove(request) => RpcResponse::DeviceRemove(
+            federation::device_remove_outcome(state.federation.as_ref(), &request),
+        ),
         RpcRequest::PluginRepositories(request) => RpcResponse::PluginRepositories(
             plugin_admin_call(
                 state,

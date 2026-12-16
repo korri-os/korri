@@ -239,6 +239,11 @@ impl<T: RelayTransport + 'static> Discovery<T> {
             .map_err(|_| FederationError::Identity)?;
         let token = self.directory.begin_work()?;
         let owner_publication = relay.publish_owner_statement().await;
+        // This device's removals stay on the relays as its owner statement
+        // does (ADR 0071); a failed write is tried again on the next poll.
+        for removal in self.directory.own_removals()? {
+            relay.publish_json(&removal).await;
+        }
         let roster = relay.read_owner_roster().await;
         let roster_ok = roster.is_ok();
         if let Ok(entries) = roster {
@@ -247,6 +252,7 @@ impl<T: RelayTransport + 'static> Discovery<T> {
                 .flat_map(|entry| {
                     std::iter::once(entry.latest.event_json)
                         .chain(entry.revocation.map(|e| e.event_json))
+                        .chain(entry.removals)
                 })
                 .collect::<Vec<_>>();
             self.directory.apply_membership(&token, &sources)?;

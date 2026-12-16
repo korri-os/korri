@@ -7,11 +7,16 @@ use super::*;
 pub struct OwnerRosterEntry {
     pub latest: OwnerStatementEvidence,
     pub revocation: Option<OwnerStatementEvidence>,
+    /// Removals that owned devices signed (ADR 0071), each with its
+    /// remover's chain. The person key can undo them.
+    pub removals: Vec<String>,
 }
 
 impl OwnerRosterEntry {
     pub fn is_owned(&self) -> bool {
-        self.latest.statement.status == OwnerStatementStatus::Owned && self.revocation.is_none()
+        self.latest.statement.status == OwnerStatementStatus::Owned
+            && self.revocation.is_none()
+            && self.removals.is_empty()
     }
 }
 
@@ -65,7 +70,21 @@ where
             });
         let mut seen = BTreeSet::new();
         let mut devices: BTreeMap<String, OwnerRosterEntry> = BTreeMap::new();
+        let mut removals: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for delivered in events.into_iter().chain(chains) {
+            // A removal that a device signed (ADR 0071) is not an owner statement.
+            if let Ok(removal) = DeviceIdentity::verify_device_removal(&delivered.event_json) {
+                if removal.owner_public_key == owner
+                    && removal.device_public_key != own_key
+                    && seen.insert(removal.event_id)
+                {
+                    removals
+                        .entry(removal.device_public_key)
+                        .or_default()
+                        .push(delivered.event_json);
+                }
+                continue;
+            }
             let statement = match DeviceIdentity::derive_owner_statement(&delivered.event_json) {
                 Ok(statement)
                     if statement.owner_public_key == owner
@@ -87,6 +106,7 @@ where
                 .or_insert_with(|| OwnerRosterEntry {
                     latest: evidence.clone(),
                     revocation: None,
+                    removals: Vec::new(),
                 });
             if evidence.statement.supersedes(&entry.latest.statement) {
                 entry.latest = evidence.clone();
@@ -101,6 +121,12 @@ where
                     .unwrap_or(true)
             {
                 entry.revocation = Some(evidence);
+            }
+        }
+        // A removal of a device with no statement on the relays ends nothing here.
+        for (device, chains) in removals {
+            if let Some(entry) = devices.get_mut(&device) {
+                entry.removals = chains;
             }
         }
         // Aggregate all bounded relay reads before capping devices: duplicate events
