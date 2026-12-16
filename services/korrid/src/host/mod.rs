@@ -18,8 +18,6 @@ pub(crate) mod control;
 mod fixture_units;
 #[cfg(test)]
 mod hook_tests;
-#[cfg(test)]
-mod unhide_tests;
 mod hooks;
 mod identity;
 mod input_coordination;
@@ -34,6 +32,8 @@ mod occupied_seats;
 pub(crate) mod play_log;
 mod prepare;
 mod shape_owner;
+#[cfg(test)]
+mod unhide_tests;
 pub(crate) use prepare::configured_compositor;
 mod private_input;
 pub(crate) mod retroarch_control;
@@ -43,6 +43,7 @@ mod save_contact_log;
 mod saves;
 #[cfg(test)]
 mod saves_display_tests;
+pub(crate) mod screen_lock;
 mod session_state;
 mod shared_play;
 pub(crate) mod stream_bitrate;
@@ -294,6 +295,8 @@ pub struct HostRuntime {
     /// Held by the one title lookup in flight; other status reads wait on it.
     title_lookup: Arc<std::sync::Mutex<()>>,
     launch_reservations: launch_reservation::LaunchReservations,
+    /// ADR 0126: the parent session's screen is locked or dark.
+    screen_off: screen_lock::ScreenOff,
     // Tests can delay one response after the real setter releases its lock.
     #[cfg(test)]
     after_launch_settings_write: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -443,6 +446,7 @@ impl HostRuntime {
             active_title: Arc::new(std::sync::Mutex::new(None)),
             title_lookup: Arc::new(std::sync::Mutex::new(())),
             launch_reservations: launch_reservation::LaunchReservations::default(),
+            screen_off: screen_lock::ScreenOff::default(),
             #[cfg(test)]
             after_launch_settings_write: None,
             #[cfg(test)]
@@ -492,6 +496,7 @@ impl HostRuntime {
             active_title: Arc::new(std::sync::Mutex::new(None)),
             title_lookup: Arc::new(std::sync::Mutex::new(())),
             launch_reservations: launch_reservation::LaunchReservations::default(),
+            screen_off: screen_lock::ScreenOff::default(),
             after_launch_settings_write: None,
             before_reserved_route: None,
             after_reserved_start: None,

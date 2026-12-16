@@ -114,7 +114,8 @@ governor loop is off there.
 - Input while Korri's window is hidden. First version: nothing happens;
   controllers keep reaching Korri through InputPlumber, inputd and korrid,
   and a running game keeps running (owner, 2026-11-25). Later: freeze the
-  game, then a save state.
+  game, then a save state. ADR 0126 (2026-12-16) freezes the game when the
+  parent's screen goes off; a hidden window on a lit screen is unchanged.
 - Whether korrid should learn that its window is hidden.
 - Volume keys while Korri's window is shown.
 

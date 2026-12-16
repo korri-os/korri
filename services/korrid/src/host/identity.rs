@@ -163,7 +163,13 @@ impl ActiveSession {
     /// Other people play this launch: it is streamed, or it holds netplay.
     pub(super) fn played_by_others(&self) -> bool {
         self.streamed()
-            || matches!(self, Self::Running { netplay_config: Some(_), .. })
+            || matches!(
+                self,
+                Self::Running {
+                    netplay_config: Some(_),
+                    ..
+                }
+            )
     }
 
     fn validate(&self) -> Result<(), String> {

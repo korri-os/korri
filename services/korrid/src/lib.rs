@@ -93,6 +93,7 @@ pub mod relay;
 pub mod remote_signer;
 mod rename;
 pub mod saves;
+mod screen_lock;
 pub mod steam_engine;
 pub mod surface;
 pub mod surface_host_access;
@@ -2962,6 +2963,11 @@ async fn dispatch(
     };
     if let Some(response) = refusal {
         return Ok(response);
+    }
+    if let ServerMode::Host(host) = &state.mode {
+        if let Some(response) = screen_lock::refusal(host, authorization, &request) {
+            return Ok(response);
+        }
     }
     if let Some(response) = stream_play::device::dispatch(state, authorization, &request).await {
         return Ok(response);
@@ -6817,6 +6823,8 @@ fn secure_host_routers_with_federation(
     local.identity_switch = identity_switch;
     #[cfg(target_os = "linux")]
     idle_power::start(lan.clone());
+    #[cfg(target_os = "linux")]
+    screen_lock::start(local.clone());
     let slot = surfaces.clone();
     let shell = surface_host_router_for(&lan, surface_host_access, surfaces).map(|router| {
         match native_router {
