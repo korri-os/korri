@@ -31,8 +31,15 @@ is `wayland`), korrid watches the parent session once a second
   dock or mode change blanks a display for a moment.
 
 The screen is off when the session is locked or every enabled display is
-dark. An unknown fact (no bus, no seat0 session, no enabled connector)
+dark. An unknown fact (no bus, no seat0 session, unreadable connectors)
 never turns the screen off or back on.
+
+**Amended 2026-12-16:** asama's power button disables the panel connector
+at once but locks about 30 s later, and Simon wants the game frozen when
+the screen goes off. A host that had at least one enabled connector and now
+has none counts as dark (after the same 3 polls). A host that never had an
+enabled connector since korrid started (boot, no display) does not. With
+the external monitor (DP-1) enabled and on, the screen is on.
 
 When the screen goes off, korrid sends itself the exact `app.session.leave`
 that inputd sends for a Home press, through its own local-control dispatch.

@@ -60,18 +60,42 @@ pub(crate) fn refusal(
     })
 }
 
+/// The device's DRM connectors at one poll (`/sys/class/drm`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Displays {
+    /// The connectors cannot be read.
+    Unknown,
+    /// No connector is enabled: at boot, on a host with no display, or after
+    /// the parent turned its only screen off (asama disables the panel).
+    NoneEnabled,
+    /// Every enabled connector is powered off.
+    Dark,
+    /// At least one enabled connector is on.
+    Lit,
+}
+
 /// Turns polled facts into screen-off and screen-on changes.
 #[derive(Default)]
 pub(crate) struct Tracker {
     off: bool,
     dark_polls: u8,
+    /// A connector was enabled at some poll. Only then does "none enabled"
+    /// mean the screen went off, not a boot or a host with no display.
+    seen_enabled: bool,
 }
 
 impl Tracker {
-    /// `locked` is the session's LockedHint, `dark` whether every enabled
-    /// display is off; `None` is unknown. Returns the new state on a change.
-    /// Unknown facts never turn the screen off and never turn it back on.
-    pub(crate) fn observe(&mut self, locked: Option<bool>, dark: Option<bool>) -> Option<bool> {
+    /// `locked` is the session's LockedHint (`None` unknown). Returns the
+    /// new state on a change. Unknown facts never turn the screen off and
+    /// never turn it back on.
+    pub(crate) fn observe(&mut self, locked: Option<bool>, displays: Displays) -> Option<bool> {
+        let dark = match displays {
+            Displays::Lit => Some(false),
+            Displays::Dark => Some(true),
+            Displays::NoneEnabled if self.seen_enabled => Some(true),
+            Displays::NoneEnabled | Displays::Unknown => None,
+        };
+        self.seen_enabled |= matches!(displays, Displays::Lit | Displays::Dark);
         self.dark_polls = match dark {
             Some(true) => self.dark_polls.saturating_add(1),
             _ => 0,
@@ -89,12 +113,14 @@ impl Tracker {
     }
 }
 
-/// Whether every enabled DRM connector under `root` (`/sys/class/drm`) is
-/// powered off. `None` when no connector is enabled: nothing is known.
-pub(crate) fn displays_dark(root: &Path) -> Option<bool> {
+/// Read the DRM connectors under `root` (`/sys/class/drm`).
+pub(crate) fn displays(root: &Path) -> Displays {
     let read = |path: std::path::PathBuf| std::fs::read_to_string(path).ok();
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return Displays::Unknown;
+    };
     let mut enabled = false;
-    for entry in std::fs::read_dir(root).ok()?.flatten() {
+    for entry in entries.flatten() {
         let connector = entry.path();
         if !entry.file_name().to_string_lossy().contains('-')
             || read(connector.join("enabled")).as_deref().map(str::trim) != Some("enabled")
@@ -103,10 +129,14 @@ pub(crate) fn displays_dark(root: &Path) -> Option<bool> {
         }
         enabled = true;
         if read(connector.join("dpms")).as_deref().map(str::trim) == Some("On") {
-            return Some(false);
+            return Displays::Lit;
         }
     }
-    enabled.then_some(true)
+    if enabled {
+        Displays::Dark
+    } else {
+        Displays::NoneEnabled
+    }
 }
 
 /// What a screen-off change did to the live session.
@@ -209,7 +239,7 @@ pub(crate) fn start(local: AppState) {
         loop {
             interval.tick().await;
             let locked = locked_hint(&mut bus).await;
-            let dark = displays_dark(Path::new("/sys/class/drm"));
+            let dark = displays(Path::new("/sys/class/drm"));
             if let Some(off) = tracker.observe(locked, dark) {
                 let applied = screen_changed(&local, off).await;
                 eprintln!(

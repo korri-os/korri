@@ -3,46 +3,71 @@ use crate::{authorization::AuthorizationContext as Auth, host, stream_play::Stre
 use serde_json::{json, Value};
 use std::sync::Arc;
 
+use Displays::{Dark, Lit, NoneEnabled, Unknown};
+
 #[test]
 fn a_lock_turns_the_screen_off_at_once_and_an_unlock_turns_it_on() {
     let mut tracker = Tracker::default();
-    assert_eq!(tracker.observe(Some(false), Some(false)), None);
-    assert_eq!(tracker.observe(Some(true), Some(false)), Some(true));
-    assert_eq!(tracker.observe(Some(true), Some(false)), None);
-    assert_eq!(tracker.observe(Some(false), Some(false)), Some(false));
+    assert_eq!(tracker.observe(Some(false), Lit), None);
+    assert_eq!(tracker.observe(Some(true), Lit), Some(true));
+    assert_eq!(tracker.observe(Some(true), Lit), None);
+    assert_eq!(tracker.observe(Some(false), Lit), Some(false));
 }
 
 #[test]
 fn a_display_counts_as_off_only_after_it_stays_dark() {
     let mut tracker = Tracker::default();
     // A dock or mode change blanks the display for a moment.
-    assert_eq!(tracker.observe(Some(false), Some(true)), None);
-    assert_eq!(tracker.observe(Some(false), Some(true)), None);
-    assert_eq!(tracker.observe(Some(false), Some(false)), None);
+    assert_eq!(tracker.observe(Some(false), Dark), None);
+    assert_eq!(tracker.observe(Some(false), Dark), None);
+    assert_eq!(tracker.observe(Some(false), Lit), None);
     for _ in 1..DARK_POLLS {
-        assert_eq!(tracker.observe(None, Some(true)), None);
+        assert_eq!(tracker.observe(None, Dark), None);
     }
-    assert_eq!(tracker.observe(None, Some(true)), Some(true));
+    assert_eq!(tracker.observe(None, Dark), Some(true));
     // Locked and lit (an always-on clock) is still off.
-    assert_eq!(tracker.observe(Some(true), Some(false)), None);
-    assert_eq!(tracker.observe(None, Some(false)), Some(false));
+    assert_eq!(tracker.observe(Some(true), Lit), None);
+    assert_eq!(tracker.observe(None, Lit), Some(false));
+}
+
+#[test]
+fn a_panel_that_was_on_and_is_now_disabled_is_screen_off() {
+    // asama: the power button disables the panel connector about 30 s
+    // before the parent locks.
+    let mut tracker = Tracker::default();
+    assert_eq!(tracker.observe(Some(false), Lit), None);
+    for _ in 1..DARK_POLLS {
+        assert_eq!(tracker.observe(Some(false), NoneEnabled), None);
+    }
+    assert_eq!(tracker.observe(Some(false), NoneEnabled), Some(true));
+    assert_eq!(tracker.observe(Some(false), Lit), Some(false), "wake");
+}
+
+#[test]
+fn no_enabled_display_since_start_is_not_screen_off() {
+    // Boot, or a host with no display: nothing was ever on.
+    let mut tracker = Tracker::default();
+    for _ in 0..10 {
+        assert_eq!(tracker.observe(Some(false), NoneEnabled), None);
+    }
+    assert_eq!(tracker.observe(Some(false), Lit), None);
 }
 
 #[test]
 fn unknown_facts_never_change_the_screen() {
     let mut tracker = Tracker::default();
-    assert_eq!(tracker.observe(None, None), None);
-    assert_eq!(tracker.observe(Some(true), None), Some(true));
+    assert_eq!(tracker.observe(None, Unknown), None);
+    assert_eq!(tracker.observe(Some(true), Unknown), Some(true));
     assert_eq!(
-        tracker.observe(None, None),
+        tracker.observe(None, Unknown),
         None,
         "logind gone while locked"
     );
-    assert_eq!(tracker.observe(Some(false), None), Some(false));
+    assert_eq!(tracker.observe(Some(false), Unknown), Some(false));
 }
 
 #[test]
-fn displays_are_dark_when_every_enabled_connector_is_off() {
+fn displays_read_every_enabled_connector() {
     let root = tempfile::tempdir().unwrap();
     let connector = |name: &str, enabled: &str, dpms: &str| {
         let path = root.path().join(name);
@@ -50,19 +75,17 @@ fn displays_are_dark_when_every_enabled_connector_is_off() {
         std::fs::write(path.join("enabled"), format!("{enabled}\n")).unwrap();
         std::fs::write(path.join("dpms"), format!("{dpms}\n")).unwrap();
     };
-    assert_eq!(displays_dark(root.path()), None);
+    assert_eq!(displays(root.path()), NoneEnabled);
     std::fs::create_dir(root.path().join("card0")).unwrap();
     connector("card0-DP-1", "disabled", "Off");
-    assert_eq!(displays_dark(root.path()), None, "nothing enabled");
+    assert_eq!(displays(root.path()), NoneEnabled);
     connector("card0-DSI-1", "enabled", "Off");
-    assert_eq!(displays_dark(root.path()), Some(true));
+    assert_eq!(displays(root.path()), Dark);
+    // The panel disabled, the external monitor on: not screen off.
+    connector("card0-DSI-1", "disabled", "Off");
     connector("card0-DP-1", "enabled", "On");
-    assert_eq!(
-        displays_dark(root.path()),
-        Some(false),
-        "a lit dock display"
-    );
-    assert_eq!(displays_dark(&root.path().join("absent")), None);
+    assert_eq!(displays(root.path()), Lit, "a lit dock display");
+    assert_eq!(displays(&root.path().join("absent")), Unknown);
 }
 
 struct Device {
