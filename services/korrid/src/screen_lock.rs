@@ -106,6 +106,26 @@ pub(crate) enum Applied {
     StatusUnavailable(String),
 }
 
+impl std::fmt::Display for Applied {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoGame => f.write_str("no running game"),
+            Self::PlayedByOthers(launch) => write!(f, "{launch} kept running: others play it"),
+            Self::Left(SessionTransitionOutcome::Ok(result)) => {
+                write!(f, "{} frozen at Home", result.launch_id)
+            }
+            Self::Left(SessionTransitionOutcome::Err(failure)) => {
+                write!(
+                    f,
+                    "Home freeze refused: {} {}",
+                    failure.code, failure.message
+                )
+            }
+            Self::StatusUnavailable(code) => write!(f, "session unknown: {code}"),
+        }
+    }
+}
+
 /// Record the change; on screen off, freeze the running game through the
 /// same exact `app.session.leave` a Home press sends (inputd), so the
 /// overlay, focus and resume are Home's own. `local` is korrid's local
@@ -181,7 +201,7 @@ pub(crate) fn start(local: AppState) {
             if let Some(off) = tracker.observe(locked, dark) {
                 let applied = screen_changed(&local, off).await;
                 eprintln!(
-                    "korrid screen {} (locked {locked:?}, dark {dark:?}): {applied:?}",
+                    "korrid screen {} (locked {locked:?}, dark {dark:?}): {applied}",
                     if off { "off" } else { "on" }
                 );
             }
