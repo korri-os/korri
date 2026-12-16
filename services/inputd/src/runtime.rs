@@ -84,6 +84,9 @@ impl Policies {
         for entry in ACTION_CATALOG {
             match entry.trigger {
                 Trigger::Tap(control) => taps.push(TapDefinition::new(entry.id.as_str(), control)),
+                Trigger::ConfiguredTap(control) if routes.is_reachable(entry) => {
+                    taps.push(TapDefinition::new(entry.id.as_str(), control));
+                }
                 Trigger::Press(control) => {
                     direct_presses.insert(control, entry.id);
                 }
@@ -103,7 +106,10 @@ impl Policies {
                         }
                     }
                 }
-                Trigger::Activity | Trigger::ConfiguredBackTap | Trigger::Unsupported => {}
+                Trigger::Activity
+                | Trigger::ConfiguredTap(_)
+                | Trigger::ConfiguredBackTap
+                | Trigger::Unsupported => {}
             }
             if routes.back_tap == Some(entry.id) {
                 taps.push(TapDefinition::new(entry.id.as_str(), Control::Back));

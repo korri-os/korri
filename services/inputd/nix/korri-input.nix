@@ -37,6 +37,7 @@ let
   actionNames = [
     "controller-activity"
     "system-panel"
+    "display-wake"
     "volume-up"
     "volume-down"
     "brightness-up"
@@ -55,6 +56,7 @@ let
   actionEnvironmentNames = {
     controller-activity = "KORRI_INPUTD_CONTROLLER_ACTIVITY";
     system-panel = "KORRI_INPUTD_SYSTEM_PANEL";
+    display-wake = "KORRI_INPUTD_DISPLAY_WAKE";
     volume-up = "KORRI_INPUTD_VOLUME_UP";
     volume-down = "KORRI_INPUTD_VOLUME_DOWN";
     brightness-up = "KORRI_INPUTD_BRIGHTNESS_UP";

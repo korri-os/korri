@@ -59,3 +59,13 @@ Hardware acceptance still needs all buttons, both sticks and triggers, volume,
 and Home waking `DSI-1`; continuous controller use beyond five minutes; and a
 five-minute neutral-controller blank without losing USB recovery. These checks
 do not prove physical OLED behavior or hardware noise margins.
+
+## Display wake on Home
+
+A host whose screen power belongs to another session (Korri as a window in a
+parent desktop) sets the optional `display-wake` action. A Home tap then runs
+that command beside the panel toggle. The command asks the host to light a
+dark screen, for example with
+`org.freedesktop.ScreenSaver.SimulateUserActivity` on the right session bus.
+The press reaches no game and no virtual pad. Without the command, a Home tap
+only toggles the panel. A Home chord does neither.

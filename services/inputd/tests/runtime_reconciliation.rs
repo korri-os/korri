@@ -483,6 +483,46 @@ fn guide_with_volume_changes_brightness_every_press_and_never_volume_or_the_pane
     }
 }
 
+#[test]
+fn home_tap_wakes_the_display_beside_the_panel_only_when_the_host_configures_it() {
+    let tap = |routes: ActionRoutes| {
+        let mut provider = InMemoryTargetProvider::with(vec![target("event10")]);
+        let mut runtime = ready_runtime_with_routes(&mut provider, routes);
+        assert!(send_dbus(&mut runtime, Control::Home, ControlTransition::Pressed).is_empty());
+        let tapped = send_dbus(&mut runtime, Control::Home, ControlTransition::Released)
+            .into_iter()
+            .map(|action| (action.id, action.dispatch_mode))
+            .collect::<Vec<_>>();
+
+        assert!(send_dbus(&mut runtime, Control::Home, ControlTransition::Pressed).is_empty());
+        let chord = send_dbus(&mut runtime, Control::L1, ControlTransition::Pressed);
+        assert_eq!(chord.len(), 1);
+        assert_eq!(chord[0].id, ActionId::WorkspacePrev);
+        assert!(send_dbus(&mut runtime, Control::L1, ControlTransition::Released).is_empty());
+        assert!(
+            send_dbus(&mut runtime, Control::Home, ControlTransition::Released).is_empty(),
+            "a Home chord neither opens the panel nor wakes the display"
+        );
+        tapped
+    };
+
+    assert_eq!(
+        tap(ActionRoutes::default()),
+        [(ActionId::SystemPanel, DispatchMode::ExactPanel)],
+        "without a configured command the Home tap only toggles the panel"
+    );
+    assert_eq!(
+        tap(ActionRoutes {
+            display_wake: true,
+            ..ActionRoutes::default()
+        }),
+        [
+            (ActionId::SystemPanel, DispatchMode::ExactPanel),
+            (ActionId::DisplayWake, DispatchMode::Direct),
+        ]
+    );
+}
+
 fn press_control(
     runtime: &mut Runtime,
     control: Control,
@@ -521,6 +561,11 @@ fn legacy_controller_action_matrix_is_reachable_and_catalog_typed() {
         let routes = match entry.trigger {
             Trigger::ConfiguredBackTap => ActionRoutes {
                 back_tap: Some(entry.id),
+                ..ActionRoutes::default()
+            },
+            Trigger::ConfiguredTap(_) => ActionRoutes {
+                display_wake: true,
+                ..ActionRoutes::default()
             },
             _ => ActionRoutes::default(),
         };
@@ -533,7 +578,7 @@ fn legacy_controller_action_matrix_is_reachable_and_catalog_typed() {
                 runtime.handle_evdev(1, 0x130, 1);
                 emitted.extend(runtime.advance_actions_at(0));
             }
-            Trigger::Tap(control) => {
+            Trigger::Tap(control) | Trigger::ConfiguredTap(control) => {
                 emitted.extend(press_control(&mut runtime, control));
                 let code = if control == Control::Home {
                     0x13c

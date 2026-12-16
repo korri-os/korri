@@ -133,10 +133,14 @@ fn identity_requiring_privilege_drop() -> ActionIdentity {
 
 #[test]
 fn action_catalog_has_stable_environment_names() {
-    assert_eq!(ACTION_CATALOG.len(), 19);
+    assert_eq!(ACTION_CATALOG.len(), 20);
     assert_eq!(
         action_entry(ActionId::SystemPanel).environment_name,
         "KORRI_INPUTD_SYSTEM_PANEL"
+    );
+    assert_eq!(
+        action_entry(ActionId::DisplayWake).environment_name,
+        "KORRI_INPUTD_DISPLAY_WAKE"
     );
     assert_eq!(
         action_entry(ActionId::ToggleBottomKeyboard).environment_name,
@@ -278,6 +282,10 @@ fn configured_action_matrix_accepts_only_currently_reachable_routes() {
         .map(|entry| entry.id)
         .collect::<std::collections::BTreeSet<_>>();
     assert_eq!(accepted, reachable);
+    assert!(
+        accepted.contains(&ActionId::DisplayWake),
+        "a configured display wake makes its Home tap reachable"
+    );
 
     for id in [
         ActionId::PowerSuspend,

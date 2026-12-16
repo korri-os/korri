@@ -13,6 +13,7 @@ use korri_input_core::controls::Control;
 pub enum ActionId {
     ControllerActivity,
     SystemPanel,
+    DisplayWake,
     KillCurrentGame,
     VolumeUp,
     VolumeDown,
@@ -37,6 +38,7 @@ impl ActionId {
         match self {
             Self::ControllerActivity => "controller-activity",
             Self::SystemPanel => "system-panel",
+            Self::DisplayWake => "display-wake",
             Self::KillCurrentGame => "kill-current-game",
             Self::VolumeUp => "volume-up",
             Self::VolumeDown => "volume-down",
@@ -93,6 +95,9 @@ pub struct Chord {
 pub enum Trigger {
     Activity,
     Tap(Control),
+    /// A tap that exists only while the host configures the action's
+    /// command; without one the control taps as before.
+    ConfiguredTap(Control),
     Press(Control),
     Chords(&'static [Chord]),
     ChordsAndConfiguredBackTap(&'static [Chord]),
@@ -191,6 +196,15 @@ pub const ACTION_CATALOG: &[ActionCatalogEntry] = &[
         "KORRI_INPUTD_SYSTEM_PANEL",
         Trigger::Tap(Control::Home),
         DispatchMode::ExactPanel,
+    ),
+    // The same Home tap asks the host to light a dark screen, for example
+    // through the parent session's org.freedesktop.ScreenSaver. The press
+    // goes nowhere else, so a game never sees an extra Guide.
+    entry(
+        ActionId::DisplayWake,
+        "KORRI_INPUTD_DISPLAY_WAKE",
+        Trigger::ConfiguredTap(Control::Home),
+        DispatchMode::Direct,
     ),
     entry(
         ActionId::KillCurrentGame,
@@ -320,6 +334,8 @@ pub fn action_entry(id: ActionId) -> &'static ActionCatalogEntry {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ActionRoutes {
     pub back_tap: Option<ActionId>,
+    /// The host configured a display-wake command for the Home tap.
+    pub display_wake: bool,
 }
 
 impl ActionRoutes {
@@ -339,13 +355,20 @@ impl ActionRoutes {
                 ))
             }
         };
-        Ok(Self { back_tap })
+        let display_wake = environment.contains_key(OsStr::new(
+            action_entry(ActionId::DisplayWake).environment_name,
+        ));
+        Ok(Self {
+            back_tap,
+            display_wake,
+        })
     }
 
     pub fn is_reachable(self, entry: &ActionCatalogEntry) -> bool {
         match entry.trigger {
             Trigger::Unsupported => false,
             Trigger::ConfiguredBackTap => self.back_tap == Some(entry.id),
+            Trigger::ConfiguredTap(_) => self.display_wake && entry.id == ActionId::DisplayWake,
             _ => true,
         }
     }
