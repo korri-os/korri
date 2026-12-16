@@ -25,12 +25,12 @@ services/korrid/src/host/play_log.rs 1529
 services/korrid/src/host/saves.rs 2436
 services/korrid/src/host/session_state.rs 11386
 services/korrid/src/host/systemd_unit.rs 4249
-services/korrid/src/identity.rs 1966
+services/korrid/src/identity.rs 1855
 services/korrid/src/launcher/plugin_launch.rs 1563
 services/korrid/src/lib.rs 11526
 services/korrid/src/peer_rpc.rs 2658
 services/korrid/src/plugin.rs 2870
-services/korrid/src/relay.rs 4047
+services/korrid/src/relay.rs 3923
 services/korrid/src/saves/peer/tests.rs 1749
 services/korrid/src/saves/store.rs 1582
 services/korrid/src/steam_engine/sessions.rs 1571
