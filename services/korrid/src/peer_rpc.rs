@@ -50,6 +50,10 @@ pub enum PeerRpcError {
     Invalid,
     #[error("peer RPC identity is unavailable")]
     Identity,
+    /// The message is larger than one encrypted envelope carries. It is the
+    /// message's fault, not the identity's: never report it as Identity.
+    #[error("peer RPC message does not fit in one envelope")]
+    TooLarge,
     #[error("peer RPC event has the wrong kind")]
     WrongKind,
     #[error("peer RPC sender is not authorized")]
@@ -64,6 +68,13 @@ pub enum PeerRpcError {
     Storage,
     #[error("peer certificate trust could not be reconciled")]
     Trust,
+}
+
+fn fits_one_envelope(plaintext: &str) -> Result<(), PeerRpcError> {
+    if plaintext.len() > crate::identity::MAX_ENCRYPTED_PLAINTEXT_BYTES {
+        return Err(PeerRpcError::TooLarge);
+    }
+    Ok(())
 }
 
 #[derive(Serialize, Deserialize)]
@@ -234,6 +245,7 @@ impl PeerCredentials {
             request,
         };
         let plaintext = serde_json::to_string(&envelope).map_err(|_| PeerRpcError::Invalid)?;
+        fits_one_envelope(&plaintext)?;
         let event = identity
             .encrypt_event(recipient, PEER_REQUEST_KIND, &plaintext, now)
             .map_err(|_| PeerRpcError::Identity)?;
@@ -746,6 +758,7 @@ impl PeerRpcServer {
         };
         let plaintext =
             serde_json::to_string(&response_envelope).map_err(|_| PeerRpcError::Invalid)?;
+        fits_one_envelope(&plaintext)?;
         self.identity
             .lock()
             .map_err(|_| PeerRpcError::Identity)?

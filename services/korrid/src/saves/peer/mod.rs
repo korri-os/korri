@@ -56,6 +56,10 @@ pub enum PeerSaveError {
     Deadline,
     #[error("this save's files are not available on any reachable device")]
     PayloadUnavailable,
+    /// A snapshot record larger than one peer envelope carries. It stays on
+    /// the device that holds it; a contact moves every other record.
+    #[error("a save snapshot record does not fit in one peer envelope")]
+    RecordTooLarge,
 }
 
 impl PeerSaveError {
@@ -68,6 +72,7 @@ impl PeerSaveError {
                 Self::Network(_) => "SavePeerUnavailable",
                 Self::Save(_) => "SaveStorageUnavailable",
                 Self::PayloadUnavailable => "SavePayloadUnavailable",
+                Self::RecordTooLarge => RECORD_TOO_LARGE,
             }
             .into(),
             // Storage diagnostics can contain private paths. Never serialize them.
@@ -80,6 +85,14 @@ impl PeerSaveError {
         }
     }
 }
+
+/// The failure code of [`PeerSaveError::RecordTooLarge`], on the wire too: a
+/// peer that cannot answer with a record says so with this code.
+pub(crate) const RECORD_TOO_LARGE: &str = "SaveRecordTooLarge";
+
+/// The most record JSON one SaveRecords answer carries. The rest of the
+/// encrypted plaintext bound is room for the response envelope around it.
+const MAX_RECORDS_ANSWER_BYTES: usize = crate::identity::MAX_ENCRYPTED_PLAINTEXT_BYTES - 64 * 1024;
 
 /// The host supplies pending/live (frozen included) session knowledge. None is
 /// idle; a timestamp is display metadata, not a lease or an expiry.
@@ -284,6 +297,15 @@ impl SavePeerService {
             Ok(response)
         })
         .await
+        .and_then(|response| {
+            let bytes = serde_json::to_vec(&response.records)
+                .map_err(|_| PeerSaveError::Protocol)?
+                .len();
+            if bytes > MAX_RECORDS_ANSWER_BYTES {
+                return Err(PeerSaveError::RecordTooLarge);
+            }
+            Ok(response)
+        })
     }
 
     pub async fn object(

@@ -42,6 +42,9 @@ pub(super) struct ContactMemory {
     /// Only a restore fetch on the peer changes that, so they are not asked
     /// about again in this process.
     pub(super) incomplete: BTreeMap<(String, String), BTreeSet<String>>,
+    /// Records too large for one peer envelope, already written to the
+    /// journal once in this process.
+    pub(super) oversized: BTreeSet<String>,
 }
 
 fn head_sets(heads: &SaveHeads) -> HeadSets {
@@ -459,7 +462,7 @@ impl SavePeerService {
                     continue;
                 }
             }
-            let response = self
+            let response = match self
                 .remote_records(
                     person,
                     peer,
@@ -470,7 +473,16 @@ impl SavePeerService {
                     },
                     provenance,
                 )
-                .await?;
+                .await
+            {
+                // Its head stays a head without a record; its ancestors stay
+                // on the peer. Every other record still moves.
+                Err(PeerSaveError::RecordTooLarge) => {
+                    self.skip_oversized(peer, &game, &id);
+                    continue;
+                }
+                response => response?,
+            };
             remote_complete.extend(response.confirmed.iter().cloned());
             // Retention prunes payloads, never the ancestry metadata.
             if response.records.len() != 1 {
@@ -558,7 +570,7 @@ impl SavePeerService {
                     HeldRecord::Push => {}
                     HeldRecord::Skip => continue,
                     HeldRecord::Read => {
-                        let response = self
+                        let response = match self
                             .remote_records(
                                 person,
                                 peer,
@@ -569,7 +581,14 @@ impl SavePeerService {
                                 },
                                 provenance,
                             )
-                            .await?;
+                            .await
+                        {
+                            Err(PeerSaveError::RecordTooLarge) => {
+                                self.skip_oversized(peer, &game, &id);
+                                continue;
+                            }
+                            response => response?,
+                        };
                         if !response.confirmed.contains(&id) {
                             self.remember_incomplete(person, peer, &id);
                         }
@@ -579,7 +598,7 @@ impl SavePeerService {
                     }
                 }
             }
-            let response = self
+            let response = match self
                 .remote_records(
                     person,
                     peer,
@@ -590,11 +609,35 @@ impl SavePeerService {
                     },
                     provenance,
                 )
-                .await?;
+                .await
+            {
+                // The record stays on this device; the rest of the history
+                // still moves.
+                Err(PeerSaveError::RecordTooLarge) => {
+                    self.skip_oversized(peer, &game, &id);
+                    continue;
+                }
+                response => response?,
+            };
             self.confirm_response(person, peer, &game, &[id], response.confirmed)
                 .await?;
         }
         Ok(())
+    }
+
+    /// Write a record too large for one peer envelope to the journal, once per
+    /// record in this process.
+    fn skip_oversized(&self, peer: &str, game: &str, id: &str) {
+        let first = self
+            .contacts
+            .lock()
+            .is_ok_and(|mut memory| memory.oversized.insert(id.to_owned()));
+        if first {
+            let peer = peer.get(..12).unwrap_or(peer);
+            eprintln!(
+                "korrid save contact: peer {peer}: snapshot {id} of {game} does not fit in one peer envelope; it is skipped"
+            );
+        }
     }
 
     fn contact_unchanged(

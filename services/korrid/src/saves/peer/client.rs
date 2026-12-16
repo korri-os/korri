@@ -21,7 +21,19 @@ pub(super) const NO_ADDRESS: &str = "no connection and no remembered endpoint";
 
 /// The peer answered with a typed refusal: keep its code for the log.
 fn refused(failure: &crate::RpcFailure) -> PeerSaveError {
+    if failure.code == super::RECORD_TOO_LARGE {
+        return PeerSaveError::RecordTooLarge;
+    }
     PeerSaveError::Network(format!("peer refused: {}", failure.code))
+}
+
+/// A request too large for one envelope is the record's fault. Any other
+/// encoding failure is this device's identity.
+fn signing(error: crate::peer_rpc::PeerRpcError) -> PeerSaveError {
+    match error {
+        crate::peer_rpc::PeerRpcError::TooLarge => PeerSaveError::RecordTooLarge,
+        error => PeerSaveError::Unauthorized(format!("request signing: {error}")),
+    }
 }
 
 impl SavePeerService {
@@ -59,7 +71,8 @@ impl SavePeerService {
             .and_then(checked);
         if let Some(token) = token {
             let state = match &result {
-                Ok(_) => PeerState::Ready,
+                // An oversized record says nothing about the peer's health.
+                Ok(_) | Err(PeerSaveError::RecordTooLarge) => PeerState::Ready,
                 Err(_) => PeerState::Failed {
                     error: "Authenticated peer operation failed".into(),
                 },
@@ -110,7 +123,7 @@ impl SavePeerService {
         let encoded = self
             .credentials
             .encode_request(peer, request.clone(), unix_time())
-            .map_err(|e| PeerSaveError::Unauthorized(format!("request signing: {e}")))?;
+            .map_err(signing)?;
         let result = tokio::time::timeout_at(deadline, async {
             let mut response = crate::federation::reach::http::post(
                 &connection,
@@ -329,7 +342,7 @@ impl SavePeerService {
                     }),
                     unix_time(),
                 )
-                .map_err(|e| PeerSaveError::Unauthorized(format!("request signing: {e}")))?;
+                .map_err(signing)?;
             let range = (done > 0).then(|| format!("bytes={done}-"));
             let transfer = crate::federation::reach::http::post(
                 &connection,

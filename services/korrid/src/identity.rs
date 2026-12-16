@@ -44,7 +44,7 @@ const OWNER_EVENT_PREFIX: &str = "org.korri.device-owner:";
 /// voucher's vouch, and the statement the person key signed.
 pub(crate) const MAX_OWNER_CHAIN: usize = 16;
 const MAX_EVENT_BYTES: usize = 64 * 1024;
-const MAX_ENCRYPTED_PLAINTEXT_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const MAX_ENCRYPTED_PLAINTEXT_BYTES: usize = 4 * 1024 * 1024;
 pub(crate) const MAX_ENCRYPTED_PAYLOAD_BYTES: usize = 6 * 1024 * 1024;
 static IDENTITY_STORAGE: OnceLock<Mutex<()>> = OnceLock::new();
 
