@@ -1319,18 +1319,12 @@ impl HostSessionControl {
                     .map(|d| d.name.clone()),
             );
         }
-        if let Some(ActiveSession::Running {
-            launch_id,
-            starter_device_public_key,
-            stream_players,
-            ..
-        }) = read_active(&self.identity_root)?
-        {
+        if let Some(active) = read_active(&self.identity_root)? {
             // Both facts already belong to the exact session journal. Do not
             // keep a second stream-lifetime flag or infer streaming from input.
-            if starter_device_public_key.is_some() || !stream_players.is_empty() {
+            if active.streamed() {
                 protected.extend(
-                    self.launch_placement(&launch_id, &placement_displays)?
+                    self.launch_placement(active.launch_id(), &placement_displays)?
                         .outputs,
                 );
             }

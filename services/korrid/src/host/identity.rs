@@ -149,6 +149,23 @@ impl ActiveSession {
         }
     }
 
+    /// The live launch's picture is streamed to another device: a peer
+    /// started it, or stream players joined it. Display idle keeps its
+    /// outputs on, and a screen lock leaves it running (ADR 0126).
+    pub(super) fn streamed(&self) -> bool {
+        matches!(
+            self,
+            Self::Running { starter_device_public_key, stream_players, .. }
+                if starter_device_public_key.is_some() || !stream_players.is_empty()
+        )
+    }
+
+    /// Other people play this launch: it is streamed, or it holds netplay.
+    pub(super) fn played_by_others(&self) -> bool {
+        self.streamed()
+            || matches!(self, Self::Running { netplay_config: Some(_), .. })
+    }
+
     fn validate(&self) -> Result<(), String> {
         validate_launch_id(self.launch_id()).map_err(|error| error.message)?;
         if self.game_id().is_empty() || self.game_id().len() > MAX_GAME_ID_BYTES {
