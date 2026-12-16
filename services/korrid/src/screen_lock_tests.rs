@@ -198,6 +198,13 @@ async fn nothing_new_launches_from_this_device_while_the_screen_is_off() {
             "app.session.start",
             json!({"gameId":"one","expectedLaunchId":"0123456789abcdef0123456789abcdef"}),
         ),
+        // `korri play` (asama, 2026-12-16: it launched while locked).
+        (
+            "app.local-games.launch.selected",
+            json!({"gameId":"one","runnerId":"r"}),
+        ),
+        ("app.invites.netplay", json!({"inviteId":"invite"})),
+        ("app.invites.streamPlay", json!({"inviteId":"invite"})),
     ] {
         for auth in [Auth::LocalSurfaceHost, Auth::LocalCli] {
             let refused = device.call(auth, tag, payload.clone()).await;

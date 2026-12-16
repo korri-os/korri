@@ -44,9 +44,11 @@ stream players joined (the journal's own facts, as display idle uses them),
 or one that holds netplay.
 
 While the screen is off, Home is leave-only. korrid refuses
-`app.session.resume`, `app.session.prepare`, `app.session.reserve` and
-`app.session.start` from every local caller (inputd, the shell, the CLI)
-with `ScreenLocked`. A peer's call is not a person at this screen and is
+`app.session.resume` and every new launch from every local caller (inputd,
+the shell, the CLI) with `ScreenLocked`: `app.session.prepare`,
+`app.session.reserve`, `app.session.start`,
+`app.local-games.launch.selected` (`korri play`), `app.invites.netplay`
+and `app.invites.streamPlay`. A peer's call is not a person at this screen and is
 not refused. inputd logs the refusal and does nothing more.
 
 When the screen comes back, the game stays frozen at Home. The person

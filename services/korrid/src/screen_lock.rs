@@ -6,7 +6,8 @@
 use crate::{
     authorization::AuthorizationContext, game_routes::SelectedGameLaunchOutcome, host::HostRuntime,
     AppState, RpcFailure, RpcRequest, RpcResponse, ServerMode, SessionLeaveRequest,
-    SessionReserveOutcome, SessionStatusOutcome, SessionStatusRequest, SessionTransitionOutcome,
+    SessionReserveOutcome, SessionStatusOutcome, SessionStatusRequest, SessionStreamPlayOutcome,
+    SessionTransitionOutcome,
 };
 use std::path::Path;
 
@@ -43,6 +44,17 @@ pub(crate) fn refusal(
         }
         RpcRequest::SessionPrepare(_) => {
             RpcResponse::SessionPrepare(SelectedGameLaunchOutcome::Err(failure()))
+        }
+        // `korri play` and the shell's launch of a selected route.
+        RpcRequest::SelectedGameLaunch(_) => {
+            RpcResponse::SelectedGameLaunch(SelectedGameLaunchOutcome::Err(failure()))
+        }
+        // Accepting an invite starts this device's own game or viewer.
+        RpcRequest::InvitesNetplay(_) => {
+            RpcResponse::InvitesNetplay(SessionStreamPlayOutcome::Err(failure()))
+        }
+        RpcRequest::InvitesStreamPlay(_) => {
+            RpcResponse::InvitesStreamPlay(SessionStreamPlayOutcome::Err(failure()))
         }
         _ => return None,
     })
