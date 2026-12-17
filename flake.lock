@@ -269,17 +269,17 @@
         ]
       },
       "locked": {
-        "lastModified": 1797394851,
-        "narHash": "sha256-WAEWLRjLBjqur6Qqg1mawbCGwymeo/chin8E3zSLSi0=",
+        "lastModified": 1797485184,
+        "narHash": "sha256-rNVxdIGJQO15wx8vZVMVvpQFdJPGF3tKEReTnKQuK3c=",
         "owner": "korri-os",
         "repo": "plugins",
-        "rev": "2a21d4043707cae955b9a802afe5945113bb22de",
+        "rev": "f760c8ed8d8ada2129bd94fd86bbf26bee5db449",
         "type": "github"
       },
       "original": {
         "owner": "korri-os",
         "repo": "plugins",
-        "rev": "2a21d4043707cae955b9a802afe5945113bb22de",
+        "rev": "f760c8ed8d8ada2129bd94fd86bbf26bee5db449",
         "type": "github"
       }
     },
