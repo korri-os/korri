@@ -45,7 +45,48 @@ pub(crate) fn compositor_display() -> Result<Option<String>, String> {
     let Some(path) = std::env::var_os(DISPLAY_FILE_ENV) else {
         return Ok(None);
     };
-    read_compositor_display(Path::new(&path)).map(Some)
+    let start = std::env::var_os(START_UNIT_ENV).map(|unit| {
+        let systemctl = std::env::var_os("KORRID_SYSTEMCTL").unwrap_or_else(|| "systemctl".into());
+        move || start_compositor(Path::new(&systemctl), &unit)
+    });
+    display_starting_compositor(Path::new(&path), start).map(Some)
+}
+
+/// On a nested host (`KORRID_COMPOSITOR_START_UNIT`) the compositor ends
+/// when its window closes (ADR 0124), while launches still arrive: from the
+/// CLI, or from another device that plays a game this host has. A missing
+/// publication there starts the compositor, which opens Korri's window
+/// again, and reads it once more. `systemctl start` returns once the
+/// compositor is ready (its ExecStartPost publishes DISPLAY).
+const START_UNIT_ENV: &str = "KORRID_COMPOSITOR_START_UNIT";
+
+fn display_starting_compositor(
+    path: &Path,
+    start: Option<impl FnOnce() -> Result<(), String>>,
+) -> Result<String, String> {
+    let missing = match read_compositor_display(path) {
+        Err(error) if !path.exists() => error,
+        result => return result,
+    };
+    let Some(start) = start else {
+        return Err(missing);
+    };
+    start().map_err(|reason| format!("{missing}; starting it failed: {reason}"))?;
+    read_compositor_display(path)
+}
+
+fn start_compositor(systemctl: &Path, unit: &std::ffi::OsStr) -> Result<(), String> {
+    let output = std::process::Command::new(systemctl)
+        .args(["start", "--job-mode=fail"])
+        .arg(unit)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|error| error.to_string())?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
+    }
 }
 
 /// The compositor's user writes this file. Parse only DISPLAY; never source
@@ -172,6 +213,51 @@ mod tests {
         assert_eq!(read_compositor_display(&path).unwrap(), ":1");
         std::fs::write(&path, format!("DISPLAY=:1\n{}", "#".repeat(100))).unwrap();
         assert!(read_compositor_display(&path).is_err());
+    }
+
+    /// Nested host, window closed: the launch starts the compositor and uses
+    /// the display it publishes (tabs6 to asama, 2026-12-17: Hades failed
+    /// with "it has published no display" while asama's window was closed).
+    #[test]
+    fn a_closed_nested_compositor_is_started_for_a_launch() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("xwayland.env");
+        let started = std::cell::Cell::new(0);
+        let display = display_starting_compositor(
+            &path,
+            Some(|| {
+                started.set(started.get() + 1);
+                std::fs::write(&path, "DISPLAY=:1\n").map_err(|e| e.to_string())
+            }),
+        );
+        assert_eq!(display.unwrap(), ":1");
+        assert_eq!(started.get(), 1);
+        // A published display starts nothing.
+        let display = display_starting_compositor(
+            &path,
+            Some(|| -> Result<(), String> { panic!("started a running compositor") }),
+        );
+        assert_eq!(display.unwrap(), ":1");
+    }
+
+    #[test]
+    fn a_dedicated_or_failed_start_still_reports_no_display() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("xwayland.env");
+        let none: Option<fn() -> Result<(), String>> = None;
+        let error = display_starting_compositor(&path, none).unwrap_err();
+        assert!(error.contains("not running"), "{error}");
+        let error =
+            display_starting_compositor(&path, Some(|| Err("Access denied".to_owned()))).unwrap_err();
+        assert!(error.contains("not running") && error.contains("Access denied"), "{error}");
+        // An invalid publication is not a missing one: nothing starts.
+        std::fs::write(&path, "DISPLAY=:x\n").unwrap();
+        let error = display_starting_compositor(
+            &path,
+            Some(|| -> Result<(), String> { panic!("started on an invalid publication") }),
+        )
+        .unwrap_err();
+        assert!(error.contains("invalid"), "{error}");
     }
 
     #[test]

@@ -324,6 +324,9 @@ assert lib.hasSuffix "systemctl --no-block start korrid.service" (
 assert
   nestedKorrid.environment.KORRID_COMPOSITOR_DISPLAY_FILE == "/run/korri-compositor/xwayland.env";
 assert korrid.environment.KORRID_COMPOSITOR_DISPLAY_FILE == "/run/korri-compositor/xwayland.env";
+# A nested launch starts a closed compositor; a dedicated one never does.
+assert nestedKorrid.environment.KORRID_COMPOSITOR_START_UNIT == "korri-compositor.service";
+assert !(korrid.environment ? KORRID_COMPOSITOR_START_UNIT);
 assert
   !(lib.any (lib.hasPrefix "KORRI_COMPOSITOR_DISPLAY:") (korrid.serviceConfig.LoadCredential or [ ]));
 assert lib.any (

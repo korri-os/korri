@@ -388,6 +388,21 @@ in
     # (services/korrid/src/host/config.rs): a nested compositor restarts
     # while korrid runs, and Sway may choose another X display.
     systemd.services.korrid.environment.KORRID_COMPOSITOR_DISPLAY_FILE = xwaylandEnvironment;
+    # A nested compositor ends when its window closes (ADR 0124). A launch
+    # that finds no publication starts it again (host/config.rs), which opens
+    # Korri's window: from the CLI, or for another device that plays a game
+    # this host has. polkit below lets korrid start exactly this unit.
+    systemd.services.korrid.environment.KORRID_COMPOSITOR_START_UNIT = lib.mkIf nested "korri-compositor.service";
+    security.polkit.extraConfig = lib.mkIf nested ''
+      polkit.addRule(function(action, subject) {
+        if (action.id == "org.freedesktop.systemd1.manage-units" &&
+            subject.user == "korrid" &&
+            action.lookup("unit") == "korri-compositor.service" &&
+            action.lookup("verb") == "start") {
+          return polkit.Result.YES;
+        }
+      });
+    '';
     systemd.services.korrid.environment.KORRID_COMPOSITOR_WAYLAND_SOCKET = korridWaylandSocket;
     # ADR 0110: korrid captures a still of the paused frame with grim on the
     # compositor's published Wayland socket. This access equals korrid's Sway
