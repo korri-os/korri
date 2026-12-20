@@ -5,6 +5,7 @@
 #   tabs6-esp install <toplevel>       make <toplevel> the default entry (device)
 #   tabs6-esp trial                    exit 0 if this boot is an unblessed trial of the default entry
 #   tabs6-esp bless                    keep the default entry: drop its boot counter
+#   tabs6-esp fail                     spend the trial's tries: the next boot is LAST KNOWN GOOD
 #   tabs6-esp mark-good                bless, then copy the booted system to the LAST KNOWN GOOD entry
 #   tabs6-esp rollback                 make LAST KNOWN GOOD the default entry again
 #   tabs6-esp status                   show both entries and free space
@@ -19,13 +20,20 @@
 #   /loader/entries/tabs6-lastgood.conf  /tabs6/lastgood/{Image,gts6lwifi.dtb}
 #
 # Boot counting (systemd-boot "Automatic Boot Assessment"): `install` writes
-# the new default as tabs6-current+1-0.conf. systemd-boot renames it to
-# tabs6-current+0-1.conf before it boots it; Mu's FAT driver on the UFS ESP
-# does the rename (seen on the tablet, 2026-11-18). An entry with no tries
-# left is "bad": `preferred` skips it and `default` names LAST KNOWN GOOD, so
-# the next boot after a failed trial starts LAST KNOWN GOOD by itself. The
-# booted system blesses the entry (tabs6-boot-good.service runs `bless`) once
-# its own checks pass; `bless` renames it back to tabs6-current.conf.
+# the new default as tabs6-current+3-0.conf. systemd-boot renames it
+# (+3-0 -> +2-1 -> +1-2 -> +0-3) each time it picks it, before it boots it;
+# Mu's FAT driver on the UFS ESP does the rename (seen on the tablet,
+# 2026-11-18). An entry with no tries left is "bad": `preferred` skips it and
+# `default` names LAST KNOWN GOOD. The booted system blesses the entry
+# (tabs6-boot-good.service runs `bless`) once its own checks pass; `bless`
+# renames it back to tabs6-current.conf. When those checks fail, `fail` spends
+# the remaining tries, so the next boot is LAST KNOWN GOOD.
+#
+# Why three tries, not one: a start can die before userspace and reset by
+# itself. On 2026-12-19 the first start of a new system did that (about 84 s,
+# then a reset, no journal) and spent its only try, so the tablet started
+# LAST KNOWN GOOD; the same entry booted on the next start. The tries spent
+# before the blessed boot show in the name `bless` logs (+2-1: none).
 # `rollback` and `stage` write uncounted entries: both systems are known good
 # or have nothing to fall back to.
 #
@@ -49,6 +57,8 @@ set -euo pipefail
 ESP_DEV=/dev/disk/by-partlabel/cache
 GCROOTS=/nix/var/nix/gcroots
 DTB_NAME=gts6lwifi.dtb
+# Starts a new default entry gets before systemd-boot falls back (header).
+TRIAL_TRIES=3
 
 die() { echo "tabs6-esp: $*" >&2; exit 1; }
 
@@ -156,6 +166,23 @@ bless() {
 	esac
 }
 
+# The booted trial failed its checks: spend its tries (+L-D -> +0-D), so
+# systemd-boot skips it and the next boot is LAST KNOWN GOOD.
+fail_trial() {
+	local f spent
+	f=$(current_entry "$MNT")
+	case $(basename "${f:-none}") in
+	tabs6-current+*.conf)
+		[ "$(entry_toplevel "$f")" = "$(readlink -f /run/booted-system)" ] || die "the booted system is not the default entry; not failing it"
+		spent=$(basename "$f" | sed -n 's/^tabs6-current+[0-9]*-\([0-9]*\)\.conf$/\1/p')
+		mv -f "$f" "$MNT/loader/entries/tabs6-current+0-${spent:-0}.conf"
+		sync
+		echo "failed: $(basename "$f") -> tabs6-current+0-${spent:-0}.conf"
+		;;
+	*) die "the default entry has no boot counter; nothing to fail" ;;
+	esac
+}
+
 entry_toplevel() {
 	local f=$1
 	[ -f "$f" ] || return 1
@@ -208,10 +235,11 @@ install)
 	fi
 	drop_fsck_entries "$MNT"
 	write_loader "$top" "$MNT"
-	# One trial boot: if it is not blessed, the next boot is LAST KNOWN GOOD.
-	write_slot "$top" "$MNT" current 1
+	# A trial of three starts: once they are spent unblessed, or `fail` spends
+	# them, the next boot is LAST KNOWN GOOD.
+	write_slot "$top" "$MNT" current "$TRIAL_TRIES"
 	gcroot current "$top"
-	echo "default entry: $top (one trial boot)"
+	echo "default entry: $top (trial, $TRIAL_TRIES tries)"
 	;;
 trial)
 	mount_esp
@@ -220,6 +248,10 @@ trial)
 bless)
 	mount_esp
 	bless
+	;;
+fail)
+	mount_esp
+	fail_trial
 	;;
 mark-good)
 	booted=$(readlink -f /run/booted-system)
@@ -301,6 +333,6 @@ status)
 	echo "booted    $(readlink -f /run/booted-system)"
 	;;
 *)
-	die "usage: tabs6-esp stage|install|trial|bless|mark-good|rollback|status|fsck-once|fsck-done|fsck-log"
+	die "usage: tabs6-esp stage|install|trial|bless|fail|mark-good|rollback|status|fsck-once|fsck-done|fsck-log"
 	;;
 esac

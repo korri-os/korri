@@ -157,8 +157,10 @@ in
     environment.systemPackages = [ tabs6-esp ];
 
     # Boot assessment (esp/tabs6-esp.sh). On a trial boot of a new default
-    # entry, bless it once every way in is up; otherwise reboot, and
-    # systemd-boot starts LAST KNOWN GOOD. A boot that is not a trial (a
+    # entry, bless it once every way in is up; otherwise spend the trial's
+    # tries and reboot, and systemd-boot starts LAST KNOWN GOOD. A start
+    # that dies before this unit runs leaves the tries it has not spent for
+    # the next start. A boot that is not a trial (a
     # blessed entry, or LAST KNOWN GOOD itself) is left alone, so a later
     # failure of one of these units never loops reboots.
     systemd.services.tabs6-boot-good = {
@@ -191,6 +193,7 @@ in
           [ -z "$missing" ] && break
           if [ "$SECONDS" -ge "$deadline" ]; then
             echo "trial boot failed:$missing not active after ${toString cfg.bootGood.timeout} s; rebooting into LAST KNOWN GOOD" >&2
+            tabs6-esp fail || true
             systemctl reboot
             exit 1
           fi
@@ -202,7 +205,8 @@ in
 
     # A hang that stops systemd stops the qcom_wdt pings, and the SoC resets
     # into the next boot (proven to keep the tablet alive with 30 s on
-    # 2026-11-18). After a failed trial that is LAST KNOWN GOOD.
+    # 2026-11-18). On a trial that is its next try, or LAST KNOWN GOOD once
+    # the tries are spent.
     systemd.settings.Manager.RuntimeWatchdogSec = "30s";
   };
 }

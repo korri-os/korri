@@ -1,5 +1,5 @@
 # VM test for tabs6-esp: install, LAST KNOWN GOOD seeding, boot counting
-# (trial, bless, the systemd-boot rename), mark-good, rollback and the
+# (trial, bless, fail, the systemd-boot rename), mark-good, rollback and the
 # placeholder refusal, on a real FAT partition labelled `cache`, through the
 # loop device and its cleanup trap. Runs on the x86_64 host; the script is
 # architecture independent. The VM boots without UEFI, so systemd-boot's own
@@ -84,8 +84,8 @@ pkgs.testers.runNixOSTest {
     assert entry("current") == "${b}" and kernel("current") == "kernel b"
     assert entry("lastgood") == "${a}" and kernel("lastgood") == "kernel a"
     machine.succeed("test $(readlink /nix/var/nix/gcroots/tabs6-lastgood) = ${a}")
-    # The new default gets one trial boot; a failed trial falls to lastgood.
-    assert name("current") == "tabs6-current+1-0.conf"
+    # The new default gets a trial of three starts; spent, it falls to lastgood.
+    assert name("current") == "tabs6-current+3-0.conf"
     loader = machine.succeed("mtype -i /dev/disk/by-partlabel/cache ::/loader/loader.conf")
     assert "preferred tabs6-current.conf" in loader and "default tabs6-lastgood.conf" in loader
     assert "default tabs6-current.conf" not in loader
@@ -94,15 +94,19 @@ pkgs.testers.runNixOSTest {
     # Booted as A, B's entry is not this boot's trial and cannot be blessed.
     machine.fail("tabs6-esp trial")
     machine.fail("tabs6-esp bless")
-    assert name("current") == "tabs6-current+1-0.conf"
+    machine.fail("tabs6-esp fail")
+    assert name("current") == "tabs6-current+3-0.conf"
     clean()
 
-    # systemd-boot renames the entry before it boots it; B is then the trial.
-    machine.succeed("mren -i /dev/disk/by-partlabel/cache ::/loader/entries/tabs6-current+1-0.conf ::/loader/entries/tabs6-current+0-1.conf")
+    # systemd-boot renames the entry each time it picks it, before it boots it.
+    # A start that dies before userspace (2026-12-19) spends one try, and the
+    # next start is B again, still a trial: one lost start is not a fallback.
+    machine.succeed("mren -i /dev/disk/by-partlabel/cache ::/loader/entries/tabs6-current+3-0.conf ::/loader/entries/tabs6-current+2-1.conf")
+    machine.succeed("mren -i /dev/disk/by-partlabel/cache ::/loader/entries/tabs6-current+2-1.conf ::/loader/entries/tabs6-current+1-2.conf")
     machine.succeed("ln -sfn ${b} /run/booted-system")
     machine.succeed("tabs6-esp trial")
     clean()
-    machine.succeed("tabs6-esp bless")
+    assert "tabs6-current+1-2.conf -> tabs6-current.conf" in machine.succeed("tabs6-esp bless")
     assert name("current") == "tabs6-current.conf" and entry("current") == "${b}"
     machine.fail("tabs6-esp trial")
     # Blessing a blessed entry changes nothing.
@@ -115,8 +119,20 @@ pkgs.testers.runNixOSTest {
     # entry of B gives way to one counted entry for C.
     machine.succeed("tabs6-esp install ${c}")
     assert entry("current") == "${c}" and entry("lastgood") == "${a}"
-    assert name("current") == "tabs6-current+1-0.conf"
+    assert name("current") == "tabs6-current+3-0.conf"
     clean()
+
+    # A booted trial that fails its checks spends its tries: systemd-boot
+    # skips it (no tries left) and the next boot is LAST KNOWN GOOD.
+    machine.succeed("mren -i /dev/disk/by-partlabel/cache ::/loader/entries/tabs6-current+3-0.conf ::/loader/entries/tabs6-current+2-1.conf")
+    machine.succeed("ln -sfn ${c} /run/booted-system")
+    assert "tabs6-current+2-1.conf -> tabs6-current+0-1.conf" in machine.succeed("tabs6-esp fail")
+    assert name("current") == "tabs6-current+0-1.conf" and entry("current") == "${c}"
+    loader = machine.succeed("mtype -i /dev/disk/by-partlabel/cache ::/loader/loader.conf")
+    assert "preferred tabs6-current.conf" in loader and "default tabs6-lastgood.conf" in loader
+    clean()
+    machine.succeed("mren -i /dev/disk/by-partlabel/cache ::/loader/entries/tabs6-current+0-1.conf ::/loader/entries/tabs6-current+3-0.conf")
+    machine.succeed("ln -sfn ${a} /run/booted-system")
 
     # mark-good needs the booted system to be the default entry.
     machine.fail("tabs6-esp mark-good")
