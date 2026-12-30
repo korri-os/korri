@@ -1,0 +1,7 @@
+- group: gamepad
+  udev:
+    properties: [{name: ID_INPUT_JOYSTICK, value: "1"}]
+    attributes: [{name: capabilities/abs, value: "*627"}]
+    sys_name: "event*"
+    subsystem: input
+  capability_map_id: dinput_generic

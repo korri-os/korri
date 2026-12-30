@@ -43,6 +43,7 @@ pkgs.runCommand "inputplumber-korri-package-check"
   {
     nativeBuildInputs = [
       pkgs.yq-go
+      pkgs.jq
       pkgs.libxml2
     ];
   }
@@ -113,8 +114,26 @@ pkgs.runCommand "inputplumber-korri-package-check"
         echo "$selected must target xb360, mouse and keyboard with only the automatic DBus target" >&2
         exit 1
       }
-      # Device matching must remain upstream-owned, including third-party pads.
-      cmp <(yq eval -o=json '.source_devices' "$selected_device") \
+      # Keep every upstream matcher in order. Only Generic gains a source:
+      # exactly one joystick-only layout between the ignore and fallback.
+      sources='.source_devices'
+      if test "$selected" = 65-generic_gamepad.yaml; then
+        sources='del(.source_devices[1]) | .source_devices'
+        # Bluetooth on daisen (2026-12-25): both Nacon MG-X (3285:0304)
+        # and GameSir-G8+ (3537:1108) report 30627. 3003f is the Xbox test mask.
+        yq eval -o=json '.source_devices[1]' "$selected_device" | jq -e '
+          . == {
+            group: "gamepad", capability_map_id: "dinput_generic",
+            udev: {
+              properties: [{name: "ID_INPUT_JOYSTICK", value: "1"}],
+              attributes: [{name: "capabilities/abs", value: "*627"}],
+              sys_name: "event*", subsystem: "input"
+            }
+          }' >/dev/null
+        mask=$(yq eval '.source_devices[1].udev.attributes[0].value' "$selected_device")
+        [[ 30627 == $mask && 3003f != $mask && 30027 != $mask ]] || exit 1
+      fi
+      cmp <(yq eval -o=json "$sources" "$selected_device") \
         <(yq eval -o=json '.source_devices' "${inputplumberRuntime}/share/inputplumber/devices/$selected")
     done
     test "$(yq eval '[.source_devices[].evdev | select(.vendor_id == "045e" and (.product_id | contains("02ea")))] | length' "$inputplumber_root/devices/60-xbox_one_gamepad.yaml")" = 1 || {
@@ -231,7 +250,8 @@ pkgs.runCommand "inputplumber-korri-package-check"
     }
 
     prepare_drift_root() {
-      mkdir -p "$drift_root/devices" "$drift_root/profiles"
+      mkdir -p "$drift_root/devices" "$drift_root/profiles" "$drift_root/capability_maps"
+      cp "${inputplumberRuntime}/share/inputplumber/capability_maps/dinput_generic.yaml" "$drift_root/capability_maps/"
       cp "${inputplumberRuntime}/share/inputplumber/devices/"*.yaml "$drift_root/devices/"
       cp "${inputplumberRuntime}/share/inputplumber/profiles/default.yaml" \
         "$drift_root/profiles/default.yaml"
@@ -261,6 +281,13 @@ pkgs.runCommand "inputplumber-korri-package-check"
             '.source_devices[0].udev.sys_name = "js*"'
           ) ;;
       esac
+      if test "$selected" = 65-generic_gamepad.yaml; then
+        source_mutations+=(
+          '.source_devices |= reverse'
+          '.source_devices += [.source_devices[-1]]'
+          '.source_devices[-1].ignore = true'
+        )
+      fi
       for mutation in "''${source_mutations[@]}" '.version = 2' '.kind = "DeviceProfile"' '.name = "renamed"' \
         '.options.auto_manage = true' '.options.persist = true' \
         '.target_devices[0] = "renamed-upstream-target"' missing; do
