@@ -1,0 +1,32 @@
+# The Nacon MG-X (Bluetooth HID 3285:0304) has its right stick on ABS_Z/ABS_RZ
+# (0..65535, centre 32768) and its triggers on ABS_GAS/ABS_BRAKE (0..1023).
+# Generic Gamepad reads Z/RZ as triggers, so both rest at 128 of 255 and the
+# seat receiver holds every press back. Read on asama 2026-12-29.
+version: 1
+kind: CompositeDevice
+name: Nacon MG-X
+matches: []
+maximum_sources: 1
+source_devices:
+  - group: gamepad
+    udev:
+      attributes:
+        - name: id/vendor
+          value: "3285"
+        - name: id/product
+          value: "0304"
+      properties:
+        - name: ID_INPUT_JOYSTICK
+          value: "1"
+      sys_name: "event*"
+      subsystem: input
+    capability_map_id: dinput_generic
+# Same targets and options Korri gives every selected external profile
+# (services/inputd/nix/inputplumber-data.nix).
+target_devices:
+  - xb360
+  - mouse
+  - keyboard
+options:
+  auto_manage: true
+  persist: true

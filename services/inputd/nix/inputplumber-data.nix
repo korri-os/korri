@@ -153,7 +153,7 @@ let
   resolvedProfile = "korri-60-xbox_one_gamepad.yaml";
   shortcutMappings = ./inputplumber-korri-dbus-shortcuts.yaml;
   # Korri's own composites and capability maps for pads that upstream 0.75.2
-  # does not describe (Razer Kishi V2). They already carry the selected
+  # does not describe. They already carry the selected
   # profiles' policy (auto_manage, persist, xb360/mouse/keyboard), so the
   # upstream transform never touches them; they are added after it.
   korriDevicesSource = ./inputplumber-korri-devices;

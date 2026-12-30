@@ -11,37 +11,37 @@ import sys
 
 import yaml
 
-root = Path(sys.argv[1])
-devices = sorted((root / "devices").glob("*.yaml"))
-maps = {
-    data["id"]: data
-    for data in (yaml.safe_load(p.read_text()) for p in (root / "capability_maps").glob("*.yaml"))
+root, upstream = map(Path, sys.argv[1:])
+expected = {
+    "60-razer_kishi_v2.yaml": ("1532", "0712", "razer_kishi_v2"),
+    "61-korri-gamesir_g8_plus.yaml": ("3537", "1108", "dinput_generic"),
+    "61-korri-nacon_mg_x.yaml": ("3285", "0304", "dinput_generic"),
 }
-assert [p.name for p in devices] == ["60-razer_kishi_v2.yaml"], devices
+devices = sorted((root / "devices").glob("*.yaml"))
+assert [p.name for p in devices] == sorted(expected), devices
 for path in devices:
+    vendor, product, map_id = expected[path.name]
     profile = yaml.safe_load(path.read_text())
     assert path.name < "65-generic_gamepad.yaml", path.name
     assert profile["version"] == 1 and profile["kind"] == "CompositeDevice"
     assert profile["options"] == {"auto_manage": True, "persist": True}, path.name
     assert profile["target_devices"] == ["xb360", "mouse", "keyboard"], path.name
-    sources = profile["source_devices"]
-    assert profile["maximum_sources"] == 1 and len(sources) == 1, path.name
-    for source in sources:
-        assert not {"hidraw", "iio", "led", "tty", "evdev"} & set(source), source
-        assert source["udev"]["subsystem"] == "input", source
-        assert source["udev"]["sys_name"] == "event*", source
-        assert source["capability_map_id"] in maps, source
-
-# Razer Kishi V2 (USB 1532:0712), gamepad interface under hid-generic.
-kishi = yaml.safe_load((root / "devices/60-razer_kishi_v2.yaml").read_text())
-(source,) = kishi["source_devices"]
-assert source["udev"]["attributes"] == [
-    {"name": "id/vendor", "value": "1532"},
-    {"name": "id/product", "value": "0712"},
-]
-# Only the gamepad interface: the consumer control node stays out.
-assert source["udev"]["properties"] == [{"name": "ID_INPUT_JOYSTICK", "value": "1"}]
-assert source["capability_map_id"] == "razer_kishi_v2"
+    assert profile["maximum_sources"] == 1 and profile["matches"] == [], path.name
+    (source,) = profile["source_devices"]
+    # Consumer Control and Keyboard can share the joystick's vendor/product.
+    assert source == {
+        "group": "gamepad",
+        "udev": {
+            "subsystem": "input",
+            "sys_name": "event*",
+            "attributes": [
+                {"name": "id/vendor", "value": vendor},
+                {"name": "id/product", "value": product},
+            ],
+            "properties": [{"name": "ID_INPUT_JOYSTICK", "value": "1"}],
+        },
+        "capability_map_id": map_id,
+    }, (path.name, source)
 
 
 def axes(mapping):
@@ -51,13 +51,8 @@ def axes(mapping):
     ]
 
 
-targets = {
-    m["name"]: (axes(m), m["target_event"]["gamepad"]) for m in maps["razer_kishi_v2"]["mapping"]
-}
-# hid-generic: right stick ABS_Z/ABS_RZ, triggers ABS_BRAKE (left) and
-# ABS_GAS (right). InputPlumber's own evdev translation reads ABS_Z/ABS_RZ
-# as triggers and drops ABS_BRAKE/ABS_GAS.
-assert targets == {
+# A centred right stick must not appear as two half-pressed triggers.
+expected_axes = {
     "Left Stick": (
         [("ABS_X", "joystick_x"), ("ABS_Y", "joystick_y")],
         {"axis": {"name": "LeftStick"}},
@@ -68,5 +63,14 @@ assert targets == {
     ),
     "Left Trigger": ([("ABS_BRAKE", "trigger")], {"trigger": {"name": "LeftTrigger"}}),
     "Right Trigger": ([("ABS_GAS", "trigger")], {"trigger": {"name": "RightTrigger"}}),
-}, targets
-print("Korri InputPlumber devices: Razer Kishi V2, one evdev source, xb360 target")
+}
+for directory, map_id in [(root, "razer_kishi_v2"), (upstream, "dinput_generic")]:
+    data = yaml.safe_load((directory / f"capability_maps/{map_id}.yaml").read_text())
+    assert data["id"] == map_id
+    targets = {
+        m["name"]: (axes(m), m["target_event"]["gamepad"])
+        for m in data["mapping"]
+        if map_id == "razer_kishi_v2" or m["name"] in expected_axes
+    }
+    assert targets == expected_axes, (map_id, targets)
+print("Korri InputPlumber: Kishi V2, GameSir-G8+ and Nacon MG-X use one joystick each")

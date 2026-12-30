@@ -23,6 +23,6 @@ pkgs.runCommand name
     python3 ${./inputplumber-data-check.py} "$out/share/inputplumber" \
       ${inputplumber}/share/inputplumber/schema
     ${pkgs.lib.optionalString (deviceCheck != null) ''
-      python3 ${deviceCheck} "$out/share/inputplumber"
+      python3 ${deviceCheck} "$out/share/inputplumber" ${inputplumber}/share/inputplumber
     ''}
   ''
