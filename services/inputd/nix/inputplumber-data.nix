@@ -224,6 +224,21 @@ let
         ''}
       '') externalDeviceProfiles}
 
+      # A vacant Generic composite takes a new pad before InputPlumber reads
+      # model files. Select the map on its source, after the keyboard ignore
+      # and before the ordinary joystick fallback, even on a reconnect.
+      generic="${inputplumberRoot}/devices/65-generic_gamepad.yaml"
+      test "$(yq eval '.source_devices | length' "$generic")" = 2 \
+        && test "$(yq eval '.source_devices[0].ignore' "$generic")" = true \
+        && test "$(yq eval '.source_devices[-1].ignore // false' "$generic")" = false \
+        && test "$(yq eval '.id' "${inputplumberRoot}/capability_maps/dinput_generic.yaml")" = dinput_generic || {
+          echo "Generic Gamepad source order or DirectInput map changed" >&2
+          exit 1
+        }
+      # Low 12 ABS bits: X, Y, Z, RZ, GAS, BRAKE. Ignore higher axes like hats.
+      RULES=${./inputplumber-dinput-source.yaml} yq eval -i \
+        '.source_devices = [.source_devices[0]] + load(strenv(RULES)) + [.source_devices[-1]]' "$generic"
+
       # An active ignore config before all 60-* and 65-* profiles uses the
       # exact upstream matchers, not a second hand-written vendor/model list.
       deferred_profile="${inputplumberRoot}/devices/59-korri-deferred-gamepads.yaml"
