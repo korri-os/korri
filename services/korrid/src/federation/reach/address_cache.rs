@@ -2,7 +2,7 @@
 //! of iroh's own EndpointAddr values; transport addresses stay opaque here.
 use super::*;
 use crate::federation::{
-    endpoint_from_event, is_authorized, store, DirectoryState, FederationError,
+    authorized_peers, endpoint_from_event, store, DirectoryState, FederationError,
 };
 use iroh::{address_lookup::memory::MemoryLookup, EndpointAddr, EndpointId};
 use std::{
@@ -139,17 +139,16 @@ fn allowed(
     authorization: &crate::authorization::Authorization,
 ) -> Result<BTreeSet<EndpointId>, FederationError> {
     let mut allowed = BTreeSet::new();
-    for peer in state.memory.peers.values() {
-        if is_authorized(identity, authorization, &peer.owner_statement)? {
-            if let Some(event) = &peer.endpoint_event {
-                let record = endpoint_from_event(identity, event, None)?;
-                allowed.insert(
-                    record
-                        .endpoint_id
-                        .parse()
-                        .map_err(|_| FederationError::Identity)?,
-                );
-            }
+    for entry in authorized_peers(&state.memory.peers, identity, authorization) {
+        let (_, peer) = entry?;
+        if let Some(event) = &peer.endpoint_event {
+            let record = endpoint_from_event(identity, event, None)?;
+            allowed.insert(
+                record
+                    .endpoint_id
+                    .parse()
+                    .map_err(|_| FederationError::Identity)?,
+            );
         }
     }
     Ok(allowed)

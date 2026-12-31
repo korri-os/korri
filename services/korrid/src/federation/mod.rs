@@ -799,11 +799,8 @@ impl FederationDirectory {
                     .derived
                     .retain(|key, _| peers_memory.contains_key(key));
                 let mut peers = Vec::new();
-                for (key, peer) in &state.memory.peers {
-                    // Authorization stays live: a revocation must apply at once.
-                    if !is_authorized(identity, authorization, &peer.owner_statement)? {
-                        continue;
-                    }
+                for entry in authorized_peers(peers_memory, identity, authorization) {
+                    let (key, peer) = entry?;
                     let reusable = state.derived.get(key).is_some_and(|derived| {
                         derived.device_public_key == device_public_key
                             && derived.owner_public_key == owner_public_key
@@ -965,6 +962,18 @@ fn validate_authorization_paths(root: &Path) -> Result<(), FederationError> {
         }
     }
     Ok(())
+}
+
+fn authorized_peers<'a>(
+    peers: &'a BTreeMap<String, RememberedPeer>,
+    identity: &'a DeviceIdentity,
+    authorization: &'a Authorization,
+) -> impl Iterator<Item = Result<(&'a String, &'a RememberedPeer), FederationError>> {
+    peers.iter().filter_map(move |(key, peer)| {
+        is_authorized(identity, authorization, &peer.owner_statement)
+            .map(|allowed| allowed.then_some((key, peer)))
+            .transpose()
+    })
 }
 
 fn is_authorized(
