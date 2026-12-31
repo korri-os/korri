@@ -839,3 +839,78 @@ fn roster_revocation_drops_cached_addresses_from_disk_and_iroh_lookup() {
     let cached: Vec<iroh::EndpointAddr> = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
     assert!(cached.is_empty());
 }
+
+#[test]
+fn address_reads_and_snapshots_share_derivation_but_not_standing() {
+    let f = Fixture::new();
+    let d = f.directory().unwrap();
+    f.roster(&d);
+    let record = f.endpoint(1, 1000);
+    d.apply_endpoint_event(&d.begin_work().unwrap(), &f.event(&record))
+        .unwrap();
+    let id = record.endpoint_id.parse().unwrap();
+    let addr = iroh::EndpointAddr::new(id).with_ip_addr("127.0.0.1:1234".parse().unwrap());
+    let path = f.root.path().join("federation/iroh-addresses.json");
+    fs::write(&path, serde_json::to_vec(&vec![addr]).unwrap()).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    MEMBERSHIPS.set(0);
+    ENDPOINTS.set(0);
+    ATTEMPTS.set(0);
+    for _ in 0..10 {
+        assert!(d.start_address_cache().get_endpoint_info(id).is_some());
+        assert_eq!(
+            d.snapshot().unwrap()[0].remembered_endpoint.as_ref(),
+            Some(&record)
+        );
+    }
+    let work = (MEMBERSHIPS.get(), ENDPOINTS.get(), ATTEMPTS.get());
+    println!(
+        "paired_reads=10 memberships={} endpoints={} attempts={}",
+        work.0, work.1, work.2
+    );
+    assert_eq!(work, (1, 1, 20));
+    d.apply_membership(
+        &d.begin_work().unwrap(),
+        &[binding(&f.owner, &f.key(), "owned", 20)],
+    )
+    .unwrap();
+    assert_eq!(d.snapshot().unwrap()[0].membership.created_at, 20);
+    let attempt = d
+        .authorization
+        .attempt(
+            f.credentials.identity_snapshot().unwrap().state(),
+            &f.key(),
+            None,
+            None,
+            &[binding(&f.owner, &f.key(), "revoked", 30)],
+            1000,
+        )
+        .unwrap();
+    d.authorization.commit_revocations(&attempt).unwrap();
+    assert!(d.start_address_cache().get_endpoint_info(id).is_none());
+    assert!(d.snapshot().unwrap().is_empty());
+}
+
+#[test]
+fn corrupt_sources_cannot_reuse_a_good_snapshot() {
+    let f = Fixture::new();
+    let d = f.directory().unwrap();
+    f.roster(&d);
+    d.snapshot().unwrap();
+    d.state
+        .lock()
+        .unwrap()
+        .memory
+        .peers
+        .get_mut(&f.key())
+        .unwrap()
+        .endpoint_event = Some("broken".into());
+    assert!(matches!(d.snapshot(), Err(FederationError::Identity)));
+    {
+        let mut state = d.state.lock().unwrap();
+        let peer = state.memory.peers.get_mut(&f.key()).unwrap();
+        peer.endpoint_event = None;
+        peer.owner_statement.clear();
+    }
+    assert!(matches!(d.snapshot(), Err(FederationError::Identity)));
+}

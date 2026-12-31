@@ -1,6 +1,7 @@
 //! Verified peer memory and live state. Clone this aggregate, never open a
 //! second writer. Callers do network work between begin_work and commit methods.
 pub mod coordinator;
+mod derived;
 pub mod reach;
 mod removal;
 pub use removal::{
@@ -526,7 +527,7 @@ impl FederationDirectory {
             let mut changed = prune_revoked(&mut memory, identity, authorization)?;
             for (event, statement) in events.iter().zip(statements) {
                 if statement.status != OwnerStatementStatus::Owned
-                    || !is_authorized(identity, authorization, event)?
+                    || !authorized_statement(identity, authorization, event, &statement)?
                 {
                     continue;
                 }
@@ -596,7 +597,7 @@ impl FederationDirectory {
                 .get(&endpoint.device_public_key)
                 .ok_or(FederationError::Identity)?;
             let membership = verify_membership(identity, &peer.owner_statement)?;
-            if !is_authorized(identity, authorization, &peer.owner_statement)? {
+            if !authorized_statement(identity, authorization, &peer.owner_statement, &membership)? {
                 return Err(FederationError::Identity);
             }
             check_endpoint_membership(&endpoint, &membership)?;
@@ -791,55 +792,24 @@ impl FederationDirectory {
                 check_binding(&state.memory, identity)?;
                 state.store.validate()?;
                 validate_authorization_paths(&self.root)?;
-                let authorization = &self.authorization;
-                let device_public_key = identity.device_public_key().map(str::to_owned);
-                let owner_public_key = owner_key(identity).map(str::to_owned);
-                let peers_memory = &state.memory.peers;
-                state
-                    .derived
-                    .retain(|key, _| peers_memory.contains_key(key));
                 let mut peers = Vec::new();
-                for entry in authorized_peers(peers_memory, identity, authorization) {
-                    let (key, peer) = entry?;
-                    let reusable = state.derived.get(key).is_some_and(|derived| {
-                        derived.device_public_key == device_public_key
-                            && derived.owner_public_key == owner_public_key
-                            && derived.owner_statement == peer.owner_statement
-                            && derived.endpoint_event == peer.endpoint_event
-                    });
-                    if !reusable {
-                        let membership = verify_membership(identity, &peer.owner_statement)?;
-                        let endpoint = peer
-                            .endpoint_event
-                            .as_ref()
-                            .map(|event| endpoint_from_event(identity, event, None))
-                            .transpose()?;
-                        state.derived.insert(
-                            key.clone(),
-                            DerivedPeer {
-                                device_public_key: device_public_key.clone(),
-                                owner_public_key: owner_public_key.clone(),
-                                owner_statement: peer.owner_statement.clone(),
-                                endpoint_event: peer.endpoint_event.clone(),
-                                membership,
-                                endpoint,
-                            },
-                        );
-                    }
-                    let derived = state.derived.get(key).ok_or(FederationError::Identity)?;
-                    let membership = derived.membership.clone();
-                    let endpoint = derived.endpoint.clone();
-                    let live = state.live.get(key).ok_or(FederationError::Identity)?;
-                    peers.push(PeerSnapshot {
-                        device_public_key: key.clone(),
-                        membership,
-                        remembered_endpoint: endpoint,
-                        first_seen: peer.first_seen,
-                        last_seen: peer.last_seen,
-                        state: live.state.clone(),
-                        updated_at: live.updated_at,
-                    });
-                }
+                state.visit_authorized(
+                    identity,
+                    &self.authorization,
+                    |key, peer, derived, live| {
+                        let live = live.ok_or(FederationError::Identity)?;
+                        peers.push(PeerSnapshot {
+                            device_public_key: key.to_owned(),
+                            membership: derived.membership.clone(),
+                            remembered_endpoint: derived.endpoint.clone(),
+                            first_seen: peer.first_seen,
+                            last_seen: peer.last_seen,
+                            state: live.state.clone(),
+                            updated_at: live.updated_at,
+                        });
+                        Ok(())
+                    },
+                )?;
                 self.retain_address_cache(&peers);
                 Ok(peers)
             })
@@ -879,6 +849,8 @@ fn verify_membership(
     identity: &DeviceIdentity,
     event: &str,
 ) -> Result<VerifiedOwnerStatement, FederationError> {
+    #[cfg(test)]
+    MEMBERSHIPS.set(MEMBERSHIPS.get() + 1);
     let statement =
         DeviceIdentity::derive_owner_statement(event).map_err(|_| FederationError::Identity)?;
     if Some(statement.owner_public_key.as_str()) != owner_key(identity)
@@ -907,6 +879,8 @@ fn endpoint_from_event(
     event: &str,
     now: Option<u64>,
 ) -> Result<EndpointRecord, FederationError> {
+    #[cfg(test)]
+    ENDPOINTS.set(ENDPOINTS.get() + 1);
     let verified =
         DeviceIdentity::verify_encrypted_event(event).map_err(|_| FederationError::Identity)?;
     let at = match now {
@@ -964,24 +938,23 @@ fn validate_authorization_paths(root: &Path) -> Result<(), FederationError> {
     Ok(())
 }
 
-fn authorized_peers<'a>(
-    peers: &'a BTreeMap<String, RememberedPeer>,
-    identity: &'a DeviceIdentity,
-    authorization: &'a Authorization,
-) -> impl Iterator<Item = Result<(&'a String, &'a RememberedPeer), FederationError>> {
-    peers.iter().filter_map(move |(key, peer)| {
-        is_authorized(identity, authorization, &peer.owner_statement)
-            .map(|allowed| allowed.then_some((key, peer)))
-            .transpose()
-    })
-}
-
 fn is_authorized(
     identity: &DeviceIdentity,
     authorization: &Authorization,
     statement: &str,
 ) -> Result<bool, FederationError> {
     let peer = verify_membership(identity, statement)?;
+    authorized_statement(identity, authorization, statement, &peer)
+}
+
+fn authorized_statement(
+    identity: &DeviceIdentity,
+    authorization: &Authorization,
+    statement: &str,
+    peer: &VerifiedOwnerStatement,
+) -> Result<bool, FederationError> {
+    #[cfg(test)]
+    ATTEMPTS.set(ATTEMPTS.get() + 1);
     let attempt = authorization
         .attempt(
             identity.state(),
@@ -1045,3 +1018,10 @@ fn next_epoch(epoch: u64) -> Result<u64, FederationError> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+thread_local! {
+    static MEMBERSHIPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static ENDPOINTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static ATTEMPTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}

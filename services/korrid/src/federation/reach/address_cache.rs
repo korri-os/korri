@@ -1,9 +1,7 @@
 //! Disposable iroh hints, never federation authority. The document is a list
 //! of iroh's own EndpointAddr values; transport addresses stay opaque here.
 use super::*;
-use crate::federation::{
-    authorized_peers, endpoint_from_event, store, DirectoryState, FederationError,
-};
+use crate::federation::{store, DirectoryState, FederationError};
 use iroh::{address_lookup::memory::MemoryLookup, EndpointAddr, EndpointId};
 use std::{
     collections::BTreeSet,
@@ -134,15 +132,13 @@ fn write(path: &Path, peers: &[&EndpointAddr]) -> io::Result<()> {
     result
 }
 fn allowed(
-    state: &DirectoryState,
+    state: &mut DirectoryState,
     identity: &crate::identity::DeviceIdentity,
     authorization: &crate::authorization::Authorization,
 ) -> Result<BTreeSet<EndpointId>, FederationError> {
     let mut allowed = BTreeSet::new();
-    for entry in authorized_peers(&state.memory.peers, identity, authorization) {
-        let (_, peer) = entry?;
-        if let Some(event) = &peer.endpoint_event {
-            let record = endpoint_from_event(identity, event, None)?;
+    state.visit_authorized(identity, authorization, |_, _, derived, _| {
+        if let Some(record) = &derived.endpoint {
             allowed.insert(
                 record
                     .endpoint_id
@@ -150,7 +146,8 @@ fn allowed(
                     .map_err(|_| FederationError::Identity)?,
             );
         }
-    }
+        Ok(())
+    })?;
     Ok(allowed)
 }
 impl FederationDirectory {
@@ -158,13 +155,13 @@ impl FederationDirectory {
         // This is a current-state read, not asynchronous peer work: a concurrent
         // roster update must not make startup permanently lose its provider.
         let result = (|| -> Result<MemoryLookup, FederationError> {
-            let state = self.state.lock().map_err(|_| FederationError::Storage)?;
+            let mut state = self.state.lock().map_err(|_| FederationError::Storage)?;
             self.credentials
                 .with_identity(|identity| {
                     crate::federation::check_binding(&state.memory, identity)?;
                     state.store.validate()?;
                     crate::federation::validate_authorization_paths(&self.root)?;
-                    let allowed = allowed(&state, identity, &self.authorization)?;
+                    let allowed = allowed(&mut state, identity, &self.authorization)?;
                     let cache = self
                         .reach
                         .address_cache
@@ -213,7 +210,7 @@ impl FederationDirectory {
     // observation cannot reinsert a peer after a concurrent roster removal.
     pub(in crate::federation) fn prune_address_cache(
         &self,
-        state: &DirectoryState,
+        state: &mut DirectoryState,
         identity: &crate::identity::DeviceIdentity,
         authorization: &crate::authorization::Authorization,
     ) {
