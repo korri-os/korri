@@ -488,6 +488,18 @@ impl AcquisitionCoordinator {
         self.lock().reorder(member, index)
     }
 
+    /// A failed artifact leaves the queue but stays visible until dismissed.
+    /// Include unlisted work too: status starts a deferred worker.
+    pub(crate) fn needs_line_status(&self) -> bool {
+        let queue = self.lock();
+        queue.running.is_some()
+            || !queue.waiting.is_empty()
+            || queue
+                .jobs
+                .values()
+                .any(|job| matches!(job.state, ArtifactState::Failed { .. }))
+    }
+
     /// The person's line: the running install first, then those that wait.
     /// Only installs that a restart keeps are named.
     pub(crate) fn line(&self) -> Vec<Member> {

@@ -68,6 +68,7 @@ pub mod identity;
 pub mod identity_cli;
 pub mod identity_switch;
 mod idle_power;
+mod install_polls;
 pub mod join;
 pub mod linux_viewer;
 pub mod live_display;
@@ -96,8 +97,7 @@ pub mod saves;
 mod screen_lock;
 pub mod steam_engine;
 pub mod surface;
-mod install_polls;
-use install_polls::EngineDownloads;
+use plugin_policy::PollInventory;
 pub mod surface_host_access;
 pub mod surface_host_input;
 pub mod uri_component;
@@ -5248,6 +5248,7 @@ impl surface::account_sign_ins::PluginAccountAccess for PluginAccountFacts {
 /// ADR 0092 (#553): the install manager and the install sources, read in
 /// process for the surface's play here and its list of installs.
 struct InstallFacts {
+    inventory: Arc<PollInventory>,
     state: AppState,
 }
 
@@ -5489,7 +5490,7 @@ impl surface::installs::InstallsAccess for InstallFacts {
 /// model, read in process from the route registry and the artifact cache.
 struct SteamEngineFacts {
     state: AppState,
-    downloads: EngineDownloads,
+    inventory: Arc<PollInventory>,
 }
 
 impl SteamEngineFacts {
@@ -5500,7 +5501,7 @@ impl SteamEngineFacts {
         use surface::steam_account::{SteamEngineAccess, SteamFacts};
         match (SteamEngineFacts {
             state: state.clone(),
-            downloads: EngineDownloads::default(),
+            inventory: Arc::default(),
         })
         .facts()
         {
@@ -5799,10 +5800,11 @@ fn surface_hub_for(
             .flatten()
         })
     });
+    let inventory = Arc::new(PollInventory::default());
     let steam_engine: Arc<dyn surface::steam_account::SteamEngineAccess> =
         Arc::new(SteamEngineFacts {
             state: surface_host.clone(),
-            downloads: EngineDownloads::default(),
+            inventory: inventory.clone(),
         });
     let network = surface_host.network.clone();
     let korrid = surface::korrid::Korrid::new(send)
@@ -5843,6 +5845,7 @@ fn surface_hub_for(
                 state: surface_host.clone(),
             }))
             .with_installs(Arc::new(InstallFacts {
+                inventory,
                 state: surface_host.clone(),
             }))
             .with_listening(Arc::new(listening::device::for_state(surface_host)))

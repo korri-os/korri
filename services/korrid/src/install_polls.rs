@@ -1,12 +1,32 @@
 //! Read-only surface polls for the install line and Steam engine downloads.
-use crate::{acquisition, plugin, plugin_policy, steam_engine, surface, treaty_yield, line_state, InstallFacts, SteamEngineFacts};
-use std::path::PathBuf;
+use crate::{
+    acquisition, line_state, plugin, plugin_policy::RegistrySource, steam_engine, surface,
+    treaty_yield, AppState, InstallFacts, ServerMode, SteamEngineFacts,
+};
+use std::path::Path;
+
+fn context(state: &AppState) -> Option<(&Path, RegistrySource)> {
+    let (root, source) = match &state.mode {
+        ServerMode::Host(host) => (host.route_root().ok()?, host.settings_registry_source()),
+        ServerMode::Brain(brain) => (
+            brain.local_storage_root.as_path(),
+            brain.registry_source.clone(),
+        ),
+    };
+    Some((root, source))
+}
 
 impl InstallFacts {
     pub(super) fn poll_line(&self) -> Vec<surface::installs::LineEntry> {
         use acquisition::{AcquireJobState as J, Member};
         use surface::installs::{LineEntry, LineState as L};
-        let Ok((root, registry)) = self.state.acquisition_context() else {
+        if !self.state.acquisition.needs_line_status() {
+            return Vec::new();
+        }
+        let Some((root, source)) = context(&self.state) else {
+            return Vec::new();
+        };
+        let Some(registry) = self.inventory.registry(&source) else {
             return Vec::new();
         };
         let coordinator = &self.state.acquisition;
@@ -105,62 +125,38 @@ impl InstallFacts {
     }
 }
 
-/// The engine runner's artifacts, so `presence` can see their downloads
-/// finish. Settings showed "not downloaded yet" after the download ended,
-/// until the Steam plugin was turned off and on (#654). They are read once
-/// per Steam package: a registry read is too slow for every presence poll.
-#[derive(Default)]
-pub(super) struct EngineDownloads(std::sync::Mutex<Option<(PathBuf, PathBuf, Vec<plugin::ArtifactRecord>)>>);
-
-impl EngineDownloads {
-    /// One mark per artifact of this Steam package's engine runner: `1`
-    /// once it is downloaded. `read` gives the storage root and those
-    /// artifacts; it runs again only for another package, or after it failed.
-    fn marks(
-        &self,
-        package: &std::path::Path,
-        read: impl FnOnce() -> Option<(PathBuf, Vec<plugin::ArtifactRecord>)>,
-    ) -> String {
-        let mut known = self.0.lock().expect("engine downloads poisoned");
-        if known.as_ref().map(|(seen, _, _)| seen.as_path()) != Some(package) {
-            *known = read().map(|(root, artifacts)| (package.to_owned(), root, artifacts));
-        }
-        known
-            .as_ref()
-            .map(|(_, root, artifacts)| {
-                artifacts
-                    .iter()
-                    .map(|artifact| {
-                        if acquisition::placement::is_ready_artifact(root, artifact) {
-                            '1'
-                        } else {
-                            '0'
-                        }
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
+fn marks(root: &Path, artifacts: &[&plugin::ArtifactRecord]) -> String {
+    artifacts
+        .iter()
+        .map(|artifact| {
+            if acquisition::placement::is_ready_artifact(root, artifact) {
+                '1'
+            } else {
+                '0'
+            }
+        })
+        .collect()
 }
 
 impl SteamEngineFacts {
     pub(super) fn poll_presence(&self) -> String {
-        plugin_policy::installed_packages()
-            .into_iter()
-            .find(|package| steam_engine::is_steam_plugin(&package.id))
-            .map(|package| {
-                let downloads = self.downloads.marks(&package.package, || {
-                    let (root, registry) = self.state.acquisition_context().ok()?;
-                    let artifacts = steam_engine::steam_plugin(&registry)
-                        .and_then(|plugin| {
-                            registry
-                                .artifacts_for_runner(&steam_engine::engine_runner(&plugin))
-                                .ok()
-                        })
-                        .map(|artifacts| artifacts.into_iter().cloned().collect())
-                        .unwrap_or_default();
-                    Some((root.to_owned(), artifacts))
-                });
+        let context = context(&self.state);
+        self.inventory
+            .package(
+                context.as_ref().map(|(_, source)| source),
+                steam_engine::is_steam_plugin,
+            )
+            .map(|(package, registry)| {
+                let downloads = context
+                    .zip(registry)
+                    .and_then(|((root, _), registry)| {
+                        let plugin = steam_engine::steam_plugin(&registry)?;
+                        let artifacts = registry
+                            .artifacts_for_runner(&steam_engine::engine_runner(&plugin))
+                            .ok()?;
+                        Some(marks(root, &artifacts))
+                    })
+                    .unwrap_or_default();
                 // The engine state moves when a host reports one, or when
                 // the files it was found on change, and its downloads move
                 // when one finishes: read the account again.
@@ -177,11 +173,10 @@ impl SteamEngineFacts {
 
 #[cfg(test)]
 mod engine_downloads_tests {
-    use super::EngineDownloads;
-    use std::{cell::Cell, path::Path};
+    use super::marks;
 
     /// #654: the Steam card's presence moves when an engine download
-    /// finishes, and the artifact list is read once per Steam package.
+    /// finishes without another inventory read.
     #[test]
     fn a_finished_engine_download_changes_the_marks_without_a_new_read() {
         let root = tempfile::tempdir().unwrap();
@@ -192,22 +187,12 @@ mod engine_downloads_tests {
             unpack: None,
             title: None,
         };
-        let downloads = EngineDownloads::default();
-        let reads = Cell::new(0);
-        let read = || {
-            reads.set(reads.get() + 1);
-            Some((root.path().to_owned(), vec![artifact.clone()]))
-        };
-        let package = Path::new("/nix/store/steam-a");
-        assert_eq!(downloads.marks(package, read), "0");
+        assert_eq!(marks(root.path(), &[&artifact]), "0");
         std::fs::create_dir_all(crate::acquisition::placement::ready_path(
             root.path(),
             &artifact,
         ))
         .unwrap();
-        assert_eq!(downloads.marks(package, read), "1");
-        assert_eq!(reads.get(), 1);
-        downloads.marks(Path::new("/nix/store/steam-b"), read);
-        assert_eq!(reads.get(), 2, "another package is read again");
+        assert_eq!(marks(root.path(), &[&artifact]), "1");
     }
 }

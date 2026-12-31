@@ -137,7 +137,7 @@ pub struct AppImageProgram {
 
 /// Where a folder's namespace comes from.
 #[derive(Clone, Copy)]
-enum Namespace {
+pub(crate) enum Namespace {
     /// Every folder under the root loads in this namespace (`@dev`).
     Fixed(&'static str),
     /// Each folder's `namespace` record (the product root).
@@ -169,7 +169,7 @@ fn packages_in(root: &Path, owner: u32) -> Vec<EnabledPackage> {
 }
 
 /// The loadable plugin folders, and each folder left out with its reason.
-fn scan(
+pub(crate) fn scan(
     root: &Path,
     owner: u32,
     namespace: Namespace,

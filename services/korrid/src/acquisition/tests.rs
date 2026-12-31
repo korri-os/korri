@@ -348,6 +348,7 @@ async fn failure_is_retryable_and_restart_forgets_failure_but_keeps_partial_byte
     let digest = hex::encode(Sha256::digest(b"data"));
     let registry = registry("file:///secret", &digest);
     let coordinator = AcquisitionCoordinator::default();
+    assert!(!coordinator.needs_line_status());
     let ids = ["@test:runtime/payload".into()];
     coordinator
         .start(root.path(), root.path(), &registry, &ids)
@@ -356,6 +357,9 @@ async fn failure_is_retryable_and_restart_forgets_failure_but_keeps_partial_byte
         settled(&coordinator, root.path(), &registry).await,
         ArtifactState::Failed { .. }
     ));
+    idle(&coordinator).await;
+    assert!(coordinator.line().is_empty());
+    assert!(coordinator.needs_line_status());
     assert!(matches!(
         state(&AcquisitionCoordinator::default(), root.path(), &registry),
         ArtifactState::Missing
@@ -369,6 +373,8 @@ async fn failure_is_retryable_and_restart_forgets_failure_but_keeps_partial_byte
         settled(&coordinator, root.path(), &registry).await,
         ArtifactState::Ready { .. }
     ));
+    idle(&coordinator).await;
+    assert!(!coordinator.needs_line_status());
 }
 
 #[tokio::test]

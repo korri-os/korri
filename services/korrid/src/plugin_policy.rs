@@ -6,6 +6,9 @@
 
 use crate::plugin::{installed_admission as admission, PluginError, PluginRegistry};
 
+mod inventory;
+pub(crate) use inventory::PollInventory;
+
 #[derive(Clone)]
 pub enum RegistrySource {
     Installed,
