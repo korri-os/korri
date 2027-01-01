@@ -40,7 +40,7 @@ cargo test --manifest-path "$ROOT/contracts/viewer/Cargo.toml"
 # at a time, and must all run.
 timing_tests=(
   host::saves::tests::prelaunch_check_confirms_peer_during_slow_local_declaration
-  saves::peer::tests::object_nonces_share_replay_guard_and_known_warning_survives_transfer_deadline
+  saves::peer::tests::objects::object_nonces_share_replay_guard_and_known_warning_survives_transfer_deadline
   saves::store::observation_tests::a_slow_object_import_does_not_hold_the_store_lock
 )
 skip_timing=()
