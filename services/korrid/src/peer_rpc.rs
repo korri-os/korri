@@ -1071,6 +1071,10 @@ pub(crate) fn test_owned_credentials(
 }
 
 #[cfg(test)]
+#[path = "session_events/route_tests.rs"]
+mod session_events_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use nostr::{
@@ -1219,7 +1223,7 @@ mod tests {
         assert_eq!(slow.await.unwrap().unwrap().status(), StatusCode::OK);
     }
 
-    const NOW: u64 = 1_700_000_000;
+    pub(super) const NOW: u64 = 1_700_000_000;
 
     #[test]
     fn credential_reload_updates_existing_clones_and_rejects_identity_replacement() {
@@ -1288,7 +1292,7 @@ mod tests {
         ));
     }
 
-    fn token(byte: u8) -> String {
+    pub(super) fn token(byte: u8) -> String {
         hex::encode([byte; TOKEN_BYTES])
     }
 
@@ -1340,10 +1344,12 @@ mod tests {
     }
 
     const OWNER: &str = "0000000000000000000000000000000000000000000000000000000000000003";
-    const OTHER_OWNER: &str = "0000000000000000000000000000000000000000000000000000000000000004";
+    pub(super) const OTHER_OWNER: &str =
+        "0000000000000000000000000000000000000000000000000000000000000004";
     const HOST: &str = "0000000000000000000000000000000000000000000000000000000000000005";
     const CLIENT: &str = "0000000000000000000000000000000000000000000000000000000000000006";
-    const OTHER: &str = "0000000000000000000000000000000000000000000000000000000000000007";
+    pub(super) const OTHER: &str =
+        "0000000000000000000000000000000000000000000000000000000000000007";
 
     fn host_config(root: &Path) -> PathBuf {
         let path = root.join("host.toml");
@@ -1355,14 +1361,14 @@ mod tests {
         path
     }
 
-    async fn serve(app: Router) -> String {
+    pub(super) async fn serve(app: Router) -> String {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         format!("http://{address}")
     }
 
-    async fn post(base: &str, path: &str, body: String) -> reqwest::Response {
+    pub(super) async fn post(base: &str, path: &str, body: String) -> reqwest::Response {
         reqwest::Client::new()
             .post(format!("{base}{path}"))
             .header(reqwest::header::CONTENT_TYPE, "application/json")
@@ -1372,7 +1378,7 @@ mod tests {
             .unwrap()
     }
 
-    fn setup() -> (
+    pub(super) fn setup() -> (
         tempfile::TempDir,
         tempfile::TempDir,
         PeerCredentials,
@@ -1532,79 +1538,6 @@ mod tests {
         assert_eq!(
             post(&base, "/rpc", plaintext).await.status(),
             StatusCode::UPGRADE_REQUIRED
-        );
-    }
-
-    #[tokio::test]
-    async fn session_events_are_authorized_and_bound_to_one_launch() {
-        let (host_root, _client_root, credentials, host_key, config) = setup();
-        let base = serve(crate::secure_host_router_with_in_memory_units_at(
-            &config,
-            host_root.path(),
-            NOW,
-        ))
-        .await;
-        let client = crate::upstream_native::NativeClient::new_secure_at(
-            base.clone(),
-            host_key.clone(),
-            credentials.clone(),
-            NOW,
-            token(80),
-            token(81),
-        );
-        client.prepare_stream("neverball", None).await.unwrap();
-        let request = RpcRequest::SessionEvents(crate::session_events::SessionEventsRequest {
-            launch_id: "ffffffffffffffffffffffffffffffff".into(),
-        });
-        let encoded = credentials
-            .encode_request_with_tokens(&host_key, request.clone(), NOW, token(82), token(83))
-            .unwrap();
-        let response = post(&base, "/peer-session-events", encoded.event_json.clone()).await;
-        assert_eq!(response.status(), StatusCode::OK);
-        let record = tokio::time::timeout(std::time::Duration::from_secs(1), response.text())
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            record.lines().count(),
-            1,
-            "a replaced launch terminates after one record"
-        );
-        assert!(
-            matches!(credentials.decode_response(&host_key, &encoded, record.trim(), NOW).unwrap(),
-            RpcResponse::SessionStatus(crate::SessionStatusOutcome::Err(failure)) if failure.code == "StaleLaunchIdentity")
-        );
-        assert_eq!(
-            post(&base, "/peer-session-events", encoded.event_json)
-                .await
-                .status(),
-            StatusCode::CONFLICT
-        );
-        let stranger_root = tempfile::tempdir().unwrap();
-        let stranger = test_owned_credentials(stranger_root.path(), OTHER, OTHER_OWNER);
-        let denied = stranger
-            .encode_request_with_tokens(&host_key, request, NOW, token(84), token(85))
-            .unwrap();
-        assert_eq!(
-            post(&base, "/peer-session-events", denied.event_json)
-                .await
-                .status(),
-            StatusCode::FORBIDDEN
-        );
-        let health = credentials
-            .encode_request_with_tokens(
-                &host_key,
-                RpcRequest::Health(crate::HealthRequest {}),
-                NOW,
-                token(86),
-                token(87),
-            )
-            .unwrap();
-        assert_eq!(
-            post(&base, "/peer-session-events", health.event_json)
-                .await
-                .status(),
-            StatusCode::BAD_REQUEST
         );
     }
 

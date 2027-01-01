@@ -1,5 +1,6 @@
 use super::*;
 use crate::{session_events::exact_status, SessionStatusOutcome, SessionStatusRequest};
+use std::io;
 
 pub(super) async fn route(
     State(state): State<PeerRpcServer>,
@@ -46,75 +47,101 @@ pub(super) async fn route(
                     return Ok::<_, std::io::Error>(None);
                 }
                 changes.borrow_and_update();
-                let local_state = state
-                    .identity
-                    .lock()
-                    .map_err(|_| std::io::Error::other("identity unavailable"))?
-                    .state()
-                    .clone();
-                // A stream grants no longer-lived authority than status reads:
-                // check current ownership, pass expiry and revocations per fact.
-                let attempt = state
-                    .authorization
-                    .attempt(
-                        &local_state,
-                        &authenticated.author,
-                        authenticated.envelope.owner_statement.as_deref(),
-                        authenticated.envelope.person_pass.as_deref(),
-                        &authenticated.envelope.revocations,
-                        (state.clock)(),
-                    )
-                    .map_err(std::io::Error::other)?;
-                authorization::authorize(attempt.context(), &authenticated.envelope.request)
-                    .map_err(std::io::Error::other)?;
-                let response = dispatch(
-                    &state.app,
-                    attempt.context(),
-                    RpcRequest::SessionStatus(SessionStatusRequest {}),
-                )
-                .await
-                .map_err(std::io::Error::other)?;
-                let RpcResponse::SessionStatus(status) = response else {
-                    return Err(std::io::Error::other("unexpected session status"));
-                };
+                let status = state.pushed_status(&authenticated).await?;
                 let status = exact_status(&launch, status);
                 let terminal =
                     !matches!(&status, SessionStatusOutcome::Ok(s) if s.active.is_some());
-                let envelope = PeerResponseEnvelope {
-                    version: PEER_RPC_VERSION,
-                    recipient: authenticated.author.clone(),
-                    request_id: authenticated.envelope.request_id.clone(),
-                    request_event_id: authenticated.event_id.clone(),
-                    request_nonce: authenticated.envelope.nonce.clone(),
-                    response: RpcResponse::SessionStatus(status),
-                };
-                let plaintext = serde_json::to_string(&envelope).map_err(std::io::Error::other)?;
-                let mut record = state
-                    .identity
-                    .lock()
-                    .map_err(|_| std::io::Error::other("identity unavailable"))?
-                    .encrypt_event(
-                        &authenticated.author,
-                        PEER_RESPONSE_KIND,
-                        &plaintext,
-                        (state.clock)(),
-                    )
-                    .map_err(std::io::Error::other)?
-                    .json;
-                record.push('\n');
+                let record = state.status_record(&authenticated, status)?;
                 // Stop after the terminal record without waiting for another change.
                 let next = (!terminal).then_some((state, authenticated, launch, changes, true));
-                Ok(Some((Bytes::from(record), next)))
+                Ok(Some((record, next)))
             },
         );
         Ok(axum::body::Body::from_stream(stream).into_response())
     }
     .await;
-    match result {
-        Ok(response) => response,
-        Err(PeerRpcError::Unauthorized) => StatusCode::FORBIDDEN.into_response(),
-        Err(PeerRpcError::Replay) => StatusCode::CONFLICT.into_response(),
-        Err(PeerRpcError::Time) => StatusCode::UNAUTHORIZED.into_response(),
-        Err(_) => StatusCode::BAD_REQUEST.into_response(),
+    result.unwrap_or_else(refusal)
+}
+
+/// The answer to a subscription that did not start.
+pub(super) fn refusal(error: PeerRpcError) -> Response {
+    match error {
+        PeerRpcError::Unauthorized => StatusCode::FORBIDDEN,
+        PeerRpcError::Replay => StatusCode::CONFLICT,
+        PeerRpcError::Time => StatusCode::UNAUTHORIZED,
+        _ => StatusCode::BAD_REQUEST,
+    }
+    .into_response()
+}
+
+impl PeerRpcServer {
+    /// The session status a subscriber may read now. A stream grants no
+    /// longer-lived authority than status reads: check current ownership,
+    /// pass expiry and revocations per fact.
+    pub(super) async fn pushed_status(
+        &self,
+        subscriber: &AuthenticatedPeerRequest,
+    ) -> io::Result<SessionStatusOutcome> {
+        let local_state = self
+            .identity
+            .lock()
+            .map_err(|_| io::Error::other("identity unavailable"))?
+            .state()
+            .clone();
+        let attempt = self
+            .authorization
+            .attempt(
+                &local_state,
+                &subscriber.author,
+                subscriber.envelope.owner_statement.as_deref(),
+                subscriber.envelope.person_pass.as_deref(),
+                &subscriber.envelope.revocations,
+                (self.clock)(),
+            )
+            .map_err(io::Error::other)?;
+        authorization::authorize(attempt.context(), &subscriber.envelope.request)
+            .map_err(io::Error::other)?;
+        let response = dispatch(
+            &self.app,
+            attempt.context(),
+            RpcRequest::SessionStatus(SessionStatusRequest {}),
+        )
+        .await
+        .map_err(io::Error::other)?;
+        let RpcResponse::SessionStatus(status) = response else {
+            return Err(io::Error::other("unexpected session status"));
+        };
+        Ok(status)
+    }
+
+    /// One signed, encrypted line of a subscription, bound to its request.
+    pub(super) fn status_record(
+        &self,
+        subscriber: &AuthenticatedPeerRequest,
+        status: SessionStatusOutcome,
+    ) -> io::Result<Bytes> {
+        let envelope = PeerResponseEnvelope {
+            version: PEER_RPC_VERSION,
+            recipient: subscriber.author.clone(),
+            request_id: subscriber.envelope.request_id.clone(),
+            request_event_id: subscriber.event_id.clone(),
+            request_nonce: subscriber.envelope.nonce.clone(),
+            response: RpcResponse::SessionStatus(status),
+        };
+        let plaintext = serde_json::to_string(&envelope).map_err(io::Error::other)?;
+        let mut record = self
+            .identity
+            .lock()
+            .map_err(|_| io::Error::other("identity unavailable"))?
+            .encrypt_event(
+                &subscriber.author,
+                PEER_RESPONSE_KIND,
+                &plaintext,
+                (self.clock)(),
+            )
+            .map_err(io::Error::other)?
+            .json;
+        record.push('\n');
+        Ok(Bytes::from(record))
     }
 }
