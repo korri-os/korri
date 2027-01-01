@@ -177,3 +177,79 @@ fn only_a_peer_is_removed_and_never_one_that_vouched_for_others() {
     assert_eq!(keys(&d).len(), 2);
     assert!(d.own_removals().unwrap().is_empty());
 }
+
+/// Gives the peer a remembered endpoint and a cached address, then reads both
+/// views once, so later reads reuse the peer's signed evidence.
+fn warm(f: &Fixture, d: &FederationDirectory) -> iroh::EndpointId {
+    let record = f.endpoint(1, 1000);
+    d.apply_endpoint_event(&d.begin_work().unwrap(), &f.event(&record))
+        .unwrap();
+    let id = record.endpoint_id.parse().unwrap();
+    let addr = iroh::EndpointAddr::new(id).with_ip_addr("127.0.0.1:1234".parse().unwrap());
+    let path = f.root.path().join("federation/iroh-addresses.json");
+    fs::write(&path, serde_json::to_vec(&vec![addr]).unwrap()).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(d.start_address_cache().get_endpoint_info(id).is_some());
+    assert!(keys(d).contains(&f.key()));
+    id
+}
+
+#[test]
+fn a_removal_after_warm_reads_drops_the_peer_and_its_address() {
+    let f = Fixture::new();
+    let d = f.directory().unwrap();
+    f.roster(&d);
+    let id = warm(&f, &d);
+    let lookup = d.start_address_cache();
+    d.remove_device(&f.key()).unwrap();
+    assert!(lookup.get_endpoint_info(id).is_none());
+    assert!(d.start_address_cache().get_endpoint_info(id).is_none());
+    assert!(keys(&d).is_empty());
+}
+
+/// A peer RPC commits a removal to the shared authority without touching the
+/// roster, so the peer and its reusable evidence are still in memory.
+#[test]
+fn warm_evidence_never_outlives_a_removal_the_roster_has_not_applied() {
+    let f = Fixture::new();
+    let d = f.directory().unwrap();
+    f.roster(&d);
+    let (_root, third) = third_device();
+    let vouch = f
+        .peer
+        .vouch_for(third.device_public_key().unwrap(), 20)
+        .unwrap();
+    d.apply_membership(&d.begin_work().unwrap(), &[vouch.owner_statement])
+        .unwrap();
+    let id = warm(&f, &d);
+    MEMBERSHIPS.set(0);
+    assert_eq!(keys(&d).len(), 2);
+    assert_eq!(MEMBERSHIPS.get(), 0, "the evidence must be warm");
+
+    let identity = f.credentials.identity_snapshot().unwrap();
+    let removal = identity.remove_device(&f.key(), 1000).unwrap();
+    let attempt = d
+        .authorization
+        .attempt(
+            identity.state(),
+            &f.key(),
+            None,
+            None,
+            std::slice::from_ref(&removal.chain_json),
+            1000,
+        )
+        .unwrap();
+    d.authorization.commit_revocations(&attempt).unwrap();
+
+    assert_eq!(d.state.lock().unwrap().memory.peers.len(), 2);
+    // The removed peer goes, and so does the device only it vouched for.
+    assert!(keys(&d).is_empty());
+    assert!(d.start_address_cache().get_endpoint_info(id).is_none());
+    assert!(d.begin_peer_work(&f.key()).is_err());
+
+    // The person key's newer statement brings back the peer alone.
+    let undo = binding(&f.owner, &f.key(), "owned", 2000);
+    d.apply_membership(&d.begin_work().unwrap(), &[undo])
+        .unwrap();
+    assert_eq!(keys(&d), vec![f.key()]);
+}
