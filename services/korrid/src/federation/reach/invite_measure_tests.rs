@@ -1,5 +1,6 @@
 //! Measurements of the production invite watch, run by hand before and after
-//! a change to it. Each prints `ROW kind,case,value` lines.
+//! a change to it. Each prints `ROW kind,case,value` lines. A delivery
+//! row also has how long the holder itself took to start or end the game.
 use super::invite_pair::InvitePair;
 use std::time::Duration;
 
@@ -42,6 +43,14 @@ async fn idle_pair_cost() {
     }
 }
 
+fn report(kind: &str, round: u64, total: Duration, held: Duration) {
+    eprintln!(
+        "ROW {kind},{round},{:.1},{:.1}",
+        total.as_secs_f64() * 1e3,
+        held.as_secs_f64() * 1e3
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "measurement: invite delivery times, about 3 minutes"]
 async fn delivery_times() {
@@ -54,32 +63,67 @@ async fn delivery_times() {
         tokio::time::sleep(Duration::from_millis(2600 + round * 167)).await;
         let started = std::time::Instant::now();
         let launch = pair.start_game().await;
+        let held = started.elapsed();
         pair.shows(Some(&launch), limit).await.expect("appears");
-        eprintln!(
-            "ROW appears,{round},{:.1}",
-            started.elapsed().as_secs_f64() * 1e3
-        );
+        report("appears", round, started.elapsed(), held);
         tokio::time::sleep(Duration::from_millis(300 + round * 167)).await;
         let started = std::time::Instant::now();
         pair.end_game(&launch).await;
+        let held = started.elapsed();
         pair.shows(None, limit).await.expect("disappears");
-        eprintln!(
-            "ROW disappears,{round},{:.1}",
-            started.elapsed().as_secs_f64() * 1e3
-        );
+        report("disappears", round, started.elapsed(), held);
     }
     for round in 0..8u64 {
         tokio::time::sleep(Duration::from_millis(2600 + round * 313)).await;
         let started = std::time::Instant::now();
         pair.drop_connection();
         let launch = pair.start_game().await;
+        let held = started.elapsed();
         pair.shows(Some(&launch), limit).await.expect("reconnects");
-        eprintln!(
-            "ROW reconnects,{round},{:.1}",
-            started.elapsed().as_secs_f64() * 1e3
-        );
+        report("reconnects", round, started.elapsed(), held);
         pair.end_game(&launch).await;
         pair.shows(None, limit).await.expect("disappears");
+    }
+    pair.close().await;
+}
+
+/// Drops every packet between the two devices, as lost Wi-Fi does.
+fn network(up: bool) {
+    let rules = if up {
+        "delete table inet korri_break"
+    } else {
+        "add table inet korri_break; add chain inet korri_break lost { type filter hook input priority 0; policy accept; }; add rule inet korri_break lost meta l4proto udp drop"
+    };
+    assert!(std::process::Command::new("nft")
+        .arg(rules)
+        .status()
+        .unwrap()
+        .success());
+}
+
+/// Run it in a network namespace of its own:
+/// `unshare -Urn sh -c 'ip link set lo up; cargo test ...'`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "measurement: needs its own network namespace with nft, about 3 minutes"]
+async fn a_game_started_during_a_network_break() {
+    let pair = InvitePair::new(|router| router).await;
+    crate::invites::device::spawn_watch(pair.viewer.clone());
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    for broken in [800, 1700, 3300, 5000, 6600, 9000, 12000] {
+        for phase in [300, 1500] {
+            tokio::time::sleep(Duration::from_millis(5000 + phase)).await;
+            network(false);
+            let launch = pair.start_game().await;
+            tokio::time::sleep(Duration::from_millis(broken)).await;
+            network(true);
+            let shown = pair.shows(Some(&launch), Duration::from_secs(60)).await;
+            eprintln!(
+                "ROW break {broken} ms,{phase},{:.1}",
+                shown.expect("appears").as_secs_f64() * 1e3
+            );
+            pair.end_game(&launch).await;
+            pair.shows(None, Duration::from_secs(10)).await.unwrap();
+        }
     }
     pair.close().await;
 }
