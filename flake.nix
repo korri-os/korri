@@ -121,6 +121,7 @@
             crane
             korridPackage
             ;
+          cliPackage = cli.package;
           # The Sunshine plugin folder's program (korri-os/plugins).
           sunshineProgram = self.inputs.plugins.packages.${system}.korri-sunshine-program;
           inputplumberNixpkgs = inputplumber-nixpkgs;

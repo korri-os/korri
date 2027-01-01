@@ -11,6 +11,7 @@
   inputplumberKorri,
   korridPackage,
   korriBundle,
+  nativeProbe ? null,
 }:
 let
   parentRuntime = "/run/user/1001";
@@ -45,11 +46,11 @@ let
   game = "korri-game-0123456789abcdef0123456789abcdef";
 in
 pkgs.testers.runNixOSTest {
-  name = "korri-nested-lifecycle";
+  name = if nativeProbe == null then "korri-nested-lifecycle" else "korri-native-wayland";
   nodes.machine =
     { lib, ... }:
     {
-      imports = [ module ];
+      imports = [ module ] ++ lib.optional (nativeProbe != null) nativeProbe.config;
       virtualisation.memorySize = 3072;
       virtualisation.cores = 4;
       # A render node for the compositor's readiness; Sway renders with pixman.
@@ -146,6 +147,7 @@ pkgs.testers.runNixOSTest {
     korrid = show("korrid.service", "InvocationID")
     first_display = machine.succeed("cat /run/korri-compositor/xwayland.env")
 
+  '' + (if nativeProbe != null then nativeProbe.script else ''
     with subtest("closing the window ends Sway and the game, never korrid"):
         machine.succeed("systemd-run --unit=${game} --service-type=exec sleep 600")
         machine.succeed("systemctl is-active ${game}.service")
@@ -185,5 +187,5 @@ pkgs.testers.runNixOSTest {
         machine.succeed("systemd-run --unit=${game}-2 --service-type=exec sleep 600")
         machine.succeed("systemctl is-active korri-compositor.service ${game}-2.service")
         assert show("korrid.service", "InvocationID") == korrid
-  '';
+  '');
 }

@@ -8,6 +8,7 @@
   korridLinuxDeviceModule,
   korriLinuxHostModule,
   korridPackage,
+  cliPackage,
   # The Sunshine plugin folder's program (korri-os/plugins, ADR 0107).
   sunshineProgram,
 }:
@@ -211,6 +212,17 @@ in
           ;
       }).seatVmTest;
     korri-nested-lifecycle-vm = import ./nested-lifecycle-vm-test.nix {
+      module = korriLinuxHostModule;
+      inherit
+        pkgs
+        inputdPackage
+        inputplumberKorri
+        korridPackage
+        korriBundle
+        ;
+    };
+    korri-native-wayland-vm = import ./nested-lifecycle-vm-test.nix {
+      nativeProbe = import ./native-wayland-vm-probe.nix { inherit pkgs cliPackage; };
       module = korriLinuxHostModule;
       inherit
         pkgs
