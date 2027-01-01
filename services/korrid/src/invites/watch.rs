@@ -95,7 +95,7 @@ pub(super) async fn run(state: AppState, cadence: Cadence) {
             if let Some(follower) = followed.remove(&device) {
                 follower.abort();
             }
-            state.invites.observe(&state, &device, None).await;
+            state.invites.forget(&state, &device).await;
         }
         for device in members {
             followed.entry(device.clone()).or_insert_with(|| {

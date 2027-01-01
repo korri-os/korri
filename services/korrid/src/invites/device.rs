@@ -54,6 +54,17 @@ impl Invites {
         self.refresh(state).await;
     }
 
+    /// The peer is no longer a member, and its follower was stopped. That
+    /// follower may have dropped the session without removing the invite yet,
+    /// so refresh in every case.
+    pub(super) async fn forget(&self, state: &AppState, device: &str) {
+        self.live
+            .lock()
+            .expect("invites mutex poisoned")
+            .remove(device);
+        self.refresh(state).await;
+    }
+
     async fn refresh(&self, state: &AppState) {
         let _refresh = self.refresh.lock().await;
         if !idle(state).await {
@@ -257,6 +268,41 @@ mod tests {
             panic!("list failed")
         };
         assert!(list.invites.is_empty());
+    }
+
+    /// The watch stops a peer's follower at any await, also between its two
+    /// steps of dropping an invite.
+    #[tokio::test]
+    async fn forgetting_a_peer_finishes_what_its_stopped_follower_began() {
+        let root = tempfile::tempdir().unwrap();
+        let host = host::HostRuntime::from_paths_with_backend(
+            &root.path().join("host.toml"),
+            None,
+            root.path().join("private"),
+            Arc::new(InMemoryLaunchUnitBackend::default()),
+        );
+        let (state, _) = app_states(host);
+        let invite: Invite = serde_json::from_value(serde_json::json!({
+            "inviteId":"", "devicePublicKey":"holder", "deviceLabel":"Holder", "personName":"Person",
+            "session":{"launchId":"exact", "phase":"running"}
+        }))
+        .unwrap();
+        let invites = &state.invites;
+        invites.cache.lock().unwrap().replace(vec![invite.clone()]);
+        invites.live.lock().unwrap().insert("holder".into(), invite);
+        let refreshing = invites.refresh.lock().await;
+        let follower = tokio::spawn({
+            let state = state.clone();
+            async move { state.invites.observe(&state, "holder", None).await }
+        });
+        while !invites.live.lock().unwrap().is_empty() {
+            tokio::task::yield_now().await;
+        }
+        follower.abort();
+        assert!(follower.await.unwrap_err().is_cancelled());
+        drop(refreshing);
+        invites.forget(&state, "holder").await;
+        assert!(invites.cache.lock().unwrap().list().is_empty());
     }
 
     async fn list_for_test(state: &AppState) -> InvitesListOutcome {
