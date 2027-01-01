@@ -148,7 +148,15 @@ conflict, this section wins.
   working folder is the program's folder (as Steam and Lutris start a game),
   `XDG_DATA_HOME` and `XDG_CONFIG_HOME` are the save folder,
   `XDG_CACHE_HOME` is the game's own cache folder (see `paths` below), and
-  `SDL_VIDEODRIVER`/`SDL_VIDEO_DRIVER` are `x11`.
+  `SDL_VIDEODRIVER` (SDL2) stays `x11`. `SDL_VIDEO_DRIVER` (SDL3)
+  defaults to `wayland,x11`. A release can override either value.
+  korrid gives native programs a separate filesystem Wayland socket through
+  Sway's `wp_security_context_v1`; the socket does not offer screencopy,
+  virtual keyboard or layer-shell. The X11 socket and `DISPLAY` stay in the
+  unit. If korrid cannot create the Wayland socket, it logs why and starts
+  the game with X11 only. korrid holds the listener's close pipe until the
+  launch ends. On daemon restart, established client connections stay open
+  but the old listener accepts no new connections.
 - **Folders: `paths`** (replaces the first slice's `saves` map, owner
   decision later on 2026-12-08; clean cut, no `saves` and no fallback). An
   optional `paths` on the release maps a fixed set of keys to paths. Each
@@ -411,3 +419,11 @@ not touch Ghostship's.
   game until the order is restored, so the game's saves never move silently.
   A new release program written before the first one that has never run
   here is not detected; add new release programs after the first.
+
+## Galaxy Tab S6 trial, 2027-01-01
+
+On a Galaxy Tab S6, a system gesture reached an SDL3 game as a touch cancel
+on the restricted Wayland socket. SDL2 stays on X11; it reports a Wayland
+cancel as a finger up. Gamescope keeps its existing X11 default for native
+programs, and its touch patch turns a cancel into a touch end. An SDL3 game
+that needs X11 can set `SDL_VIDEO_DRIVER=x11` in its release environment.

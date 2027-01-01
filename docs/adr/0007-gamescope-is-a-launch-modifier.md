@@ -41,3 +41,14 @@ runtime user can create redaction words but cannot replace or write korrid's
 stderr file. systemd still opens stderr through the host source before it
 applies mount namespaces. This split needs no new korrid privilege or
 `ExecStopPost` cleanup command.
+
+## Native display route
+
+The `@korri:sandbox/default` modifier only switches korrid's bubblewrap policy
+(ADR 0015). A native program with no other modifier keeps X11 and receives a
+restricted Wayland socket, not the published compositor socket (ADR 0100).
+Other modifiers keep their existing display route. The Gamescope plugin maps
+only the native `SDL_VIDEO_DRIVER=wayland,x11` value back to `x11`. Place
+environment is merged before composition, so other values pass through.
+[korri-os/korri issue 92](https://github.com/korri-os/korri/issues/92)
+remains open for moving Gamescope itself onto the same restricted mechanism.

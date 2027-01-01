@@ -232,3 +232,15 @@ game in units shaped as korrid starts them, dedicated and nested (real
 SIGUSR1 to the game's child and see ESRCH after the game ends. The nested
 host gets EACCES for a same-uid process's `environ` and `root`. The old
 layout shows `cgroup.procs` as `0`.
+
+### Native game Wayland sockets
+
+For each eligible native launch (ADR 0100), korrid opens the current published
+Korri socket to register a restricted listener. It binds only that filesystem
+listener into the game unit. No Denial socket or Sway IPC socket goes into the
+unit. The listener is not an abstract socket, so the nested Landlock policy
+still applies unchanged to other Unix sockets.
+
+Bubblewrap includes the unit's runtime directory in the game view only because
+`XDG_RUNTIME_DIR` names it. The Wayland socket bind alone would not make the
+socket visible to the runner inside bubblewrap.
