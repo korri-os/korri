@@ -10,9 +10,8 @@
 #   kernelSource  the patched source tree.
 #
 # `productFragment` (Korri) merges one more fragment after tabs6.config and
-# checks it the same way. Without it every derivation is the one the tabs6
-# repository builds, byte for byte, so the console kernel stays the
-# hardware-proven one.
+# checks it the same way. Without it the kernel is the tabs6 repository's,
+# except for the 8-byte event fix in drivers/fts1ba90a.c, which both share.
 {
   pkgs,
   cross,

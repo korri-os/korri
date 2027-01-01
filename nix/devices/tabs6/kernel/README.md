@@ -216,6 +216,12 @@ untested.
 | ~~`drm-msm-headless-a640-render-node`~~ (headless master, forced MMU) | ours | applied | dropped: with MDSS enabled the GPU is a component of the display master, the normal upstream topology (the kernel-bump commit used msm's `separate_gpu_kms=1` instead) |
 | ~~`ufs-qcom-keep-phy-powered-across-clock-gating`~~ | ours | applied (6.12.y only) | dropped: it undoes a half-backport that exists only in 6.12.y; 7.3 has both halves of the upstream UFS PHY power change |
 
+`drivers/fts1ba90a.c` differs from the port in one place, for both kernels: an
+event is 8 bytes, not 16 (fw 0x0037). `READ_ONE_EVENT` returns two events, and
+the port dropped the second, so a pinch lost its first finger. A replay of 4178
+recorded scans reports 238 of 238 presses, 154 before. Measured on Linux 7.4.0
+only; on 7.3.4 the driver is compiled, not run.
+
 The port's `fts1ba90a-per-command-echo-timeout` and
 `fts1ba90a-resume-drop-redundant-ready-wait` are not carried: the port's
 `fts1ba90a.c` already contains both.
