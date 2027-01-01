@@ -253,3 +253,118 @@ fn warm_evidence_never_outlives_a_removal_the_roster_has_not_applied() {
         .unwrap();
     assert_eq!(keys(&d), vec![f.key()]);
 }
+
+/// A device whose statement, signed in second `at`, wins or loses the event-id
+/// tie against a removal that this device would sign in the same second. An
+/// event id does not cover the signature, so the tie is the same each time.
+fn device_with_tie(f: &Fixture, at: u64, statement_wins: bool) -> (String, String) {
+    let remover = f.credentials.identity_snapshot().unwrap();
+    loop {
+        let key = Keys::generate().public_key().to_hex();
+        let statement = binding(&f.owner, &key, "owned", at);
+        let removal = remover.remove_device(&key, at).unwrap();
+        let id = |json: &str| DeviceIdentity::verify_event(json).unwrap().id;
+        if (id(&statement) < id(&removal.event_json)) == statement_wins {
+            return (key, statement);
+        }
+    }
+}
+
+fn own_removal(d: &FederationDirectory) -> crate::identity::VerifiedEvent {
+    let published = d.own_removals().unwrap();
+    assert_eq!(published.len(), 1);
+    DeviceIdentity::verify_event(&published[0]).unwrap()
+}
+
+#[test]
+fn a_removal_in_the_second_of_the_statement_wins_on_every_device() {
+    for statement_wins in [true, false] {
+        let f = Fixture::new();
+        let d = f.directory().unwrap();
+        let (key, statement) = device_with_tie(&f, 1000, statement_wins);
+        let apply = |events: &[String]| d.apply_membership(&d.begin_work().unwrap(), events);
+        apply(std::slice::from_ref(&statement)).unwrap();
+        assert_eq!(keys(&d), vec![key.clone()]);
+
+        d.remove_device(&key).unwrap();
+        assert!(keys(&d).is_empty(), "statement wins: {statement_wins}");
+        assert!(d.peer_is_revoked(&key).unwrap());
+        apply(std::slice::from_ref(&statement)).unwrap();
+        assert!(keys(&d).is_empty());
+
+        // Another device of this person only reads the signed events. That code
+        // is the same in older versions.
+        let removal = own_removal(&d);
+        let chain = f
+            .credentials
+            .identity_snapshot()
+            .unwrap()
+            .remove_device(&key, removal.created_at)
+            .unwrap()
+            .chain_json;
+        let verified = DeviceIdentity::verify_device_removal(&chain).unwrap();
+        assert_eq!(verified.event_id, removal.id);
+        let mut reader = Fixture::new();
+        reader.owner = f.owner.clone();
+        let root = tempfile::tempdir().unwrap();
+        fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let mut local = DeviceIdentity::load_or_create(root.path()).unwrap();
+        let own = local.device_public_key().unwrap().to_owned();
+        local
+            .apply_owner_statement(&binding(&f.owner, &own, "owned", 10))
+            .unwrap();
+        reader.root = root;
+        reader.credentials = PeerCredentials::from_identity(local);
+        let other = reader.directory().unwrap();
+        other
+            .apply_membership(&other.begin_work().unwrap(), &[statement, chain])
+            .unwrap();
+        assert!(keys(&other).is_empty());
+
+        // The person key still brings the device back.
+        apply(&[binding(&f.owner, &key, "owned", removal.created_at + 1)]).unwrap();
+        assert_eq!(keys(&d), vec![key.clone()]);
+        assert!(!d.peer_is_revoked(&key).unwrap());
+
+        // And it can be removed again in the second of that undo.
+        f.clock.store(removal.created_at + 1, Ordering::SeqCst);
+        d.remove_device(&key).unwrap();
+        assert!(keys(&d).is_empty());
+    }
+}
+
+/// A vouch and a removal by the same device share one relay address, and a
+/// relay keeps the newer event alone: a removal that loses is never read.
+#[test]
+fn a_removal_is_newer_than_a_vouch_from_the_same_second() {
+    let f = Fixture::new();
+    let d = f.directory().unwrap();
+    let (_root, third) = third_device();
+    let key = third.device_public_key().unwrap().to_owned();
+    let vouch = f
+        .credentials
+        .identity_snapshot()
+        .unwrap()
+        .vouch_for(&key, 1000)
+        .unwrap();
+    d.apply_membership(&d.begin_work().unwrap(), &[vouch.owner_statement])
+        .unwrap();
+    d.remove_device(&key).unwrap();
+    assert!(keys(&d).is_empty());
+    assert!(own_removal(&d).created_at > 1000);
+}
+
+#[test]
+fn a_removal_of_a_statement_ahead_of_the_clock_works_or_fails_aloud() {
+    for (ahead, removed) in [(1, true), (119, true), (120, false), (3600, false)] {
+        let f = Fixture::new();
+        let d = f.directory().unwrap();
+        let key = Keys::generate().public_key().to_hex();
+        let statement = binding(&f.owner, &key, "owned", 1000 + ahead);
+        d.apply_membership(&d.begin_work().unwrap(), &[statement])
+            .unwrap();
+        assert_eq!(d.remove_device(&key).is_ok(), removed, "{ahead} s ahead");
+        assert_eq!(keys(&d).is_empty(), removed, "{ahead} s ahead");
+        assert_eq!(d.own_removals().unwrap().is_empty(), !removed);
+    }
+}

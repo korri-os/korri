@@ -61,6 +61,11 @@ A newer owner statement that the person key signed for the device overrules
 the removal; a vouch never does (`services/korrid/src/authorization/standing.rs`).
 A removal dated more than the clock skew in the future is refused.
 
+Signed times are whole seconds, and the lower event id wins an equal second. So
+a removal is dated at least one second after the statement or vouch it ends
+(2027-01-01). When that is beyond the clock skew, the removal fails with an
+error and the device stays.
+
 The list of the removed device's vouches that stay owned is not built: its
 tag is not decided. Until it is, a removed voucher still ends every chain
 that passes through it, and korrid refuses to remove a device that vouched

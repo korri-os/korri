@@ -37,13 +37,16 @@ pub enum RemoveError {
 
 impl FederationDirectory {
     pub fn remove_device(&self, device_public_key: &str) -> Result<DeviceRemoved, RemoveError> {
+        // A membership change after this point makes the commit stale, so the
+        // removal always answers the statement read here.
+        let token = self.begin_work()?;
         let peers = self.snapshot()?;
-        if !peers
+        let Some(removed) = peers
             .iter()
-            .any(|peer| peer.device_public_key == device_public_key)
-        {
+            .find(|peer| peer.device_public_key == device_public_key)
+        else {
             return Err(RemoveError::NotAPeer);
-        }
+        };
         let vouched: Vec<String> = peers
             .iter()
             .filter(|peer| {
@@ -61,13 +64,16 @@ impl FederationDirectory {
             .credentials
             .identity_snapshot()
             .map_err(|_| FederationError::Identity)?;
+        // Signed times are whole seconds and an equal second falls to the lower
+        // event id, so sign strictly later than the statement this ends. When
+        // that is too far ahead of the clock, the commit refuses the removal.
+        let created_at = (self.clock)().max(removed.membership.created_at.saturating_add(1));
         let removal = identity
-            .remove_device(device_public_key, (self.clock)())
+            .remove_device(device_public_key, created_at)
             .map_err(|_| FederationError::Identity)?;
         let event_id = crate::identity::DeviceIdentity::verify_event(&removal.event_json)
             .map_err(|_| FederationError::Identity)?
             .id;
-        let token = self.begin_work()?;
         self.apply_membership(&token, &[removal.chain_json])?;
         Ok(DeviceRemoved {
             device_public_key: device_public_key.into(),
