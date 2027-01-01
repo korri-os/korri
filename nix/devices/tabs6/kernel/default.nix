@@ -57,6 +57,9 @@ let
   # positions, including after PipeWire drops/reprepares an open device.
   # Product only; the console keeps its hardware-proven kernel derivation.
   ++ lib.optional product ./patches/q6asm-reset-pcm-positions-on-prepare.patch
+  # The vendor's UFS receive values (HS-G4). Product only: measured on Linux
+  # 7.4.0, not yet on 7.3.4 (README.md).
+  ++ lib.optional product ./patches/phy-qcom-qmp-ufs-sm8150-vendor-hs-g4-rx.patch
   # The Iris driver with SM8150 (Iris1, "legacy VPU5") support from
   # MCC45TR/nabu-linux-kernel 7.2.2 (README.md). Product only, with its
   # device tree node (dts/sm8150-samsung-gts6lwifi-venus.dtsi).
