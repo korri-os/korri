@@ -1,12 +1,12 @@
 //! Two same-owner devices on a real loopback iroh connection: one runs the
 //! production invite watch, the other holds the games. The holder's router
 //! counts each request, and can answer as an older or a faulty Korri.
-use super::tests::{learn, listen, remember_endpoint, Devices};
+use super::tests::{learn, listen, owned, remember_endpoint, remember_endpoint_of, Devices};
 use crate::{authorization::Authorization, host::HostRuntime, AppState};
 use axum::{
     extract::{Request, State},
     middleware::Next,
-    response::Response,
+    response::{IntoResponse, Response},
 };
 use iroh::Endpoint;
 use std::{
@@ -35,14 +35,25 @@ async fn count(State(requests): State<Requests>, request: Request, next: Next) -
     next.run(request).await
 }
 
+/// The holder as an older Korri answers: no offer, and no such path.
+pub(super) async fn older(request: Request, next: Next) -> Response {
+    if request.uri().path() == "/peer-invite-events" {
+        return axum::http::StatusCode::NOT_FOUND.into_response();
+    }
+    let mut response = next.run(request).await;
+    response.headers_mut().remove("x-korri-invite-events");
+    response
+}
+
 pub(super) struct InvitePair {
     pub(super) devices: Devices,
     pub(super) viewer: AppState,
     pub(super) holder: HostRuntime,
     pub(super) requests: Requests,
     pub(super) device: String,
-    endpoints: [Endpoint; 2],
-    tasks: [tokio::task::JoinHandle<()>; 2],
+    endpoints: Vec<Endpoint>,
+    tasks: Vec<tokio::task::JoinHandle<()>>,
+    roots: Vec<tempfile::TempDir>,
 }
 impl Drop for InvitePair {
     fn drop(&mut self) {
@@ -106,9 +117,76 @@ impl InvitePair {
             viewer,
             holder,
             requests,
-            endpoints: [local, remote],
-            tasks: [local_task, remote_task],
+            endpoints: vec![local, remote],
+            tasks: vec![local_task, remote_task],
+            roots: Vec::new(),
         }
+    }
+    /// Another device of the owner, which the viewer knows.
+    fn add_member(&mut self) -> (std::path::PathBuf, crate::identity::DeviceIdentity) {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let identity = owned(root.path(), &self.devices.owner);
+        let da = &self.devices.da;
+        da.apply_membership(
+            &da.begin_work().unwrap(),
+            &[identity.owner_statement_json().unwrap()],
+        )
+        .unwrap();
+        let path = root.path().to_owned();
+        self.roots.push(root);
+        (path, identity)
+    }
+    /// A device that is on, as the pair's holder is. It counts its requests there.
+    pub(super) async fn add_live(&mut self, around: impl FnOnce(axum::Router) -> axum::Router) {
+        let (root, identity) = self.add_member();
+        let credentials = crate::peer_rpc::PeerCredentials::from_identity(identity.clone());
+        let directory = crate::federation::FederationDirectory::open(
+            &root,
+            credentials.clone(),
+            Authorization::load(&root).unwrap(),
+            Arc::new(crate::peer_rpc::unix_time),
+        )
+        .unwrap();
+        let viewer = self.devices.ca.identity_snapshot().unwrap();
+        directory
+            .apply_membership(
+                &directory.begin_work().unwrap(),
+                &[viewer.owner_statement_json().unwrap()],
+            )
+            .unwrap();
+        let router = around(Devices::router_on(&root, credentials)).layer(
+            axum::middleware::from_fn_with_state(self.requests.clone(), count),
+        );
+        let (endpoint, task) = listen(directory, router).await;
+        learn(&self.devices.da, &endpoint);
+        remember_endpoint_of(&self.devices, &identity, endpoint.id());
+        self.endpoints.push(endpoint);
+        self.tasks.push(task);
+    }
+    /// A device that is off: its endpoint and its last address are known, and
+    /// nothing answers there. A measurement drops these packets, or the kernel
+    /// refuses them.
+    pub(super) fn add_absent(&mut self) {
+        let (_, identity) = self.add_member();
+        let id = iroh::SecretKey::generate().public();
+        let port = 9000 + self.roots.len() as u16;
+        let at = iroh::TransportAddr::Ip(([127, 0, 0, 1], port).into());
+        self.devices
+            .da
+            .reach
+            .endpoint
+            .get()
+            .unwrap()
+            .address_lookup()
+            .unwrap()
+            .add(
+                iroh::address_lookup::memory::MemoryLookup::from_endpoint_info([
+                    iroh::EndpointAddr::from_parts(id, [at]),
+                ]),
+            );
+        remember_endpoint_of(&self.devices, &identity, id);
     }
     pub(super) async fn start_game(&self) -> String {
         self.holder
@@ -144,14 +222,11 @@ impl InvitePair {
         }
         None
     }
-    /// Signed events carry whole seconds. A removal from the same second as
-    /// the device's owner statement may sort before it and then ends nothing,
-    /// so wait for a later second before a removal.
-    pub(super) async fn outlive_statements(&self) {
-        let made = crate::peer_rpc::unix_time();
-        while crate::peer_rpc::unix_time() <= made {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+    pub(super) fn peer_client(&self) -> crate::upstream_native::NativeClient {
+        let members = self.devices.da.snapshot().unwrap();
+        let peers = self.viewer.remote.as_ref().unwrap();
+        let peer = peers.invite_peers(&members).remove(&self.device);
+        peer.unwrap().client
     }
     pub(super) fn drop_connection(&self) {
         self.devices

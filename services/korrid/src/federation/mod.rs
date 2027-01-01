@@ -144,6 +144,16 @@ pub struct FederationDirectory {
     authorization: Authorization,
     root: PathBuf,
     clock: Arc<dyn Fn() -> u64 + Send + Sync>,
+    #[cfg(test)]
+    reads: Arc<Reads>,
+}
+
+/// How often the directory was read with its files checked.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct Reads {
+    pub(crate) roster: std::sync::atomic::AtomicUsize,
+    pub(crate) peer: std::sync::atomic::AtomicUsize,
 }
 
 impl FederationDirectory {
@@ -277,6 +287,8 @@ impl FederationDirectory {
             authorization,
             root: root.into(),
             clock,
+            #[cfg(test)]
+            reads: Arc::default(),
         })
     }
 
@@ -795,6 +807,10 @@ impl FederationDirectory {
     }
 
     pub fn snapshot(&self) -> Result<Vec<PeerSnapshot>, FederationError> {
+        #[cfg(test)]
+        self.reads
+            .roster
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut guard = self.state.lock().map_err(|_| FederationError::Storage)?;
         let state = &mut *guard;
         self.credentials
@@ -807,16 +823,7 @@ impl FederationDirectory {
                     identity,
                     &self.authorization,
                     |key, peer, derived, live| {
-                        let live = live.ok_or(FederationError::Identity)?;
-                        peers.push(PeerSnapshot {
-                            device_public_key: key.to_owned(),
-                            membership: derived.membership.clone(),
-                            remembered_endpoint: derived.endpoint.clone(),
-                            first_seen: peer.first_seen,
-                            last_seen: peer.last_seen,
-                            state: live.state.clone(),
-                            updated_at: live.updated_at,
-                        });
+                        peers.push(derived.snapshot(key, peer, live)?);
                         Ok(())
                     },
                 )?;
@@ -824,6 +831,39 @@ impl FederationDirectory {
                 Ok(peers)
             })
             .map_err(|_| FederationError::Identity)?
+    }
+
+    /// One peer, with every check that `snapshot` makes of it and of the files.
+    /// The cost does not grow with the roster. None: it is no member now.
+    pub(crate) fn peer(&self, device: &str) -> Result<Option<PeerSnapshot>, FederationError> {
+        #[cfg(test)]
+        self.reads
+            .peer
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut state = self.state.lock().map_err(|_| FederationError::Storage)?;
+        self.credentials
+            .with_identity(|identity| {
+                check_binding(&state.memory, identity)?;
+                state.store.validate()?;
+                validate_authorization_paths(&self.root)?;
+                state.authorized(identity, &self.authorization, device)
+            })
+            .map_err(|_| FederationError::Identity)?
+    }
+
+    /// Whether the device is a member at this moment, from the live roster and
+    /// the live revocations. It reads no file, so it fits before and after
+    /// each network step of work that began with `snapshot` or `peer`.
+    pub(crate) fn is_member(&self, device: &str) -> bool {
+        let Ok(mut state) = self.state.lock() else {
+            return false;
+        };
+        self.credentials
+            .with_identity(|identity| {
+                check_binding(&state.memory, identity)?;
+                state.authorized(identity, &self.authorization, device)
+            })
+            .is_ok_and(|peer| matches!(peer, Ok(Some(_))))
     }
 }
 

@@ -1,7 +1,7 @@
 //! Measurements of the production invite watch, run by hand before and after
 //! a change to it. Each prints `ROW kind,case,value` lines. A delivery
 //! row also has how long the holder itself took to start or end the game.
-use super::invite_pair::InvitePair;
+use super::invite_pair::{older, InvitePair};
 use std::time::Duration;
 
 fn cpu_ms() -> f64 {
@@ -39,6 +39,38 @@ async fn idle_pair_cost() {
                 pair.requests.reads() - reads
             );
         }
+        pair.close().await;
+    }
+}
+
+/// Run it in a network namespace of its own, as the network breaks below.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "measurement: CPU of the watch among many peers, about 4 minutes"]
+async fn idle_cost_among_many_peers() {
+    drop_packets("udp dport 9000-9099");
+    for (live, pushing, absent) in [(1, 0, 0), (1, 1, 0), (3, 0, 8), (3, 3, 8), (3, 3, 0)] {
+        let offers = |pushes: bool| {
+            move |router: axum::Router| match pushes {
+                true => router,
+                false => router.layer(axum::middleware::from_fn(older)),
+            }
+        };
+        let mut pair = InvitePair::new(offers(pushing > 0)).await;
+        for n in 1..live {
+            pair.add_live(offers(n < pushing)).await;
+        }
+        for _ in 0..absent {
+            pair.add_absent();
+        }
+        crate::invites::device::spawn_watch(pair.viewer.clone());
+        tokio::time::sleep(Duration::from_secs(8)).await;
+        let (cpu, reads) = (cpu_ms(), pair.requests.reads());
+        tokio::time::sleep(Duration::from_secs(40)).await;
+        eprintln!(
+            "ROW many,{live} live {pushing} push {absent} absent,{:.3},{}",
+            (cpu_ms() - cpu) / 40.,
+            pair.requests.reads() - reads
+        );
         pair.close().await;
     }
 }
@@ -89,11 +121,18 @@ async fn delivery_times() {
 
 /// Drops every packet between the two devices, as lost Wi-Fi does.
 fn network(up: bool) {
-    let rules = if up {
-        "delete table inet korri_break"
+    if up {
+        nft("delete table inet korri_break");
     } else {
-        "add table inet korri_break; add chain inet korri_break lost { type filter hook input priority 0; policy accept; }; add rule inet korri_break lost meta l4proto udp drop"
-    };
+        drop_packets("meta l4proto udp");
+    }
+}
+
+fn drop_packets(which: &str) {
+    nft(&format!("add table inet korri_break; add chain inet korri_break lost {{ type filter hook input priority 0; policy accept; }}; add rule inet korri_break lost {which} drop"));
+}
+
+fn nft(rules: &str) {
     assert!(std::process::Command::new("nft")
         .arg(rules)
         .status()

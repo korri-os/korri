@@ -12,7 +12,7 @@ pub(crate) use probe::Probe;
 pub(crate) use rate::{BitrateChange, BitrateSink};
 mod tunnel;
 mod viewer;
-use crate::federation::FederationDirectory;
+use crate::federation::{FederationDirectory, PeerSnapshot};
 pub(crate) use endpoint::start;
 use iroh::{endpoint::Connection, Endpoint};
 use std::{
@@ -168,6 +168,12 @@ impl Routes {
         Ok(Some(StreamLease(lease)))
     }
 }
+fn not_a_member() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "peer is not a federation member",
+    )
+}
 impl FederationDirectory {
     pub fn stream_address(&self, device: &str) -> Option<String> {
         self.reach.stream_address(device)
@@ -242,16 +248,19 @@ impl FederationDirectory {
     }
     pub(crate) async fn reach_connection(&self, device: &str) -> io::Result<Connection> {
         let peer = self
-            .snapshot()
+            .peer(device)
             .map_err(io::Error::other)?
-            .into_iter()
-            .find(|p| p.device_public_key == device)
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::PermissionDenied,
-                    "peer is not a federation member",
-                )
-            })?;
+            .ok_or_else(not_a_member)?;
+        self.reach_member(&peer).await
+    }
+
+    /// `reach_connection` for a caller that has just read this peer. The peer
+    /// must still be a member now.
+    pub(crate) async fn reach_member(&self, peer: &PeerSnapshot) -> io::Result<Connection> {
+        let device = peer.device_public_key.as_str();
+        if !self.is_member(device) {
+            return Err(not_a_member());
+        }
         let dialing = self
             .reach
             .dialing
@@ -289,6 +298,7 @@ impl FederationDirectory {
         })?;
         let id = peer
             .remembered_endpoint
+            .as_ref()
             .ok_or_else(|| {
                 io::Error::new(io::ErrorKind::NotFound, "peer endpoint key is not known")
             })?

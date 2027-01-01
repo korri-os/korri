@@ -74,8 +74,8 @@ async fn invite_read_finds_only_a_live_session_without_selecting_it() {
     let key = config.device_public_key.clone().unwrap();
     let registry = UpstreamRegistry::new(vec![config]);
     holder.set_phase("running");
-    assert!(registry.invite_peer("unknown").is_err());
-    let peer = registry.invite_peer(&key).unwrap();
+    let host = registry.native_host_by_route_key(&key).unwrap().clone();
+    let peer = InvitePeer::new(host, None).unwrap();
     let invite = peer.invite(peer.client.invite_session_status(None).await.status.unwrap()).unwrap();
     assert_eq!(invite.device_public_key, key);
     assert_eq!(invite.session.launch_id, holder.launch_id);

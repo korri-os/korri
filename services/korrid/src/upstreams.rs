@@ -741,28 +741,7 @@ impl UpstreamRegistry {
             if !seen.insert(peer.device_public_key.clone()) {
                 continue;
             }
-            let credentials = registry
-                .credentials
-                .clone()
-                .ok_or_else(|| UpstreamError::Wire("peer credentials unavailable".into()))?;
-            let label = peer
-                .remembered_endpoint
-                .as_ref()
-                .and_then(|endpoint| endpoint.label.clone())
-                .unwrap_or_else(|| peer.device_public_key.clone());
-            let moonlight_address = None;
-            let client = NativeClient::new_secure_candidates(
-                Vec::new(),
-                peer.device_public_key.clone(),
-                credentials,
-            )
-            .with_directory(directory.clone());
-            hosts.push(RegisteredHost {
-                label,
-                moonlight_address,
-                device_public_key: Some(peer.device_public_key),
-                client: RegisteredClient::Native(client),
-            });
+            hosts.push(self.federated_host(&peer, directory)?);
         }
         // Reach failures name the already-resolved peer label. Do not replace
         // endpoint facts with the transient forward address in this snapshot.

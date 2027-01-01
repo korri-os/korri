@@ -165,11 +165,9 @@ impl Binding {
         Ok(())
     }
     pub(super) fn membership_is_current(&self) -> bool {
-        self.device.get().is_some_and(|device| {
-            self.directory
-                .snapshot()
-                .is_ok_and(|peers| peers.iter().any(|peer| peer.device_public_key == *device))
-        })
+        self.device
+            .get()
+            .is_some_and(|device| self.directory.peer(device).is_ok_and(|peer| peer.is_some()))
     }
 }
 

@@ -1,9 +1,12 @@
 //! Playing on a stream never grants control over the streamed session.
 use super::*;
 use crate::{
+    federation::{FederationDirectory, PeerSnapshot},
     stream_play::{StreamPlayEndCause, StreamPlayEnded},
     ActiveSession,
 };
+
+use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum Participation {
@@ -29,20 +32,55 @@ impl UpstreamRegistry {
             .then_some(selected.launch_id)
     }
 
-    /// The peer as the invite watch reads it. This reads peers directly;
-    /// session_status() observes only this device's selection.
-    pub(crate) fn invite_peer(&self, device: &str) -> Result<InvitePeer, UpstreamError> {
-        let registry = self.resolved()?;
-        let host = registry
-            .native_host_by_route_key(device)
-            .ok_or(UpstreamError::SourcePeerNotFound)?;
-        let RegisteredClient::Native(client) = &host.client else {
-            return Err(UpstreamError::SourcePeerNotFound);
-        };
-        Ok(InvitePeer {
-            client: client.clone(),
-            host: host.clone(),
+    /// A member with no configured route.
+    pub(super) fn federated_host(
+        &self,
+        peer: &PeerSnapshot,
+        directory: &FederationDirectory,
+    ) -> Result<RegisteredHost, UpstreamError> {
+        let credentials = self
+            .credentials
+            .clone()
+            .ok_or_else(|| UpstreamError::Wire("peer credentials unavailable".into()))?;
+        let client = NativeClient::new_secure_candidates(
+            Vec::new(),
+            peer.device_public_key.clone(),
+            credentials,
+        )
+        .with_directory(directory.clone());
+        Ok(RegisteredHost {
+            label: peer
+                .remembered_endpoint
+                .as_ref()
+                .and_then(|endpoint| endpoint.label.clone())
+                .unwrap_or_else(|| peer.device_public_key.clone()),
+            moonlight_address: None,
+            device_public_key: Some(peer.device_public_key.clone()),
+            client: RegisteredClient::Native(client),
         })
+    }
+
+    /// These members as the invite watch reads them, from the caller's own
+    /// read of the directory. It takes no snapshot and resolves no other peer.
+    /// session_status() observes only this device's selection.
+    /// A member that cannot be reached by any route is left out.
+    pub(crate) fn invite_peers(&self, members: &[PeerSnapshot]) -> BTreeMap<String, InvitePeer> {
+        let configured = self.resolved_static();
+        if configured.configuration_error.is_some() {
+            return BTreeMap::new();
+        }
+        let directory = self.directory.as_ref();
+        let peer = |member: &PeerSnapshot| {
+            let host = match configured.native_host_by_route_key(&member.device_public_key) {
+                Some(host) => host.clone(),
+                None => self.federated_host(member, directory?).ok()?,
+            };
+            InvitePeer::new(host, directory).ok()
+        };
+        members
+            .iter()
+            .filter_map(|member| Some((member.device_public_key.clone(), peer(member)?)))
+            .collect()
     }
 
     pub(crate) fn has_peer_label(&self, label: &str) -> Result<bool, UpstreamError> {
@@ -265,12 +303,27 @@ impl UpstreamRegistry {
 }
 
 /// One peer that can hold a session this device may be invited to.
+#[derive(Clone)]
 pub(crate) struct InvitePeer {
     pub(crate) client: NativeClient,
     host: RegisteredHost,
 }
 
 impl InvitePeer {
+    pub(super) fn new(
+        host: RegisteredHost,
+        directory: Option<&FederationDirectory>,
+    ) -> Result<Self, UpstreamError> {
+        let RegisteredClient::Native(client) = &host.client else {
+            return Err(UpstreamError::SourcePeerNotFound);
+        };
+        let mut client = client.clone().with_peer_label(host.label.clone());
+        if let Some(directory) = directory {
+            client = client.with_directory(directory.clone());
+        }
+        Ok(Self { client, host })
+    }
+
     /// The invite that this status of the peer stands for, if any.
     pub(crate) fn invite(&self, status: UpstreamSessionStatus) -> Option<crate::invites::Invite> {
         let crate::SessionStatusOutcome::Ok(status) =

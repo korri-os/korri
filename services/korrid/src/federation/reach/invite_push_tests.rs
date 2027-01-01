@@ -1,5 +1,5 @@
 //! Invite events between two devices on a real iroh connection (ADR 0127).
-use super::invite_pair::InvitePair;
+use super::invite_pair::{older, InvitePair};
 use crate::{
     invites::{device::spawn_watch, device::spawn_watch_at, events, watch::Cadence},
     upstream::UpstreamSessionStatus,
@@ -32,16 +32,6 @@ async fn followed(pair: &InvitePair, streams: usize) {
     }
     // The first record arrives with the answer.
     tokio::time::sleep(Duration::from_millis(300)).await;
-}
-
-/// The holder as an older Korri answers: no offer, and no such path.
-async fn older(request: Request, next: Next) -> Response {
-    if request.uri().path() == events::PATH {
-        return StatusCode::NOT_FOUND.into_response();
-    }
-    let mut response = next.run(request).await;
-    response.headers_mut().remove("x-korri-invite-events");
-    response
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -198,7 +188,6 @@ async fn a_peer_this_device_removed_gives_nothing() {
     followed(&pair, 1).await;
     let launch = pair.start_game().await;
     assert!(pair.shows(Some(&launch), PUSHED).await.is_some());
-    pair.outlive_statements().await;
     pair.devices.da.remove_device(&pair.device).unwrap();
     assert!(
         pair.shows(None, PUSHED).await.is_some(),
@@ -220,14 +209,7 @@ async fn a_peer_the_holder_removed_gets_nothing() {
     spawn_watch(pair.viewer.clone());
     followed(&pair, 1).await;
     // A second stream shows exactly what reaches the removed device.
-    let client = pair
-        .viewer
-        .remote
-        .as_ref()
-        .unwrap()
-        .invite_peer(&pair.device)
-        .unwrap()
-        .client;
+    let client = pair.peer_client();
     let connection = pair
         .devices
         .da
@@ -239,7 +221,6 @@ async fn a_peer_the_holder_removed_gets_nothing() {
         lines.next().await.unwrap(),
         UpstreamSessionStatus::SessionStatus { active: None }
     ));
-    pair.outlive_statements().await;
     pair.devices
         ._db
         .remove_device(&pair.devices.ca.public_key().unwrap())
@@ -263,14 +244,7 @@ async fn a_peer_the_holder_removed_gets_nothing() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_stream_carries_only_changes_as_records() {
     let pair = InvitePair::new(|router| router).await;
-    let client = pair
-        .viewer
-        .remote
-        .as_ref()
-        .unwrap()
-        .invite_peer(&pair.device)
-        .unwrap()
-        .client;
+    let client = pair.peer_client();
     let connection = pair
         .devices
         .da
@@ -298,4 +272,48 @@ async fn a_stream_carries_only_changes_as_records() {
         UpstreamSessionStatus::SessionStatus { active: None }
     ));
     pair.close().await;
+}
+
+/// Each read of the roster checks files and every member. Followers that read
+/// on one tick share one, or a tick costs the square of the number of peers.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_tick_reads_the_roster_once_however_many_peers_there_are() {
+    const POLL: Duration = Duration::from_millis(500);
+    const TICKS: usize = 12;
+    for (live, absent) in [(1, 0), (3, 8)] {
+        let mut pair = InvitePair::new(|router| router.layer(from_fn(older))).await;
+        for _ in 1..live {
+            pair.add_live(|router| router.layer(from_fn(older))).await;
+        }
+        for _ in 0..absent {
+            pair.add_absent();
+        }
+        spawn_watch_at(
+            pair.viewer.clone(),
+            Cadence {
+                poll: POLL,
+                check: LIMIT,
+            },
+        );
+        tokio::time::sleep(POLL * 3).await;
+        let reads = || {
+            let reads = &pair.devices.da.reads;
+            (
+                reads.roster.load(Ordering::Relaxed),
+                reads.peer.load(Ordering::Relaxed),
+            )
+        };
+        let (before, asked) = (reads(), pair.requests.reads());
+        tokio::time::sleep(POLL * TICKS as u32).await;
+        let (roster, peer) = (reads().0 - before.0, reads().1 - before.1);
+        let asked = pair.requests.reads() - asked;
+        assert!(asked >= live * (TICKS - 2), "{asked} reads of {live} peers");
+        assert!(
+            (TICKS - 2..=TICKS + 2).contains(&roster),
+            "{roster} roster reads in {TICKS} ticks with {live} live, {absent} absent"
+        );
+        // Only the membership monitor of each connection, every 5 seconds.
+        assert!(peer <= live * 2, "{peer} reads of one peer");
+        pair.close().await;
+    }
 }

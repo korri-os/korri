@@ -40,6 +40,11 @@ this watch and 134 were reads that peers sent to it.
   break QUIC waits ever longer to resend a lost record; a new line makes it
   resend at once. Lines after the end of a session were tried and dropped:
   they delayed the next invite in some breaks.
+- All reads fall on shared ticks, 2.5 seconds apart. One tick reads the roster,
+  its files and this device's own state once for every peer. Before each dial
+  and after each answer, a check of that one peer in memory covers a removal
+  within the tick. Separate reads for each peer made a tablet that knows 11
+  older or absent devices busier than the old poll did.
 
 An invite stays a signal: a device that missed one catches up by asking.
 

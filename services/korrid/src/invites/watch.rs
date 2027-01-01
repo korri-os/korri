@@ -4,25 +4,30 @@
 //! for certain. Following never selects or recovers a streamed session.
 use super::{device::idle, Invite};
 use crate::{
-    federation::FederationDirectory,
+    federation::{FederationDirectory, PeerSnapshot},
     session_events,
     upstream::UpstreamSessionStatus,
-    upstream_native::{InviteRead, NativeClient},
+    upstream_native::InviteRead,
     upstreams::{InvitePeer, UpstreamError, UpstreamRegistry},
     AppState, ServerMode,
 };
 use iroh::endpoint::Connection;
 use std::{
     collections::{BTreeMap, BTreeSet},
+    sync::Arc,
     time::Duration,
 };
 use tokio::{
+    sync::Mutex,
     task::{AbortHandle, JoinSet},
     time::{timeout, Instant},
 };
 
 /// A peer that answers no sooner counts as absent. The time includes a dial.
 const READ_LIMIT: Duration = Duration::from_secs(2);
+
+/// Followers that wake on the same tick ask within this time of each other.
+const SAME_TICK: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy)]
 pub(crate) struct Cadence {
@@ -71,6 +76,72 @@ impl Fact {
     }
 }
 
+/// What every follower that reads on one tick needs: one read of the roster
+/// and its files, one look at whether this device is idle.
+struct Round {
+    taken: Instant,
+    idle: bool,
+    peers: BTreeMap<String, (PeerSnapshot, InvitePeer)>,
+}
+
+/// The ticks that all followers read on, so that they share a `Round`. There
+/// is no timer of its own: with nobody to poll, nothing runs.
+struct Rounds {
+    state: AppState,
+    peers: UpstreamRegistry,
+    directory: FederationDirectory,
+    cadence: Cadence,
+    start: Instant,
+    last: Mutex<Option<Arc<Round>>>,
+}
+
+impl Rounds {
+    /// Never a round of an earlier tick: the standing of a peer is read anew
+    /// for each one, and `is_member` covers the time within it.
+    async fn now(&self) -> Arc<Round> {
+        let asked = Instant::now();
+        let mut last = self.last.lock().await;
+        if let Some(round) = last.as_ref().filter(|r| r.taken + SAME_TICK >= asked) {
+            return round.clone();
+        }
+        let idle = idle(&self.state).await;
+        let taken = Instant::now();
+        let members = if idle {
+            self.directory.snapshot().unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let mut clients = self.peers.invite_peers(&members);
+        let round = Arc::new(Round {
+            taken,
+            idle,
+            peers: members
+                .into_iter()
+                .filter_map(|member| {
+                    let device = member.device_public_key.clone();
+                    let client = clients.remove(&device)?;
+                    Some((device, (member, client)))
+                })
+                .collect(),
+        });
+        *last = Some(round.clone());
+        round
+    }
+
+    /// The first tick after this moment.
+    fn after(&self, moment: Instant) -> Instant {
+        let poll = self.cadence.poll.as_nanos();
+        let ticks = moment.saturating_duration_since(self.start).as_nanos() / poll + 1;
+        self.start + Duration::from_nanos((ticks * poll) as u64)
+    }
+
+    /// The last tick within the slow check's time.
+    fn check(&self, asked: Instant) -> Instant {
+        let tick = self.after(asked + self.cadence.check) - self.cadence.poll;
+        tick.max(self.after(asked))
+    }
+}
+
 /// Follow every member, and start or stop following as the roster changes.
 pub(super) async fn run(state: AppState, cadence: Cadence) {
     // Brain-mode recovery can adopt an unselected peer session. It cannot
@@ -80,12 +151,26 @@ pub(super) async fn run(state: AppState, cadence: Cadence) {
     else {
         return;
     };
+    let rounds = Arc::new(Rounds {
+        state: state.clone(),
+        peers: peers.clone(),
+        directory: directory.clone(),
+        cadence,
+        start: Instant::now(),
+        last: Mutex::default(),
+    });
     let mut roster = directory.roster_changes();
     let mut followers = JoinSet::new();
     let mut followed: BTreeMap<String, AbortHandle> = BTreeMap::new();
     loop {
         roster.borrow_and_update();
-        let members = members(directory);
+        // An unreadable roster has no member.
+        let members: BTreeSet<_> = directory
+            .snapshot()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|peer| peer.device_public_key)
+            .collect();
         let gone: Vec<_> = followed
             .keys()
             .filter(|device| !members.contains(*device))
@@ -99,14 +184,8 @@ pub(super) async fn run(state: AppState, cadence: Cadence) {
         }
         for device in members {
             followed.entry(device.clone()).or_insert_with(|| {
-                let follower = Follower {
-                    state: state.clone(),
-                    peers: peers.clone(),
-                    directory: directory.clone(),
-                    device,
-                    cadence,
-                };
-                followers.spawn(follower.run())
+                let rounds = rounds.clone();
+                followers.spawn(Follower { rounds, device }.run())
             });
         }
         // A roster that cannot be read now is read again at the check.
@@ -117,22 +196,17 @@ pub(super) async fn run(state: AppState, cadence: Cadence) {
     }
 }
 
-/// This owner's other devices now. An unreadable roster has no member.
-pub(super) fn members(directory: &FederationDirectory) -> BTreeSet<String> {
-    directory
-        .snapshot()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|peer| peer.device_public_key)
-        .collect()
+struct Follower {
+    rounds: Arc<Rounds>,
+    device: String,
 }
 
-struct Follower {
-    state: AppState,
-    peers: UpstreamRegistry,
-    directory: FederationDirectory,
-    device: String,
-    cadence: Cadence,
+/// An answered read of a peer, and how to go on following it.
+struct Answer {
+    peer: InvitePeer,
+    connection: Connection,
+    fact: Fact,
+    offers_events: bool,
 }
 
 impl Follower {
@@ -142,51 +216,57 @@ impl Follower {
         let mut next = Instant::now();
         loop {
             tokio::time::sleep_until(next).await;
-            next = Instant::now() + self.cadence.poll;
-            if !idle(&self.state).await {
+            let asked = Instant::now();
+            next = self.rounds.after(asked);
+            let round = self.rounds.now().await;
+            if !round.idle {
                 self.observe(None).await;
                 continue;
             }
-            let read = timeout(READ_LIMIT, self.read()).await.ok().flatten();
-            let Some((client, connection, fact, offers_events)) = read else {
+            let read = timeout(READ_LIMIT, self.read(&round)).await.ok().flatten();
+            let Some(answer) = read else {
                 self.observe(None).await;
                 continue;
             };
-            self.observe(Some(fact)).await;
-            if !offers_events {
+            self.observe(Some(answer.fact)).await;
+            if !answer.offers_events {
                 continue;
             }
-            let events = timeout(READ_LIMIT, client.invite_events(&connection)).await;
+            let client = &answer.peer.client;
+            let events = timeout(READ_LIMIT, client.invite_events(&answer.connection)).await;
             if let Ok(Ok(events)) = events {
-                next = self.follow(&client, &connection, events, next).await;
+                next = self
+                    .follow(answer.peer, &answer.connection, events, next)
+                    .await;
             }
         }
     }
 
-    /// The peer, while it may give this device anything: each poll and each
-    /// pushed record needs its membership now.
-    fn member(&self) -> Option<InvitePeer> {
-        if !members(&self.directory).contains(&self.device) {
-            return None;
-        }
-        let peer = self.peers.invite_peer(&self.device).ok()?;
-        peer.client.ensure_not_revoked().ok()?;
-        Some(peer)
+    /// Each answer and each pushed record counts only from a member.
+    fn is_member(&self) -> bool {
+        self.rounds.directory.is_member(&self.device)
     }
 
-    async fn read(&self) -> Option<(NativeClient, Connection, Fact, bool)> {
-        let client = self.member()?.client;
-        let connection = self.directory.reach_connection(&self.device).await.ok()?;
-        let read = client.invite_session_status(Some(&connection)).await;
-        let fact = Fact::of(&self.member()?, read.status)?;
-        Some((client, connection, fact, read.offers_events))
+    async fn read(&self, round: &Round) -> Option<Answer> {
+        let (member, peer) = round.peers.get(&self.device)?;
+        let connection = self.rounds.directory.reach_member(member).await.ok()?;
+        let read = peer.client.invite_session_status(Some(&connection)).await;
+        if !self.is_member() {
+            return None;
+        }
+        Some(Answer {
+            fact: Fact::of(peer, read.status)?,
+            peer: peer.clone(),
+            connection,
+            offers_events: read.offers_events,
+        })
     }
 
     /// Returns when to read next, once the stream or its connection ended.
     /// That is at once, but never more often than a poll.
     async fn follow(
         &self,
-        client: &NativeClient,
+        mut peer: InvitePeer,
         connection: &Connection,
         mut events: session_events::Client,
         first_read: Instant,
@@ -200,38 +280,44 @@ impl Follower {
                 _ = tokio::time::sleep_until(read_at) => None,
             };
             let asked = Instant::now();
-            let soon = asked + self.cadence.poll;
+            let soon = self.rounds.after(asked);
             let was_pushed = pushed.is_some();
             let status = match pushed {
                 Some(status) => status,
-                None if !idle(&self.state).await => {
-                    self.observe(None).await;
-                    read_at = soon;
-                    continue;
-                }
                 None => {
-                    let read = client.invite_session_status(Some(connection));
+                    let round = self.rounds.now().await;
+                    if !round.idle {
+                        self.observe(None).await;
+                        read_at = soon;
+                        continue;
+                    }
+                    let Some((_, current)) = round.peers.get(&self.device) else {
+                        self.observe(None).await;
+                        return soon;
+                    };
+                    peer = current.clone();
+                    let read = peer.client.invite_session_status(Some(connection));
                     match timeout(READ_LIMIT, read).await {
                         Ok(InviteRead { status, .. }) => status,
                         Err(_) => Err(UpstreamError::Unreachable("no answer".into())),
                     }
                 }
             };
-            let Some(peer) = self.member() else {
+            if !self.is_member() {
                 self.observe(None).await;
                 return soon;
-            };
+            }
             let Some(fact) = Fact::of(&peer, status) else {
                 if was_pushed {
                     // The stream ended, which says nothing about the session.
-                    return answered + self.cadence.poll;
+                    return self.rounds.after(answered);
                 }
                 self.observe(None).await;
                 return soon;
             };
             answered = asked;
             read_at = match fact {
-                Fact::NoSession => asked + self.cadence.check,
+                Fact::NoSession => self.rounds.check(asked),
                 Fact::Live(_) | Fact::Unclear => soon,
             };
             self.observe(Some(fact)).await;
@@ -243,9 +329,7 @@ impl Follower {
             Some(Fact::Live(invite)) => Some(*invite),
             _ => None,
         };
-        self.state
-            .invites
-            .observe(&self.state, &self.device, live)
-            .await;
+        let state = &self.rounds.state;
+        state.invites.observe(state, &self.device, live).await;
     }
 }

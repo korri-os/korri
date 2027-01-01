@@ -65,6 +65,7 @@ async fn reopened(root: &Path, credentials: PeerCredentials) -> FederationDirect
 async fn restarted_endpoints_dial_by_key_using_only_observed_disk_addresses() {
     let Devices {
         _a: a_root,
+        owner: _,
         b: b_root,
         ca,
         cb,

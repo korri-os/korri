@@ -71,17 +71,15 @@ impl Invites {
             self.cache.lock().expect("invites mutex poisoned").clear();
             return;
         }
-        let members = state
-            .federation
-            .as_ref()
-            .map(watch::members)
-            .unwrap_or_default();
         let mut sessions: Vec<_> = self
             .live
             .lock()
             .expect("invites mutex poisoned")
             .iter()
-            .filter(|(device, _)| members.contains(*device))
+            .filter(|(device, _)| {
+                let directory = state.federation.as_ref();
+                directory.is_some_and(|directory| directory.is_member(device))
+            })
             .map(|(_, invite)| invite.clone())
             .collect();
         for invite in &mut sessions {

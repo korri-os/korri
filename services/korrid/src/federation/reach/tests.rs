@@ -22,10 +22,11 @@ pub(super) struct Devices {
     pub(super) b: tempfile::TempDir,
     pub(super) ca: PeerCredentials,
     pub(super) cb: PeerCredentials,
+    pub(super) owner: Keys,
     pub(super) da: FederationDirectory,
     pub(super) _db: FederationDirectory,
 }
-fn owned(root: &std::path::Path, owner: &Keys) -> DeviceIdentity {
+pub(super) fn owned(root: &std::path::Path, owner: &Keys) -> DeviceIdentity {
     let mut identity = DeviceIdentity::load_or_create(root).unwrap();
     let key = identity.device_public_key().unwrap();
     let event = EventBuilder::new(Kind::Custom(30_078), "")
@@ -84,6 +85,7 @@ impl Devices {
             .unwrap();
         }
         Self {
+            owner,
             _a: a,
             b,
             ca,
@@ -858,10 +860,17 @@ async fn sixty_five_idle_unbound_connections_do_not_block_a_member() {
 
 /// Device a's directory remembers device b's signed endpoint record naming `id`.
 pub(super) fn remember_endpoint(devices: &Devices, id: iroh::EndpointId) {
-    let device = devices.cb.public_key().unwrap();
+    remember_endpoint_of(devices, &devices.cb.identity_snapshot().unwrap(), id);
+}
+/// The same for any device of the owner.
+pub(super) fn remember_endpoint_of(
+    devices: &Devices,
+    identity: &DeviceIdentity,
+    id: iroh::EndpointId,
+) {
     let recipient = devices.ca.public_key().unwrap();
     let record = crate::relay::EndpointRecord {
-        device_public_key: device,
+        device_public_key: identity.device_public_key().unwrap().into(),
         owner_public_key: devices.da.snapshot().unwrap()[0]
             .membership
             .owner_public_key
@@ -871,10 +880,7 @@ pub(super) fn remember_endpoint(devices: &Devices, id: iroh::EndpointId) {
         endpoint_id: id.to_string(),
         label: None,
     };
-    let event = devices
-        .cb
-        .identity_snapshot()
-        .unwrap()
+    let event = identity
         .encrypt_tagged_event(
             &recipient,
             crate::relay::ENDPOINT_EVENT_KIND,
