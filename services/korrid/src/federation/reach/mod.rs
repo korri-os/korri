@@ -316,3 +316,6 @@ mod invite_pair;
 
 #[cfg(test)]
 mod invite_measure_tests;
+
+#[cfg(test)]
+mod invite_push_tests;

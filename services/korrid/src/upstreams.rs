@@ -2,8 +2,6 @@
 
 #[path = "stream_play/registry.rs"]
 mod stream_play;
-use stream_play::Participation;
-
 use crate::{
     federation::reach::SelectedViewer,
     linux_viewer::{LinuxStreamViewer, LinuxViewerStatus},
@@ -28,6 +26,8 @@ use std::{
     sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
+pub(crate) use stream_play::InvitePeer;
+use stream_play::Participation;
 use tokio::time::timeout;
 
 const CATALOG_HOST_TIMEOUT: Duration = Duration::from_secs(5);

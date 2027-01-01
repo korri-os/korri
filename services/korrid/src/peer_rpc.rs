@@ -2,6 +2,8 @@
 mod game_assets_object;
 #[path = "acquisition/pieces_route.rs"]
 mod installs_piece;
+#[path = "invites/route.rs"]
+mod invite_events;
 #[path = "saves/peer/object_route.rs"]
 mod saves_object;
 #[path = "session_events/route.rs"]
@@ -585,6 +587,7 @@ impl PeerRpcServer {
         let peer = Router::new()
             .route("/peer-rpc", post(peer_rpc))
             .route("/peer-session-events", post(session_events::route))
+            .route(invite_events::PATH, post(invite_events::route))
             .route("/peer-saves-object", post(saves_object::object_route))
             .route(
                 "/peer-game-assets-object",
@@ -836,6 +839,7 @@ async fn peer_rpc(
         Ok(response) => (
             StatusCode::OK,
             [(axum::http::header::CONTENT_TYPE, "application/json")],
+            invite_events::offer(&state.app),
             response,
         )
             .into_response(),

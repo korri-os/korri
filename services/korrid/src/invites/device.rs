@@ -1,11 +1,13 @@
-//! Idle polling never selects or recovers a streamed session.
+//! Invites on this device: shown while it is idle, from its peers' sessions.
 use super::{cache::Cache, *};
 use crate::*;
-use std::time::Duration;
+use std::collections::BTreeMap;
 
 #[derive(Clone, Default)]
 pub(crate) struct Invites {
     cache: Arc<Mutex<Cache>>,
+    /// The live session of each peer that has one, as last observed.
+    live: Arc<Mutex<BTreeMap<String, Invite>>>,
     refresh: Arc<tokio::sync::Mutex<()>>,
 }
 
@@ -26,8 +28,6 @@ pub(crate) async fn idle(state: &AppState) -> bool {
                         | host::control::HostSessionStatus::Failed { .. })
                 )
         }
-        // Brain-mode recovery can adopt an unselected peer session. It cannot
-        // safely offer idle invites until that older policy is removed.
         ServerMode::Brain(_) => false,
     }
 }
@@ -39,27 +39,40 @@ impl Invites {
     pub(crate) fn netplay_clear(&self) {
         self.cache.lock().expect("invites mutex poisoned").clear();
     }
+    /// Record what a peer's session is now. None: no live session is known.
+    pub(super) async fn observe(&self, state: &AppState, device: &str, session: Option<Invite>) {
+        {
+            let mut live = self.live.lock().expect("invites mutex poisoned");
+            match session {
+                Some(invite) => {
+                    live.insert(device.into(), invite);
+                }
+                None if live.remove(device).is_none() => return,
+                None => {}
+            }
+        }
+        self.refresh(state).await;
+    }
+
     async fn refresh(&self, state: &AppState) {
         let _refresh = self.refresh.lock().await;
         if !idle(state).await {
             self.cache.lock().expect("invites mutex poisoned").clear();
             return;
         }
-        let mut sessions = match (&state.remote, &state.federation) {
-            (Some(peers), Some(directory)) => match directory.snapshot() {
-                Ok(same_owner) => peers
-                    .invite_sessions(
-                        &same_owner
-                            .iter()
-                            .map(|peer| peer.device_public_key.clone())
-                            .collect(),
-                    )
-                    .await
-                    .unwrap_or_default(),
-                Err(_) => Vec::new(),
-            },
-            _ => Vec::new(),
-        };
+        let members = state
+            .federation
+            .as_ref()
+            .map(watch::members)
+            .unwrap_or_default();
+        let mut sessions: Vec<_> = self
+            .live
+            .lock()
+            .expect("invites mutex poisoned")
+            .iter()
+            .filter(|(device, _)| members.contains(*device))
+            .map(|(_, invite)| invite.clone())
+            .collect();
         for invite in &mut sessions {
             crate::netplay::receiver::project(state, invite).await;
             if let Some(person) = &invite.session.person_public_key {
@@ -81,26 +94,11 @@ impl Invites {
 }
 
 pub(crate) fn spawn_watch(state: AppState) {
-    tokio::spawn(async move {
-        // Invite discovery needs only its 2.5-second refresh cadence. The
-        // independent shell watch owns prompt exit/focus detection; list
-        // and join still check idle state on demand.
-        let mut ticks = tokio::time::interval(Duration::from_millis(2500));
-        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        loop {
-            ticks.tick().await;
-            if idle(&state).await {
-                state.invites.refresh(&state).await;
-            } else {
-                state
-                    .invites
-                    .cache
-                    .lock()
-                    .expect("invites mutex poisoned")
-                    .clear();
-            }
-        }
-    });
+    spawn_watch_at(state, watch::Cadence::default());
+}
+
+pub(crate) fn spawn_watch_at(state: AppState, cadence: watch::Cadence) {
+    tokio::spawn(watch::run(state, cadence));
 }
 
 pub(crate) async fn list(state: &AppState) -> InvitesListOutcome {

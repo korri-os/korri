@@ -748,12 +748,11 @@ async fn invites_poll_does_not_write_peer_state_or_supersede_federation_work() {
     let peers =
         upstreams::UpstreamRegistry::new_secure(Vec::new(), f.resources.credentials.clone())
             .with_federation(directory.clone());
-    let same_owner = before
-        .iter()
-        .map(|peer| peer.device_public_key.clone())
-        .collect();
     f.clock.store(NOW + 10, Ordering::SeqCst);
-    assert!(peers.invite_sessions(&same_owner).await.unwrap().is_empty());
+    for peer in &before {
+        let peer = peers.invite_peer(&peer.device_public_key).unwrap();
+        assert!(peer.client.invite_session_status(None).await.status.is_err());
+    }
     let after = directory.snapshot().unwrap();
     for (before, after) in before.iter().zip(&after) {
         assert_eq!(before.device_public_key, after.device_public_key);

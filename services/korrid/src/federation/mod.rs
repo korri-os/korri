@@ -138,6 +138,7 @@ pub struct FederationDirectory {
     /// This device's name for its own endpoint record; discovery keeps it current.
     label: Arc<Mutex<Option<String>>>,
     contacts: tokio::sync::broadcast::Sender<String>,
+    roster: tokio::sync::watch::Sender<()>,
     state: Arc<Mutex<DirectoryState>>,
     credentials: PeerCredentials,
     authorization: Authorization,
@@ -149,6 +150,11 @@ impl FederationDirectory {
     /// Verified contact notifications for the owning host's replication task.
     pub(crate) fn save_contacts(&self) -> tokio::sync::broadcast::Receiver<String> {
         self.contacts.subscribe()
+    }
+
+    /// Signals each change of who is a member.
+    pub(crate) fn roster_changes(&self) -> tokio::sync::watch::Receiver<()> {
+        self.roster.subscribe()
     }
 
     pub fn reset_persisted_after_identity_switch(root: &Path) -> Result<(), FederationError> {
@@ -265,6 +271,7 @@ impl FederationDirectory {
             publication: Arc::default(),
             label: Arc::default(),
             contacts: tokio::sync::broadcast::channel(64).0,
+            roster: tokio::sync::watch::channel(()).0,
             state: Arc::new(Mutex::new(state)),
             credentials,
             authorization,
@@ -578,6 +585,9 @@ impl FederationDirectory {
             state.memory = memory;
             state.epoch = epoch;
             self.prune_address_cache(state, identity, authorization);
+            if changed || !revocations.is_empty() {
+                self.roster.send_replace(());
+            }
             Ok(())
         })
     }

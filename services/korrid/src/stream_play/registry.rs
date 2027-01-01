@@ -29,43 +29,20 @@ impl UpstreamRegistry {
             .then_some(selected.launch_id)
     }
 
-    /// Only verified same-owner directory members produce idle signals. This
-    /// reads peers directly; session_status() observes only this device's selection.
-    pub(crate) async fn invite_sessions(
-        &self,
-        same_owner: &BTreeSet<String>,
-    ) -> Result<Vec<crate::invites::Invite>, UpstreamError> {
+    /// The peer as the invite watch reads it. This reads peers directly;
+    /// session_status() observes only this device's selection.
+    pub(crate) fn invite_peer(&self, device: &str) -> Result<InvitePeer, UpstreamError> {
         let registry = self.resolved()?;
-        let polls = registry.hosts.iter().filter_map(|host| {
-            let key = host.native_route_key()?;
-            if !same_owner.contains(&key) {
-                return None;
-            }
-            let RegisteredClient::Native(client) = &host.client else {
-                return None;
-            };
-            Some(async move {
-                let status = timeout(Duration::from_secs(2), client.invite_session_status())
-                    .await
-                    .ok()?
-                    .ok()?;
-                let crate::SessionStatusOutcome::Ok(status) =
-                    crate::session_status_outcome(Ok(host.qualify_status(status)))
-                else {
-                    return None;
-                };
-                let active = status.active?;
-                Some(crate::invites::Invite {
-                    netplay: None,
-                    invite_id: String::new(),
-                    device_public_key: key,
-                    device_label: host.label.clone(),
-                    person_name: host.label.clone(),
-                    session: active,
-                })
-            })
-        });
-        Ok(join_all(polls).await.into_iter().flatten().collect())
+        let host = registry
+            .native_host_by_route_key(device)
+            .ok_or(UpstreamError::SourcePeerNotFound)?;
+        let RegisteredClient::Native(client) = &host.client else {
+            return Err(UpstreamError::SourcePeerNotFound);
+        };
+        Ok(InvitePeer {
+            client: client.clone(),
+            host: host.clone(),
+        })
     }
 
     pub(crate) fn has_peer_label(&self, label: &str) -> Result<bool, UpstreamError> {
@@ -284,5 +261,30 @@ impl UpstreamRegistry {
             return Err(UpstreamError::SourcePeerNotFound);
         };
         Ok(client.clone())
+    }
+}
+
+/// One peer that can hold a session this device may be invited to.
+pub(crate) struct InvitePeer {
+    pub(crate) client: NativeClient,
+    host: RegisteredHost,
+}
+
+impl InvitePeer {
+    /// The invite that this status of the peer stands for, if any.
+    pub(crate) fn invite(&self, status: UpstreamSessionStatus) -> Option<crate::invites::Invite> {
+        let crate::SessionStatusOutcome::Ok(status) =
+            crate::session_status_outcome(Ok(self.host.qualify_status(status)))
+        else {
+            return None;
+        };
+        Some(crate::invites::Invite {
+            netplay: None,
+            invite_id: String::new(),
+            device_public_key: self.host.native_route_key()?,
+            device_label: self.host.label.clone(),
+            person_name: self.host.label.clone(),
+            session: status.active?,
+        })
     }
 }

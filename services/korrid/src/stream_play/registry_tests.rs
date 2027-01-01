@@ -68,20 +68,20 @@ async fn stream_player_lost_device_stops_its_viewer_and_keeps_the_end_cause() {
 }
 
 #[tokio::test]
-async fn invite_poll_reads_only_same_owner_live_sessions_without_selecting_them() {
+async fn invite_read_finds_only_a_live_session_without_selecting_it() {
     let (url, holder) = exact_native_server(false).await;
     let config = UpstreamHostConfig::native("holder", url);
     let key = config.device_public_key.clone().unwrap();
     let registry = UpstreamRegistry::new(vec![config]);
     holder.set_phase("running");
-    assert!(registry.invite_sessions(&BTreeSet::new()).await.unwrap().is_empty());
-    let invites = registry.invite_sessions(&BTreeSet::from([key.clone()])).await.unwrap();
-    assert_eq!(invites.len(), 1);
-    assert_eq!(invites[0].device_public_key, key);
-    assert_eq!(invites[0].session.launch_id, holder.launch_id);
+    assert!(registry.invite_peer("unknown").is_err());
+    let peer = registry.invite_peer(&key).unwrap();
+    let invite = peer.invite(peer.client.invite_session_status(None).await.status.unwrap()).unwrap();
+    assert_eq!(invite.device_public_key, key);
+    assert_eq!(invite.session.launch_id, holder.launch_id);
     assert!(!registry.has_selected_session());
     *holder.active_phase.lock().unwrap() = None;
-    assert!(registry.invite_sessions(&BTreeSet::from([key])).await.unwrap().is_empty());
+    assert!(peer.invite(peer.client.invite_session_status(None).await.status.unwrap()).is_none());
 }
 
 #[tokio::test]

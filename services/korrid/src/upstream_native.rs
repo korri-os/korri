@@ -451,6 +451,35 @@ impl NativeClient {
         connection: &iroh::endpoint::Connection,
         launch: &str,
     ) -> Result<crate::session_events::Client, UpstreamError> {
+        self.subscribe(
+            connection,
+            "/peer-session-events",
+            RpcRequest::SessionEvents(crate::session_events::SessionEventsRequest {
+                launch_id: launch.into(),
+            }),
+        )
+        .await
+    }
+
+    /// Every change of the peer's session, on the connection that offered it.
+    pub(crate) async fn invite_events(
+        &self,
+        connection: &iroh::endpoint::Connection,
+    ) -> Result<crate::session_events::Client, UpstreamError> {
+        self.subscribe(
+            connection,
+            crate::invites::events::PATH,
+            RpcRequest::SessionStatus(SessionStatusRequest {}),
+        )
+        .await
+    }
+
+    async fn subscribe(
+        &self,
+        connection: &iroh::endpoint::Connection,
+        path: &str,
+        request: RpcRequest,
+    ) -> Result<crate::session_events::Client, UpstreamError> {
         self.ensure_not_revoked()?;
         let credentials = self
             .credentials
@@ -461,13 +490,7 @@ impl NativeClient {
             .clone()
             .ok_or_else(|| UpstreamError::Wire("peer identity unavailable".into()))?;
         let encoded = credentials
-            .encode_request(
-                &peer,
-                RpcRequest::SessionEvents(crate::session_events::SessionEventsRequest {
-                    launch_id: launch.into(),
-                }),
-                unix_time(),
-            )
+            .encode_request(&peer, request, unix_time())
             .map_err(|e| UpstreamError::Wire(e.to_string()))?;
         let proof = self
             .directory
@@ -479,7 +502,7 @@ impl NativeClient {
             NATIVE_RPC_TIMEOUT,
             crate::federation::reach::http::post(
                 connection,
-                "/peer-session-events",
+                path,
                 encoded.event_json.clone(),
                 None,
                 Some(&proof),
@@ -522,7 +545,7 @@ impl NativeClient {
         let result = self
             .send_request(
                 &RpcRequest::SessionStatus(SessionStatusRequest {}),
-                &AtomicBool::new(false),
+                &ReplyEvidence::default(),
                 Some(connection),
             )
             .await;
@@ -533,19 +556,29 @@ impl NativeClient {
     /// Idle invite discovery is not a federation health probe. Keep peer
     /// authentication and revocation checks, without starting or completing a
     /// directory observation (which would also supersede genuine peer work).
+    /// A captured connection is never replaced by a new dial.
     pub(crate) async fn invite_session_status(
         &self,
-    ) -> Result<UpstreamSessionStatus, UpstreamError> {
-        self.ensure_not_revoked()?;
-        let result = self
-            .send_request(
-                &RpcRequest::SessionStatus(SessionStatusRequest {}),
-                &AtomicBool::new(false),
-                None,
-            )
-            .await;
-        self.ensure_not_revoked()?;
-        Self::session_status_response(result?)
+        captured: Option<&iroh::endpoint::Connection>,
+    ) -> InviteRead {
+        let evidence = ReplyEvidence::default();
+        let status = async {
+            self.ensure_not_revoked()?;
+            let result = self
+                .send_request(
+                    &RpcRequest::SessionStatus(SessionStatusRequest {}),
+                    &evidence,
+                    captured,
+                )
+                .await;
+            self.ensure_not_revoked()?;
+            Self::session_status_response(result?)
+        }
+        .await;
+        InviteRead {
+            status,
+            offers_events: evidence.invite_events.load(Ordering::Relaxed),
+        }
     }
 
     pub(crate) fn session_status_response(
@@ -720,7 +753,7 @@ impl NativeClient {
         #[cfg(test)]
         if self.credentials.is_none() {
             return self
-                .send_request(&request, &AtomicBool::new(false), None)
+                .send_request(&request, &ReplyEvidence::default(), None)
                 .await;
         }
         let key = self
@@ -753,12 +786,12 @@ impl NativeClient {
         } else {
             None
         };
-        let answered = AtomicBool::new(false);
-        let result = self.send_request(&request, &answered, None).await;
+        let evidence = ReplyEvidence::default();
+        let result = self.send_request(&request, &evidence, None).await;
         let result = match result {
             // Preserve the reply evidence for callers such as the background
             // liveness probe, not only for this directory update.
-            Err(UpstreamError::Unreachable(_)) if answered.load(Ordering::Relaxed) => {
+            Err(UpstreamError::Unreachable(_)) if evidence.answered.load(Ordering::Relaxed) => {
                 Err(UpstreamError::Wire("peer response did not complete".into()))
             }
             result => result,
@@ -794,7 +827,7 @@ impl NativeClient {
     async fn send_request(
         &self,
         request: &RpcRequest,
-        answered: &AtomicBool,
+        evidence: &ReplyEvidence,
         captured: Option<&iroh::endpoint::Connection>,
     ) -> Result<RpcResponse, UpstreamError> {
         #[cfg(test)]
@@ -808,13 +841,13 @@ impl NativeClient {
                 .map_err(|error| UpstreamError::Unreachable(error.to_string()))?;
             return read_plain_test_response(response).await;
         }
-        self.call_candidates(request, answered, captured).await
+        self.call_candidates(request, evidence, captured).await
     }
 
     async fn call_candidates(
         &self,
         request: &RpcRequest,
-        answered: &AtomicBool,
+        evidence: &ReplyEvidence,
         captured: Option<&iroh::endpoint::Connection>,
     ) -> Result<RpcResponse, UpstreamError> {
         self.ensure_not_revoked()?;
@@ -864,7 +897,7 @@ impl NativeClient {
                 &url,
                 request.clone(),
                 connection.as_ref(),
-                answered,
+                evidence,
                 self.operation_timeout,
             )
             .await
@@ -882,18 +915,18 @@ impl NativeClient {
         rpc_url: &str,
         request: RpcRequest,
         connection: Option<&iroh::endpoint::Connection>,
-        answered: &AtomicBool,
+        evidence: &ReplyEvidence,
         timeout: Duration,
     ) -> Result<Result<RpcResponse, AttemptFailure>, tokio::time::error::Elapsed> {
         // PluginAdminSocket owns transfer/stall bounds and has no total
         // deadline. The transport sends each request once; mutations are never
         // replayed on another connection.
         if crate::plugin_repositories::is_admin_request(&request) {
-            Ok(self.attempt(rpc_url, request, connection, answered).await)
+            Ok(self.attempt(rpc_url, request, connection, evidence).await)
         } else {
             tokio::time::timeout(
                 timeout,
-                self.attempt(rpc_url, request, connection, answered),
+                self.attempt(rpc_url, request, connection, evidence),
             )
             .await
         }
@@ -904,7 +937,7 @@ impl NativeClient {
         rpc_url: &str,
         request: RpcRequest,
         connection: Option<&iroh::endpoint::Connection>,
-        answered: &AtomicBool,
+        evidence: &ReplyEvidence,
     ) -> Result<RpcResponse, AttemptFailure> {
         let admin_wait = crate::plugin_repositories::is_admin_request(&request);
         let credentials = self
@@ -965,7 +998,11 @@ impl NativeClient {
         // HTTP headers prove that a method answered, even if the body is
         // invalid, unauthenticated, or later times out. A subsequent route
         // failure must not turn that into an unreachable-peer sentence.
-        answered.store(true, Ordering::Relaxed);
+        evidence.answered.store(true, Ordering::Relaxed);
+        evidence.invite_events.store(
+            crate::invites::events::offered(response.headers()),
+            Ordering::Relaxed,
+        );
         let status = response.status();
         if !status.is_success() {
             return Err(UpstreamError::Http(status.as_u16()).into());
@@ -1011,6 +1048,20 @@ impl NativeClient {
             )
             .map_err(|_| UpstreamError::Wire("peer response authentication failed".into()).into())
     }
+}
+
+/// What a peer's HTTP reply proves beside its signed body.
+#[derive(Default)]
+struct ReplyEvidence {
+    answered: AtomicBool,
+    invite_events: AtomicBool,
+}
+
+/// One read of a peer's session for the invite watch.
+pub(crate) struct InviteRead {
+    pub(crate) status: Result<UpstreamSessionStatus, UpstreamError>,
+    /// The reply itself said that this peer pushes invite events.
+    pub(crate) offers_events: bool,
 }
 
 struct AttemptFailure {

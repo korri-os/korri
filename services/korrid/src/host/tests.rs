@@ -180,7 +180,7 @@ esac
 }
 
 #[tokio::test]
-async fn invites_watcher_limits_game_unit_queries_to_refresh_cadence() {
+async fn invites_watcher_makes_no_game_unit_queries_without_a_peer() {
     let fixture = GameUnitFixture::new();
     fixture.runtime.prepare("one", None, None).await.unwrap();
     let queries = fixture.root.path().join("unit-queries");
@@ -189,11 +189,11 @@ async fn invites_watcher_limits_game_unit_queries_to_refresh_cadence() {
     crate::invites::device::spawn_watch(state);
 
     // Exercise the real watcher and bounded systemctl subprocess seam.
-    // A running game needs no invite discovery. Two observations cover
-    // the immediate tick and the existing 2.5-second refresh cadence.
+    // A running game needs no invite discovery, and no peer needs a check
+    // whether this device is idle.
     tokio::time::sleep(Duration::from_millis(2700)).await;
     let count = fs::read_to_string(queries).unwrap().lines().count();
-    assert_eq!(count, 2, "invite watcher ran {count} systemctl show calls");
+    assert_eq!(count, 0, "invite watcher ran {count} systemctl show calls");
 }
 
 #[tokio::test]

@@ -55,12 +55,18 @@ async fn delivery_times() {
         let started = std::time::Instant::now();
         let launch = pair.start_game().await;
         pair.shows(Some(&launch), limit).await.expect("appears");
-        eprintln!("ROW appears,{round},{:.1}", started.elapsed().as_secs_f64() * 1e3);
+        eprintln!(
+            "ROW appears,{round},{:.1}",
+            started.elapsed().as_secs_f64() * 1e3
+        );
         tokio::time::sleep(Duration::from_millis(300 + round * 167)).await;
         let started = std::time::Instant::now();
         pair.end_game(&launch).await;
         pair.shows(None, limit).await.expect("disappears");
-        eprintln!("ROW disappears,{round},{:.1}", started.elapsed().as_secs_f64() * 1e3);
+        eprintln!(
+            "ROW disappears,{round},{:.1}",
+            started.elapsed().as_secs_f64() * 1e3
+        );
     }
     for round in 0..8u64 {
         tokio::time::sleep(Duration::from_millis(2600 + round * 313)).await;
@@ -68,7 +74,10 @@ async fn delivery_times() {
         pair.drop_connection();
         let launch = pair.start_game().await;
         pair.shows(Some(&launch), limit).await.expect("reconnects");
-        eprintln!("ROW reconnects,{round},{:.1}", started.elapsed().as_secs_f64() * 1e3);
+        eprintln!(
+            "ROW reconnects,{round},{:.1}",
+            started.elapsed().as_secs_f64() * 1e3
+        );
         pair.end_game(&launch).await;
         pair.shows(None, limit).await.expect("disappears");
     }

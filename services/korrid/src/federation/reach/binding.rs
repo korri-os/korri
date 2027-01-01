@@ -174,6 +174,11 @@ impl Binding {
 }
 
 impl Binding {
+    /// A device bound to this connection keeps its standing only while it is
+    /// a member. A caller that is not an owner's device never binds.
+    pub(crate) fn has_standing(&self) -> bool {
+        self.device.get().is_none() || self.membership_is_current()
+    }
     pub(super) fn allows_streams(&self) -> bool {
         // The connection's one monitor checks revocations. No filesystem I/O per packet.
         self.device.get().is_some() && self.connection.close_reason().is_none()

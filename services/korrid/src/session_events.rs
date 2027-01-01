@@ -86,6 +86,11 @@ impl Client {
             }
             self.buffered
                 .extend_from_slice(&self.pending.split_to(count));
+            // An empty line says only that the peer still sends.
+            if self.buffered == b"\n" {
+                self.buffered.clear();
+                continue;
+            }
             if self.buffered.last() == Some(&b'\n') {
                 let bytes = std::mem::take(&mut self.buffered);
                 let event =
