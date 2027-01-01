@@ -144,6 +144,15 @@ impl InvitePair {
         }
         None
     }
+    /// Signed events carry whole seconds. A removal from the same second as
+    /// the device's owner statement may sort before it and then ends nothing,
+    /// so wait for a later second before a removal.
+    pub(super) async fn outlive_statements(&self) {
+        let made = crate::peer_rpc::unix_time();
+        while crate::peer_rpc::unix_time() <= made {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
     pub(super) fn drop_connection(&self) {
         self.devices
             .da

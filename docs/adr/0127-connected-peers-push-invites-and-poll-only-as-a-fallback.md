@@ -35,9 +35,11 @@ this watch and 134 were reads that peers sent to it.
 - A pushing peer with a live session is still read every 2.5 seconds while
   this device is idle. A device that loses power cannot push the end of its
   session, and its invite must go as fast as before.
-- While a session is live, the holder writes an empty line every 2.5 seconds.
-  After a network break QUIC waits ever longer to resend a lost record; a new
-  line makes it resend at once.
+- While a session is live, the holder writes an empty line every 250 ms for
+  the first 15 seconds after a record, then every 2.5 seconds. After a network
+  break QUIC waits ever longer to resend a lost record; a new line makes it
+  resend at once. With 2.5 seconds from the start, a game that began during a
+  short break appeared later than with the poll.
 
 An invite stays a signal: a device that missed one catches up by asking.
 

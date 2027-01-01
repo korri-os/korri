@@ -104,13 +104,13 @@ fn network(up: bool) {
 /// Run it in a network namespace of its own:
 /// `unshare -Urn sh -c 'ip link set lo up; cargo test ...'`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "measurement: needs its own network namespace with nft, about 3 minutes"]
+#[ignore = "measurement: needs its own network namespace with nft, about 11 minutes"]
 async fn a_game_started_during_a_network_break() {
     let pair = InvitePair::new(|router| router).await;
     crate::invites::device::spawn_watch(pair.viewer.clone());
     tokio::time::sleep(Duration::from_secs(4)).await;
     for broken in [800, 1700, 3300, 5000, 6600, 9000, 12000] {
-        for phase in [300, 1500] {
+        for phase in [300, 900, 1500, 2100] {
             tokio::time::sleep(Duration::from_millis(5000 + phase)).await;
             network(false);
             let launch = pair.start_game().await;
@@ -121,8 +121,17 @@ async fn a_game_started_during_a_network_break() {
                 "ROW break {broken} ms,{phase},{:.1}",
                 shown.expect("appears").as_secs_f64() * 1e3
             );
+            // The same break while the game ends.
+            tokio::time::sleep(Duration::from_millis(5000 + phase)).await;
+            network(false);
             pair.end_game(&launch).await;
-            pair.shows(None, Duration::from_secs(10)).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(broken)).await;
+            network(true);
+            let gone = pair.shows(None, Duration::from_secs(60)).await;
+            eprintln!(
+                "ROW end-break {broken} ms,{phase},{:.1}",
+                gone.expect("disappears").as_secs_f64() * 1e3
+            );
         }
     }
     pair.close().await;

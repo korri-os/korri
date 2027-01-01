@@ -3,7 +3,7 @@ use super::{session_events::refusal, *};
 use crate::{invites::events, SessionStatusOutcome};
 use axum::http::{HeaderName, HeaderValue};
 use std::{io, time::Duration};
-use tokio::sync::watch;
+use tokio::{sync::watch, time::Instant};
 
 pub(super) use events::PATH;
 
@@ -11,6 +11,11 @@ pub(super) use events::PATH;
 /// one. After a short network break QUIC waits ever longer to resend a lost
 /// record; a new line makes it resend at once.
 const LIVE_LINE: Duration = Duration::from_millis(2500);
+/// The same, for `FRESH` after a live record. That record may be lost, and the
+/// subscriber cannot know: it may have seen no session, and then it does not
+/// poll.
+const FRESH_LINE: Duration = Duration::from_millis(250);
+const FRESH: Duration = Duration::from_secs(15);
 
 fn changes(app: &AppState) -> Option<watch::Receiver<()>> {
     match &app.mode {
@@ -36,6 +41,18 @@ struct Subscription {
 struct Sent {
     status: serde_json::Value,
     live: bool,
+    at: Instant,
+}
+
+impl Sent {
+    /// How long until an empty line follows, while the session is live.
+    fn line(&self) -> Duration {
+        if self.at.elapsed() < FRESH {
+            FRESH_LINE
+        } else {
+            LIVE_LINE
+        }
+    }
 }
 
 impl Subscription {
@@ -46,7 +63,7 @@ impl Subscription {
             if let Some(sent) = &self.sent {
                 tokio::select! {
                     changed = self.changes.changed() => if changed.is_err() { return Ok(None); },
-                    _ = tokio::time::sleep(LIVE_LINE), if sent.live => {
+                    _ = tokio::time::sleep(sent.line()), if sent.live => {
                         self.check_member()?;
                         return Ok(Some(Bytes::from_static(b"\n")));
                     }
@@ -63,6 +80,7 @@ impl Subscription {
             self.sent = Some(Sent {
                 status: value,
                 live: matches!(&status, SessionStatusOutcome::Ok(status) if status.active.is_some()),
+                at: Instant::now(),
             });
             return self
                 .server

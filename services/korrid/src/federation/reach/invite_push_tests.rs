@@ -198,6 +198,7 @@ async fn a_peer_this_device_removed_gives_nothing() {
     followed(&pair, 1).await;
     let launch = pair.start_game().await;
     assert!(pair.shows(Some(&launch), PUSHED).await.is_some());
+    pair.outlive_statements().await;
     pair.devices.da.remove_device(&pair.device).unwrap();
     assert!(
         pair.shows(None, PUSHED).await.is_some(),
@@ -238,6 +239,7 @@ async fn a_peer_the_holder_removed_gets_nothing() {
         lines.next().await.unwrap(),
         UpstreamSessionStatus::SessionStatus { active: None }
     ));
+    pair.outlive_statements().await;
     pair.devices
         ._db
         .remove_device(&pair.devices.ca.public_key().unwrap())
