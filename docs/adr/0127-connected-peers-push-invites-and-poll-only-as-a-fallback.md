@@ -65,3 +65,8 @@ An invite stays a signal: a device that missed one catches up by asking.
   peer keeps polling this device until it is updated.
 - While a peer holds a session, an idle device costs what it cost before.
 - An offline peer is still dialled at the old cadence.
+- Known cost, accepted: when a game ends during a network break of 1.7
+  seconds, its invite can stay longer than it did with the poll. In four
+  series on a build machine, 220 breaks on each side, the average was level
+  (about 305 ms with the poll, 312 ms with push). The 90th percentile of a
+  series was 681 to 896 ms, against 481 to 782 ms with the poll.
