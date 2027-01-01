@@ -38,8 +38,8 @@ this watch and 134 were reads that peers sent to it.
 - While a session is live, the holder writes an empty line every 250 ms for
   the first 15 seconds after a record, then every 2.5 seconds. After a network
   break QUIC waits ever longer to resend a lost record; a new line makes it
-  resend at once. With 2.5 seconds from the start, a game that began during a
-  short break appeared later than with the poll.
+  resend at once. Lines after the end of a session were tried and dropped:
+  they delayed the next invite in some breaks.
 
 An invite stays a signal: a device that missed one catches up by asking.
 
