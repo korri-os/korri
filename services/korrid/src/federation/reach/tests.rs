@@ -296,7 +296,7 @@ pub(crate) async fn listen(
     let (endpoint, task, _) = listen_counted(directory, router).await;
     (endpoint, task)
 }
-async fn listen_counted(
+pub(super) async fn listen_counted(
     directory: FederationDirectory,
     router: axum::Router,
 ) -> (
@@ -856,7 +856,7 @@ async fn sixty_five_idle_unbound_connections_do_not_block_a_member() {
 }
 
 /// Device a's directory remembers device b's signed endpoint record naming `id`.
-fn remember_endpoint(devices: &Devices, id: iroh::EndpointId) {
+pub(super) fn remember_endpoint(devices: &Devices, id: iroh::EndpointId) {
     let device = devices.cb.public_key().unwrap();
     let recipient = devices.ca.public_key().unwrap();
     let record = crate::relay::EndpointRecord {

@@ -310,3 +310,9 @@ pub(crate) mod tests;
 
 #[cfg(test)]
 mod path_change_tests;
+
+#[cfg(test)]
+mod invite_pair;
+
+#[cfg(test)]
+mod invite_measure_tests;
