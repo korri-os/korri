@@ -24,7 +24,7 @@ services/korrid/src/host/moonlight_certificate.rs 1750
 services/korrid/src/host/play_log.rs 1529
 services/korrid/src/host/saves.rs 2436
 services/korrid/src/host/session_state.rs 11386
-services/korrid/src/host/systemd_unit.rs 4249
+services/korrid/src/host/systemd_unit.rs 4031
 services/korrid/src/identity.rs 1855
 services/korrid/src/launcher/plugin_launch.rs 1563
 services/korrid/src/lib.rs 11526
