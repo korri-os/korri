@@ -225,6 +225,35 @@ root@10.42.7.1`, then `tabs6-esp mark-good` once the product has survived a
 reboot. `tabs6-esp rollback` (or volume-down at power-on) returns to the
 console entry.
 
+## Restart check
+
+Do writes made during a shutdown reach flash? Copy `scripts/restart-writes.sh`
+to the tablet and run it there, as root:
+
+```sh
+bash restart-writes.sh arm && systemctl reboot               # the system as it is
+bash restart-writes.sh check                                 # after the restart
+bash restart-writes.sh arm --stop-order && systemctl reboot  # Wi-Fi stops before the modem, this boot only
+bash restart-writes.sh check
+```
+
+`check` prints how long the tablet lived into the shutdown and the modem and
+Wi-Fi state in its last synced line. A file written just before a restart is no
+test: systemd syncs once at the start of every shutdown.
+
+Measured on 2026-12-31 on Korri 7.3.4:
+
+| | As it was | `--stop-order` |
+| --- | --- | --- |
+| Restarts | 1 | 3 |
+| Checks passed | 0 of 3 | 3 of 3, each time |
+| Last synced line, into the shutdown | 0.0 s | 4.8, 5.0 and 11.8 s |
+| Modem and `wlan0` in that line | `running`, `up` | `offline`, `down` |
+| Time until the tablet was back | 70 s | 69, 69 and 78 s |
+
+So the missing stop order caused the lost writes. How the overlap stops the
+tablet is not proven; a reset of the SoC is inferred.
+
 ## Offline root check
 
 `userdata` is the ext4 root and the tablet has no initrd, so e2fsck can only
