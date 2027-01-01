@@ -11,6 +11,10 @@
       # evaluation reads: the Tab S6 kernel configuration, a cross build
       # nixpkgs parses.
       nix build --no-link .#nixosConfigurations.tabs6.config.boot.kernelPackages.kernel.configfile
+      # The Steam folder's program reads its engine map back from the store
+      # while it evaluates; a read-only evaluation does not put it there. This
+      # evaluates the program once and builds nothing.
+      nix eval --raw --inputs-from . plugins#packages.aarch64-linux.korri-steam-program.drvPath >/dev/null
       # One build each, so an evaluation error in one check does not hide
       # the verdict of the others.
       failed=()
