@@ -5,7 +5,7 @@
 //! nested in Denial, 2026-12-15).
 
 use super::compositor_focus::{unhide_batch, unhide_commands};
-use super::display_placement::{Display, Placement, Scale, Transform, game_commands};
+use super::display_placement::{game_commands, Display, Placement, Scale, Transform};
 
 const MOVE: &str = "move container to workspace current";
 

@@ -247,9 +247,12 @@ mod tests {
         let none: Option<fn() -> Result<(), String>> = None;
         let error = display_starting_compositor(&path, none).unwrap_err();
         assert!(error.contains("not running"), "{error}");
-        let error =
-            display_starting_compositor(&path, Some(|| Err("Access denied".to_owned()))).unwrap_err();
-        assert!(error.contains("not running") && error.contains("Access denied"), "{error}");
+        let error = display_starting_compositor(&path, Some(|| Err("Access denied".to_owned())))
+            .unwrap_err();
+        assert!(
+            error.contains("not running") && error.contains("Access denied"),
+            "{error}"
+        );
         // An invalid publication is not a missing one: nothing starts.
         std::fs::write(&path, "DISPLAY=:x\n").unwrap();
         let error = display_starting_compositor(

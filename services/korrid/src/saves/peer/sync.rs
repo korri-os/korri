@@ -391,7 +391,14 @@ impl SavePeerService {
         }
         for game in games {
             let pulled = self
-                .pull_game(person, peer, &game, &remote, provenance, pending_head_records)
+                .pull_game(
+                    person,
+                    peer,
+                    &game,
+                    &remote,
+                    provenance,
+                    pending_head_records,
+                )
                 .await?;
             self.push_game(person, peer, &game, provenance, purpose, &pulled)
                 .await?;
@@ -429,8 +436,7 @@ impl SavePeerService {
                     .into_iter()
                     .map(|record| Ok((snapshot_id(&record)?, record)))
                     .collect::<Result<BTreeMap<_, _>, SaveError>>()?;
-                let confirmed =
-                    repository.confirmed_snapshots(&person_key, &game_key, &device)?;
+                let confirmed = repository.confirmed_snapshots(&person_key, &game_key, &device)?;
                 Ok((records, confirmed))
             })
             .await?;

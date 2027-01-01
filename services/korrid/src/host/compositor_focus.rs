@@ -544,8 +544,7 @@ fn front_launch_window(
                 if let Err(reason) = control.command(&format!(
                     "{}; [con_id={node}] floating disable; [con_id={node}] fullscreen enable",
                     unhide_batch(node)
-                ))
-                {
+                )) {
                     eprintln!("korrid: GameFullscreenFailed {{ node: {node}, reason: {reason} }}");
                 }
             }

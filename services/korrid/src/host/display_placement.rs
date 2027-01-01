@@ -1,7 +1,7 @@
 //! ADR 0039: pure layout choice. Runner ids and emulator settings are opaque.
+use super::compositor_focus::unhide_commands;
 use crate::plugin::{RunnerRecord, SystemRecord};
 use serde::{Deserialize, Serialize};
-use super::compositor_focus::unhide_commands;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]

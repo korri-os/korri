@@ -31,7 +31,10 @@ fn seed_oversized(node: &Node) -> SnapshotRecord {
         }],
     };
     let size = serde_json::to_vec(&record).unwrap().len();
-    assert!(size > crate::identity::MAX_ENCRYPTED_PLAINTEXT_BYTES, "{size}");
+    assert!(
+        size > crate::identity::MAX_ENCRYPTED_PLAINTEXT_BYTES,
+        "{size}"
+    );
     node.repository.put_record(&node.owner(), &record).unwrap();
     node.repository
         .put_object(&node.owner(), &digest(PAYLOAD), &mut &PAYLOAD[..])
@@ -55,7 +58,11 @@ async fn contact_pushes_every_other_record_past_an_oversized_one() {
         .repository
         .complete(&b.owner(), &small.game_id, &id(&small))
         .unwrap());
-    assert!(b.repository.records(&b.owner(), &big.game_id).unwrap().is_empty());
+    assert!(b
+        .repository
+        .records(&b.owner(), &big.game_id)
+        .unwrap()
+        .is_empty());
     assert!(a.confirmations()[&id(&small)].contains(&b.device()));
 }
 
@@ -74,7 +81,11 @@ async fn contact_pulls_every_other_record_past_an_oversized_one() {
         .repository
         .complete(&b.owner(), &small.game_id, &id(&small))
         .unwrap());
-    assert!(b.repository.records(&b.owner(), &big.game_id).unwrap().is_empty());
+    assert!(b
+        .repository
+        .records(&b.owner(), &big.game_id)
+        .unwrap()
+        .is_empty());
 }
 
 #[test]
