@@ -172,6 +172,14 @@ assert lib.all (u: !c.systemd.services.${u}.restartIfChanged) [
   "tabs6-usb-role-boot"
   "tabs6-usb-role-boot-vbus"
 ];
+# Shutdown stops units in reverse start order: whatever drives wlan0 stops
+# before rmtfs takes the modem, which runs the Wi-Fi firmware, down
+# (system/network.nix).
+assert lib.all (u: lib.elem "${u}.service" c.systemd.services.rmtfs.before) [
+  "NetworkManager"
+  "wpa_supplicant"
+];
+assert lib.elem "iwd.service" console.systemd.services.tabs6-wifi.before;
 # Display and input facts.
 assert c.services.korriLinuxHost.compositor.backend == "drm";
 assert c.services.korriLinuxHost.compositor.mainDisplay == "DSI-1";

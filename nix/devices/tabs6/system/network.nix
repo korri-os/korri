@@ -56,6 +56,16 @@ lib.mkMerge [
         "dev-disk-by\\x2dpartlabel-modemst1.device"
         "tqftpserv.service"
       ];
+      # Units stop in reverse start order, and stopping rmtfs stops the modem,
+      # which runs the Wi-Fi firmware. So what drives wlan0 must stop first.
+      # Without this order both stopped at once and the shutdown's last writes
+      # never reached flash (measured 2026-12-31: README.md, "Restart check").
+      # That the overlap resets the SoC is inferred. The console's iwd has this
+      # order through tabs6-wifi.
+      before = [
+        "NetworkManager.service"
+        "wpa_supplicant.service"
+      ];
       serviceConfig = {
         ExecStartPre = [
           "-${pkgs.kmod}/bin/modprobe qcom_q6v5_pas"
