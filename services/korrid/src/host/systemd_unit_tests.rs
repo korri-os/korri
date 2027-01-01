@@ -391,6 +391,7 @@ fn game_and_modifier_sandboxes_hide_the_cli_socket_and_its_parent() {
                 },
                 AudioSocket::Required,
                 &BTreeMap::new(),
+                None,
             )
             .unwrap();
         let hidden = properties
@@ -776,4 +777,48 @@ fn configured_runtime_uid_cannot_inject_a_mount_path() {
     )
     .unwrap_err();
     assert_eq!(error.kind, LaunchUnitErrorKind::InvalidConfiguration);
+}
+
+#[test]
+fn native_wayland_x11_fallback_does_not_bind_the_raw_socket() {
+    let backend =
+        backend(1001).with_compositor_wayland_socket(Some("/run/published-wayland".into()));
+    let sandbox = LaunchSandbox {
+        plugin: true,
+        ..Default::default()
+    };
+    let env = BTreeMap::from([
+        ("DISPLAY".into(), ":9".into()),
+        ("WAYLAND_DISPLAY".into(), "/run/published-wayland".into()),
+        ("SWAYSOCK".into(), "/run/sway-control".into()),
+    ]);
+    let args = backend
+        .game_arguments(LAUNCH_ID, &["/bin/true".into()], &env, &sandbox, None)
+        .unwrap();
+    assert!(args
+        .iter()
+        .any(|arg| arg == "--property=BindReadOnlyPaths=/tmp/.X11-unix/X9"));
+    assert!(args.iter().any(|arg| arg == "--setenv=DISPLAY=:9"));
+    assert!(
+        !args
+            .iter()
+            .any(|arg| arg.contains("/run/published-wayland")
+                || arg.starts_with("--setenv=SWAYSOCK="))
+    );
+}
+
+#[test]
+fn native_wayland_invalid_arguments_leave_no_exit_channel() {
+    let root = tempfile::tempdir().unwrap();
+    let mut backend = backend(1001);
+    backend.diagnostics_root = root.path().join("launches");
+    let sandbox = LaunchSandbox {
+        plugin: true,
+        ..Default::default()
+    };
+    let error = backend
+        .launch(LAUNCH_ID, &[], &BTreeMap::new(), &sandbox)
+        .unwrap_err();
+    assert_eq!(error.kind, LaunchUnitErrorKind::InvalidConfiguration);
+    assert!(!backend.diagnostics_root.exists());
 }

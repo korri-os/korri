@@ -35,6 +35,7 @@ mod shape_owner;
 #[cfg(test)]
 mod unhide_tests;
 pub(crate) use prepare::configured_compositor;
+mod native_wayland;
 mod private_input;
 pub(crate) mod retroarch_control;
 #[cfg(test)]
@@ -370,6 +371,7 @@ impl HostRuntime {
         native: Option<Arc<crate::surface_host_input::SurfaceHostInputSource>>,
     ) -> Self {
         let units = SystemdLaunchUnitBackend::default();
+        units.clean_stale_native_wayland();
         units.clean_steam_leftovers();
         Self::from_paths_with_units(
             path,

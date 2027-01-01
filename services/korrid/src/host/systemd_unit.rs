@@ -146,6 +146,7 @@ pub struct LaunchSandbox {
 
 impl LaunchSandbox {
     pub(crate) fn new(command: &[String], baseline: &BTreeMap<String, String>) -> Self {
+        let native_wayland = super::native_wayland::eligible(command);
         Self {
             netplay_config_source: command
                 .get(4)
@@ -154,7 +155,7 @@ impl LaunchSandbox {
                         .ok()
                 })
                 .and_then(|composition| composition.netplay_config_source),
-            modifiers: crate::launcher::plugin_launch::has_modifiers(command),
+            modifiers: !native_wayland && crate::launcher::plugin_launch::has_modifiers(command),
             plugin: command
                 .get(1)
                 .is_some_and(|value| matches!(value.as_str(), "plugin-launch" | "plugin-prepare")),
@@ -700,6 +701,7 @@ pub struct SystemdLaunchUnitBackend {
     compositor_control_directory: PathBuf,
     certificate_control_directory: PathBuf,
     compositor_wayland_socket: Option<PathBuf>,
+    native_wayland: super::native_wayland::Listeners,
     /// Native ALSA conf.d for Pulse-enabled games (KORRID_GAME_ALSA_CONFIG).
     game_alsa_config: Option<PathBuf>,
     nested_sandbox: Option<PathBuf>,
@@ -1333,6 +1335,7 @@ impl SystemdLaunchUnitBackend {
             compositor_control_directory,
             certificate_control_directory,
             compositor_wayland_socket: None,
+            native_wayland: Default::default(),
             game_alsa_config: None,
             nested_sandbox: None,
             diagnostics_root: PathBuf::from("/run/korrid/launches"),
@@ -1399,6 +1402,7 @@ impl SystemdLaunchUnitBackend {
             compositor_control_directory,
             certificate_control_directory,
             compositor_wayland_socket: None,
+            native_wayland: Default::default(),
             game_alsa_config: None,
             nested_sandbox: None,
             diagnostics_root: PathBuf::from("/run/korrid/launches"),
@@ -1690,6 +1694,17 @@ impl SystemdLaunchUnitBackend {
         environment: &BTreeMap<String, String>,
         sandbox: &LaunchSandbox,
     ) -> Result<Vec<String>, LaunchUnitError> {
+        self.game_arguments(launch_id, configured_command, environment, sandbox, None)
+    }
+
+    fn game_arguments(
+        &self,
+        launch_id: &str,
+        configured_command: &[String],
+        environment: &BTreeMap<String, String>,
+        sandbox: &LaunchSandbox,
+        native_wayland: Option<&super::native_wayland::Listener>,
+    ) -> Result<Vec<String>, LaunchUnitError> {
         self.validate()?;
         let unit = Self::unit_name(launch_id)?;
         if configured_command.is_empty() {
@@ -1717,6 +1732,7 @@ impl SystemdLaunchUnitBackend {
             sandbox,
             AudioSocket::Required,
             environment,
+            native_wayland,
         )?);
         arguments.extend(Self::process_environment(environment, sandbox.modifiers));
         arguments.push("--".into());
@@ -1733,6 +1749,7 @@ impl SystemdLaunchUnitBackend {
         sandbox: &LaunchSandbox,
         audio_socket: AudioSocket,
         environment: &BTreeMap<String, String>,
+        native_wayland: Option<&super::native_wayland::Listener>,
     ) -> Result<Vec<String>, LaunchUnitError> {
         let modifiers = sandbox.modifiers;
         // An unwrapped game draws through the compositor's Xwayland display.
@@ -1756,6 +1773,10 @@ impl SystemdLaunchUnitBackend {
                     })?;
                 read_only_binds = format!("/tmp/.X11-unix/X{number}");
             }
+        }
+        if let Some(listener) = native_wayland {
+            read_only_binds.push(' ');
+            read_only_binds.push_str(&listener.bind(launch_id));
         }
         // Physical sound devices bypass the launch's audio gate. Every game
         // and hook unit is denied them, whatever groups the runtime user has.
@@ -1899,6 +1920,9 @@ impl SystemdLaunchUnitBackend {
                     unsafe { libc::geteuid() }
                 ),
             ]);
+        }
+        if native_wayland.is_some() {
+            arguments.extend(super::native_wayland::environment(launch_id));
         }
         if let Some(runtime) = modifier_runtime {
             arguments.retain(|argument| !argument.starts_with("--property=BindPaths="));
@@ -2088,6 +2112,7 @@ impl SystemdLaunchUnitBackend {
             sandbox,
             AudioSocket::IfPresent,
             environment,
+            None,
         )?);
         // The game's prepared plan sets these values inside plugin-launch,
         // after the transport defaults. The shell hook has no such wrapper.
@@ -2580,6 +2605,10 @@ impl SystemdLaunchUnitBackend {
         }
     }
 
+    pub(crate) fn clean_stale_native_wayland(&self) {
+        super::native_wayland::clean_leftovers(&self.diagnostics_root);
+    }
+
     /// Review C6: at korrid start, end the Steam engine hosts and channels a
     /// previous korrid left, except a session host whose game still runs.
     pub(crate) fn clean_steam_leftovers(&self) {
@@ -2840,13 +2869,39 @@ impl LaunchUnitBackend for SystemdLaunchUnitBackend {
                 )
             })?;
         }
+        let listener = super::native_wayland::eligible(configured_command)
+            .then(|| {
+                super::native_wayland::Listener::open(
+                    &self.diagnostics_root,
+                    launch_id,
+                    self.compositor_wayland_socket.as_deref(),
+                )
+                .map_err(|error| {
+                    log::warn!("launch {launch_id}: native Wayland unavailable; using X11: {error}")
+                })
+            })
+            .and_then(Result::ok);
+        let arguments = match &listener {
+            Some(listener) => self.game_arguments(
+                launch_id,
+                configured_command,
+                environment,
+                sandbox,
+                Some(listener),
+            )?,
+            None => arguments,
+        };
         if sandbox.pulse_audio {
             self.prepare_audio(launch_id)?;
         }
         let result = self
             .require_success(&self.systemd_run, &arguments)
             .map(|_| ());
-        if result.is_err() && sandbox.pulse_audio {
+        if result.is_ok() {
+            if let Some(listener) = listener {
+                self.native_wayland.retain(launch_id, listener);
+            }
+        } else if sandbox.pulse_audio {
             let _ = self.audio_verb(launch_id, "stop");
         }
         result
@@ -2991,6 +3046,7 @@ impl LaunchUnitBackend for SystemdLaunchUnitBackend {
 
     fn cleanup_completed(&self, launch_id: &str) -> Result<(), LaunchUnitError> {
         validate_launch_id(launch_id)?;
+        self.native_wayland.remove(launch_id);
         self.audio_verb(launch_id, "stop")?;
         // ADR 0083: the engine host stops after the exit sync, before the
         // session's save capture reads what it exported.

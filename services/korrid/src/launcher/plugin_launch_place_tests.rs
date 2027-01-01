@@ -31,3 +31,13 @@ fn replace_args_drops_the_runners_own_arguments() {
     merge_place_values(&mut plan, &composition);
     assert_eq!(plan.args, ["--rom=/roms/game", "/saves/save"]);
 }
+
+#[test]
+fn native_wayland_default_can_be_overridden_before_compose() {
+    let mut plan = serde_json::from_value(json!({"command":"/bin/true","args":[],"env":{"SDL_VIDEO_DRIVER":"wayland,x11","SDL_VIDEODRIVER":"x11"}})).unwrap();
+    let composition =
+        serde_json::from_value(json!({"modifiers":[],"env":{"SDL_VIDEO_DRIVER":"x11"}})).unwrap();
+    merge_place_values(&mut plan, &composition);
+    assert_eq!(plan.env["SDL_VIDEO_DRIVER"], "x11");
+    assert_eq!(plan.env["SDL_VIDEODRIVER"], "x11");
+}
