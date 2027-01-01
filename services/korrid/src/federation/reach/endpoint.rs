@@ -139,7 +139,7 @@ pub(super) fn start_with_builder(
 /// Wi-Fi's random loss for congestion: on a 90 Mbit/s link with 1 % loss it
 /// carried 21 of 40 Mbit/s of video-like datagrams, 200 ms late, where BBRv3
 /// carried 39.8 (docs/adr/0125).
-fn transport() -> iroh::endpoint::QuicTransportConfig {
+pub(super) fn transport() -> iroh::endpoint::QuicTransportConfig {
     iroh::endpoint::QuicTransportConfig::builder()
         .congestion_controller_factory(Arc::new(noq_proto::congestion::Bbr3Config::default()))
         .build()

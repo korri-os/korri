@@ -117,6 +117,7 @@ impl Devices {
 }
 async fn endpoint() -> Endpoint {
     Builder::empty()
+        .transport_config(super::endpoint::transport())
         .crypto_provider(iroh::tls::default_provider())
         .alpns(vec![ALPN.to_vec()])
         .relay_mode(iroh::RelayMode::Custom(iroh::RelayMap::empty()))
